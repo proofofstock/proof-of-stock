@@ -50,6 +50,15 @@ export const PAID_OFFER = Object.freeze({ key30: 'a 30-day key', case: 'a case c
 /** The event as it may be written and sent: these fields only, each checked, or null. */
 export function paidEvent (e) {
   if (!e || typeof e !== 'object') return null
+  // A 30-day key frozen (apps/stocks-key-session.mjs, owner, 19.12): its own ref (so the payment's own message is not
+  // taken for it), the key's id and its payment's ref. No payer, no address, no amount.
+  if (e.kind !== undefined) {
+    const ref = String(e.ref ?? ''), paidRef = String(e.paid_ref ?? ''), id = String(e.id ?? ''), at = String(e.at ?? '')
+    if (e.kind !== 'key30_frozen' || !REF_RE.test(ref) || !REF_RE.test(paidRef) || !/^[0-9a-f]{8}$/.test(id) || !ISO_RE.test(at) || !Number.isFinite(Date.parse(at))) return null
+    // written: false when the freeze could not go into the key's record (only the running server holds it).
+    if (e.written !== undefined && e.written !== false) return null
+    return { kind: 'key30_frozen', ref, paid_ref: paidRef, id, at, ...(e.written === false ? { written: false } : {}) }
+  }
   // atomic null: the module did not read the amount from the chain (outside audit, 15.12); said as unknown, never guessed.
   const ref = String(e.ref ?? ''), atomic = e.atomic === null ? null : String(e.atomic ?? ''), via = String(e.via ?? ''), at = String(e.at ?? '')
   const passMinutes = Number(e.passMinutes), passRate = Number(e.passRate)
@@ -69,10 +78,11 @@ export function formatUsdc (atomic) {
   return `${whole}.${frac}`
 }
 
-export const paidKey = (e) => `x402:paid:${e.ref}`
+export const paidKey = (e) => (e.kind === 'key30_frozen' ? `key30:frozen:${e.ref}` : `x402:paid:${e.ref}`)
 
 /** The message: the amount, what was bought, how it was settled, the ref. Nothing else. */
 export function paidText (e) {
+  if (e.kind === 'key30_frozen') return `${emojiOf(paidKey(e))} 30-day key ${e.id} frozen: its session was replaced too often within an hour, as if two consumers shared it. Payment ref ${e.paid_ref}. It stays frozen until its frozen_at is cleared in partner-keys.json.${e.written === false ? '. The freeze could not be written to its record: only the running server holds it, and it retries the write; a restart before that ends it' : ''}`
   const coin = emojiOf(paidKey(e))
   const amount = `${e.atomic === null ? 'amount unknown (not read from the chain)' : formatUsdc(e.atomic) + ' USDC'}`
   if (e.offer) return `${coin}${coin}${coin} Payment received: ${amount}, ${PAID_OFFER[e.offer]}, ${PAID_VIA[e.via]}, ref ${e.ref}`

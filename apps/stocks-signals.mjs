@@ -53,11 +53,11 @@ export const KEY_IN_URL = 'a key travels in the X-POS-Key header, never in a URL
 /** The most tickers one symbols filter takes: each is a search of the issuer's list on every chain asked. */
 export const MAX_SYMBOLS = 20
 
-export function createSignals ({ chains, origin, history, readingsOf, trustedOf, trustedSet, claimGate = null, b20 = null, pools = null, explorers = {}, session = null, dir = null, keysDir = dir, now = () => Date.now(), log = () => {}, webhooks: whOpts = {}, resolveSymbol = null }) {
+export function createSignals ({ chains, origin, history, readingsOf, trustedOf, trustedSet, claimGate = null, b20 = null, pools = null, explorers = {}, session = null, dir = null, keysDir = dir, key30KeysDir = null, now = () => Date.now(), log = () => {}, webhooks: whOpts = {}, resolveSymbol = null, keySessions = null }) {
   const store = createSignalStore({ dir, now, log })
   // The keys live where this process can read and not write (STP_PARTNER_KEYS_DIR on the host): a process taken over
   // cannot mint itself one. Without that setting they sit beside the store.
-  const keys = createPartnerKeys({ dir: keysDir, now, log })
+  const keys = createPartnerKeys({ dir: keysDir, soldDir: key30KeysDir, now, log, sessions: keySessions })
   const webhooks = createWebhooks({ store, dir, chains, now, log, origin, keyState: (id) => keys.state(id), ...whOpts })
   const counters = { refreshes: 0, failed: 0, last_ok_at: null, last_error: null, last_new: 0 }
 

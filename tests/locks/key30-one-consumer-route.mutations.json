@@ -1,0 +1,100 @@
+{
+  "_finding": "Owner, 19.12, and coordinator audit 19.12: a 30-day key works for one consumer only. The key alone opens nothing; a session starts only with a signature from the wallet that paid (as the payment module recovered it), challenges are never stored and are capped per key and client, a nonce is spent by its first try, one live session per key, only takeovers from another client count toward a freeze, and a new key in place of one not received needs the payer's signature.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the payer is read from the client's header",
+      "find": "    const payerRaw = String(r.payer || '').toLowerCase()\n    const payer = /^0x[0-9a-f]{40}$/.test(payerRaw) ? payerRaw : null",
+      "replace": "    const payer = (() => { try { return JSON.parse(Buffer.from(String(req.headers['payment-signature'] || req.headers['x-payment'] || ''), 'base64').toString()).payload.authorization.from.toLowerCase() } catch (_) { return null } })()",
+      "expect": "FAIL a header naming another wallet: the key is bound to the module's payer"
+    },
+    {
+      "name": "a reissue needs no signature",
+      "find": "    if (reissue) {\n      // A wait, a freeze",
+      "replace": "    if (false) {\n      // A wait, a freeze",
+      "expect": "FAIL a re-issue without the payer's signature: 401 with a challenge"
+    },
+    {
+      "name": "a reissue proof is not checked",
+      "find": "      if (!proof.ok) return send(res, proof.status,",
+      "replace": "      if (false) return send(res, proof.status,",
+      "expect": "FAIL ...signed by another wallet: 401 not_the_payer, nothing issued"
+    },
+    {
+      "name": "the freeze is not written to the record",
+      "find": "      try { paidRef = freezeKey30({ dir: key30KeysDir, id, now: at }) } catch (e) { err = e }",
+      "replace": "      paidRef = null",
+      "expect": "FAIL ...noted in its record, so a restart keeps it frozen"
+    },
+    {
+      "name": "challenges are not capped on the route",
+      "find": "      if (!c.ok) return send(res, c.status, { error: c.error, ...codeFields(c.status === 400 ? 'bad_arguments' : 'rate_limited')",
+      "replace": "      if (false) return send(res, c.status, { error: c.error, ...codeFields(c.status === 400 ? 'bad_arguments' : 'rate_limited')",
+      "expect": "FAIL the route caps challenges for one key from one client"
+    },
+    {
+      "name": "a checksum-cased payer is not read",
+      "find": "    const payerRaw = String(r.payer || '').toLowerCase()",
+      "replace": "    const payerRaw = String(r.payer || '')",
+      "expect": "FAIL a payer the module names in checksum case is the same wallet"
+    },
+    {
+      "name": "no alert when the freeze cannot be written",
+      "find": "      if (!o.retry) {\n        let alertRef",
+      "replace": "      if (!o.retry && !err) {\n        let alertRef",
+      "expect": "FAIL a freeze the record cannot take (the keys lock held)"
+    },
+    {
+      "name": "a frozen key's reissue asks for a signature first",
+      "find": "      if (held) {\n        const a = key30Answer(held, r.ref)",
+      "replace": "      if (held && !held.frozen) {\n        const a = key30Answer(held, r.ref)",
+      "expect": "FAIL a frozen key is never replaced, even by its payer"
+    },
+    {
+      "name": "a reissue's wait is said only after the signature",
+      "find": "      try { held = key30ReissueHeld({ dir: key30KeysDir, ref: r.ref, now: now(), isFrozen: keySessions.isFrozen }) } catch (_) {}\n",
+      "replace": "",
+      "expect": "FAIL a re-issue asked at once: 429 with Retry-After and reissue_wait, said before any signature"
+    },
+    {
+      "name": "an unwritten freeze is not retried by the next request",
+      "find": "    keySessions.retryFreezes()\n",
+      "replace": "",
+      "expect": "FAIL ...once the lock is free, the next request writes the freeze"
+    },
+    {
+      "name": "a missing payer is the old dead end",
+      "find": "key_status: 'payer_unknown', ref: r.ref, retry_after_s: 300 }",
+      "replace": "retry_after_s: 300 }",
+      "expect": "FAIL a settled payment the module names no payer for"
+    },
+    {
+      "name": "the route drops the client id when opening",
+      "find": "ip: clientIp(req), network, client })",
+      "replace": "ip: clientIp(req), network })",
+      "expect": "FAIL the session button, against the real route"
+    },
+    {
+      "name": "a second freeze after a thaw shares the first alert's ref",
+      "find": "update('key30-frozen\\n' + alertRef + '\\n' + at)",
+      "replace": "update('key30-frozen\\n' + alertRef)",
+      "expect": "FAIL a key frozen again after the owner thawed it is a second alert"
+    },
+    {
+      "name": "payer_unknown is not payment_unknown",
+      "find": "never pay again', ...codeFields('payment_unknown'), key_status: 'payer_unknown'",
+      "replace": "never pay again', ...codeFields('unavailable'), key_status: 'payer_unknown'",
+      "expect": "FAIL a settled payment the module names no payer for"
+    },
+    {
+      "name": "the takeover fields are dropped from the answer",
+      "find": "replaced: s.replaced, takeover: s.takeover, takeovers_left: s.takeovers_left,",
+      "replace": "replaced: s.replaced,",
+      "expect": "FAIL a second session for the same key"
+    }
+  ]
+}

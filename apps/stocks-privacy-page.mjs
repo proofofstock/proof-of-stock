@@ -80,6 +80,7 @@ ${sec('bot', 'The Telegram bot', [
 ].join('\n      '))}
 ${sec('keys', 'Partner keys and paid passes', [
   p(`A partner key travels in the <code>${header}</code> header, and the server reads it from that header only, never from a URL. We store only the key's SHA-256 hash, never the key, with the name and limits it was issued under and when it was made, expires or was revoked. A webhook subscription keeps the URL it delivers to, the chain, tokens and signal types it asked for, its signing secret and the state of its deliveries.`),
+  p('A 30-day key bought here is a partner key like any other, kept as its hash only, and its record also keeps the payment\'s reference, when you confirmed you had the key, and the paying wallet as a salted hash. The key works only with a signature from the wallet that paid; one active session at a time.'),
   p('A paid pass is paid in USDC on Base, so the payment, its wallet and its transaction are public on the chain. The paying wallets counted on our stats are read from the chain; our own wallets are labelled and never counted as outside payers.'),
 ].join('\n      '))}
 ${sec('others', 'Who else is involved', [

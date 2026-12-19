@@ -51,6 +51,9 @@ for f in $STUBBED; do
   [ -e "$DEST/$f" ] && printf '# Internal\n\n%s\n' "$STUB" > "$DEST/$f"
 done
 rm -f "$DEST/scripts/public-deny.txt"
+# Company logos for /scan (apps/stocks-logos.mjs): the marks belong to their owners and stay in the private repository
+# (coordinator, 20.12). The public site runs without the folder, every card in its plain look.
+rm -rf "$DEST/apps/stocks-web/logos"
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
 # its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each

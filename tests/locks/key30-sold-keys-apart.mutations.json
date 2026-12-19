@@ -1,0 +1,76 @@
+{
+  "_finding": "Coordinator 20.12: module r11 installed but /api/key30 stayed 404: the sale needed a writable keys dir and stp-web cannot write the owner's /var/lib/stp-partner-keys. Sold keys move to their own directory; a record there can never add or override an owner's key.",
+  "target": "apps/partner-keys.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a sold record under an owner's id takes it over",
+      "find": "  if (manual.has(rec.id)) return `its id ${rec.id} is an owner's key`\n",
+      "replace": "",
+      "expect": "FAIL an owner's key with a sold record under its id"
+    },
+    {
+      "name": "a sold record with an owner's hash is taken",
+      "find": "  if (manualHashes.has(rec.hash)) return `its hash is an owner's key (id ${rec.id})`\n",
+      "replace": "",
+      "expect": "FAIL a sold record carrying an owner's hash under a new id is left out"
+    },
+    {
+      "name": "a sold-keys record need not be a sold key",
+      "find": "  if (rec.source !== 'x402') return `${rec.id} is not a sold key`\n",
+      "replace": "",
+      "expect": "FAIL sold records off a sold key's terms are left out"
+    },
+    {
+      "name": "a sold key may run past 30 days",
+      "find": "ends > made + (SOLD_KEY_DAYS + 1) * 86400e3",
+      "replace": "ends > made + 3660 * 86400e3",
+      "expect": "FAIL sold records off a sold key's terms are left out"
+    },
+    {
+      "name": "a sold key may carry more units",
+      "find": "  if (rec.units_per_minute !== SOLD_UNITS_PER_MINUTE) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL sold records off a sold key's terms are left out"
+    },
+    {
+      "name": "the sold-keys file is never read",
+      "find": "const changed = [readOne(files[0]), readOne(files[1])]",
+      "replace": "const changed = [readOne(files[0]), false]",
+      "expect": "FAIL a leaked key alone opens nothing"
+    },
+    {
+      "name": "a sold record dated after now is taken",
+      "find": "  if (made > nowMs + SOLD_CLOCK_SKEW_MS) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL sold records off a sold key's terms are left out"
+    },
+    {
+      "name": "a sold record ending past 31 days from now is taken",
+      "find": "  if (ends > nowMs + (SOLD_KEY_DAYS + 1) * 86400e3) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL sold records off a sold key's terms are left out"
+    },
+    {
+      "name": "one flag for both files: unknown while the owner's file is unread",
+      "find": "files.filter((f) => f.dir).every((f) => f.readOnce) && files.some((f) => f.dir)",
+      "replace": "files.some((f) => f.readOnce)",
+      "expect": "FAIL an id on no file, the owner's file not read yet"
+    },
+    {
+      "name": "a sold-keys directory with no sale yet is never read",
+      "find": "const empty = Boolean(f.missingIsEmpty) && fs.existsSync(f.dir)",
+      "replace": "const empty = false",
+      "expect": "FAIL ...both read (the sold-keys directory there, no sale yet)"
+    },
+    {
+      "name": "sold keys follow the owner's default units",
+      "find": "export const SOLD_UNITS_PER_MINUTE = 600\n",
+      "replace": "export const SOLD_UNITS_PER_MINUTE = DEFAULT_UNITS_PER_MINUTE * 2\n",
+      "expect": "FAIL a sold key's terms are pinned on their own"
+    }
+  ]
+}

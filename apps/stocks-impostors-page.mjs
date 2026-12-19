@@ -238,38 +238,70 @@ function tableRow (r, n) {
 /** "3 h", "45 min": an age in words. */
 const ageWords = (s) => (s >= 5400 ? `${Math.round(s / 3600)} h` : `${Math.max(1, Math.round(s / 60))} min`)
 
-/** The key box's opening, the same with or without the Buy button: its anchor (#key) and its heading. */
-const KEY_BOX_HEAD = `<section class="ir-key" id="key" aria-labelledby="key-title">
-      <h2 id="key-title">Older look-alikes: a 30-day key</h2>`
+/** Keep #key usable for existing links to the card. */
+const KEY_BOX_HEAD = `<section class="ir-key" id="key30" aria-labelledby="key-title">
+      <span id="key"></span>
+      <h2 id="key-title">30-day key: older look-alikes</h2>`
 
 /** The words beside the key once it is bought: the same line the API answer carries (apps/stocks-key-sale.mjs). */
-export const BUY_USE_LINE = 'Send it as the X-POS-Key header; valid 30 days; no renewal.'
+export const BUY_USE_LINE = 'The key works only with a signature from the wallet that paid; one active session at a time. POST it in X-POS-Key to /api/key30/session, sign the message it returns (personal_sign) with that wallet, and send the session token as the X-POS-Key header; a session lasts an hour. Valid 30 days; no renewal.'
 
 /**
  * The key box with the Buy button (owner, 18.12: "x402 + Buy button"): the price and the payee before any wallet opens,
  * the person's own wallet signs one x402 payment, and the key is shown here once (apps/stocks-web/buy-key.js). No email
  * or account. hello@ stays as the help line.
  * @param {{ usd: number, payTo: string, testnet: boolean, chainId: number, usdc?: string, path: string }} sale
+ * @param {string} pageUrl
  */
-function keyBuyBox (sale) {
+function keyBuyBox (sale, pageUrl) {
   const net = sale.testnet ? 'Base Sepolia' : 'Base'
   const atomic = String(Math.round(sale.usd * 1e6))
   return `${KEY_BOX_HEAD}
-      <p>The names and cases older than ${PUBLIC_WINDOW_DAYS} days, for 30 days: <strong>${esc(String(sale.usd))} USDC</strong>, one payment on ${net}, no renewal. No email or account: your own wallet signs the payment, and the key is shown here once.</p>
+      <p>Names and cases older than ${PUBLIC_WINDOW_DAYS} days, for 30 days</p>
       ${sale.testnet ? '<p class="ir-testnet">Test network: Base Sepolia, test USDC only. Nothing here costs real money.</p>' : ''}
-      <div class="ir-buy" data-buy-key="${esc(sale.path.replace(/^\//, ''))}" data-pay-to="${esc(sale.payTo)}" data-atomic="${esc(atomic)}" data-chain="${esc(String(sale.chainId))}" data-asset="${esc(String(sale.usdc || '').toLowerCase())}">
-        <button type="button" class="ir-buy-go" data-buy>Buy for ${esc(String(sale.usd))} USDC</button>
-        <p class="ir-buy-note">Pays ${esc(String(sale.usd))} USDC on ${net} to <code>${esc(sale.payTo)}</code>, signed in your wallet: a plain wallet such as MetaMask, Rabby or Coinbase Wallet; smart wallets are not supported.</p>
-        <p class="ir-buy-status" data-buy-status role="status" aria-live="polite" hidden></p>
-        <div class="ir-buy-out" data-buy-out hidden>
-          <code class="ir-buy-key" data-key></code>
-          <button type="button" class="ir-buy-copy" data-copy-key>Copy key</button>
-          <p>${esc(BUY_USE_LINE)} It is shown once: keep it now.</p>
+      <div class="ir-order-checkout">
+        <div class="ir-order">
+          <dl class="ir-order-summary">
+            <div><dt>Price</dt><dd>${esc(String(sale.usd))} USDC</dd></div>
+            <div><dt>Network</dt><dd>${net}</dd></div>
+            <div><dt>Renewal</dt><dd>None</dd></div>
+            <div><dt>Account</dt><dd>None</dd></div>
+          </dl>
+          <ol class="ir-order-steps">
+            <li>Connect a plain wallet <span>(MetaMask, Rabby, Coinbase Wallet)</span></li>
+            <li>Sign the ${esc(String(sale.usd))} USDC payment</li>
+            <li>Copy your key <span>(shown once)</span></li>
+          </ol>
         </div>
-        <noscript><p>The Buy button needs JavaScript and a wallet in this browser. Agents buy the same key over x402.</p></noscript>
+        <div class="ir-buy" data-buy-key="${esc(sale.path.replace(/^\//, ''))}" data-pay-to="${esc(sale.payTo)}" data-atomic="${esc(atomic)}" data-chain="${esc(String(sale.chainId))}" data-asset="${esc(String(sale.usdc || '').toLowerCase())}">
+          <button type="button" class="ir-buy-go" data-buy>Buy for ${esc(String(sale.usd))} USDC</button>
+          <p class="ir-buy-status" data-buy-status role="status" aria-live="polite" hidden></p>
+          <div class="ir-buy-out" data-buy-out hidden>
+            <code class="ir-buy-key" data-key></code>
+            <button type="button" class="ir-buy-copy" data-copy-key>Copy key</button>
+            <p>${esc(BUY_USE_LINE)} It is shown once: keep it now.</p>
+            <button type="button" class="ir-buy-session" data-start-session>Start a 1-hour session with this wallet</button>
+            <div class="ir-buy-session-out" data-session-out hidden>
+              <code class="ir-buy-key" data-session></code>
+              <button type="button" class="ir-buy-copy" data-copy-session>Copy session</button>
+              <p>Send it as the X-POS-Key header for the next hour. A new session, from here or anywhere, ends this one.</p>
+            </div>
+          </div>
+          <noscript><p>The Buy button needs JavaScript and a wallet in this browser. Agents buy the same key over x402.</p></noscript>
+        </div>
+        <figure class="ir-order-phone" data-key-qr="${esc(pageUrl)}" hidden>
+          <figcaption>Pay on your phone</figcaption>
+          <canvas role="img" aria-label="QR code: open this page on your phone"></canvas>
+        </figure>
       </div>
-      <p>Agents buy the same key over x402 at <code>${esc(sale.path)}</code>. Help: <a href="mailto:${esc(KEY_CONTACT)}?subject=${encodeURIComponent('Impostor Report 30-day key')}">${esc(KEY_CONTACT)}</a>.</p>
-      <p>Any contract is checked free on the <a href="./">home page</a>, and up to 50 at once with <code>/api/verify?addresses=</code>.</p>
+      <details class="ir-order-details">
+        <summary>Details</summary>
+        <p>Payee <code>${esc(sale.payTo)}</code></p>
+        <p>The key works only with signatures from the wallet that paid. Smart (contract) wallets can't use it.</p>
+        <p>Agents buy the same key over x402 at <code>${esc(sale.path)}</code>.</p>
+        <p>Help: <a href="mailto:${esc(KEY_CONTACT)}?subject=${encodeURIComponent('Impostor Report 30-day key')}">${esc(KEY_CONTACT)}</a>.</p>
+        <p>Any contract is checked free on the <a href="./">home page</a>, up to 50 at once with <code>/api/verify?addresses=</code>.</p>
+      </details>
     </section>`
 }
 
@@ -295,7 +327,7 @@ function keyBox () {
  * @param {string} p.origin     the site, for the share links
  * @param {number} p.now
  * @param {number} [p.generatedAt] the oldest list's time
- * @param {object} p.assets     { css, docsCss, irCss, irJs, buyJs, beacon, ripples }
+ * @param {object} p.assets     { css, docsCss, irCss, irJs, qrJs, buyJs, beacon, ripples }
  * @param {object} [p.keySale]  the 30-day key on sale ({ usd, payTo, testnet, chainId, usdc, path }), or null: the Buy button only then
  */
 export function impostorsPage ({ chains, chain = null, sort = 'recent', row = null, olderToken = false, unknownToken = false, tokenUnread = false, origin, now, generatedAt = null, assets, keySale = null }) {
@@ -391,6 +423,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
   <link rel="stylesheet" href="${esc(assets.docsCss)}">
   <link rel="stylesheet" href="${esc(assets.irCss)}">
   ${assets.irJs ? `<script src="${esc(assets.irJs)}" defer></script>` : ''}
+  ${keySale && assets.qrJs ? `<script src="${esc(assets.qrJs)}" defer></script>` : ''}
   ${keySale && assets.buyJs ? `<script src="${esc(assets.buyJs)}" defer></script>` : ''}
   ${assets.beacon ? `<script src="${esc(assets.beacon)}" defer></script>` : ''}
   ${assets.ripples ? `<script src="${esc(assets.ripples)}" defer></script>` : ''}
@@ -429,7 +462,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
     ${errors.length && errors.length < shown.length ? `<p class="ir-notice">${esc(errors.map((c) => CHAIN_LABEL[c] || c).join(' and '))}: not shown right now. The list is checked against a fresh issuer list first.</p>` : ''}
     ${table}
     <p class="ir-more">${ordered.length ? `${esc(Math.min(limit, ordered.length).toLocaleString('en-US'))} of the ${esc(ordered.length.toLocaleString('en-US'))} first seen in the last ${PUBLIC_WINDOW_DAYS} days shown${sort === 'reach' ? ', most copied stocks first' : ', newest first'}. ` : ''}${more}</p>
-    ${keySale ? keyBuyBox(keySale) : keyBox()}
+    ${keySale ? keyBuyBox(keySale, `${origin}/impostors#key30`) : keyBox()}
     <section class="ir-method" aria-labelledby="method-title">
       <h2 id="method-title">Methodology</h2>
       <ol>
@@ -445,7 +478,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
       <p><b>Case archive</b> <a href="history">History</a>, dated, append-only.</p>
       <p><b>Cite as</b> Proof of Stock, <i>Impostor Report</i>, ${esc(stamp(asOf).toLowerCase().replace(/^(\d+) (\w)/, (m, d, c) => `${Number(d)} ${c.toUpperCase()}`))}, ${esc(url.replace(/^https?:\/\//, ''))}</p>
     </section>
-    <p class="st-note">Built ${esc(utc(now))} · rebuilt every few minutes · facts with their time and source, not advice. Proof of Stock never trades${keySale ? ', and asks a wallet for one thing only: your signature on the 30-day key\'s payment, when you press Buy' : ' and never asks for a wallet'}.</p>
+    <p class="st-note">Built ${esc(utc(now))} · rebuilt every few minutes · facts with their time and source, not advice. Proof of Stock never trades${keySale ? ', and asks a wallet only to sign: the 30-day key\'s payment when you press Buy, then messages that move no funds (personal_sign) to start or renew a session of that key or to replace a key that did not reach you' : ' and never asks for a wallet'}.</p>
   </main>
   ${siteFoot()}
 </body>

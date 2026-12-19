@@ -1,0 +1,16 @@
+{
+  "_finding": "Coordinator 20.12: a sold key never takes an owner's id (the site would leave it out, its buyer would hold a dead key).",
+  "target": "apps/stocks-key-sale.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a sale may draw an owner's id",
+      "find": "!prior && (takenId(made.record.id) ||",
+      "replace": "!prior && (",
+      "expect": "FAIL a sale whose drawn id is an owner's draws again"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_finding": "Coordinator audit 19.12, r8: the /impostors footer said the wallet is asked only for the payment signature, while the Buy button also asks for personal_sign messages (sessions, reissues).",
+  "target": "apps/stocks-impostors-page.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the footer says the payment is the only signature",
+      "find": "', and asks a wallet only to sign: the 30-day key\\'s payment when you press Buy, then messages that move no funds (personal_sign) to start or renew a session of that key or to replace a key that did not reach you'",
+      "replace": "', and asks a wallet for one thing only: your signature on the 30-day key\\'s payment, when you press Buy'",
+      "expect": "FAIL the page's own last line says what the wallet is asked for"
+    }
+  ]
+}

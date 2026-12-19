@@ -1,0 +1,17 @@
+{
+  "_finding": "Owner, 20.12: real company logos on /scan cards. A logo must never sit on a look-alike, unlisted or unknown card (it would lend a fake the company's credibility), must never be fetched from a third party or per held stock by the page (that would tell a host which stocks a scanned wallet holds), must be only the pixels of the issuer's own image, and must stay out of the public repository.",
+  "target": "scripts/export-public.sh",
+  "runner": [
+    "node",
+    "scripts/export-public.test.mjs"
+  ],
+  "timeoutMs": 300000,
+  "mutations": [
+    {
+      "name": "the export keeps the logos",
+      "find": "rm -rf \"$DEST/apps/stocks-web/logos\"",
+      "replace": ":",
+      "expect": "FAIL the company logos are not exported, and the export says nothing of the folder it dropped"
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "_finding": "A signed statement carries its closed enums as numbers (owner 12.12, trust rigor; the signed-verdict standard, rules R4 to R6). A renumbered value turns every statement already signed into another statement, and a pair the rules forbid would let a signer or a stolen key say 'allow' about a token that is not listed.",
+  "target": "evm/core/stocks/signed-enums.mjs",
+  "runner": [
+    "node",
+    "apps/signed-enums.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a published code is renumbered",
+      "find": "  imitates: 4,\n",
+      "replace": "  imitates: 21,\n",
+      "expect": "FAIL CODE_NUM: every published number is still the same"
+    },
+    {
+      "name": "an unknown name maps to a default",
+      "find": "if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(table, name)) throw new Error(`not a closed enum value: ${JSON.stringify(name)}`)",
+      "replace": "if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(table, name)) return 0",
+      "expect": "FAIL an unknown name throws, never a default"
+    },
+    {
+      "name": "R4 dropped: allow without listed",
+      "find": "  if (action === 'allow' && verdict !== 'listed') return false\n",
+      "replace": "",
+      "expect": "FAIL R4 holds whatever the table says"
+    },
+    {
+      "name": "R5 dropped: an unknown verdict denies from the lists",
+      "find": "  if (verdict === 'unknown' && action !== 'no_verdict' && !(action === 'deny' && rule.coverageIndependent)) return false\n",
+      "replace": "",
+      "expect": "FAIL R5 holds whatever the table says"
+    },
+    {
+      "name": "R6 dropped: a code is signed with any verdict",
+      "find": "  if (!rule.verdicts.includes(/** @type {SignedVerdict} */ (verdict)) || !rule.actions.includes(/** @type {SignedAction} */ (action))) return false\n",
+      "replace": "",
+      "expect": "FAIL R6: a code is signed only with the verdicts and actions it declares"
+    },
+    {
+      "name": "R9: lists out of order are accepted",
+      "find": "    if (i > 0 && !(issuers[i - 1] < issuers[i])) return false\n",
+      "replace": "",
+      "expect": "FAIL Robinhood Chain: Ondo and Robinhood sorted by id"
+    },
+    {
+      "name": "a chain id looked up through the prototype",
+      "find": "if (!Number.isSafeInteger(chainId) || !Object.prototype.hasOwnProperty.call(CHAIN_ISSUERS, chainId)) return false\n",
+      "replace": "",
+      "expect": "FAIL a chain id that is no integer key of the table"
+    },
+    {
+      "name": "a table left writable",
+      "find": "export const CODE_RULES = Object.freeze(",
+      "replace": "export const CODE_RULES = (",
+      "expect": "FAIL every exported table"
+    },
+    {
+      "name": "a part of the lists read as complete",
+      "find": "  return issuersAllowed(chainId, issuers) && issuers.length === CHAIN_ISSUERS[chainId].length\n",
+      "replace": "  return issuersAllowed(chainId, issuers)\n",
+      "expect": "FAIL complete coverage: every issuer list of the chain, never a part"
+    },
+    {
+      "name": "buy_denied signed under an unknown verdict",
+      "find": "buy_denied: Object.freeze({ verdicts: Object.freeze(['listed', 'not_listed', 'impostor']), actions: Object.freeze(['deny']), coverageIndependent: false }),",
+      "replace": "buy_denied: Object.freeze({ verdicts: Object.freeze(['listed', 'not_listed', 'impostor', 'unknown']), actions: Object.freeze(['deny']), coverageIndependent: true }),",
+      "expect": "FAIL buy_denied, which also carries list-derived denials, never pairs with an unknown verdict"
+    },
+    {
+      "name": "Robinhood Chain stored primary first again",
+      "find": "  4663: Object.freeze(['ondo', 'robinhood']),\n",
+      "replace": "  4663: Object.freeze(['robinhood', 'ondo']),\n",
+      "expect": "FAIL robinhood: a line of the table copied as it is passes R9 and is complete"
+    },
+    {
+      "name": "an unknown number maps to a default",
+      "find": "  throw new Error(`not a closed enum number: ${typeof n === 'bigint' || typeof n === 'number' ? String(n) : typeof n}`)\n",
+      "replace": "  return ''\n",
+      "expect": "FAIL an unknown number throws"
+    },
+    {
+      "name": "a bigint never read",
+      "find": "  const k = typeof n === 'bigint' ? Number(n) : n\n",
+      "replace": "  const k = n\n",
+      "expect": "FAIL a bigint from a typed-data decoder reads as its number"
+    },
+    {
+      "name": "a non-string name accepted",
+      "find": "if (typeof name !== 'string' || !Object.prototype",
+      "replace": "if (!Object.prototype",
+      "expect": "FAIL a name that is not a string throws"
+    },
+    {
+      "name": "an empty list accepted",
+      "find": "  if (!Array.isArray(issuers) || issuers.length === 0) return false\n",
+      "replace": "  if (!Array.isArray(issuers)) return false\n",
+      "expect": "FAIL another chain's issuer, a duplicate, an empty list, an unknown chain: refused"
+    },
+    {
+      "name": "a duplicate accepted",
+      "find": "    if (i > 0 && !(issuers[i - 1] < issuers[i])) return false\n",
+      "replace": "    if (i > 0 && issuers[i - 1] > issuers[i]) return false\n",
+      "expect": "FAIL another chain's issuer, a duplicate, an empty list, an unknown chain: refused"
+    }
+  ]
+}

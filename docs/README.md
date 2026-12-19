@@ -75,6 +75,8 @@ Every field, tool and route.
 
 - [The passport](reference/passport.md): every field and note code.
 - [MCP tools](reference/tools.md): inputs and answers of each tool.
+- [Signed statements: enum numbers](reference/signed-enums.md): the fixed number of every verdict, action, issuer
+  and code a signed statement carries.
 - [HTTP API](reference/http-api.md): routes, status codes, caching and rate limits.
 - [Signed verdicts](reference/signed-verdicts.md): the EIP-712 types, closed enums, rules, key file, verify exit
   codes and golden vectors.

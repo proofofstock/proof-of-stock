@@ -47,6 +47,7 @@ export const ALERT_LEVELS = Object.freeze([
   ['x402:gas', 'critical'], // below a day's gas the settlement stops
   ['payments:unreadable', 'critical'],
   ['payments:wallet', 'medium'],
+  ['key30:frozen:*', 'critical'], // a 30-day key's sessions fought over, the key frozen (apps/stocks-key-session.mjs)
   ['x402:paid:*', 'paid'], // a pass was paid for, one message each (scripts/stocks/paid-alert.mjs)
   // Data aging or degraded; the answers still hold (they say stale or unknown).
   ['readings:*', 'medium'],

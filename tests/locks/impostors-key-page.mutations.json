@@ -8,13 +8,13 @@
   "mutations": [
     {
       "name": "the box heading says subscription",
-      "find": "<h2 id=\"key-title\">Older look-alikes: a 30-day key</h2>",
+      "find": "<h2 id=\"key-title\">30-day key: older look-alikes</h2>",
       "replace": "<h2 id=\"key-title\">The full list is in the subscription</h2>",
       "expect": "FAIL the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled"
     },
     {
       "name": "the box loses its anchor",
-      "find": "<section class=\"ir-key\" id=\"key\"",
+      "find": "<section class=\"ir-key\" id=\"key30\"",
       "replace": "<section class=\"ir-key\" id=\"subscription\"",
       "expect": "FAIL the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled"
     }

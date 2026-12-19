@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator audit 20.12: the 402 must name how to send the signed client id (its field and format), and the steps belong in the body, the offer's description held to the Bazaar's 500 characters.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the key's how-to is dropped from the 402 body",
+      "find": ", bodyMore: { how_to_use: KEY30_HOW_TO_USE } })",
+      "replace": " })",
+      "expect": "FAIL the 402 body says how to use the key"
+    },
+    {
+      "name": "the how-to goes into the header too",
+      "find": "'payment-required': b64json(nv2) })\n",
+      "replace": "'payment-required': b64json(bodyMore ? { ...nv2, ...bodyMore } : nv2) })\n",
+      "expect": "FAIL ...in the body only"
+    }
+  ]
+}

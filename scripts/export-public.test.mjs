@@ -57,6 +57,8 @@ const MARKER = ['zq', 'planted', 'marker', '7f3a'].join('-')
 // A changelog fragment in the shape changelog.d/README.md gives it.
 const FRAGMENT = '### Fixed\n- a changelog fragment\n'
 const DENY = 'scripts/public-deny.txt'
+// The company logos (apps/stocks-logos.mjs): in the private repository only.
+const LOGOS = 'apps/stocks-web/logos'
 
 try {
   // A temp clone of the committed tree, with this working tree's export script (so the script under test is this one).
@@ -73,6 +75,7 @@ try {
     check('the dry run passes', r.status === 0, r.out.slice(-400))
     check('it stops before git init', !fs.existsSync(path.join(r.dest, '.git')))
     check('the deny list is not exported', !fs.existsSync(path.join(r.dest, DENY)))
+    check('the company logos are not exported, and the export says nothing of the folder it dropped', !fs.existsSync(path.join(r.dest, LOGOS)) && !r.out.includes(LOGOS))
     const ci = fs.readFileSync(path.join(r.dest, '.github/workflows/ci.yml'), 'utf8')
     // A tag can be moved to other code; a commit cannot. Both CIs name every action by its commit.
     const usesOf = (y) => [...y.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1])
@@ -126,7 +129,10 @@ try {
     check('a real export finishes', r.status === 0, ((r.stdout || '') + (r.stderr || '')).slice(-400))
     const ls = spawnSync('git', ['-C', dest, 'ls-files', '-z'], { encoding: 'utf8' })
     const committed = new Set((ls.stdout || '').split('\0').filter(Boolean))
-    const tree = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter((f) => f && f !== DENY)
+    const all = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter(Boolean)
+    const tree = all.filter((f) => f !== DENY && !f.startsWith(LOGOS + '/'))
+    check('the private tree carries the logos the export drops, and the public commit none of them',
+      (!HAS_DENY || all.some((f) => f.startsWith(LOGOS + '/'))) && ![...committed].some((f) => f.startsWith(LOGOS + '/')))
     const lost = tree.filter((f) => !committed.has(f))
     check('every file of the tree is in the public commit, the denylist decisions log among them',
       tree.length > 100 && lost.length === 0 && committed.has('denylist/decisions.jsonl'), lost.slice(0, 10).join(', '))

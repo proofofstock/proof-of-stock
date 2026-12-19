@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the stylesheet loses the key box class",
-      "find": ".ir-key { margin: 18px 0 0;",
-      "replace": ".ir-subscribe { margin: 18px 0 0;",
+      "find": ".ir-key {\n",
+      "replace": ".ir-subscribe {\n",
       "expect": "FAIL the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled"
     }
   ]

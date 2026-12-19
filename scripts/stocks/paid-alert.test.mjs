@@ -179,5 +179,18 @@ console.log('the named offers: a 30-day key and a case context call (owner, 17.1
   check('an offer it does not know, or a named offer with pass terms, is refused', paidEvent({ ref: 'ab'.repeat(16), atomic: '1', offer: 'gold', via: 'own', at: '2026-12-18T12:00:00.000Z' }) === null && paidEvent({ ref: 'ab'.repeat(16), atomic: '1', offer: 'key30', passMinutes: 10, passRate: 600, via: 'own', at: '2026-12-18T12:00:00.000Z' }) === null)
 }
 
+{
+  // A 30-day key frozen (apps/stocks-key-session.mjs): its own ref, the key's id and the payment ref; nothing else.
+  const fz = { kind: 'key30_frozen', ref: 'cd'.repeat(16), paid_ref: 'ab'.repeat(16), id: 'a1b2c3d4', at: '2026-12-19T12:00:00.000Z' }
+  const e = paidEvent({ ...fz, payer: '0x' + '11'.repeat(20), ip: '1.2.3.4' })
+  check('a frozen key is an event of its own: kind, ref, paid_ref, id and time, nothing else carried', e && Object.keys(e).sort().join() === 'at,id,kind,paid_ref,ref', JSON.stringify(e))
+  check('...its message names the key id and the payment ref and says frozen, never a payment received', e && /30-day key a1b2c3d4 frozen/.test(paidText(e)) && paidText(e).includes('ab'.repeat(16)) && !/Payment received/.test(paidText(e)))
+  check('...its alert key is its own, so the payment\'s own message never hides it', e && paidKey(e) === 'key30:frozen:' + 'cd'.repeat(16) && levelOf(paidKey(e)) === 'critical' && levelOf('x402:paid:' + 'cd'.repeat(16)) === 'paid')
+  const nw = paidEvent({ ...fz, written: false })
+  check('...a freeze its record could not take says so: only the running server holds it, a restart before the write ends it', nw && nw.written === false && /could not be written to its record/.test(paidText(nw)) && /restart/.test(paidText(nw)) && !/could not be written/.test(paidText(e)))
+  check('...and "written" is only ever false (anything else refused)', paidEvent({ ...fz, written: true }) === null && paidEvent({ ...fz, written: 'no' }) === null)
+  check('...and a malformed one is refused', paidEvent({ ...fz, id: 'zz' }) === null && paidEvent({ ...fz, kind: 'key30_thawed' }) === null && paidEvent({ ...fz, paid_ref: 'x' }) === null)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exitCode = 1

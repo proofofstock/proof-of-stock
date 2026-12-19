@@ -16,7 +16,7 @@
       "name": "a second session-storage flag",
       "find": "      try { store.setItem('pos-intro', '1') } catch (e) { return }",
       "replace": "      try { store.setItem('pos-intro', '1'); store.setItem('pos-seen', String(Date.now())) } catch (e) { return }",
-      "expect": "FAIL session storage: one flag"
+      "expect": "FAIL session storage: the home page's intro flag"
     },
     {
       "name": "a cookie set by the page",

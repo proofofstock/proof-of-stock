@@ -26,19 +26,19 @@
     },
     {
       "name": "the key route offers and buys the pass instead of the key",
-      "find": "named: 'key30', paid, spent: () => true, claim })",
-      "replace": "named: 'pass', paid, spent: () => true, claim })",
+      "find": "named: 'key30', extensions: KEY30_BAZAAR, paid, spent: () => true, claim, bodyMore",
+      "replace": "named: 'pass', extensions: KEY30_BAZAAR, paid, spent: () => true, claim, bodyMore",
       "expect": "FAIL the 402 asks exactly 50 USDC to the payee"
     },
     {
       "name": "the buyer's claim never reaches the module",
-      "find": "named ? { name: named, claim, resource: resourceOf(req), extensions: null }",
-      "replace": "named ? { name: named, claim: null, resource: resourceOf(req), extensions: null }",
+      "find": "named ? { name: named, claim, resource: resourceOf(req), extensions }",
+      "replace": "named ? { name: named, claim: null, resource: resourceOf(req), extensions }",
       "expect": "FAIL the buyer's claim (X-POS-Claim, 64 hex, any case) is handed to the module"
     },
     {
       "name": "the sale opens over a keys file that does not read",
-      "find": "    if (!keysFileReads(partnerKeysDir)) {",
+      "find": "    if (!keysFileReads(key30KeysDir)) {",
       "replace": "    if (false) {",
       "expect": "FAIL a keys file that does not read: not on sale (404)"
     },
@@ -68,7 +68,7 @@
     },
     {
       "name": "a malformed claim is sold as no claim",
-      "find": "    if (rawClaim && !claim) return send(res, 400,",
+      "find": "    if (claimSent && !claim) return send(res, 400,",
       "replace": "    if (false) return send(res, 400,",
       "expect": "FAIL the buyer's claim (X-POS-Claim, 64 hex, any case) is handed to the module; none sent is none; a malformed one is a 400"
     },
@@ -80,9 +80,27 @@
     },
     {
       "name": "a plain retry re-issues by itself",
-      "find": "    const reissue = String(req.headers[KEY30_REISSUE_HEADER] || '').trim() === '1'\n",
-      "replace": "    const reissue = true\n",
+      "find": "now: now(), reissue, payer, isFrozen",
+      "replace": "now: now(), reissue: true, payer, isFrozen",
       "expect": "FAIL the same payment after a key was written and never delivered: 409 not_received"
+    },
+    {
+      "name": "an empty X-POS-Claim is read as no claim",
+      "find": "    if (claimSent && !claim) return send(res, 400,",
+      "replace": "    if (rawClaim && !claim) return send(res, 400,",
+      "expect": "FAIL an X-POS-Claim sent empty: 400 as well"
+    },
+    {
+      "name": "the key's 402 drops its Bazaar extension",
+      "find": "named: 'key30', extensions: KEY30_BAZAAR,",
+      "replace": "named: 'key30',",
+      "expect": "FAIL the 402 carries the key's own Bazaar extension"
+    },
+    {
+      "name": "the key's settle loses its Bazaar extension",
+      "find": "named ? { name: named, claim, resource: resourceOf(req), extensions }",
+      "replace": "named ? { name: named, claim, resource: resourceOf(req), extensions: null }",
+      "expect": "FAIL ...with the same Bazaar extension its 402 named, for the settle"
     }
   ]
 }

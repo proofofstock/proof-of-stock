@@ -4,7 +4,9 @@
 //   - a refused scan moves nothing: the page stays where it was, and the error is said under the form;
 //   - a 403, 404 or 405 from our own route says the scan is not available right now; "could not reach" is kept for a
 //     request that never got an answer;
-//   - a scan with results shows them, and the page moves only when they are off screen.
+//   - a scan with results shows them, and the page moves only when they are off screen;
+//   - a company logo (apps/stocks-logos.mjs) is drawn on an ORIGINAL card only, from the line's own data: URI: never on
+//     a look-alike or an unlisted card even if a line carried one, never from a URL, and no request is made for it.
 // A headless Chrome (or Edge, or Chromium) loads the app on the loopback, as apps/landing-rhythm-browser.test.mjs does;
 // every request off the loopback is failed before it is sent. With no browser the suite says SKIP and passes, unless
 // POS_BROWSER_TEST=required or --required is given: the lock manifests pass --required, so a runner with no browser
@@ -18,6 +20,7 @@ import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
 import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
+import { sanitiseLogo, encodePng } from './stocks-logos.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -64,6 +67,21 @@ const SCANS = {
     { t: 'chain_error', chain: 'base', error: 'busy' },
     { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: { base: { error: 'busy' } } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  // The verdict's rule (outside review of #654, 18.12): a chain read in full only; a look-alike found always said.
+  [W('d1')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'chain', chain: 'robinhood', targets: 4 },
+    { t: 'read', chain: 'base', done: 3, of: 3, hits: [] },
+    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, chains: { base: { targets: 3, read: 3, held: 0, unread: 0 }, robinhood: { targets: 4, read: 0, held: 0, unread: 0 } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  [W('d2')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [1] },
+    { t: 'holding', chain: 'base', address: '0x' + '22'.repeat(20), state: 'lookalike', imitates: 'NVDA', report: './impostors' },
+    { t: 'done', original: 0, lookalike: 1, unlisted: 0, read: 3, unread: 0, chains: { base: { targets: 3, read: 3, held: 1, unread: 0 } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  [W('d3')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [] },
+    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, chains: { base: { targets: 3, read: 3, held: 0 } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
   [W('b1')]: { status: 200, type: 'application/x-ndjson', body: [
     { t: 'chain', chain: 'base', targets: 3 },
     { t: 'read', chain: 'base', done: 3, of: 3, hits: [0] },
@@ -74,6 +92,18 @@ const SCANS = {
   // long): five holdings, read in batches as the server reads them.
   [W('c1')]: { status: 200, type: 'application/x-ndjson', body: bigScan().map((l) => JSON.stringify(l)).join('\n') + '\n' },
 }
+// A scan whose lines carry logos where the server never would: the page must still draw one on the original card only.
+const LOGO = 'data:image/png;base64,' + sanitiseLogo(encodePng({ width: 4, height: 4, rgba: Buffer.alloc(64, 180) })).toString('base64')
+const T = (b) => '0x' + b.repeat(20)
+SCANS[W('e1')] = { status: 200, type: 'application/x-ndjson', body: [
+  { t: 'chain', chain: 'base', targets: 5 }, { t: 'read', chain: 'base', done: 5, of: 5, hits: [0, 1, 2, 3, 4] },
+  { t: 'holding', chain: 'base', address: T('31'), state: 'original', symbol: 'NVDAc', name: 'NVIDIA Corporation', issuer: 'Coinbase', passport: './p1', logo: LOGO },
+  { t: 'holding', chain: 'base', address: T('32'), state: 'original', symbol: 'TSLAc', name: 'Tesla Inc.', issuer: 'Coinbase', passport: './p2' },
+  { t: 'holding', chain: 'base', address: T('33'), state: 'original', symbol: 'MSTRc', name: 'Strategy Inc.', issuer: 'Coinbase', passport: './p3', logo: 'https://logos.example/mstr.png' },
+  { t: 'holding', chain: 'base', address: T('34'), state: 'lookalike', imitates: 'NVDAc', original: T('31'), original_passport: './p1', report: './r', passport: './p4', logo: LOGO },
+  { t: 'holding', chain: 'base', address: T('35'), state: 'unlisted', passport: './p5', logo: LOGO },
+  { t: 'done', original: 3, lookalike: 1, unlisted: 1, unknown: 0, read: 5, unread: 0, unread_lookalikes: 0, chains: { base: { targets: 5, read: 5, held: 5, unread: 0 } } },
+].map((l) => JSON.stringify(l)).join('\n') + '\n' }
 function bigScan () {
   const out = [], of = { base: BIG.base, robinhood: BIG.robinhood }, held = { base: [7, 1500, 2030], robinhood: [12, 4000] }
   for (const chain of ['base', 'robinhood']) {
@@ -88,6 +118,7 @@ function bigScan () {
 // ── the browser, driven over the DevTools protocol ──────────────────────────────────────────────────────────────────
 let profile = null, proc = null, ws = null, nextId = 1
 const pending = new Map(), handlers = []
+const requested = [] // every URL the page asked for, through the Fetch domain
 async function connect () {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-scanpage-chrome-'))
   proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile) })
@@ -137,6 +168,7 @@ try {
     if (msg.method !== 'Fetch.requestPaused') return
     const { requestId, request } = msg.params
     const u = new URL(request.url)
+    requested.push(request.url)
     if (u.hostname !== '127.0.0.1') { send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }).catch(() => {}); return }
     if (u.pathname.endsWith('/api/hit')) return send('Fetch.fulfillRequest', { requestId, responseCode: 204, body: '' }).catch(() => {})
     if (u.pathname.endsWith('/api/scan') && request.method === 'POST') {
@@ -168,6 +200,13 @@ try {
   check('another failure from the server: neither of those, and the page did not move', gw.err === 'The scan did not work just now; try again in a minute.' && gw.y === 0 && gw.moves === 0, JSON.stringify(gw))
   const none = await scan(W('b2'))
   check('a scan that read no chain says so in its verdict, and the page did not move', /We could not scan right now/.test(none.verdict) && none.y === 0 && none.moves === 0, JSON.stringify(none))
+  console.log('the verdict: a chain read in full only, a look-alike always said')
+  const zc = await scan(W('d1'))
+  check('a chain with no error that read none of its contracts: not the whole answer, never "no tokenized stocks here"', /Not the whole answer/.test(zc.verdict) && !/No tokenized stocks here/.test(zc.verdict), zc.verdict)
+  const hs = await scan(W('d2'))
+  check('a look-alike found outranks a summary missing a count: the hit is said', /A look-alike is in this wallet/.test(hs.verdict), hs.verdict)
+  const oc = await scan(W('d3'))
+  check('a chain entry with no unread count, three read: incomplete, never "nothing was read"', /The answer came back incomplete/.test(oc.verdict) && !/Nothing was read/.test(oc.verdict), oc.verdict)
   console.log('results')
   const ok = await scan(W('b1'))
   check('a scan with results shows its verdict on screen, the page brought down to it', /Everything here is original/.test(ok.verdict) && ok.y > 0 && ok.vtop >= -1 && ok.vbot <= ok.h + 1, JSON.stringify(ok))
@@ -175,6 +214,29 @@ try {
   await load()
   const tall = await scan(W('b1'))
   check('...and on a screen where the results are already in view, the page does not move', /Everything here is original/.test(tall.verdict) && tall.y === 0 && tall.moves === 0, JSON.stringify(tall))
+
+  console.log('company logos')
+  {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 2400, deviceScaleFactor: 1, mobile: false })
+    await load()
+    const errors = []
+    handlers.push((msg) => { if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails?.text || 'exception') })
+    const from = requested.length
+    await scan(W('e1'))
+    await until(`[...document.querySelectorAll('#sc-rows img')].every((i) => i.complete)`, 5000)
+    const r = await js(`(() => { const rows = [...document.querySelectorAll('#sc-rows .sc-row')]; return rows.map((row) => ({ cls: row.className, tick: row.querySelector('.sc-tick')?.textContent || '', imgs: [...row.querySelectorAll('img')].map((i) => ({ cls: i.className, alt: i.alt, w: i.getAttribute('width'), h: i.getAttribute('height'), lazy: i.loading, ok: i.complete && i.naturalWidth === 64, data: i.src.startsWith('data:image/png;base64,'), box: Math.round(i.getBoundingClientRect().width) + 'x' + Math.round(i.getBoundingClientRect().height) })) })) })()`)
+    const card = (t) => r.find((x) => x.tick === t) || { imgs: [] }
+    const nv = card('NVDA').imgs
+    check('an original card with a logo shows it: 32 px, width and height set, alt the company\'s name, lazy, decoded from its data: URI', nv.length === 1 && nv[0].cls === 'sc-logo' && nv[0].alt === 'NVIDIA Corporation' && nv[0].w === '32' && nv[0].h === '32' && nv[0].lazy === 'lazy' && nv[0].ok && nv[0].data && nv[0].box === '32x32', JSON.stringify(nv))
+    check('an original card with no logo keeps its plain look: no image at all', card('TSLA').imgs.length === 0, JSON.stringify(card('TSLA')))
+    check('a logo given as a URL is never drawn: the page takes only an inline PNG', card('MSTR').imgs.length === 0, JSON.stringify(card('MSTR')))
+    const look = r.find((x) => /is-lookalike/.test(x.cls)), unl = r.find((x) => /is-unlisted/.test(x.cls))
+    check('a look-alike card never wears a logo, even when its line carries one', look && look.imgs.length === 0, JSON.stringify(look))
+    check('...nor an unlisted card', unl && unl.imgs.length === 0, JSON.stringify(unl))
+    const asked = requested.slice(from).map((u) => new URL(u)).filter((u) => !/\/api\/(scan|hit)$/.test(u.pathname))
+    check('no request is made for any logo: not to this site, not to another', asked.length === 0, asked.map((u) => u.href).join(' '))
+    check('...and no error on the page', errors.length === 0, errors.join(' | '))
+  }
 
   // Every contract we know on both chains (owner, 18.12): the strips keep a small fixed height whatever the count, fold
   // away when the scan ends, and the verdict comes up under the form, on screen without a scroll on a laptop.

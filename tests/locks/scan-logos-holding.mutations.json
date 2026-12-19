@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 20.12: real company logos on /scan cards. A logo must never sit on a look-alike, unlisted or unknown card (it would lend a fake the company's credibility), must never be fetched from a third party or per held stock by the page (that would tell a host which stocks a scanned wallet holds), must be only the pixels of the issuer's own image, and must stay out of the public repository.",
+  "target": "apps/stocks-wallet-scan.mjs",
+  "runner": [
+    "node",
+    "apps/logos.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a look-alike row carries the logo",
+      "find": "    return { chain, address, state: 'lookalike', imitates:",
+      "replace": "    return { ...(typeof links.logo === 'function' && links.logo(b.isin) ? { logo: links.logo(b.isin) } : {}), chain, address, state: 'lookalike', imitates:",
+      "expect": "FAIL a look-alike never carries a logo"
+    },
+    {
+      "name": "an unlisted row carries the logo",
+      "find": "    return { chain, address, state: 'unlisted', passport:",
+      "replace": "    return { ...(typeof links.logo === 'function' && links.logo(b.isin) ? { logo: links.logo(b.isin) } : {}), chain, address, state: 'unlisted', passport:",
+      "expect": "FAIL ...nor an unlisted or an unknown token"
+    },
+    {
+      "name": "the API answer passes the logo on",
+      "find": "    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null })",
+      "replace": "    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null, logo: h.logo ?? null })",
+      "expect": "FAIL the API's answer carries no logo: a program gets names and addresses, not pictures"
+    }
+  ]
+}

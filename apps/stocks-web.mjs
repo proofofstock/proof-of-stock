@@ -92,6 +92,7 @@ import { decisionsOf, isRemoved, DECISIONS_FILE } from '../evm/core/stocks/denyl
 import { apiPage } from './stocks-api-page.mjs'
 import { nowPage } from './stocks-now-page.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
+import { loadLogos, logoOf, LOGO_DIR } from './stocks-logos.mjs'
 import { createWalletScan, createScanBudget, parseScan, scanAnswer, scanLead, chainTargetsOf, SCAN_UNITS, SCAN_MAX_BODY } from './stocks-wallet-scan.mjs'
 import { demoPage, demoCsp } from './stocks-demo-page.mjs'
 import { labPage } from './stocks-lab-page.mjs'
@@ -110,7 +111,9 @@ import { statusPage, usageOf } from './stocks-status.mjs'
 import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
 import { archiveAt } from './stocks-archive.mjs'
 import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
-import { KEY30_PATH, KEY30_CLAIM_HEADER, KEY30_RECEIVED_HEADER, KEY30_REISSUE_HEADER, issueKey30, markKey30Delivered, confirmKey30Received, keysDirWritable, keysFileReads, key30Answer, key30NotWritten } from './stocks-key-sale.mjs'
+import { createKey30Sessions, hasPayer, NO_PAYER_ERROR, SESSION_PATH as KEY30_SESSION_PATH, SESSION_MS as KEY30_SESSION_MS } from './stocks-key-session.mjs'
+import { isBoundKey, readKeysFile } from './partner-keys.mjs'
+import { KEY30_PATH, KEY30_CLAIM_HEADER, KEY30_RECEIVED_HEADER, KEY30_REISSUE_HEADER, issueKey30, markKey30Delivered, confirmKey30Received, keysDirWritable, keysFileReads, key30Answer, key30NotWritten, freezeKey30, key30ReissueHeld, KEY30_HOW_TO_USE } from './stocks-key-sale.mjs'
 import { readDecimalsFile, decimalsGap } from '../scripts/stocks/impostor-decimals.mjs'
 import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
 import { statsPage, lastRuns, readBotUsage, STATS_GATE } from './stocks-stats.mjs'
@@ -138,7 +141,7 @@ import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/
 import { createExamCache, EXAM_CHIP_HTML } from './stocks-exam.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
 import { rpcCaller, OUR_PAYERS, FIRST_PARTY_PAYERS } from './base-rpc.mjs'
-import { passBazaar, seriesBazaar, openApiOf } from './x402-discovery.mjs'
+import { passBazaar, seriesBazaar, key30Bazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator, passOfferOf } from './stocks-simulate.mjs'
 import { heartbeatAnswer } from './health-heartbeat.mjs'
@@ -266,6 +269,7 @@ const STATIC = Object.freeze({
   '/impostors.css': ['impostors.css', 'text/css; charset=utf-8'],
   '/impostors.js': ['impostors.js', 'text/javascript; charset=utf-8'],
   '/buy-key.js': ['buy-key.js', 'text/javascript; charset=utf-8'],
+  '/key-qr.js': ['key-qr.js', 'text/javascript; charset=utf-8'],
   // /scan, the wallet scan (apps/stocks-scan-page.mjs): its script and its stylesheet.
   '/scan.js': ['scan.js', 'text/javascript; charset=utf-8'],
   '/scan.css': ['scan.css', 'text/css; charset=utf-8'],
@@ -670,6 +674,9 @@ export function createStocksWeb ({
   // simulate_buy (docs/simulate-buy-tz.md): { fetchImpl, env, aggregatorPerS }. A test hands in its fake aggregator and
   // node here; unset, the site's own fetchImpl and the host's environment (STP_RPC_*, STP_AGGREGATOR_PER_S).
   simulate: simOpts = {},
+  // The company logos of /scan's original cards (apps/stocks-logos.mjs): { dir }. Unset, apps/stocks-web/logos/; a
+  // folder that is not there (the public copy) is no logos, and every card keeps its plain look.
+  logos: logosOpts = {},
   drain: drainOpts = {}, // { ms, payMs }: how long a stop waits for requests in flight (apps/graceful-stop.mjs); { create } for a test
   example: exampleOpts = {}, // the landing's live simulate_buy example (apps/stocks-dry-run.mjs); asked only with { enabled: true }
   // The B20 transfer rules (docs/b20-transfers-tz.md): { enabled, fetchImpl, env }. Read from Base in the refresh
@@ -874,12 +881,13 @@ export function createStocksWeb ({
     return saleSeen.sale
   }
   const keySaleNow = () => {
-    if (!x402.enabled || typeof x402.offerAcceptsV2 !== 'function' || !x402.offers || !key30PriceOk(x402.offers.key30?.atomic, x402.network) || !partnerKeysDir) return null
-    if (!keysFileReads(partnerKeysDir)) { log('[x402] the 30-day key is not on sale: the keys file does not read'); return null }
-    if (!keysDirWritable(partnerKeysDir)) return null
+    if (!x402.enabled || typeof x402.offerAcceptsV2 !== 'function' || !x402.offers || !key30PriceOk(x402.offers.key30?.atomic, x402.network) || !key30KeysDir) return null
+    if (!keysFileReads(key30KeysDir)) { log('[x402] the 30-day key is not on sale: the sold-keys file does not read'); return null }
+    if (!keysDirWritable(key30KeysDir)) { log('[x402] the 30-day key is not on sale: the sold-keys directory cannot be written'); return null }
     return { usd: x402.offers.key30.usd, payTo: x402.payTo, testnet: Boolean(x402.network?.testnet), chainId: x402.network?.chainId ?? null, usdc: String(x402.network?.usdc || ''), path: KEY30_PATH }
   }
   const SERIES_BAZAAR = x402.enabled ? seriesBazaar() : null
+  const KEY30_BAZAAR = x402.enabled ? key30Bazaar() : null
   const openApi = x402.enabled ? openApiOf({ origin: publicOrigin + publicPath, priceUsd: x402.priceUsd, passMinutes: x402.passMinutes, passRate: x402.passRate, freeRate: FREE_PER_MINUTE, version: appVersion }) : null
   const passLine = x402.enabled
     ? `- [Over the free minute](${publicOrigin + publicPath}/docs/how-to/pay-per-call.md): pay ${x402.priceUsd} USDC on base (x402 v1 or v2) for a ${x402.passMinutes}-minute pass at ${x402.passRate} units a minute; buy one up front at ${publicOrigin + publicPath}/api/pass`
@@ -1283,8 +1291,42 @@ export function createStocksWeb ({
   // ── The signal feed and the partner tier (apps/stocks-signals.mjs) ──────────────────────────────────────────────
   // Where the partner keys live: the signals' own keys directory, read by the feed and written by the 30-day key sale.
   const partnerKeysDir = sigOpts.keysDir !== undefined ? sigOpts.keysDir : (process.env.STP_PARTNER_KEYS_DIR || sigOpts.dir || process.env.STP_SIGNALS_DIR || null)
+  // The 30-day keys this site sells, apart from the owner's (owner, 20.12): the one keys directory the site can write
+  // (STP_KEY30_KEYS_DIR). Without it nothing is sold; the owner's directory is never written here.
+  const key30KeysDir = sigOpts.key30KeysDir !== undefined ? sigOpts.key30KeysDir : (process.env.STP_KEY30_KEYS_DIR || null)
+  // The owner's key ids, read for each sale: a sold key never takes one (apps/stocks-key-sale.mjs issueKey30).
+  const ownerKeyId = (id) => {
+    if (!partnerKeysDir) return false
+    try { return readKeysFile(partnerKeysDir).keys.some((k) => k && k.id === id) } catch (e) { if (e && e.code === 'ENOENT') return false; throw e }
+  }
+  // A 30-day key works for one consumer only (owner, 19.12; apps/stocks-key-session.mjs): sessions started by the wallet
+  // that paid, one at a time. A key whose sessions are fought over is frozen in its record and the owner told once.
+  const keySessions = createKey30Sessions({
+    host: new URL(publicOrigin).host, origin: publicOrigin + publicPath, now, log,
+    // The freeze goes into the key's record (only the owner thaws it, scripts/stocks/partner-key.mjs thaw), then one
+    // alert to the owner. True when the record now says frozen.
+    // The alert goes out once, whether or not the record could be written (coordinator audit, 19.12, r6): a held lock
+    // or a full disk must not leave the owner unaware of a freeze only this process holds.
+    onFreeze: (id, at, o = {}) => {
+      let paidRef = null, err = null
+      try { paidRef = freezeKey30({ dir: key30KeysDir, id, now: at }) } catch (e) { err = e }
+      if (err) log(`[key30] ALERT the freeze of key ${id} could not be written to its record: ${String(err.message || err).slice(0, 120)}`)
+      if (!o.retry) {
+        let alertRef = paidRef
+        if (alertRef === null) { try { alertRef = String(readKeysFile(key30KeysDir).keys.find((k) => k && k.id === id)?.paid_ref || '') } catch (_) {} }
+        if (alertRef && /^[0-9a-f]{32}$/.test(alertRef) && paidOutbox) {
+          // The freeze's own time is in its ref: a key frozen again after a thaw is a new alert, never taken for the first.
+          const ref = crypto.createHash('sha256').update('key30-frozen\n' + alertRef + '\n' + at).digest('hex').slice(0, 32)
+          if (!appendPaid(paidOutbox, { kind: 'key30_frozen', ref, paid_ref: alertRef, id, at: new Date(at).toISOString(), ...(err ? { written: false } : {}) })) log(`[key30] ALERT the frozen-key alert could not be written: key ${id}`)
+        }
+      }
+      return !err && paidRef !== null
+    },
+  })
+  // A freeze this process holds unwritten is written again every minute until its record has it.
+  if (key30KeysDir) setInterval(() => keySessions.retryFreezes(), 60e3).unref()
   const signals = createSignals({
-    chains: Object.keys(CHAINS), origin: publicOrigin + publicPath, history, now, log,
+    chains: Object.keys(CHAINS), origin: publicOrigin + publicPath, history, now, log, keySessions,
     readingsOf: (c) => windows[c].get().window?.byToken || null,
     trustedOf: (c) => freshRecords(c),
     trustedSet: (c) => { const r = freshRecords(c); return r ? new Set(r.map((x) => x.address)) : null },
@@ -1295,7 +1337,7 @@ export function createStocksWeb ({
     dir: sigOpts.dir !== undefined ? sigOpts.dir : (process.env.STP_SIGNALS_DIR || null), webhooks: sigOpts.webhooks || {},
     // The symbols filter: the ticker rule every tool shares, over simulate_buy's own search (owner, 15.12).
     resolveSymbol: (c, t) => resolveTokenArg(simData.find, c, t),
-    keysDir: partnerKeysDir,
+    keysDir: partnerKeysDir, key30KeysDir,
   })
   function refreshB20 () {
     const records = b20 ? freshRecords('base') : null
@@ -2574,6 +2616,7 @@ export function createStocksWeb ({
   })
   // The wallet scan behind /scan (apps/stocks-wallet-scan.mjs): a wallet's balance of every token this site knows on a
   // chain, read on the node simulate_buy asks, within the scans' own budget of node calls, then each holding answered as /verify answers it.
+  const scanLogos = loadLogos(logosOpts.dir !== undefined ? logosOpts.dir : LOGO_DIR, { log })
   const scanBudget = createScanBudget({ perMin: (simOpts.env || process.env).STP_SCAN_NODE_CALLS_PER_MIN, now })
   const walletScan = createWalletScan({
     // The node simulate_buy uses; the calls come from the scans' own budget, never simulate_buy's node answers.
@@ -2593,6 +2636,8 @@ export function createStocksWeb ({
         // Relative to /scan, which sits at the site's root as every page does (apps/stocks-nav.mjs).
         passport: (c, a) => `./?chain=${c}&address=${a}`,
         report: (c, a) => `./impostors?chain=${c}&token=${a}`,
+        // The company logo of an original holding, inline (apps/stocks-logos.mjs): no folder, none.
+        logo: (isin) => logoOf(scanLogos, isin),
       },
     },
   })
@@ -2948,7 +2993,7 @@ export function createStocksWeb ({
   // `named`: a named offer of the payment module ('key30'), sold here instead of the pass: its own 402 and its own
   // purchase, and the module's answer handed back in `paid.r` for the route to act on (the key, its ref). A live pass buys
   // nothing of it: its route passes `spent` as always true.
-  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false, offerOnly = false, named = null, paid = null, claim = null }) {
+  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false, offerOnly = false, named = null, paid = null, claim = null, bodyMore = null }) {
     const key = clientKey(clientIp(req))
     if (x402.passActive(key) && !(spent && spent())) return false
     const noStore = { 'cache-control': 'no-store' }
@@ -2960,8 +3005,9 @@ export function createStocksWeb ({
       // A route made to be bought (/api/pass) answers the v2 form in the body too: a v2 reader, or a catalogue that reads
       // the body, sees one version only. The other paid routes keep the v1 body their clients already read.
       if (named) {
-        const nv2 = x402.offerAcceptsV2(named, { resource, error: why })
-        send(res, 402, nv2, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, 'payment-required': b64json(nv2) })
+        const nv2 = x402.offerAcceptsV2(named, { resource, error: why, extensions })
+        // `bodyMore`: what the route adds to the body only (the key's whole way of use); the header carries the offer alone.
+        send(res, 402, bodyMore ? { ...nv2, ...bodyMore } : nv2, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, 'payment-required': b64json(nv2) })
         return true
       }
       const v2 = v2Body ? offerV2({ resource, error, extensions }) : null
@@ -2981,7 +3027,7 @@ export function createStocksWeb ({
     const release = drain.hold()
     try {
       // The route and its Bazaar extension go to the facilitator with the payment, the same ones its 402 named (30.11).
-      const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions: null } : { resource: resourceOf(req), extensions }, named || 'pass')
+      const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions }, named || 'pass')
       if (!r.ok) {
         if (!r.pending && !r.restarting) failNoted(key)
         send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}), ...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused'), ...(r.requestId ? { request_id: r.requestId } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
@@ -3027,12 +3073,14 @@ export function createStocksWeb ({
     const paid = {}
     // The buyer's own name for this payment, if it sent one: 64 hex characters, else none (the module then binds the
     // payment to the address, as for a pass). Never logged.
-    const rawClaim = String(req.headers[KEY30_CLAIM_HEADER] || '').toLowerCase()
+    // Hex in either case; a header sent empty is a malformed claim, never "no claim" (coordinator audit, 18.12, fourth round).
+    const claimSent = Object.prototype.hasOwnProperty.call(req.headers, KEY30_CLAIM_HEADER)
+    const rawClaim = String(req.headers[KEY30_CLAIM_HEADER] ?? '').trim().toLowerCase()
     const claim = /^[0-9a-f]{64}$/.test(rawClaim) ? rawClaim : null
     // A claim sent and malformed is refused before any payment is read: sold without it, the buyer would lose the right
     // to ask again from another address without knowing (coordinator audit, 18.12, second round).
-    if (rawClaim && !claim) return send(res, 400, { error: 'X-POS-Claim must be 64 hex characters (32 random bytes of your own); nothing was taken', ...codeFields('bad_arguments') }, undefined, noStore)
-    if (await passGate(req, res, { cors, why: `a 30-day key: one payment of exactly ${sale.usd} USDC, no renewal; the key is in the paid answer, once`, named: 'key30', paid, spent: () => true, claim })) return
+    if (claimSent && !claim) return send(res, 400, { error: 'X-POS-Claim must be 64 hex characters (32 random bytes of your own); nothing was taken', ...codeFields('bad_arguments') }, undefined, noStore)
+    if (await passGate(req, res, { cors, why: `a 30-day key for exactly ${sale.usd} USDC, bound to the paying wallet`, named: 'key30', extensions: KEY30_BAZAAR, paid, spent: () => true, claim, bodyMore: { how_to_use: KEY30_HOW_TO_USE } })) return
     const r = paid.r
     // A module that settled something else is never answered with a key (a pass header on this route never gets here:
     // its amount is refused first).
@@ -3044,12 +3092,12 @@ export function createStocksWeb ({
     const received = claim ? String(req.headers[KEY30_RECEIVED_HEADER] || '') : ''
     if (received) {
       let ok = false
-      try { ok = confirmKey30Received({ dir: partnerKeysDir, ref: r.ref, key: received, now: now() }) } catch (e) {
+      try { ok = confirmKey30Received({ dir: key30KeysDir, ref: r.ref, key: received, now: now() }) } catch (e) {
         log(`[x402] the 30-day key for ref ${r.ref} could not be noted as received: ${String(e && e.message || e).slice(0, 120)}`)
-        return send(res, 503, { error: 'the key could not be noted as received right now; send the same request again in a minute', code: 'unavailable', ref: r.ref, retry_after_s: 60 }, undefined, { ...noStore, 'retry-after': '60' })
+        return send(res, 503, { error: 'the key could not be noted as received right now; send the same request again in a minute', ...codeFields('unavailable'), ref: r.ref, retry_after_s: 60 }, undefined, { ...noStore, 'retry-after': '60' })
       }
       if (ok) log(`[x402] 30-day key for ref ${r.ref} received by the buyer`)
-      return send(res, ok ? 200 : 409, ok ? { received: true, ref: r.ref, key_status: 'received' } : { error: 'that is not this payment\'s key', code: 'refused', key_status: 'not_this_key', ref: r.ref }, undefined, noStore)
+      return send(res, ok ? 200 : 409, ok ? { received: true, ref: r.ref, key_status: 'received' } : { error: 'that is not this payment\'s key', ...codeFields('refused'), key_status: 'not_this_key', ref: r.ref }, undefined, noStore)
     }
     if (gone || req.socket?.destroyed) {
       log(`[x402] 30-day key for ref ${r.ref} not written: the buyer's connection closed before the settlement answered; the same payment writes it`)
@@ -3058,24 +3106,62 @@ export function createStocksWeb ({
     let issued
     // A new key in place of one issued and not received: only when the buyer asks (X-POS-Reissue: 1).
     const reissue = String(req.headers[KEY30_REISSUE_HEADER] || '').trim() === '1'
-    try { issued = issueKey30({ dir: partnerKeysDir, ref: r.ref, now: now(), reissue }) } catch (e) {
+    let reissueNonce = null
+    // The wallet that paid, as the payment module recovered it from the payment's signature (its ledger entry, v1 or v2),
+    // never re-read from the client's header (coordinator audit, 19.12): the key's sessions need it.
+    // Lower-cased first: a checksum-cased address from the module is the same wallet (coordinator audit, 19.12, r6).
+    const payerRaw = String(r.payer || '').toLowerCase()
+    const payer = /^0x[0-9a-f]{40}$/.test(payerRaw) ? payerRaw : null
+    // Settled, and the module named no payer: no key can be bound, and the money is taken. Said as such, with what the
+    // buyer can do; the owner is told (the journal's ALERT). Asked again with the same payment, it is written once known.
+    if (!payer) {
+      log(`[x402] ALERT 30-day key not written for ref ${r.ref}: the payment module named no paying wallet after settling`)
+      return send(res, 503, { error: 'your payment is settled and kept, and nothing more is taken, but the paying wallet could not be read, so no key was written. Ask again later with the same payment header (and the same X-POS-Claim), or write to hello@proofofstock.com with this ref; never pay again', ...codeFields('payment_unknown'), key_status: 'payer_unknown', ref: r.ref, retry_after_s: 300 }, undefined, { ...noStore, 'retry-after': '300' })
+    }
+    // A new key in place of one not received kills the earlier one: it is asked for with the paying wallet's signature,
+    // never the claim alone (coordinator audit, 19.12). Without one, the answer is a challenge to sign.
+    if (reissue) {
+      // A wait, a freeze, a revoke or a key already shown is said before any signature is asked for or spent
+      // (coordinator audit, 19.12, r6): the buyer never loses a signature to an answer that was known beforehand.
+      let held = null
+      try { held = key30ReissueHeld({ dir: key30KeysDir, ref: r.ref, now: now(), isFrozen: keySessions.isFrozen }) } catch (_) {}
+      if (held) {
+        const a = key30Answer(held, r.ref)
+        return send(res, a.status, a.body, undefined, { ...noStore, ...(a.retryAfterS ? { 'retry-after': String(a.retryAfterS) } : {}) })
+      }
+      const nonce = String(req.headers['x-pos-reissue-nonce'] || ''), signature = String(req.headers['x-pos-reissue-signature'] || '')
+      if (!nonce && !signature) {
+        const c = keySessions.challenge({ kind: 'reissue', subject: r.ref, ip: clientIp(req) })
+        if (!c.ok) return send(res, c.status, { error: c.error, ...codeFields('rate_limited'), key_status: c.key_status, ref: r.ref, retry_after_s: c.retry_after_s }, undefined, { ...noStore, 'retry-after': String(c.retry_after_s || 60) })
+        return send(res, 401, { error: 'a new key for this payment is signed for by the wallet that paid: sign this message (personal_sign) and ask again with X-POS-Reissue-Nonce and X-POS-Reissue-Signature', ...codeFields('refused'), key_status: 'reissue_signature_required', ref: r.ref, nonce: c.nonce, message: c.message, expires_at: c.expires_at }, undefined, noStore)
+      }
+      const proof = keySessions.proveReissue({ ref: r.ref, payer, nonce, signature, ip: clientIp(req) })
+      if (!proof.ok) return send(res, proof.status, { error: proof.error, ...codeFields(proof.status === 429 ? 'rate_limited' : 'refused'), key_status: proof.key_status, ref: r.ref, ...(proof.retry_after_s ? { retry_after_s: proof.retry_after_s } : {}) }, undefined, { ...noStore, ...(proof.retry_after_s ? { 'retry-after': String(proof.retry_after_s) } : {}) })
+      reissueNonce = nonce
+    }
+    try { issued = issueKey30({ dir: key30KeysDir, ref: r.ref, now: now(), reissue, payer, isFrozen: keySessions.isFrozen, takenId: ownerKeyId }) } catch (e) {
+      // A signed reissue that could not be written keeps its signature good for its five minutes: asked again, it works.
+      if (reissueNonce) keySessions.release(reissueNonce)
       // The settlement stands; the key is written by the same header's retry. The journal names the ref, never a key.
       log(`[x402] ALERT 30-day key not written for ref ${r.ref}: ${String(e && e.message || e).slice(0, 120)}`)
       const a = key30NotWritten(r.ref)
       return send(res, a.status, a.body, undefined, { ...noStore, 'retry-after': '60' })
     }
     if ('notReceived' in issued) log(`[x402] 30-day key ${issued.id} for ref ${r.ref}: issued, not received; no new key unless the buyer asks`)
+    if (reissueNonce && !('key' in issued)) keySessions.release(reissueNonce)
+    // A replaced key keeps its id: what the earlier key opened ends now, and the count toward a freeze stays.
+    if ('key' in issued && issued.reissued) keySessions.endSessions(issued.record.id)
     if ('key' in issued) {
       log(`[x402] 30-day key ${issued.record.id} ${issued.reissued ? 're-issued at the buyer\'s ask (the earlier one was not received)' : 'written'} for ref ${r.ref}, until ${issued.record.expires_at}`)
       // Delivered once the whole answer is handed to the connection; until then a retry of the same payment issues it again.
-      const id = issued.record.id
+      const id = issued.record.id, keyHash = issued.record.hash
       // The keys lock may be held a moment by another purchase: a few tries, then an ALERT (the record stays "not
       // delivered", and only this buyer's same payment could replace it).
       // With a claim the buyer says when it has the key (above): a finish proves nothing then.
       if (!claim) res.once('finish', () => {
         if (gone) return
         const note = (left) => {
-          try { markKey30Delivered({ dir: partnerKeysDir, ref: r.ref, id, now: now() }) } catch (e) {
+          try { markKey30Delivered({ dir: key30KeysDir, ref: r.ref, id, hash: keyHash, now: now() }) } catch (e) {
             if (left > 0) return setTimeout(() => note(left - 1), 250).unref()
             log(`[x402] ALERT 30-day key ${id} for ref ${r.ref} delivered, not noted: ${String(e && e.message || e).slice(0, 120)}`)
           }
@@ -3085,6 +3171,40 @@ export function createStocksWeb ({
     }
     const a = key30Answer(issued, r.ref)
     return send(res, a.status, a.body, undefined, { ...noStore, ...(a.retryAfterS ? { 'retry-after': String(a.retryAfterS) } : {}) })
+  }
+
+  /**
+   * POST /api/key30/session (apps/stocks-key-session.mjs): the 30-day key in X-POS-Key; no body is a challenge to sign,
+   * { nonce, signature } a session from the wallet that paid. The key alone opens nothing else. Never logs a key,
+   * a token or an address.
+   */
+  async function routeKey30Session (req, res) {
+    const cors = { 'access-control-allow-origin': '*' }
+    const noStore = { ...cors, 'cache-control': 'no-store' }
+    if (!key30KeysDir) return send(res, 404, { error: 'this server holds no 30-day keys' }, undefined, cors)
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed: POST the key in X-POS-Key' }, undefined, { ...cors, allow: 'POST' })
+    keySessions.retryFreezes()
+    const k = signals.keys.recordOf(req.headers[signals.keys.header])
+    if (!k.ok) return send(res, k.status, { error: k.error, ...codeFields('refused'), ...(k.key_status ? { key_status: k.key_status } : {}) }, undefined, noStore)
+    if (!isBoundKey(k.record)) return send(res, 400, { error: 'this key is not a 30-day key bought here: it needs no session', ...codeFields('bad_arguments') }, undefined, noStore)
+    if (!hasPayer(k.record)) return send(res, 403, { error: NO_PAYER_ERROR, ...codeFields('refused'), key_status: 'no_payer_on_record' }, undefined, noStore)
+    const b = await readJsonBody(req, 4096)
+    if (b.status) return send(res, b.status, { error: b.error, ...codeFields('bad_arguments') }, undefined, noStore)
+    const j = b.json && typeof b.json === 'object' && !Array.isArray(b.json) ? b.json : {}
+    // `client`: the caller's own name for itself, signed inside the challenge, so its renewals from another address (dual
+    // stack, rotating egress) are never counted as a takeover (outside review, 19.12, r7). Without one, the address is.
+    const client = j.client == null ? null : String(j.client)
+    if (j.nonce == null && j.signature == null) {
+      const c = keySessions.challenge({ kind: 'session', subject: k.record.id, ip: clientIp(req), client })
+      if (!c.ok) return send(res, c.status, { error: c.error, ...codeFields(c.status === 400 ? 'bad_arguments' : 'rate_limited'), key_status: c.key_status, ...(c.retry_after_s ? { retry_after_s: c.retry_after_s } : {}) }, undefined, { ...noStore, ...(c.retry_after_s ? { 'retry-after': String(c.retry_after_s) } : {}) })
+      delete c.ok
+      return send(res, 200, { ...c, sign_with: 'personal_sign (EIP-191), from the wallet that paid for this key', then: `POST ${KEY30_SESSION_PATH} again with the key and { "nonce", "signature"${client ? ', "client"' : ''} }` }, undefined, noStore)
+    }
+    const s = keySessions.open({ record: k.record, nonce: j.nonce, signature: j.signature, ip: clientIp(req), network, client })
+    if (!s.ok && s.key_status === 'busy') return send(res, 503, { error: s.error, ...codeFields('unavailable'), key_status: 'busy', retry_after_s: 60 }, undefined, { ...noStore, 'retry-after': '60' })
+    if (!s.ok) return send(res, s.status, { error: s.error, ...codeFields(s.status === 429 ? 'rate_limited' : 'refused'), key_status: s.key_status, ...(s.retry_after_s ? { retry_after_s: s.retry_after_s } : {}) }, undefined, { ...noStore, ...(s.retry_after_s ? { 'retry-after': String(s.retry_after_s) } : {}) })
+    log(`[key30] session started for key ${k.record.id}${s.takeover ? ', taken over from another client' : s.replaced ? ', the earlier one replaced' : ''}`)
+    return send(res, 200, { session: s.session, header: 'X-POS-Key', expires_at: s.expires_at, valid_s: Math.round(KEY30_SESSION_MS / 1000), replaced: s.replaced, takeover: s.takeover, takeovers_left: s.takeovers_left, one_consumer: 'a new session ends this one' }, undefined, noStore)
   }
 
   /** GET /api/history/series: checked whole before any payment, then a pass with credits left, then the answer. */
@@ -3306,6 +3426,8 @@ export function createStocksWeb ({
     // The wallet scan (/scan): POST only, its own free allowance, never a payment.
     if (url.pathname === BASE_PATH + '/api/scan') return routeScan(req, res, url)
     // The same scan for a program: one JSON answer, metered like any API route. A row says a scan was asked, never of what.
+    // A 30-day key's session (apps/stocks-key-session.mjs): a POST, so routed before the GET-only gate below.
+    if (url.pathname === BASE_PATH + KEY30_SESSION_PATH) return routeKey30Session(req, res)
     if (url.pathname === BASE_PATH + '/api/scan_wallet') { if (req.method === 'POST') countUse(req, res, 'scan_wallet'); return routeScanWallet(req, res, url) }
     if (url.pathname === BASE_PATH + '/api/simulate') { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'simulate'); return watched(faults, 'simulate', res, () => routeSimulate(req, res, url)) }
     if (url.pathname === BASE_PATH + CHECK_PATH) { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'check'); return watched(faults, 'check_before_buy', res, () => routeCheck(req, res, url)) }
@@ -3777,7 +3899,7 @@ export function createStocksWeb ({
       }
       const build = () => {
         const html = impostorsPage({ chains: m.chains, chain: chainF, sort, row: caseRow, olderToken: Boolean(oldRow), unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread', origin: site, now: now(), generatedAt: m.generatedAt, keySale: keySale(),
-          assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, buyJs: `buy-key.js?v=${version('/buy-key.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}`, ripples: `ripples.js?v=${version('/ripples.js')}` } })
+          assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, qrJs: `key-qr.js?v=${version('/key-qr.js')}`, buyJs: `buy-key.js?v=${version('/buy-key.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}`, ripples: `ripples.js?v=${version('/ripples.js')}` } })
         // The page's own link: the report (per chain), or the case. A case's picture changes with the list, so its link does.
         const canonical = site + '/' + reportHref({ chain: caseRow ? caseRow.chain : chainF, token: caseRow ? caseRow.address : null })
         const own = headOf(html)

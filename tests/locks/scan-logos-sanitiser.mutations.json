@@ -1,0 +1,76 @@
+{
+  "_finding": "Owner, 20.12: real company logos on /scan cards. A logo must never sit on a look-alike, unlisted or unknown card (it would lend a fake the company's credibility), must never be fetched from a third party or per held stock by the page (that would tell a host which stocks a scanned wallet holds), must be only the pixels of the issuer's own image, and must stay out of the public repository.",
+  "target": "apps/stocks-logos.mjs",
+  "runner": [
+    "node",
+    "apps/logos.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a text chunk is carried through",
+      "find": "chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND'",
+      "replace": "chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('tEXt', Buffer.from('k\\u0000v')), chunk('IEND'",
+      "expect": "FAIL ...as IHDR, IDAT and IEND alone"
+    },
+    {
+      "name": "the source file is stored as it came",
+      "find": "  const out = encodePng(resize(decodePng(buf), size))",
+      "replace": "  decodePng(buf); const out = buf",
+      "expect": "FAIL a 200×200 PNG comes out 64×64, its colour kept"
+    },
+    {
+      "name": "an interlaced image is read as if it were not",
+      "find": "  if (interlace !== 0) throw new Error('png: interlaced')",
+      "replace": "",
+      "expect": "FAIL an interlaced image"
+    },
+    {
+      "name": "an animated image passes",
+      "find": "    else if (type === 'acTL') throw new Error('png: animated')",
+      "replace": "",
+      "expect": "FAIL an animated image"
+    },
+    {
+      "name": "the CRC is not checked",
+      "find": "    if ((crc32(buf.subarray(off + 4, off + 8 + len)) >>> 0) !== buf.readUInt32BE(off + 8 + len)) throw new Error('png: a chunk CRC is wrong')",
+      "replace": "",
+      "expect": "FAIL a chunk whose CRC is wrong"
+    },
+    {
+      "name": "the inflate has no cap",
+      "find": "{ maxOutputLength: want + 1 }",
+      "replace": "{}",
+      "expect": "FAIL pixel data that inflates to more than the header says (a zip bomb): stopped while inflating, never held whole"
+    },
+    {
+      "name": "the source byte cap is gone",
+      "find": "  if (buf.length > SOURCE_MAX_BYTES) throw new Error('png: larger than the cap')",
+      "replace": "",
+      "expect": "FAIL a file past the byte cap, unread"
+    },
+    {
+      "name": "the loader takes a file with extra chunks",
+      "find": "|| chunkTypes(b).join() !== 'IHDR,IDAT,IEND'",
+      "replace": "",
+      "expect": "FAIL ...a wrong file name, a wrong size, an extra chunk, an unknown source, a bad key, a missing file, a path out: all left out, and said"
+    },
+    {
+      "name": "the loader takes any file name",
+      "find": "e.file !== isin + '.png'",
+      "replace": "typeof e.file !== 'string'",
+      "expect": "FAIL ...a wrong file name, a wrong size, an extra chunk, an unknown source, a bad key, a missing file, a path out: all left out, and said"
+    },
+    {
+      "name": "the loader takes any source",
+      "find": "!LOGO_SOURCES.includes(e.source)",
+      "replace": "false",
+      "expect": "FAIL ...a wrong file name, a wrong size, an extra chunk, an unknown source, a bad key, a missing file, a path out: all left out, and said"
+    },
+    {
+      "name": "no folder throws",
+      "find": "    log(e && e.code === 'ENOENT' ? 'logos: none here, every card keeps its plain look' : 'logos: the manifest does not read, no logos')\n    return map",
+      "replace": "    throw e",
+      "expect": "FAIL no folder: no logos, said once, nothing thrown"
+    }
+  ]
+}

@@ -155,8 +155,8 @@ export async function replyFor (text, { api }) {
   try { r = await api(`/api/find?q=${encodeURIComponent(q)}`) } catch (_) { return 'Proof of Stock: UNAVAILABLE, the issuer lists could not be searched just now.' }
   // The query is never echoed: it came from the chat.
   const all = (r && Array.isArray(r.matches) ? r.matches : []).filter((x) => x && ADDRESS_RE.test(x.address || '') && CHAIN_ISSUER[x.chain])
-  // Base first, as the landing; Robinhood's only when Base has none.
-  const m = (all.some((x) => x.chain === 'base') ? all.filter((x) => x.chain === 'base') : all).slice(0, 6)
+  // Every chain the issuers list it on (owner, 20.12: Robinhood Chain too), Base first, then Robinhood Chain.
+  const m = [...all.filter((x) => x.chain === 'base'), ...all.filter((x) => x.chain !== 'base')].slice(0, 6)
   if (!m.length) {
     // The nearest issuer-listed tickers by spelling, from the issuers' lists only; the query itself is still not echoed.
     const near = [...new Set((r && Array.isArray(r.did_you_mean) ? r.did_you_mean : []).map((x) => x && sym(x.symbol)).filter(Boolean))].slice(0, 3)

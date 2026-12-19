@@ -113,6 +113,18 @@
     return li
   }
   const link = (href, text, cls = 'sc-link') => { const a = el('a', cls, text); a.href = href; return a }
+  // The company's logo, on an ORIGINAL card only (apps/stocks-logos.mjs): a real mark on a look-alike would lend it the
+  // credibility the card denies. It comes inside the scan's own line as a PNG data: URI, so the page asks no host for it,
+  // not even this one. No logo (none known, or the public copy, which carries none): the card keeps its plain look.
+  const LOGO_URI = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/
+  function logoOf (h) {
+    if (!h || h.state !== 'original' || typeof h.logo !== 'string' || h.logo.length > 40000 || !LOGO_URI.test(h.logo)) return null
+    const img = el('img', 'sc-logo')
+    img.width = 32; img.height = 32; img.loading = 'lazy'; img.decoding = 'async'
+    img.alt = h.name || tickerOf(h.symbol) || ''
+    img.src = h.logo
+    return img
+  }
   function fill (li, h) {
     const mark = li.querySelector('.sc-row-mark'), main = li.querySelector('.sc-row-main'), state = li.querySelector('.sc-row-state')
     li.className = 'sc-row is-' + h.state
@@ -148,6 +160,9 @@
       state.append(el('span', 'sc-state-word', 'Unknown'), el('span', 'sc-state-sub', 'ask again later'))
       li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))
     }
+    // Asked of every card, so the one rule that decides is logoOf's: original only.
+    const logo = logoOf(h), head = main.querySelector('.sc-row-t')
+    if (logo && head) head.prepend(logo)
   }
   function meta (h, chainTag, links) {
     const m = el('span', 'sc-row-meta')
@@ -159,15 +174,28 @@
 
   // ---- the verdict ---------------------------------------------------------------------------------------------------
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
-  function finish (sum, errors) {
+  // A chain read in full: a copy of chainReadInFull (apps/stocks-wallet-scan.mjs), the rule /api/scan and the MCP tool
+  // use. No error, counts that are numbers, something read, and read and unread adding up to what its chain line said
+  // it would read (outside reviews of #647 and #654).
+  const fin = Number.isFinite
+  const readInFull = (c, t) => !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(t) && c.read + c.unread === t
+  function finish (sum, errors, fakesSeen = 0) {
+    const chains = sum.chains || {}
+    const targets = {}
+    for (const [c, s] of scenes) if (fin(s.of)) targets[c] = s.of
+    const asked = [...new Set([...Object.keys(chains), ...Object.keys(targets)])]
+    const scanned = asked.filter((c) => readInFull(chains[c], fin(targets[c]) ? targets[c] : chains[c] && chains[c].targets)).map((c) => CHAIN[c])
+    const whole = ['original', 'lookalike', 'unlisted', 'unknown', 'read', 'unread'].every((k) => fin(sum[k])) && sum.read > 0
+    const unread = fin(sum.unread) ? sum.unread : 0
+    // Not everything asked for was read, by the summary or by a chain's own count: never clean or empty about it.
+    const partial = scanned.length < asked.length || unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)
+    // A look-alike found is said first, whatever else could not be read: a hit is never hidden behind "could not scan".
+    const fakes = Math.max(fin(sum.lookalike) ? sum.lookalike : 0, fakesSeen)
     const n = sum.original + sum.lookalike + sum.unlisted + sum.unknown
-    const scanned = Object.entries(sum.chains || {}).filter(([, c]) => !c.error).map(([c]) => CHAIN[c])
-    const asked = Object.keys(sum.chains || {}).length, unread = sum.unread || 0
-    // Not everything asked for was read: never clean or empty about it (audit of #595); a look-alike found still says so.
-    const partial = scanned.length < asked || unread > 0
     let kind, title, sub
-    if (!scanned.length) { kind = 'error'; title = 'We could not scan right now.'; sub = 'Nothing was read, so nothing is called clean. Try again in a minute.' }
-    else if (sum.lookalike) { kind = 'lookalike'; title = sum.lookalike === 1 ? 'A look-alike is in this wallet.' : `${sum.lookalike} look-alikes are in this wallet.`; sub = `${plural(sum.lookalike, 'token copies', 'tokens copy')} a real stock and ${sum.lookalike === 1 ? 'is' : 'are'} not the issuer's. ${sum.original ? plural(sum.original, 'other is', 'others are') + ' original.' : ''}` }
+    if (fakes) { kind = 'lookalike'; title = fakes === 1 ? 'A look-alike is in this wallet.' : `${fakes} look-alikes are in this wallet.`; sub = `${plural(fakes, 'token copies', 'tokens copy')} a real stock and ${fakes === 1 ? 'is' : 'are'} not the issuer's. ${sum.original > 0 ? plural(sum.original, 'other is', 'others are') + ' original.' : ''}` }
+    else if (!(fin(sum.read) && sum.read > 0)) { kind = 'error'; title = 'We could not scan right now.'; sub = 'Nothing was read, so nothing is called clean. Try again in a minute.' }
+    else if (!scanned.length || !whole) { kind = 'error'; title = 'We could not scan right now.'; sub = 'The answer came back incomplete, so nothing is called clean. Try again in a minute.' }
     else if (partial) { kind = 'incomplete'; title = 'Not the whole answer.'; sub = `We could not read everything we know on this wallet, so it is not called clean. ${sum.original ? 'Of what was read, ' + plural(sum.original, 'token is', 'tokens are') + ' on the issuer\'s own list' + (sum.unlisted + sum.unknown ? ', and ' + plural(sum.unlisted + sum.unknown, 'is', 'are') + ' on neither list' : '') + '.' : sum.unlisted + sum.unknown ? 'Of what was read, ' + plural(sum.unlisted + sum.unknown, 'token is', 'tokens are') + ' on neither list.' : 'Nothing was found in what was read.'} Scan again in a minute.` }
     else if (!n) { kind = 'empty'; title = 'No tokenized stocks here.'; sub = `This wallet holds none of the ${sum.read} stock tokens and look-alikes we know on ${scanned.join(' and ')}. A token we have never seen, or a look-alike flagged later, is not read.` }
     else if (sum.unlisted || sum.unknown) { kind = 'mixed'; title = sum.original ? 'Original, with a token we cannot vouch for.' : 'Nothing we can vouch for.'; sub = `${sum.original ? plural(sum.original, 'token is', 'tokens are') + ' on the issuer\'s own list; ' : ''}${plural(sum.unlisted + sum.unknown, 'is', 'are')} not, and ${sum.unlisted + sum.unknown === 1 ? 'is' : 'are'} not on our look-alike list either.` }
@@ -239,6 +267,7 @@
       } catch (_) { if (!started) push({ t: 'refused', status: 0, error: '' }) } finally { clearTimeout(timer); ended = true; if (wake) { wake(); wake = null } }
     })()
     let sum = null, refused = false
+    let fakesSeen = 0 // look-alikes drawn as rows: said in the verdict even if the summary never comes
     const waiting = new Map() // chain → placeholders in the order their holdings will come
     for (;;) {
       const o = await next()
@@ -268,6 +297,7 @@
         waiting.set(o.chain, list)
         count.textContent = rows.children.length ? plural(rows.children.length, 'holding', 'holdings') + ' found' : ''
       } else if (o.t === 'holding') {
+        if (o.state === 'lookalike') fakesSeen++
         const list = waiting.get(o.chain) || []
         const li = list.shift() || placeholder(o.chain)
         phase.textContent = `Comparing with ${ISSUER_OF[o.chain]}'s own list and the look-alike list`
@@ -287,7 +317,7 @@
     await reader
     if (refused) return
     // No end line (the connection cut, the time ran out): nothing is called clean, the scan is said to have stopped.
-    if (!sum || sum.error) finish({ original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: {} }, errors)
-    else finish(sum, errors)
+    if (!sum || sum.error) finish({ original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: {} }, errors, fakesSeen)
+    else finish(sum, errors, fakesSeen)
   }
 })()

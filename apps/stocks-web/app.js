@@ -445,19 +445,26 @@
     // A chain counts as scanned only when it read every contract it set out to read: no error, and its read and unread
     // add up to the targets its own chain line named (outside review of #647: a chain with read 0 and no error was named
     // in the clean answer). Read in part, it makes the answer partial; read in none, the scan could not answer.
+    // readInFull is a copy of chainReadInFull (apps/stocks-wallet-scan.mjs), the rule /api/scan and the MCP tool use.
     const fin = Number.isFinite
     const targets = {}
     for (const o of lines) if (o.t === 'chain' && fin(o.targets)) targets[o.chain] = o.targets
-    const readAll = ([c, v]) => !v.error && fin(v.read) && fin(v.unread) && v.read > 0 && v.read + v.unread === targets[c]
-    const scanned = Object.entries(s.chains || {}).filter(readAll).map(([c]) => SCAN_CHAIN[c] || c)
+    const readInFull = (c, t) => !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(t) && c.read + c.unread === t
+    const chains = s.chains || {}
+    // The chains named: every one the summary names and every one a chain line named (a chain left out is not read).
+    const named = [...new Set([...Object.keys(chains), ...Object.keys(targets)])]
+    const scanned = named.filter((c) => readInFull(chains[c], fin(targets[c]) ? targets[c] : chains[c] && chains[c].targets)).map((c) => SCAN_CHAIN[c] || c)
     // A summary missing a count, unread included, or one that read nothing, is not an answer: never called clean (a
     // missing count would read as none).
     const whole = [s.original, s.lookalike, s.unlisted, s.unknown, s.read, s.unread].every(fin) && s.read > 0
-    const partial = scanned.length < Object.keys(s.chains || {}).length || s.unread > 0
+    // Not the whole answer: a chain named not read in full, or a token that did not answer, by the total or by a chain.
+    const partial = scanned.length < named.length || s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)
+    // A look-alike found is said first, whatever else could not be read: a hit is never hidden behind "could not scan".
+    const fakes = Math.max(fin(s.lookalike) ? s.lookalike : 0, held.filter((o) => o.state === 'lookalike').length)
     const n = s.original + s.lookalike + s.unlisted + s.unknown
-    const verdict = !scanned.length ? ['We could not scan right now. Nothing was read, so nothing is called clean.', 'err']
-      : !whole ? ['We could not scan right now: the answer came back incomplete, so nothing is called clean.', 'err']
-      : s.lookalike ? [s.lookalike === 1 ? 'A look-alike is in this wallet.' : s.lookalike + ' look-alikes are in this wallet.', 'err']
+    const verdict = fakes ? [fakes === 1 ? 'A look-alike is in this wallet.' : fakes + ' look-alikes are in this wallet.', 'err']
+      : !(fin(s.read) && s.read > 0) ? ['We could not scan right now. Nothing was read, so nothing is called clean.', 'err']
+      : !scanned.length || !whole ? ['We could not scan right now: the answer came back incomplete, so nothing is called clean.', 'err']
         : partial ? ['Not the whole answer: we could not read everything we know on this wallet, so it is not called clean.', 'muted']
           : !n ? ['No tokenized stocks here: none of the ' + s.read + ' stock tokens and look-alikes we know on ' + scanned.join(' and ') + '.', '']
             : s.unlisted || s.unknown ? [s.original ? 'Original, with a token we cannot vouch for.' : 'Nothing we can vouch for.', 'muted']

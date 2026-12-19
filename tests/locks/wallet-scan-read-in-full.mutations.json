@@ -1,0 +1,83 @@
+{
+  "_finding": "Outside reviews of #647 and #654, 18.12: /api/scan and the MCP scan_wallet answer took a chain with no error as scanned whatever it read (read 0, or no unread count), read only the summary's own chains and total unread, and let \"could not scan\" hide a look-alike found. One predicate, chainReadInFull, now decides a chain read in full for the API, the MCP tool and (by a copy) both pages.",
+  "target": "apps/stocks-wallet-scan.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a chain with no error read in full whatever it read",
+      "find": "  return !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(targets) && c.read + c.unread === targets\n",
+      "replace": "  return !!c && !c.error\n",
+      "expect": "FAIL a chain read in full: no error, counts that are numbers, something read, read and unread adding up to its targets"
+    },
+    {
+      "name": "what a chain set out to read not asked",
+      "find": "  return !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(targets) && c.read + c.unread === targets\n",
+      "replace": "  return !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0\n",
+      "expect": "FAIL a chain read in full: no error"
+    },
+    {
+      "name": "a chain that read nothing read in full",
+      "find": "  return !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(targets) && c.read + c.unread === targets\n",
+      "replace": "  return !!c && !c.error && fin(c.read) && fin(c.unread) && fin(targets) && c.read + c.unread === targets\n",
+      "expect": "FAIL a chain read in full: no error"
+    },
+    {
+      "name": "a missing unread count taken as none",
+      "find": "export const SUMMARY_COUNTS = Object.freeze(['original', 'lookalike', 'unlisted', 'unknown', 'read', 'unread'])",
+      "replace": "export const SUMMARY_COUNTS = Object.freeze(['original', 'lookalike', 'unlisted', 'unknown', 'read'])",
+      "expect": "FAIL a summary with no unread count: unavailable, never empty"
+    },
+    {
+      "name": "a summary that read nothing taken as an answer",
+      "find": "  const whole = SUMMARY_COUNTS.every((k) => fin(sum[k])) && sum.read > 0\n",
+      "replace": "  const whole = SUMMARY_COUNTS.every((k) => fin(sum[k]))\n",
+      "expect": "FAIL a summary that read nothing: unavailable"
+    },
+    {
+      "name": "a chain the lines named and the summary left out not asked (by the verdict and the whole rule alike)",
+      "find": "  const want = asked || [...new Set([...Object.keys(chains), ...Object.keys(targets)])]\n",
+      "replace": "  const want = asked || Object.keys(chains)\n",
+      "expect": "FAIL a chain its own chain line named and the summary left out: incomplete, never empty",
+      "occurrences": 2
+    },
+    {
+      "name": "a look-alike hidden behind could-not-scan",
+      "find": "  if (sum.lookalike > 0) return 'lookalike'\n  const scanned = want.filter(full)\n  const whole = SUMMARY_COUNTS.every((k) => fin(sum[k])) && sum.read > 0\n  if (!scanned.length || !whole) return 'unavailable'\n",
+      "replace": "  const scanned = want.filter(full)\n  const whole = SUMMARY_COUNTS.every((k) => fin(sum[k])) && sum.read > 0\n  if (!scanned.length || !whole) return 'unavailable'\n  if (sum.lookalike > 0) return 'lookalike'\n",
+      "expect": "FAIL a look-alike found outranks a summary that could not answer: lookalike, never hidden"
+    },
+    {
+      "name": "the answer calls a chain scanned whatever it read",
+      "find": "      : chainReadInFull(v, fin(targets[c]) ? targets[c] : v && v.targets) ? {",
+      "replace": "      : v ? {",
+      "expect": "FAIL ...and the answer does not call it scanned, nor itself complete"
+    },
+    {
+      "name": "the summary leaves out what a chain set out to read",
+      "find": "{ targets: r.targets, read: r.read,",
+      "replace": "{ read: r.read,",
+      "expect": "FAIL ...and each chain read says what it set out to read"
+    },
+    {
+      "name": "complete back on its own rule: the total unread only",
+      "find": "    complete: scanIsWhole(sum, asked, targets),",
+      "replace": "    complete: verdict !== 'unavailable' && Object.values(chains).every((v) => v.scanned) && sum.unread === 0,",
+      "expect": "FAIL a chain with unread tokens while the total says none: incomplete, and never complete"
+    },
+    {
+      "name": "a chain's own unread left out of the whole rule",
+      "find": "    sum.unread === 0 && !Object.values(chains).some((c) => c && c.unread > 0)",
+      "replace": "    sum.unread === 0",
+      "expect": "FAIL a chain with unread tokens while the total says none: incomplete, and never complete"
+    },
+    {
+      "name": "the whole rule skips the counts",
+      "find": "  return SUMMARY_COUNTS.every((k) => fin(sum[k])) && sum.read > 0 && want.length > 0 && want.every(full) &&",
+      "replace": "  return sum.read > 0 && want.length > 0 && want.every(full) &&",
+      "expect": "FAIL a look-alike found in a summary missing a count: lookalike, and never complete"
+    }
+  ]
+}

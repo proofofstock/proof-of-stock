@@ -1,0 +1,184 @@
+{
+  "_finding": "Owner, 19.12, and coordinator audit 19.12: a 30-day key works for one consumer only. The key alone opens nothing; a session starts only with a signature from the wallet that paid (as the payment module recovered it), challenges are never stored and are capped per key and client, a nonce is spent by its first try, one live session per key, only takeovers from another client count toward a freeze, and a new key in place of one not received needs the payer's signature.",
+  "target": "apps/stocks-key-session.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any signer is taken for the payer",
+      "find": "      return (a.length === b.length && crypto.timingSafeEqual(a, b)) || no(401, 'this signature is not from the wallet that paid for this key', 'not_the_payer')",
+      "replace": "      return true",
+      "expect": "FAIL a signature from another wallet: 401 not_the_payer, no session"
+    },
+    {
+      "name": "a nonce is not spent",
+      "find": "    spent.set(m[0], [t + NONCE_MS, by])\n",
+      "replace": "",
+      "expect": "FAIL the same nonce and signature again: 401, the nonce is spent"
+    },
+    {
+      "name": "a nonce's HMAC is not checked",
+      "find": "    if (!crypto.timingSafeEqual(want, got)) return bad\n",
+      "replace": "",
+      "expect": "FAIL a nonce not made by this process (its HMAC wrong): 401 bad_nonce"
+    },
+    {
+      "name": "a nonce never expires",
+      "find": "    if (!(at <= t && t < at + NONCE_MS)) return bad\n",
+      "replace": "",
+      "expect": "FAIL a challenge signed after its five minutes: 401 bad_nonce"
+    },
+    {
+      "name": "the old session is not told it was replaced",
+      "find": "    if (st && st.replaced.some((r) => eq(r.hash))) return no(401, 'session replaced:",
+      "replace": "    if (false) return no(401, 'session replaced:",
+      "expect": "FAIL ...and the first one is refused at once: 401 session replaced"
+    },
+    {
+      "name": "the old session keeps working",
+      "find": "    if (st && eq(st.hash)) {",
+      "replace": "    if (st && (eq(st.hash) || st.replaced.some((r) => eq(r.hash)))) {",
+      "expect": "FAIL ...and the first one is refused at once: 401 session replaced"
+    },
+    {
+      "name": "a session never expires",
+      "find": "      if (st.exp > now()) return { ok: true, id }",
+      "replace": "      return { ok: true, id }",
+      "expect": "FAIL a session past its hour: 401 session_expired"
+    },
+    {
+      "name": "no freeze on fighting",
+      "find": "      if (st.switches.length > FREEZE_AFTER) {",
+      "replace": "      if (false) {",
+      "expect": "FAIL more than 6 replacements in an hour freeze the key: 403 frozen"
+    },
+    {
+      "name": "the payer's own renewals count toward a freeze",
+      "find": "    if (live && prev.consumer !== consumer) {",
+      "replace": "    if (live) {",
+      "expect": "FAIL the payer renewing from the same client"
+    },
+    {
+      "name": "switches never age out",
+      "find": "      st.switches = prev.switches.filter((x) => t - x < FREEZE_WINDOW_MS)",
+      "replace": "      st.switches = prev.switches",
+      "expect": "FAIL takeovers spread wider than the hour never freeze"
+    },
+    {
+      "name": "challenges are not capped",
+      "find": "    if (list.length >= CHALLENGES_PER_MINUTE) return no(429,",
+      "replace": "    if (false) return no(429,",
+      "expect": "FAIL challenges for one key from one client are capped"
+    },
+    {
+      "name": "a written freeze is held forever (a thaw never takes effect)",
+      "find": "        frozen.set(id, written ? t + FREEZE_HOLD_MS : Infinity)",
+      "replace": "        frozen.set(id, Infinity)",
+      "expect": "FAIL a freeze written to the record is held by the process only for its hold"
+    },
+    {
+      "name": "a record without a payer starts a session",
+      "find": "    if (!hasPayer(record)) return no(403, NO_PAYER_ERROR, 'no_payer_on_record')\n",
+      "replace": "",
+      "expect": "FAIL a record with no paying wallet starts no session"
+    },
+    {
+      "name": "a reissue proof takes any signer",
+      "find": "isPayer: (signer) => signer === String(payer).toLowerCase() || no(",
+      "replace": "isPayer: (signer) => true || no(",
+      "expect": "FAIL a reissue proof from another wallet: 401 not_the_payer"
+    },
+    {
+      "name": "a nonce made for a reissue is taken for a session (its kind not in the MAC)",
+      "find": "update(`${kind}\\n${subject}\\n${rand}\\n${at}\\n${client}`)",
+      "replace": "update(`${subject}\\n${rand}\\n${at}\\n${client}`)",
+      "expect": "FAIL a reissue challenge never starts a session"
+    },
+    {
+      "name": "a replaced key's live session goes on",
+      "find": "    st.replaced = [...st.replaced.filter((r) => r.exp > t), { hash: st.hash, exp: st.exp }].slice(-8)\n    st.hash = ''\n    st.exp = t\n    return true",
+      "replace": "    return true",
+      "expect": "FAIL the key's replacement ends its live session at once"
+    },
+    {
+      "name": "an unwritten freeze is never retried",
+      "find": "      try { ok = onFreeze(id, now(), { retry: true }) === true } catch (_) {}",
+      "replace": "      ok = false",
+      "expect": "FAIL ...a freeze not written is held by this process and retried"
+    },
+    {
+      "name": "an unwritten freeze is forgotten",
+      "find": "        if (!written) unwritten.add(id)\n",
+      "replace": "",
+      "expect": "FAIL ...a freeze not written is held by this process and retried"
+    },
+    {
+      "name": "a released nonce stays spent",
+      "find": "    return spent.delete(String(nonce || ''))",
+      "replace": "    return true",
+      "expect": "FAIL a reissue proof given back"
+    },
+    {
+      "name": "a nonce asked for one client opens a session for another (the client not in the MAC)",
+      "find": "update(`${kind}\\n${subject}\\n${rand}\\n${at}\\n${client}`)",
+      "replace": "update(`${kind}\\n${subject}\\n${rand}\\n${at}`)",
+      "expect": "FAIL ...and a challenge asked with one client id opens no session for another or none"
+    },
+    {
+      "name": "the client id is ignored: a changing address is a takeover",
+      "find": "  const consumerOf = (client, ip) => (client ? 'c' + ",
+      "replace": "  const consumerOf = (client, ip) => (false ? 'c' + ",
+      "expect": "FAIL one client id renewing from changing addresses"
+    },
+    {
+      "name": "spent nonces are not capped",
+      "find": "    if (spent.size >= spentMax || (spentBy.get(by) || 0) >= spentPerKey) return",
+      "replace": "    if ((spentBy.get(by) || 0) >= spentPerKey) return",
+      "expect": "FAIL spent nonces are capped"
+    },
+    {
+      "name": "a counted takeover is not said",
+      "find": "    const takeover = Boolean(live && prev.consumer !== consumer)",
+      "replace": "    const takeover = false",
+      "expect": "FAIL a session started from another client says it was a takeover"
+    },
+    {
+      "name": "takeovers left never count down",
+      "find": "takeovers_left: Math.max(0, FREEZE_AFTER - st.switches.length) }",
+      "replace": "takeovers_left: FREEZE_AFTER }",
+      "expect": "FAIL a session started from another client says it was a takeover"
+    },
+    {
+      "name": "the spent cap is only global",
+      "find": "    if (spent.size >= spentMax || (spentBy.get(by) || 0) >= spentPerKey) return",
+      "replace": "    if (spent.size >= spentMax) return",
+      "expect": "FAIL one key's spent nonces are capped on their own"
+    },
+    {
+      "name": "a key's spent count never ages out (it stays busy)",
+      "find": "      if (left > 0) spentBy.set(by, left); else spentBy.delete(by)\n",
+      "replace": "",
+      "expect": "FAIL one key's spent nonces are capped on their own"
+    },
+    {
+      "name": "a bad signature spends the nonce and the key's share (spent before the signature is checked)",
+      "find": "    const payer = isPayer(signer)\n",
+      "replace": "    spent.set(m[0], [t + NONCE_MS, `${kind}|${subject}`]); spentBy.set(`${kind}|${subject}`, (spentBy.get(`${kind}|${subject}`) || 0) + 1)\n    const payer = isPayer(signer)\n",
+      "expect": "FAIL ...a nonce another wallet signed is not spent by it"
+    },
+    {
+      "name": "signatures that are not the payer's are not capped per client",
+      "find": "    if (tries.length >= BAD_SIGNATURES_PER_MINUTE) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL ...and one client sending more than"
+    },
+    {
+      "name": "the client's bucket refuses the payer's own signature (checked before the signature)",
+      "find": "    const signer = signerOf(message, signature)\n",
+      "replace": "    if (tries.length >= BAD_SIGNATURES_PER_MINUTE) return no(429, 'wait', 'signature_wait', { retry_after_s: 60 })\n    const signer = signerOf(message, signature)\n",
+      "expect": "FAIL ...while from that same full address the payer's own signature still starts a session"
+    }
+  ]
+}

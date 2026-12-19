@@ -38,7 +38,13 @@ This is not a trading service, a broker, an exchange or a wallet. The site, its 
 trading: there are no accounts, no order routing, no custody and no trading tools. `simulate_buy` quotes a swap and
 runs it as a dry run, and signs, sends and returns no transaction. The Buy skill is separate software that runs on your
 own machine: it prepares a swap of the stock you name, which a wallet or key on your machine signs, and our servers
-never see that key or hold its funds. That holds for everyone, including US persons. Whether
+never see that key or hold its funds. Where the 30-day key is on sale, the Buy button on `/impostors` asks your own
+wallet for one payment signature: a USDC payment of the key's price to us (EIP-3009 `transferWithAuthorization`,
+EIP-712 typed data), which the wallet shows before you sign. After that it asks the same wallet only to sign plain
+messages of ours (EIP-191 `personal_sign`), each shown in the wallet: to start or renew a session of the key, or to
+replace a key that did not reach you. Those move no funds and approve nothing. It asks for no transaction, and we never
+see the wallet's key. The key needs a wallet that can sign such a message, an ordinary wallet; a contract (smart)
+wallet cannot use it. That holds for everyone, including US persons. Whether
 you may hold or trade a tokenized stock is a matter between you, the issuer and the law that applies to you.
 
 ## Data licensing
@@ -230,6 +236,21 @@ pass nor lets someone else reuse your payment: for each payment, the paying wall
 the chain anyway), when the pass ends, and the client it was granted to as a salted hash, never as an address. A
 payment's record is deleted a day after it settled, a pass's when it ends. The ledger is read by the payment code
 alone, and is not counted, published, sold or shared.
+
+## What a 30-day key keeps
+
+Only if you buy one. The same ledger keeps the key's payment for 31 days, so that the paid answer can be asked for again
+(the key itself is never shown twice): the paying wallet and the transaction, and who may ask again, as salted hashes:
+the claim you chose (`X-POS-Claim`) and the client the payment came from, never an address. The key is kept as a
+partner key, as its SHA-256 hash only, never the key, with the payment's reference, when it expires and when you
+confirmed you had it, and the paying wallet as a salted hash. The key works only with a signature from the wallet that
+paid; one active session at a time. A session is started by signing a message of ours (EIP-191 `personal_sign`: it
+moves no funds and approves nothing) and lasts an hour; it is kept as its hash only, in the server's memory. When a new
+session replaces a live one, the server's log notes the key's id, a hashed form of the client's address and the name
+of its network, never the address. A key whose sessions are replaced again and again within an hour, as if two
+consumers shared it, is frozen and we are told; write to us to have it unfrozen. In your browser, the Buy button keeps the payment you signed and a random claim of its own in
+that tab's session storage until the key is in your hands, so a reload cannot lose it, then removes them. It never
+keeps the key or a session.
 
 ## Who our servers talk to
 

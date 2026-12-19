@@ -1,0 +1,35 @@
+{
+  "_finding": "Owner, 20.12: real company logos on /scan cards. A logo must never sit on a look-alike, unlisted or unknown card (it would lend a fake the company's credibility), must never be fetched from a third party or per held stock by the page (that would tell a host which stocks a scanned wallet holds), must be only the pixels of the issuer's own image, and must stay out of the public repository.",
+  "target": "apps/stocks-web/scan.js",
+  "runner": [
+    "node",
+    "apps/scan-page-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "the page draws a logo on any card",
+      "find": "    if (!h || h.state !== 'original' || typeof h.logo",
+      "replace": "    if (!h || typeof h.logo",
+      "expect": "FAIL a look-alike card never wears a logo, even when its line carries one"
+    },
+    {
+      "name": "the page draws a logo from any URL",
+      "find": "|| !LOGO_URI.test(h.logo)) return null",
+      "replace": ") return null",
+      "expect": "FAIL a logo given as a URL is never drawn: the page takes only an inline PNG"
+    },
+    {
+      "name": "the logo has no fixed size",
+      "find": "    img.width = 32; img.height = 32; img.loading = 'lazy'",
+      "replace": "    img.loading = 'lazy'",
+      "expect": "FAIL an original card with a logo shows it: 32 px, width and height set, alt the company's name, lazy, decoded from its data: URI"
+    },
+    {
+      "name": "the logo has no alt text",
+      "find": "    img.alt = h.name || tickerOf(h.symbol) || ''",
+      "replace": "",
+      "expect": "FAIL an original card with a logo shows it: 32 px, width and height set, alt the company's name, lazy, decoded from its data: URI"
+    }
+  ]
+}

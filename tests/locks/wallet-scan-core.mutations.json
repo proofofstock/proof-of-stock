@@ -62,8 +62,8 @@
     },
     {
       "name": "a look-alike wallet called mixed",
-      "find": "  if (sum.lookalike) return 'lookalike'\n  if (scanned",
-      "replace": "  if (scanned",
+      "find": "  if (sum.lookalike > 0) return 'lookalike'\n",
+      "replace": "",
       "expect": "FAIL API, a look-alike: verdict lookalike, listed false, the ticker it copies and the real address"
     },
     {
@@ -86,14 +86,14 @@
     },
     {
       "name": "a chain not scanned lets the rest say clean",
-      "find": "  if (scanned.length < asked.length || sum.unread > 0) return 'incomplete'\n",
-      "replace": "  if (sum.unread > 0) return 'incomplete'\n",
+      "find": "sum.read > 0 && want.length > 0 && want.every(full) &&",
+      "replace": "sum.read > 0 && want.length > 0 &&",
       "expect": "FAIL both chains asked, one not scanned: incomplete, never clean"
     },
     {
       "name": "incomplete wins over a look-alike found",
-      "find": "  if (sum.lookalike) return 'lookalike'\n  if (scanned.length < asked.length || sum.unread > 0) return 'incomplete'\n",
-      "replace": "  if (scanned.length < asked.length || sum.unread > 0) return 'incomplete'\n  if (sum.lookalike) return 'lookalike'\n",
+      "find": "  if (sum.lookalike > 0) return 'lookalike'\n",
+      "replace": "  if (sum.lookalike > 0 && Object.values(chains).every((c) => !c.error)) return 'lookalike'\n",
       "expect": "FAIL a look-alike found still says lookalike when the scan is not complete"
     },
     {
@@ -164,7 +164,7 @@
     },
     {
       "name": "complete from the lines only",
-      "find": "    complete: Object.values(chains).every((v) => v.scanned) && !(sum.unread > 0),",
+      "find": "    complete: scanIsWhole(sum, asked, targets),",
       "replace": "    complete: Object.values(chains).every((v) => v.scanned && !v.unread.length),",
       "expect": "FAIL a token unread makes the answer not complete, whatever the lines"
     },

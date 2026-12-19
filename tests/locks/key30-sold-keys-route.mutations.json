@@ -1,0 +1,28 @@
+{
+  "_finding": "Coordinator 20.12: the sale writes only STP_KEY30_KEYS_DIR, works with the owner's directory read only, and never draws an owner's id.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sale writes the owner's directory",
+      "find": "issueKey30({ dir: key30KeysDir, ref: r.ref",
+      "replace": "issueKey30({ dir: partnerKeysDir, ref: r.ref",
+      "expect": "FAIL the keys file holds its hash with the payment ref"
+    },
+    {
+      "name": "the sale falls back to the owner's directory",
+      "find": "const key30KeysDir = sigOpts.key30KeysDir !== undefined ? sigOpts.key30KeysDir : (process.env.STP_KEY30_KEYS_DIR || null)",
+      "replace": "const key30KeysDir = sigOpts.key30KeysDir || partnerKeysDir",
+      "expect": "FAIL with no sold-keys directory the key is not on sale"
+    },
+    {
+      "name": "the sale checks the owner's directory for writing",
+      "find": "    if (!keysDirWritable(key30KeysDir)) {",
+      "replace": "    if (!keysDirWritable(partnerKeysDir)) {",
+      "expect": "FAIL a keys directory that cannot be written: not on sale (404)"
+    }
+  ]
+}

@@ -55,6 +55,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 - [Paid passes (x402)](#paid-passes)
 - [`GET /api/history/series`, paid](#route-series)
 - [`GET /api/key30`, the 30-day key, paid](#route-key30)
+- [`POST /api/key30/session`, a session of the 30-day key](#route-key30-session)
 - [Monitoring](#monitoring)
 
 <a id="basics"></a>
@@ -1941,19 +1942,23 @@ partner key for the `X-POS-Key` header, valid 30 days, that opens what a 30-day 
 [`/impostors`](https://proofofstock.com/impostors#key): their own wallet signs the same payment, and the page sends it here.
 
 Without a payment: `402`, the offer as x402 v2 in the body and in `PAYMENT-REQUIRED`, `amount: "50000000"` (6 decimals).
-It costs no unit. Pay it with x402 v2: the same request with `PAYMENT-SIGNATURE`.
+The body alone adds `how_to_use`: the whole way to use the key, step by step (the session calls, the `client` id and its
+format, the signature, takeovers), which the offer's own description, held to the Bazaar's 500 characters, only points
+to. It costs no unit. Pay it with x402 v2: the same request with `PAYMENT-SIGNATURE`.
 
 Send `X-POS-Claim` with the payment, and with every retry of it: 32 random bytes of your own, as 64 hex characters.
 With it, the payment is yours from any address (an agent behind changing egress, a person on another network);
-without it, only from the address that paid. The payment header alone never claims the key: an EIP-3009 authorization
+without it, only from the network address it was first sent from (not the wallet). The payment header alone never claims the key: an EIP-3009 authorization
 is public in the settlement's calldata once it lands, so anyone could rebuild the header. A claim that is not 64 hex
-characters is refused with `400` before anything is read; the claim never paces purchases, the address does.
+characters (either case; an empty header too) is refused with `400` before anything is read; the claim never paces
+purchases, the address does. The 402 carries an x402 Bazaar extension describing the call (a `GET` with no query, the
+key back in JSON), for catalogues.
 
 ```json
 {
   "key": "pos_pk_…",
   "header": "X-POS-Key",
-  "use": "Send it as the X-POS-Key header; valid 30 days; no renewal.",
+  "use": "The key works only with a signature from the wallet that paid; one active session at a time. …",
   "expires_at": "2027-01-17T12:00:00.000Z",
   "valid_days": 30,
   "renewal": false,
@@ -1966,8 +1971,13 @@ characters is refused with `400` before anything is read; the claim never paces 
 Then send the key back once, to say you have it: the same request (the same `PAYMENT-SIGNATURE` and `X-POS-Claim`) with
 `X-POS-Key-Received: <the key>` answers `200` with `received: true`, and from then on the payment answers `409`. Until
 the key is received, the same payment asked again answers `409`, `key_status: "not_received"`: the key was issued and may
-be in your hands, and it works. If you do not have it, ask again with `X-POS-Reissue: 1`: a new key in the same record,
-with the same expiry, and `"reissued": true`; the earlier one stops working. A new key is never issued without that
+be in your hands, and it works. If you do not have it, ask again with `X-POS-Reissue: 1`: the answer is `401`,
+`key_status: "reissue_signature_required"`, with a `message` and `nonce` to sign with `personal_sign` from the wallet that
+paid; the same request again with `X-POS-Reissue-Nonce` and `X-POS-Reissue-Signature` gets a new key in the same record,
+with the same expiry and the same key id, and `"reissued": true`; the earlier key and its session stop working. A
+replaced key keeps what is noted on it and its count toward a freeze. A frozen or revoked key is never replaced
+(`403`, `key_status: "frozen"` or `"revoked"`), and a wait, a freeze or a revoke is answered before any signature is
+asked for; a signed reissue that could not be written (`503`) keeps its signature good for its five minutes. A new key is never issued without that
 header, and at most one every two minutes (`429`, `key_status: "reissue_wait"`, `Retry-After`). This is how a key whose
 answer never arrived (a reload, a broken connection, a proxy) is never lost. Without a claim there is no receipt: the key
 counts as delivered once its answer has been handed to the connection.
@@ -1980,8 +1990,48 @@ counts as delivered once its answer has been handed to the connection.
 | A key sent back that is not this payment's live key | `409`, `key_status: "not_this_key"` (it was replaced by a later answer); nothing noted |
 | Not settled yet | `402` with `pending: true` or `payment_unknown`: no key is written until the settlement is confirmed on chain. Do not sign again; send the same request with the same header later |
 | Settled, key not written | `503`, `code: "payment_unknown"`, `key_status: "not_written"`, `Retry-After: 60`: the same request with the same header writes it then, once |
-| Who may ask again | for 31 days: the same header with the same `X-POS-Claim` from any address, or without a claim the address that paid. The header without its claim, or from another address, gets `this payment has already been used` |
+| Who may ask again | for 31 days: the same header with the same `X-POS-Claim` from any address, or without a claim the network address it was first sent from. The header without its claim, or from another address, gets `this payment has already been used` |
 | Not on sale | `404` where the payment module or the keys directory is not ready; the page then keeps "write to us" |
+
+<a id="route-key30-session"></a>
+### `POST /api/key30/session`
+
+**The key works only with a signature from the wallet that paid; one active session at a time.** The key alone opens
+nothing: sent as `X-POS-Key` on a data route it gets `401` ("this key works only with a signature from the wallet that
+paid for it"). It starts a session, and the session token is what data routes take, in the same `X-POS-Key` header.
+
+1. `POST /api/key30/session` with the key in `X-POS-Key` and no body, or with `{"client": "…"}`: `200` with `nonce`,
+   `message` and `expires_at`. The message names this site, the key's id, your client id if you gave one, the nonce and
+   when the challenge expires (five minutes); it holds no address and moves no funds. `client` is your own name for
+   yourself, 16 to 64 characters of `A-Z a-z 0-9 _ -` (a random one: one id per consumer, kept across runs): it is signed inside
+   the message, and the same client id is the same consumer from any address. Without one, your network address is.
+2. Sign `message` with the wallet that paid for the key, as `personal_sign` (EIP-191): the wallet signs the message's
+   UTF-8 bytes under the `"\x19Ethereum Signed Message:\n" + length` prefix. `POST` again with the key and
+   `{"nonce": "…", "signature": "0x…"}`, plus `"client"` if the challenge was asked with one
+   (`content-type: application/json`; the signature is 65 bytes, `r`, `s`, `v`, as
+   `0x` and 130 hex characters, `v` 27/28 or 0/1): `200` with `session` (`pos_ps_…`), `header: "X-POS-Key"`,
+   `expires_at` and `valid_s: 3600`, `replaced` (it ended a live session), `takeover` (that session was another
+   client's, so it counted toward a freeze) and `takeovers_left` (how many more within the hour before the key freezes).
+
+| | |
+|---|---|
+| Another wallet's signature | `401`, `key_status: "not_the_payer"`, no session |
+| A nonce used, expired, of another key, or not ours | `401`, `key_status: "bad_nonce"`; a nonce is spent by the paying wallet's signature only: a signature that does not read, or is another wallet's, spends nothing of the key's (the payer can still sign that challenge) |
+| Too many signatures that are not the payer's | `429`, `code: "rate_limited"`, `key_status: "signature_wait"`, `Retry-After`: more than 20 a minute from one network address |
+| Challenges | Not stored (each nonce carries its own time and our HMAC), so asking for many cannot push the payer's out |
+| Too many challenges | more than 10 a minute for one key from one client: `429`, `key_status: "challenge_wait"`, `Retry-After` |
+| A contract wallet | cannot use the key: a session needs a `personal_sign` signature recovered to the paying address (no EIP-1271). Pay from an ordinary wallet |
+| A key with no paying wallet on record | `403`, `key_status: "no_payer_on_record"` (none were sold before keys were bound to their buyer); write to us |
+| One consumer at a time | a new session ends the live one at once: its token then gets `401` "session replaced" (`replaced: true` in the new session's answer) |
+| A session past its hour | `401` "this session expired"; sign again. A restart of the server ends every session the same way |
+| Renewing | the same two calls, before or after the hour: a renewal is a new session and ends the old one. Renew as the same consumer: with the same client id, from any address; without one, from the same address. A renewal from another client id, or without one from another address (a dual-stack host, a rotating egress), while a session is live counts as a takeover below. An agent renews with the key and a signature, no person needed; the Buy button renews five minutes before the hour while its tab is open, and the wallet asks to sign each time |
+| Fought over | a live session taken over from another client (a hashed address) counts; the payer renewing from the same client does not, and asking for challenges never does. More than 6 takeovers within an hour freeze the key: `403`, `key_status: "frozen"`, for the key and every session; we are told, even when the freeze cannot be written at once (the server holds it and writes it again until it can), and thaw it on request (on the host, never over HTTP) |
+| A session token | is a bearer token for its hour: whoever holds it is served, as with any key. What binds the key to one consumer is that only one session is live at a time, and only the paying wallet can start one |
+| Too many at once | `503`, `key_status: "busy"`, `Retry-After`: spent challenges are held five minutes and capped, for each key and in all, and a session waits rather than forget one |
+| Settled, no paying wallet read | `503`, `code: "payment_unknown"`, `key_status: "payer_unknown"`, the ref and `Retry-After`: the money is taken and kept, never pay again; ask again with the same payment header (and claim), or write to us with the ref |
+| Another wallet | a key stays bound to the wallet that paid; there is no re-binding over HTTP. If that wallet is lost or rotated, write to us with the payment ref: the owner can revoke the key and issue one by hand |
+| Known limit: a stuck payment | a payment whose settlement could not be confirmed goes on the payment module's own record of what is owed, which names the client and the transaction but not the offer or its amount. For a 30-day key it is reconciled by hand: the owner reads the transaction on chain (50 USDC to the payee) and issues the key with `apps/partner-keys.mjs`. Write to us with the payment ref |
+| Stored | the token as its SHA-256, in memory; the paying wallet as a salted hash in the key's record; a replacement is logged with a hashed client address and its network name, never the address |
 
 <a id="route-series"></a>
 ### `GET /api/history/series`

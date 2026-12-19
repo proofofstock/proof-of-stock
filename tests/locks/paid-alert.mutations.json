@@ -89,6 +89,12 @@
       "find": "    log(`[paid-alert] sending: ref ${e.ref}`)\n",
       "replace": "",
       "expect": "FAIL ...and the ref is in the journal before its message goes"
+    },
+    {
+      "name": "a freeze not written is alerted as written",
+      "find": "    return { kind: 'key30_frozen', ref, paid_ref: paidRef, id, at, ...(e.written === false ? { written: false } : {}) }",
+      "replace": "    return { kind: 'key30_frozen', ref, paid_ref: paidRef, id, at }",
+      "expect": "FAIL ...a freeze its record could not take says so"
     }
   ]
 }

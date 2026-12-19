@@ -247,6 +247,12 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
         ${codeBlock(`curl -i '${origin}${KEY30_PATH}'`)}
         <a class="ap-doc" href="docs/reference/http-api.md#route-key30">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
       </article>
+      <article class="ap-route ap-paid" id="r-key30-session">
+        <div class="ap-route-head"><span class="ap-m">POST</span><code class="ap-path">${esc(KEY30_PATH)}/session</code><span class="ap-cost">0 units</span></div>
+        <p class="ap-ask">The key works only with a signature from the wallet that paid; one active session at a time. POST the key in X-POS-Key for a message to sign, then POST again with the nonce and the personal_sign signature: a session token for an hour, sent in X-POS-Key. A new session ends the old one.</p>
+        ${codeBlock(`curl -i -X POST -H 'x-pos-key: pos_pk_…' '${origin}${KEY30_PATH}/session'`)}
+        <a class="ap-doc" href="docs/reference/http-api.md#route-key30-session">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
+      </article>
       <article class="ap-route ap-paid ap-wide" id="r-any">
         <div class="ap-route-head"><span class="ap-m any">ANY</span><code class="ap-path">every route above, and /mcp</code><span class="ap-cost paid">over the free minute</span></div>
         <p class="ap-ask">A client past ${esc(String(perMinute))} units in 60 seconds gets the same offer as a 402 instead of a plain 429. Pay it, retry the request with X-PAYMENT (v1) or PAYMENT-SIGNATURE (v2), and the call is served with the pass started.</p>

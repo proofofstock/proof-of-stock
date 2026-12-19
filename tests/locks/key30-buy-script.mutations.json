@@ -89,6 +89,30 @@
       "find": " || String(a.payTo).toLowerCase() !== payTo)",
       "replace": ")",
       "expect": "FAIL an offer with another payee: nothing signed"
+    },
+    {
+      "name": "the tab never renews the session",
+      "find": "        scheduleRenew(j.expires_at)\n",
+      "replace": "",
+      "expect": "FAIL ...and sets its own renewal five minutes before the hour is out"
+    },
+    {
+      "name": "the session is signed without the server's message",
+      "find": "params: [utf8Hex(c.message), from]",
+      "replace": "params: [utf8Hex('sign in'), from]",
+      "expect": "FAIL the session button, against the real route"
+    },
+    {
+      "name": "the session token is kept in storage",
+      "find": "        sessionEl.textContent = j.session\n",
+      "replace": "        sessionEl.textContent = j.session\n        window.sessionStorage.setItem('pos-session', j.session)\n",
+      "expect": "FAIL ...and shows the session token, storing neither it nor the key"
+    },
+    {
+      "name": "the session button expects a nonce of the wrong length",
+      "find": "!/^[0-9a-f]{60}$/.test(String(c.nonce))",
+      "replace": "!/^[0-9a-f]{32}$/.test(String(c.nonce))",
+      "expect": "FAIL the session button, against the real route"
     }
   ]
 }

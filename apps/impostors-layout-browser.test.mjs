@@ -49,7 +49,7 @@ if (!BROWSER || typeof WebSocket !== 'function') {
   process.exit(0)
 }
 
-const WIDTHS = process.env.POS_WIDTHS ? process.env.POS_WIDTHS.split(',').map(Number) : [1280, 1440, 1840, 1920, 1000, 390]
+const WIDTHS = process.env.POS_WIDTHS ? process.env.POS_WIDTHS.split(',').map(Number) : [1280, 1366, 1440, 1840, 1920, 1000, 768, 390, 375]
 
 // ── made-up rows, as long as the live ones ────────────────────────────────────────────────────────────────────────────
 const NOW = Date.parse('2026-12-16T12:00:00Z')
@@ -64,12 +64,13 @@ const rows = reportRows({ chain: 'base', items, records: [{ address: REAL, symbo
 // Robinhood Chain holds other rows, shorter, so a table sized by its rows would set its columns elsewhere on each tab.
 const RH = ['AMD', 'META', 'NFLX', 'SPY', 'QQQ', 'V'].map((t, i) => ({ address: '0x' + (i + 64).toString(16).padStart(2, '0').repeat(20), symbol: t, name: t + ' Inc', kind: ['registry_symbol', 'registry_name'][i % 2], ticker: t, registry_symbol: t, registry_address: REAL, first_seen_at: new Date(NOW - i * 43200e3).toISOString() }))
 const rhRows = reportRows({ chain: 'robinhood', items: RH, records: [{ address: REAL, symbol: 'AMD', name: 'AMD' }], originalOf: () => ({ listed_address: REAL }) })
-const assets = { css: 'style.css', docsCss: 'docs.css', irCss: 'impostors.css', irJs: 'impostors.js', beacon: 'beacon.js' }
+const assets = { css: 'style.css', docsCss: 'docs.css', irCss: 'impostors.css', irJs: 'impostors.js', qrJs: 'key-qr.js', buyJs: 'buy-key.js', beacon: 'beacon.js' }
+const keySale = { usd: 50, payTo: REAL, chainId: 8453, usdc: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', path: '/api/key30' }
 const WEB = fileURLToPath(new URL('./stocks-web/', import.meta.url))
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x')
   if (u.pathname === '/impostors') {
-    const html = impostorsPage({ chains: { base: { rows }, robinhood: { rows: rhRows } }, chain: u.searchParams.get('chain') || null, origin: 'http://127.0.0.1', now: NOW, generatedAt: NOW, assets })
+    const html = impostorsPage({ chains: { base: { rows }, robinhood: { rows: rhRows } }, chain: u.searchParams.get('chain') || null, origin: 'https://example.test', now: NOW, generatedAt: NOW, assets, keySale })
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(html)
   }
   // The page's own path under stocks-web/, folders kept: its fonts are in fonts/ (17.12: a basename dropped the folder,
@@ -149,14 +150,20 @@ const MEASURE = `(() => {
     ...cells.filter((el) => { const cs = getComputedStyle(el), ox = cs.overflowX; return ox !== 'visible' && ox !== 'auto' && ox !== 'scroll' && cs.textOverflow !== 'ellipsis' && el.scrollWidth > el.clientWidth + 1 }).map((el) => name(el) + ' cuts its own text')]
   // No "Bought by" or "Same deployer" column since 17.12 (owner: counts are public, not who bought each look-alike).
   const perRow = document.querySelectorAll('.ir-bought, .ir-dep').length
-  const keyBox = document.querySelector('#key')
-  const subWhole = Boolean(keyBox) && keyBox.getBoundingClientRect().right <= W + 1 && keyBox.scrollWidth <= keyBox.clientWidth + 1
+  const keyBox = document.querySelector('#key30')
+  const details = keyBox.querySelector('details')
+  const detailsClosed = !details.open
+  details.open = true
+  const subWhole = keyBox.getBoundingClientRect().right <= W + 1 && keyBox.scrollWidth <= keyBox.clientWidth + 1
+  details.open = !detailsClosed
+  const phone = keyBox.querySelector('[data-key-qr]')
+  const qr = { drawn: !phone.hidden, visible: phone.getBoundingClientRect().width > 0 }
   const bar = document.querySelector('header') || document.body
   const head = [...bar.querySelectorAll('a, button')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' })
   const headCut = head.map((el) => { const r = el.getBoundingClientRect(); return r.left < -1 || r.right > W + 1 ? name(el) + ' past the screen' : clippedBy(el) ? name(el) + ' cut by ' + clippedBy(el) : el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible' ? name(el) + ' text cut' : null }).filter(Boolean)
   // In a table of set column widths a cell's content may run on into the next column without widening the table.
   const spill = [...document.querySelectorAll('.ir-table td, .ir-table th')].filter((el) => el.offsetParent && el.scrollWidth > el.clientWidth + 1).map((el) => name(el) + ' +' + (el.scrollWidth - el.clientWidth))
-  return { spill: spill.slice(0, 6), perRow, subWhole, inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, page: page.slice(0, 6), n: page.length, fits: table && wrap ? table.getBoundingClientRect().width <= wrap.clientWidth + 1 : null, wox, cut: cut.slice(0, 6), head: head.length, headCut, kindLines: [...document.querySelectorAll('.ir-table td.ir-kind')].some((el) => { const rg = document.createRange(); rg.selectNodeContents(el); return new Set([...rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1 }) }
+  return { spill: spill.slice(0, 6), perRow, subWhole, detailsClosed, qr, inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, page: page.slice(0, 6), n: page.length, fits: table && wrap ? table.getBoundingClientRect().width <= wrap.clientWidth + 1 : null, wox, cut: cut.slice(0, 6), head: head.length, headCut, kindLines: [...document.querySelectorAll('.ir-table td.ir-kind')].some((el) => { const rg = document.createRange(); rg.selectNodeContents(el); return new Set([...rg.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1 }) }
 })()`
 
 try {
@@ -196,7 +203,8 @@ try {
     // At every width: on a phone the rows are grids and the colgroup sets nothing, but a cell can still run past its box.
     check(`/impostors at ${w}: no cell's content is wider than its column`, m.spill.length === 0, m.spill.join('; '))
     check(`/impostors at ${w}: no "Bought by" or "Same deployer" cell`, m.perRow === 0, String(m.perRow))
-    check(`/impostors at ${w}: the 30-day key box is whole`, m.subWhole === true)
+    check(`/impostors at ${w}: the 30-day key box is whole`, m.subWhole && m.detailsClosed)
+    check(`/impostors at ${w}: the QR is drawn and visible only above 600 px`, m.qr.drawn && m.qr.visible === (w > 600), JSON.stringify(m.qr))
     check(`/impostors at ${w}: every link and button of the header is whole`, m.head > 0 && m.headCut.length === 0, `${m.head} links; ` + m.headCut.join('; '))
     // The columns stand still across the chain tabs (owner, 18.12: "Look-alike" began at about x=375 on Robinhood Chain and
     // x=388 on Base, and "Copies" and "First seen" moved too). Each head's left edge, on All chains, Base and Robinhood Chain.

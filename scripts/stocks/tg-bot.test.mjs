@@ -1,5 +1,5 @@
 // scripts/stocks/tg-bot.test.mjs: the Telegram bot (owner, 23.11). Fixed-word verdicts; never a token creator's text and
-// never the chat's own query echoed; Base first, Robinhood only where listed; alerts posted once, issuer words only, and
+// never the chat's own query echoed; Base first, then Robinhood Chain; alerts posted once, issuer words only, and
 // a first pass that floods nothing; per-chat pacing; messages sent as Telegram HTML with only our own tags and every
 // address a code span (one tap copies it, 24.11); the token read from a file, never logged.
 //
@@ -54,7 +54,7 @@ console.log('answers')
   const down = await replyFor(LISTED, { api: api([[/./, new Error('down')]]) })
   check('an API that does not answer is UNAVAILABLE, never listed', /^⏳ {2}<b>UNAVAILABLE<\/b>/.test(down) && !/ISSUER-LISTED|lists this exact/.test(down))
   const tick = await replyFor('NVDA', { api: api(routes) })
-  check('a ticker: the issuer\'s own contracts, Base first, Robinhood left out when Base has one', tick.startsWith('<b>Issuer-listed contracts</b>') && tick.includes('<b>NVDAc</b>  ·  NVIDIA\nBase  ·  Coinbase\n<code>0xb20000000000000000000078ee7ce2fe4908108c</code>') && !tick.includes(RH) && addressesInCode(tick) && onlyOurTags(tick), tick)
+  check('a ticker: the issuer\'s own contracts, Base first, Robinhood Chain after it', tick.startsWith('<b>Issuer-listed contracts</b>') && tick.includes('<b>NVDAc</b>  ·  NVIDIA\nBase  ·  Coinbase\n<code>0xb20000000000000000000078ee7ce2fe4908108c</code>') && tick.includes(RH) && tick.indexOf('Base  ·  Coinbase') < tick.indexOf('Robinhood Chain  ·  Robinhood') && addressesInCode(tick) && onlyOurTags(tick), tick)
   check('...and Robinhood\'s when Base has none, its company name without the issuer\'s suffix', (await replyFor('TSLA', { api: api(routes) })).includes(`<b>TSLA</b>  ·  Tesla\nRobinhood Chain  ·  Robinhood\n<code>${RH}</code>`))
   const odd = await replyFor('NVDA', { api: api([[/\/api\/find/, { match: 'exact', matches: [{ chain: 'base', issuer: 'coinbase', symbol: 'NVDAc', name: 'NVIDIA <b>x</b>', address: LISTED }] }]]) })
   check('a company name with anything like markup in it is left out, not escaped into the reply', !odd.includes('NVIDIA') && onlyOurTags(odd), odd)

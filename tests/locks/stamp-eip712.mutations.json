@@ -1,0 +1,28 @@
+{
+  "_finding": "A signature has one valid form only: 65 bytes, low-s, v 27 or 28 (the signed-verdict standard, T3). A malleable twin accepted is a second valid statement nobody signed.",
+  "target": "evm/core/stocks/stamp-eip712.mjs",
+  "runner": [
+    "node",
+    "apps/statement.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "high-s accepted",
+      "find": "if (r === 0n || r >= N || s === 0n || s > HALF_N) return null",
+      "replace": "if (r === 0n || r >= N || s === 0n) return null",
+      "expect": "FAIL high-s twin"
+    },
+    {
+      "name": "v 0 or 1 accepted",
+      "find": "  const v = b[64]\n",
+      "replace": "  const v = b[64] < 2 ? b[64] + 27 : b[64]\n",
+      "expect": "FAIL high-s twin, v 0 or 1"
+    },
+    {
+      "name": "referenced types not sorted: the Stamp's type string changes",
+      "find": "filter((t) => t !== primary).sort()",
+      "replace": "filter((t) => t !== primary)",
+      "expect": "FAIL the signer reproduces every vector byte for byte"
+    }
+  ]
+}

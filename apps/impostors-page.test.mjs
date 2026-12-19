@@ -102,12 +102,13 @@ console.log('the page: tabs, limit, an empty or unchecked list')
   const assets = { css: 'a', docsCss: 'b', irCss: 'c', irJs: 'd' }
   const page = impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, origin: 'https://example.test', now: NOW, assets })
   const trs = (h) => (h.match(/<tr id="t-/g) || []).length
-  check(`the table fits a screen: ${ROWS_SHOWN} rows, then "Show all" goes to the 30-day key`, trs(page) === ROWS_SHOWN && /<a href="#key">Show all: a 30-day key<\/a>/.test(page) && /<section class="ir-key" id="key"/.test(page) && !/subscri/i.test(page) && page.includes('mailto:hello@proofofstock.com'))
+  check(`the table fits a screen: ${ROWS_SHOWN} rows, then "Show all" goes to the 30-day key`, trs(page) === ROWS_SHOWN && /<a href="#key">Show all: a 30-day key<\/a>/.test(page) && /<section class="ir-key" id="key30"/.test(page) && !/subscri/i.test(page) && page.includes('mailto:hello@proofofstock.com'))
   // The key box itself (audit of #617): its anchor, its heading, its terms and the free batch, and the stylesheet
   // still styles the class it carries, so a renamed class cannot leave it unstyled with the tests green.
   const irCssText = fs.readFileSync(new URL('./stocks-web/impostors.css', import.meta.url), 'utf8')
-  const boxHtml = (page.match(/<section class="ir-key" id="key"[\s\S]*?<\/section>/) || [''])[0]
-  check('the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled', /<h2 id="key-title">Older look-alikes: a 30-day key<\/h2>/.test(boxHtml) && /one x402 payment with no renewal/.test(boxHtml) && /hello@proofofstock\.com/.test(boxHtml) && boxHtml.includes(`up to ${MAX_VERIFY_BATCH} at once`) && !/subscri|a month|per month/i.test(boxHtml) && /^\.ir-key \{/m.test(irCssText) && !/ir-subscribe/.test(irCssText), boxHtml.slice(0, 200))
+  const boxHtml = (page.match(/<section class="ir-key" id="key30"[\s\S]*?<\/section>/) || [''])[0]
+  check('the key box: its anchor and heading, one payment, no renewal, the contact, the free batch, no plan by the month, and styled', /<h2 id="key-title">30-day key: older look-alikes<\/h2>/.test(boxHtml) && /one x402 payment with no renewal/.test(boxHtml) && /hello@proofofstock\.com/.test(boxHtml) && boxHtml.includes(`up to ${MAX_VERIFY_BATCH} at once`) && !/subscri|a month|per month/i.test(boxHtml) && /^\.ir-key \{/m.test(irCssText) && !/ir-subscribe/.test(irCssText), boxHtml.slice(0, 200))
+  check('when the key is off sale the contact stays and there is no QR', /not on sale yet\. Write to <a /.test(boxHtml) && !/data-key-qr|key-qr\.js/.test(page))
   check('...and ?show=all never lifts the limit (owner, 17.12)', trs(impostorsPage({ chains: { base: { rows: many }, robinhood: { rows: [] } }, all: true, origin: 'x', now: NOW, assets })) === ROWS_SHOWN)
   // The home page's background behind the report (owner, 17.12): the same layers style.css draws, decoration only, its
   // rings script only when the server names it (a same-origin file: the CSP stays script-src 'self').

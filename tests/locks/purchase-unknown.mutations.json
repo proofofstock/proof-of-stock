@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the pass route calls the module unguarded",
-      "find": "await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions: null } : { resource: resourceOf(req), extensions }, named || 'pass')",
-      "replace": "await x402.purchase(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions: null } : { resource: resourceOf(req), extensions })",
+      "find": "await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions }, named || 'pass')",
+      "replace": "await x402.purchase(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions })",
       "expect": "FAIL B-1: the client gets 503 with pending and a retry time, not a bare 500"
     },
     {

@@ -175,12 +175,15 @@ export function amountText (raw, decimals) {
  * @param {string} chain
  * @param {string} address
  * @param {{status:string, body:object}} v   verifyOf's answer
- * @param {object} links { passport(chain, address), token(ticker), report(chain, address) }
+ * @param {object} links { passport(chain, address), token(ticker), report(chain, address), logo(isin) → data: URI | null }
+ *   The company logo (apps/stocks-logos.mjs) is asked for and carried ONLY on an original row: never on a look-alike,
+ *   an unlisted or an unknown token, whose card must not wear a real company's mark.
  */
 export function holdingOf (chain, address, v, links) {
   const b = (v && v.body) || {}
   if (v && v.status === 'ok' && b.listed) {
-    return { chain, address, state: 'original', symbol: b.symbol ?? null, name: b.name ?? null, issuer: ISSUER_LABEL[b.issuer] || b.issuer || null, passport: links.passport(chain, address) }
+    const logo = typeof links.logo === 'function' ? links.logo(b.isin ?? null) : null
+    return { chain, address, state: 'original', symbol: b.symbol ?? null, name: b.name ?? null, issuer: ISSUER_LABEL[b.issuer] || b.issuer || null, passport: links.passport(chain, address), ...(logo ? { logo } : {}) }
   }
   if (v && v.status === 'ok' && b.impostor) {
     const orig = b.impostor.listed_address || null
@@ -288,7 +291,8 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     for (const plan of plans) {
       const chain = plan.chain
       const r = await scanChain(plan, wallet, emit, deadline, granted)
-      summary.chains[chain] = r.error ? { error: r.error } : { read: r.read, held: r.rows.length, unread: r.unread.length, unread_lookalikes: r.unreadLookalikes.length }
+      // `targets`: what the chain set out to read, so a reader can tell a chain read in full (chainReadInFull).
+      summary.chains[chain] = r.error ? { error: r.error } : { targets: r.targets, read: r.read, held: r.rows.length, unread: r.unread.length, unread_lookalikes: r.unreadLookalikes.length }
       if (r.error) continue
       summary.read += r.read
       summary.unread += r.unread.length
@@ -369,7 +373,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
       rows.push(row)
       emit({ t: 'holding', ...row })
     }
-    return { read: targets.length - unread.length, rows, unread, unreadLookalikes }
+    return { targets: targets.length, read: targets.length - unread.length, rows, unread, unreadLookalikes }
   }
 
   return { run, chainStatus }
@@ -387,12 +391,58 @@ export const HOLDING_CODE = Object.freeze({ original: 'issuer_listed', lookalike
 export const WALLET_VERDICTS = Object.freeze(['clean', 'lookalike', 'mixed', 'empty', 'incomplete', 'unavailable'])
 export const SCAN_KNOWN_LIMIT = 'Only tokens we know are read: every stock token on the issuers\' own lists and every look-alike we had flagged when the scan ran, on the chains scanned, at one block. A token we have never seen, or a look-alike flagged later, is not read, so "empty" and "clean" are about those tokens, not the whole wallet. Each balance is the answer of that token\'s own contract: one that does not answer is counted as not read and makes the verdict incomplete; one that answers falsely cannot be told from here.'
 
-/** The verdict from a scan's summary: the one rule the page, the API and the MCP tool share. */
-export function walletVerdictOf (sum, asked = Object.keys(sum.chains || {})) {
-  const scanned = asked.filter((c) => sum.chains?.[c] && !sum.chains[c].error)
-  if (!scanned.length) return 'unavailable'
-  if (sum.lookalike) return 'lookalike'
-  if (scanned.length < asked.length || sum.unread > 0) return 'incomplete'
+const fin = Number.isFinite
+/**
+ * A chain read in full: no error, its counts are numbers, it read something, and what it read and what did not answer
+ * add up to what it set out to read (outside reviews of #647 and #654: a chain with read 0 and no error, or with no
+ * unread count, was taken as scanned and named in a clean answer). The one rule /api/scan, the MCP tool, /scan
+ * (scan.js finish) and the terminal (app.js scanWallet) share; the two pages are plain scripts and carry a copy of it,
+ * held to the same cases by apps/scan-page-browser.test.mjs and apps/terminal-commands-browser.test.mjs.
+ * @param {object} c        the summary's entry for the chain
+ * @param {number} targets  what it set out to read: the entry's own `targets`, or its `chain` line's
+ */
+export function chainReadInFull (c, targets = c && c.targets) {
+  return !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(targets) && c.read + c.unread === targets
+}
+/** The summary's counts: one missing is no answer (it would read as none). */
+export const SUMMARY_COUNTS = Object.freeze(['original', 'lookalike', 'unlisted', 'unknown', 'read', 'unread'])
+/** What each chain set out to read, from a scan's `chain` lines. */
+export const targetsOfLines = (lines = []) => { const t = {}; for (const l of lines) if (l && l.t === 'chain' && fin(l.targets)) t[l.chain] = l.targets; return t }
+
+/**
+ * Whether a scan's answer is whole: every count present and something read, every chain asked read in full, and no
+ * token left unread, in the total or on any one chain. The one rule behind both the verdict (a scan not whole is never
+ * clean, mixed or empty) and the answer's `complete`, so the two can never disagree about a chain read in part.
+ * @param {object}   sum      the scan's summary (its `done` line)
+ * @param {string[]} asked    the chains asked; by default every chain the summary or the chain lines name
+ * @param {object}   targets  chain → what it set out to read, from the chain lines (targetsOfLines)
+ */
+export function scanIsWhole (sum, asked = null, targets = {}) {
+  const chains = sum.chains || {}
+  const want = asked || [...new Set([...Object.keys(chains), ...Object.keys(targets)])]
+  const full = (c) => chainReadInFull(chains[c], fin(targets[c]) ? targets[c] : chains[c] && chains[c].targets)
+  return SUMMARY_COUNTS.every((k) => fin(sum[k])) && sum.read > 0 && want.length > 0 && want.every(full) &&
+    sum.unread === 0 && !Object.values(chains).some((c) => c && c.unread > 0)
+}
+
+/**
+ * The verdict from a scan's summary: the one rule the page, the API and the MCP tool share. A look-alike found always
+ * says so, whatever else could not be read: a hit is never hidden behind "could not scan". Then a summary missing a
+ * count or that read nothing, or with no chain read in full, is `unavailable`; a chain asked (in the summary or by its
+ * own chain line) not read in full, or a token on any chain that did not answer, is `incomplete`.
+ * @param {object}   sum      the scan's summary (its `done` line)
+ * @param {string[]} asked    the chains asked; by default every chain the summary or the chain lines name
+ * @param {object}   targets  chain → what it set out to read, from the chain lines (targetsOfLines)
+ */
+export function walletVerdictOf (sum, asked = null, targets = {}) {
+  const chains = sum.chains || {}
+  const want = asked || [...new Set([...Object.keys(chains), ...Object.keys(targets)])]
+  const full = (c) => chainReadInFull(chains[c], fin(targets[c]) ? targets[c] : chains[c] && chains[c].targets)
+  if (sum.lookalike > 0) return 'lookalike'
+  const scanned = want.filter(full)
+  const whole = SUMMARY_COUNTS.every((k) => fin(sum[k])) && sum.read > 0
+  if (!scanned.length || !whole) return 'unavailable'
+  if (!scanIsWhole(sum, want, targets)) return 'incomplete'
   const n = sum.original + sum.unlisted + sum.unknown
   return !n ? 'empty' : sum.unlisted || sum.unknown ? 'mixed' : 'clean'
 }
@@ -424,11 +474,21 @@ export function scanAnswer (lines, sum, { checkedAt, url = (x) => x } = {}) {
   const unreadOf = (c) => lines.filter((l) => l.t === 'unread' && l.chain === c).flatMap((l) => l.tokens)
   const chains = {}
   const unreadLookalikesOf = (c) => lines.filter((l) => l.t === 'unread' && l.chain === c).flatMap((l) => l.lookalikes || [])
-  for (const [c, v] of Object.entries(sum.chains || {})) chains[c] = v.error ? { scanned: false, error: v.error } : { scanned: true, read: v.read, held: v.held, unread: unreadOf(c), unread_lookalikes: unreadLookalikesOf(c) }
-  const verdict = walletVerdictOf(sum)
+  const targets = targetsOfLines(lines)
+  const asked = [...new Set([...Object.keys(sum.chains || {}), ...Object.keys(targets)])]
+  for (const c of asked) {
+    const v = (sum.chains || {})[c]
+    // A chain is scanned only when read in full (chainReadInFull); one the lines named and the summary did not, or one
+    // that read short with no error, is not, and says so with the word for a chain that did not answer.
+    chains[c] = v && v.error ? { scanned: false, error: v.error }
+      : chainReadInFull(v, fin(targets[c]) ? targets[c] : v && v.targets) ? { scanned: true, read: v.read, held: v.held, unread: unreadOf(c), unread_lookalikes: unreadLookalikesOf(c) }
+        : { scanned: false, error: 'node_unavailable' }
+  }
+  const verdict = walletVerdictOf(sum, asked, targets)
   return {
     wallet_verdict: verdict,
-    complete: Object.values(chains).every((v) => v.scanned) && !(sum.unread > 0),
+    // The verdict's own rule (scanIsWhole), not a second one: a look-alike found in a scan read in part is not complete.
+    complete: scanIsWhole(sum, asked, targets),
     not_scanned: Object.keys(chains).filter((c) => !chains[c].scanned),
     counts: { original: sum.original, lookalike: sum.lookalike, unlisted: sum.unlisted, unknown: sum.unknown, read: sum.read, unread: sum.unread || 0, unread_lookalikes: sum.unread_lookalikes || 0 },
     holdings,

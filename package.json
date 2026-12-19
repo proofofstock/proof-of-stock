@@ -23,7 +23,8 @@
     "test": "node scripts/run-tests.mjs",
     "locks": "node scripts/run-locks.mjs",
     "start": "node apps/stocks-web.mjs",
-    "start:stdio": "node apps/stocks-mcp-stdio.mjs"
+    "start:stdio": "node apps/stocks-mcp-stdio.mjs",
+    "build": "node -e \"process.exit(0)\""
   },
   "dependencies": {
     "@noble/curves": "2.5.0",

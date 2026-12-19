@@ -18,6 +18,8 @@ import { FIRST_PARTY_PAYERS, OUR_PAYERS, TRANSFER_TOPIC } from './base-rpc.mjs'
 import { createPayers } from './stocks-product.mjs'
 import { buyerStatsOf } from './stocks-impostor-buyers.mjs'
 import { WIDGET_FRAME_CSP } from './stocks-widget.mjs'
+import { issueKey30, confirmKey30Received } from './stocks-key-sale.mjs'
+import { readKeysFile } from './partner-keys.mjs'
 import { DEMO_HOSTS } from './stocks-demo-page.mjs'
 import { FOOT_COLUMNS } from './stocks-nav.mjs'
 import { SECURITY_HEADERS } from './stocks-web.mjs'
@@ -94,6 +96,8 @@ console.log('the browser, against the CSP and the front-end scripts')
   // Every front-end file, in subfolders too; and every server module, for a cookie header.
   const walk = (rel) => fs.readdirSync(new URL(rel, import.meta.url), { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(rel + e.name + '/') : /\.(js|mjs|html)$/.test(e.name) ? [[rel.slice(web.length) + e.name, read(rel + e.name)]] : [])
   const all = walk(web)
+  const qr = all.find(([file]) => file === 'key-qr.js')?.[1]
+  check('the order card QR is drawn locally without making requests or using storage', Boolean(qr) && !/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|Image|localStorage|sessionStorage|indexedDB)\b|\bhttps?:/.test(qr))
   const server = fs.readdirSync(new URL('./', import.meta.url)).filter((f) => f.endsWith('.mjs') && !f.includes('.test.')).map((f) => read('./' + f)).join('\n')
   check('no cookie set or read: no document.cookie (in any spelling) anywhere in the front end, no Set-Cookie in any server module', all.length > 5 && !all.some(([, s]) => /document\s*(?:\.\s*cookie|\[\s*['"`]cookie)|cookieStore/.test(s)) && !/set-cookie/i.test(server))
   check('nothing in local storage or IndexedDB', !all.some(([, s]) => /localStorage|indexedDB|openDatabase/.test(s)))
@@ -205,6 +209,18 @@ console.log('counts, the bot, keys, payments and errors, against their modules')
     check(`...and it is read from the ${KEY_HEADER} header only: the same key in a URL is no key`, keys.fromRequest({ headers: { [KEY_HEADER]: made.key } })?.ok === true && keys.fromRequest({ headers: {}, url: `/api/signals?key=${made.key}` }) === null)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   check('...as the page says', /We store only the key's SHA-256 hash, never the key, with the name and limits it was issued under and when it was made, expires or was revoked/.test(sectionOf('keys')) && sectionOf('keys').includes('X-POS-Key'))
+  // A 30-day key bought here: a partner key's record, plus the payment's reference and when its receipt was confirmed.
+  {
+    const kd = fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-key30-'))
+    try {
+      const ref = 'ab'.repeat(16), t0 = Date.parse('2026-12-18T00:00:00Z')
+      const k30 = issueKey30({ dir: kd, ref, now: t0, payer: '0x' + '7a'.repeat(20) })
+      confirmKey30Received({ dir: kd, ref, key: k30.key, now: t0 + 1000 })
+      const r30 = readKeysFile(kd).keys[0]
+      const extra = Object.keys(r30).filter((k) => !Object.keys(rec).includes(k))
+      check('a 30-day key\'s record is a partner key\'s plus the payment ref and when its receipt was confirmed, never the key, as the page says', !JSON.stringify(r30).includes(k30.key) && extra.sort().join() === 'delivered_at,paid_ref,payer_hash,payer_salt' && !JSON.stringify(r30).includes('7a'.repeat(20)) && /A 30-day key bought here is a partner key like any other, kept as its hash only, and its record also keeps the payment(?:'|&#39;|&#x27;)s reference, when you confirmed you had the key, and the paying wallet as a salted hash\. The key works only with a signature from the wallet that paid; one active session at a time\./.test(sectionOf('keys')), extra.join())
+    } finally { fs.rmSync(kd, { recursive: true, force: true }) }
+  }
   // A webhook subscription's record: the fields the page names, nothing else.
   {
     const lit = (/const s = \{ (id: 'wh_'[\s\S]*?last_test_at: 0 \})/.exec(read('./signals-webhooks.mjs')) || [])[1] || ''

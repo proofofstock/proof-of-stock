@@ -1,0 +1,178 @@
+{
+  "_finding": "A signed Stamp is worth its cent only if no statement that breaks a rule can be signed or pass as valid (owner 12.12 trust rigor; the signed-verdict standard's locks: each rule disabled must be caught, the check order, low-s, the notice, revocation, expectations and the clock bounds).",
+  "target": "evm/core/stocks/statement.mjs",
+  "runner": [
+    "node",
+    "apps/statement.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "R10 dropped",
+      "find": "  if (v.token === ZERO20 || v.blockHash === ZERO32 || BigInt(v.blockNumber) === 0n || m.receiptSha256 === ZERO32) return 'r10_zero'\n",
+      "replace": "",
+      "expect": "FAIL R10 a zero block hash"
+    },
+    {
+      "name": "R9 dropped",
+      "find": "  if (!issuersAllowed(chainId, v.lists.map((l) => l.issuer))) return 'r9_issuers'\n",
+      "replace": "",
+      "expect": "FAIL R9 a list of another chain's issuer"
+    },
+    {
+      "name": "R3 dropped",
+      "find": "  if (v.listStale !== v.lists.some((l) => l.stale)) return 'r3_list_stale'\n",
+      "replace": "",
+      "expect": "FAIL R3 listStale not the OR of the lists"
+    },
+    {
+      "name": "R2 dropped",
+      "find": "    if (!coverageComplete(chainId, v.lists.map((l) => l.issuer)) || v.lists.some((l) => l.stale)) return 'r2_coverage_needs_every_list'\n",
+      "replace": "",
+      "expect": "FAIL T11 definite coverage with the co-issuer list missing"
+    },
+    {
+      "name": "R1 list age ignored",
+      "find": "l.stale || BigInt(l.readAt) + BigInt(MAX_LIST_AGE_S) < issuedAt",
+      "replace": "l.stale",
+      "expect": "FAIL T11 not_listed with a list read too long ago"
+    },
+    {
+      "name": "R1 coverage ignored",
+      "find": "if (v.coverageVerdict !== 'definite' || v.listStale ||",
+      "replace": "if (v.listStale ||",
+      "expect": "FAIL T11 listed with no coverage"
+    },
+    {
+      "name": "R4 to R6 dropped",
+      "find": "  if (!pairAllowed(v.verdict, v.action, v.code)) return 'r4_r6_pair'\n",
+      "replace": "",
+      "expect": "FAIL T12"
+    },
+    {
+      "name": "R7 TTL off by one",
+      "find": "expiresAt - issuedAt <= BigInt(MAX_TTL_S)",
+      "replace": "expiresAt - issuedAt <= BigInt(MAX_TTL_S + 1)",
+      "expect": "FAIL T10 a life one second too long"
+    },
+    {
+      "name": "reading rule dropped",
+      "find": "  if (m.hasReading ? zero || r.pool === ZERO20 || BigInt(r.observedAt) === 0n || BigInt(r.observedAt) > issuedAt || BigInt(r.observedAt) + BigInt(MAX_LIST_AGE_S) < issuedAt : !zero) return 'reading'\n",
+      "replace": "",
+      "expect": "FAIL a reading claimed but all zero"
+    },
+    {
+      "name": "notice compared case-insensitively",
+      "find": "  if (m.verdict.notice !== NOTICE) return out(1, 'notice')",
+      "replace": "  if (m.verdict.notice.toLowerCase().trim() !== NOTICE.toLowerCase()) return out(1, 'notice')",
+      "expect": "FAIL T15"
+    },
+    {
+      "name": "revocation ignored",
+      "find": "    if (mode !== 'record') return out(1, 'key_revoked')\n",
+      "replace": "",
+      "expect": "FAIL T5"
+    },
+    {
+      "name": "record after revocation without anchor",
+      "find": "|| issuedAt >= at || !anchored) return out(1, 'revoked_unanchored')",
+      "replace": "|| issuedAt >= at) return out(1, 'revoked_unanchored')",
+      "expect": "FAIL S2"
+    },
+    {
+      "name": "retired key past notAfter",
+      "find": "if (!Number.isFinite(nb) || issuedAt < nb || !(issuedAt <= na)) return out(1, 'key_not_active')",
+      "replace": "if (!Number.isFinite(nb) || issuedAt < nb) return out(1, 'key_not_active')",
+      "expect": "FAIL T6"
+    },
+    {
+      "name": "expiry before validity",
+      "find": "  const fault = stampRuleFault(m, chainId)\n  if (fault) return out(1, fault)\n  if (issuedAt > now + MAX_SKEW_S)",
+      "replace": "  if (mode === 'current' && now > expiresAt + MAX_SKEW_S) return out(2, 'expired')\n  const fault = stampRuleFault(m, chainId)\n  if (fault) return out(1, fault)\n  if (issuedAt > now + MAX_SKEW_S)",
+      "expect": "FAIL T8"
+    },
+    {
+      "name": "skew off by one",
+      "find": "if (mode === 'current' && now > expiresAt + MAX_SKEW_S) return out(2, 'expired')",
+      "replace": "if (mode === 'current' && now >= expiresAt + MAX_SKEW_S) return out(2, 'expired')",
+      "expect": "FAIL T7"
+    },
+    {
+      "name": "future-dated accepted",
+      "find": "  if (issuedAt > now + MAX_SKEW_S) return out(1, 'future')\n",
+      "replace": "",
+      "expect": "FAIL T9"
+    },
+    {
+      "name": "expect token ignored",
+      "find": "  if (expect.token !== undefined && String(expect.token).toLowerCase() !== m.verdict.token) return out(1, 'expect_token')\n",
+      "replace": "",
+      "expect": "FAIL T14"
+    },
+    {
+      "name": "key inside not checked",
+      "find": "  if (m.verdict.keyId !== signer) return out(1, 'key_mismatch')\n",
+      "replace": "",
+      "expect": "FAIL a statement signed by one key that names another inside"
+    },
+    {
+      "name": "unknown key read as valid",
+      "find": "  if (!key) return out(3, 'key_unknown')",
+      "replace": "  if (!key) return out(0, 'ok')",
+      "expect": "FAIL T4"
+    },
+    {
+      "name": "signer skips the rules",
+      "find": "    refusal = stampRuleFault(m, chainId)\n    if (refusal) throw new Error(refusal)\n",
+      "replace": "",
+      "expect": "FAIL T10"
+    },
+    {
+      "name": "extra field accepted",
+      "find": "const exactKeys = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o) && Object.keys(o).length === keys.length &&",
+      "replace": "const exactKeys = (o, keys) => !!o && typeof o === 'object' && !Array.isArray(o) &&",
+      "expect": "FAIL a field added"
+    },
+    {
+      "name": "a zero token passes R10",
+      "find": "v.token === ZERO20 || v.blockHash",
+      "replace": "v.blockHash",
+      "expect": "FAIL R10 a zero token"
+    },
+    {
+      "name": "block zero passes R10",
+      "find": "|| BigInt(v.blockNumber) === 0n ",
+      "replace": "",
+      "expect": "FAIL R10 block zero"
+    },
+    {
+      "name": "a zero receipt hash passes R10",
+      "find": "|| m.receiptSha256 === ZERO32) return 'r10_zero'",
+      "replace": ") return 'r10_zero'",
+      "expect": "FAIL R10 a zero receipt hash"
+    },
+    {
+      "name": "a clock that is no number accepted",
+      "find": "if (!Number.isSafeInteger(now) || now <= 0 || ",
+      "replace": "if (",
+      "expect": "FAIL a verifier called wrongly"
+    },
+    {
+      "name": "a mode it does not know accepted",
+      "find": "|| (mode !== 'current' && mode !== 'record') ",
+      "replace": "",
+      "expect": "FAIL a verifier called wrongly"
+    },
+    {
+      "name": "a list read after the statement",
+      "find": "if (v.lists.some((l) => BigInt(l.readAt) > issuedAt + BigInt(MAX_SKEW_S))) return 'r3_list_stale'",
+      "replace": "",
+      "expect": "FAIL R3 a list read after the statement"
+    },
+    {
+      "name": "a library error passed on as the refusal",
+      "find": "throw new Error(refusal && REASONS.includes(refusal) ? refusal : 'shape')",
+      "replace": "throw _",
+      "expect": "FAIL the signer refuses with a closed reason only"
+    }
+  ]
+}

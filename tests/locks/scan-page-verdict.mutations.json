@@ -1,0 +1,29 @@
+{
+  "_finding": "Outside review of #654, 18.12: /scan called a chain with no error scanned whatever it read, said \"Nothing was read\" when some was, and let \"could not scan\" hide a look-alike found. scan.js finish carries a copy of chainReadInFull (apps/stocks-wallet-scan.mjs).",
+  "target": "apps/stocks-web/scan.js",
+  "runner": [
+    "node",
+    "apps/scan-page-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "a chain with no error read in full whatever it read",
+      "find": "const readInFull = (c, t) => !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(t) && c.read + c.unread === t",
+      "replace": "const readInFull = (c, t) => !!c && !c.error",
+      "expect": "FAIL a chain with no error that read none of its contracts"
+    },
+    {
+      "name": "a look-alike hidden behind could-not-scan",
+      "find": "    if (fakes) { kind = 'lookalike';",
+      "replace": "    if (fakes && sum.unknown >= 0) { kind = 'lookalike';",
+      "expect": "FAIL a look-alike found outranks a summary missing a count"
+    },
+    {
+      "name": "\"nothing was read\" by the chains, not the total",
+      "find": "    else if (!(fin(sum.read) && sum.read > 0)) { kind = 'error'",
+      "replace": "    else if (!scanned.length) { kind = 'error'",
+      "expect": "FAIL a chain entry with no unread count, three read"
+    }
+  ]
+}

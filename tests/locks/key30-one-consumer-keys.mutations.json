@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 19.12, and coordinator audit 19.12: a 30-day key works for one consumer only. The key alone opens nothing; a session starts only with a signature from the wallet that paid (as the payment module recovered it), challenges are never stored and are capped per key and client, a nonce is spent by its first try, one live session per key, only takeovers from another client count toward a freeze, and a new key in place of one not received needs the payer's signature.",
+  "target": "apps/partner-keys.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the bare key of a sold key opens the data routes",
+      "find": "    if (isBoundKey(found.record)) return hasPayer(found.record) ?",
+      "replace": "    if (false) return hasPayer(found.record) ?",
+      "expect": "FAIL a leaked key alone opens nothing"
+    },
+    {
+      "name": "a frozen record still opens",
+      "find": "    if (rec.frozen_at || (sessions",
+      "replace": "    if ((sessions",
+      "expect": "FAIL a restarted server reads the freeze from the record: 403"
+    },
+    {
+      "name": "a session token is taken without its session",
+      "find": "      const v = sessions ? sessions.verify(String(raw))",
+      "replace": "      const v = sessions ? { ok: true, id: String(raw).split('_')[2] }",
+      "expect": "FAIL ...and the first one is refused at once: 401 session replaced"
+    },
+    {
+      "name": "a session token opens whatever its key's state",
+      "find": "      return stateOf(sr)\n",
+      "replace": "      return { ok: true, key: { id: sr.id, name: sr.name, units_per_minute: 600, webhooks_max: 0 } }\n",
+      "expect": "FAIL a live session of a key revoked since is refused at once"
+    }
+  ]
+}

@@ -77,6 +77,39 @@ export function passBazaar ({ passMinutes, passRate }) {
 }
 
 /**
+ * The x402 v2 Bazaar extension for GET /api/key30: a GET with no query, and the key back once in a JSON body, with how
+ * to use it: the key alone opens nothing, a session from the paying wallet does (owner, 19.12). Only the
+ * description of the call; the price and the payee are the key30 offer's own. Kept short: the whole offer rides in the
+ * PAYMENT-REQUIRED header, which nginx reads in 4 KB.
+ */
+/** The key's call takes no query at all, as the pass's (NO_QUERY). */
+const KEY30_QUERY = NO_QUERY
+export function key30Bazaar () {
+  return {
+    bazaar: {
+      info: {
+        input: { method: 'GET', type: 'http' },
+        output: { type: 'json', example: { key: 'pos_pk_…', valid_days: 30, ref: '<32 hex>', session: 'POST /api/key30/session, key in X-POS-Key, no body: {nonce,message}; personal_sign it with the paying wallet (no contract wallets); POST {nonce,signature}: {session} for X-POS-Key, 1 h; another client is a takeover' } },
+      },
+      schema: {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        properties: {
+          input: {
+            type: 'object',
+            properties: { type: { type: 'string', const: 'http' }, method: { type: 'string', enum: ['GET'] }, queryParams: KEY30_QUERY },
+            required: ['type', 'method'],
+            additionalProperties: false,
+          },
+          output: { type: 'object', properties: { type: { type: 'string' }, example: { type: 'object', required: ['key', 'valid_days', 'ref', 'session'] } }, required: ['type'] },
+        },
+        required: ['input'],
+      },
+    },
+  }
+}
+
+/**
  * The x402 v2 Bazaar extension for GET /api/history/series: a GET whose query names the chain, the token and the days,
  * and a JSON series back. Only the description of the call; the price, the payee and the payment are the pass's own.
  */

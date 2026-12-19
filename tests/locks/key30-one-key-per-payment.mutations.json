@@ -14,14 +14,14 @@
     },
     {
       "name": "the key is written outside the keys lock",
-      "find": "throw new Error('a payment ref is 32 hex characters')\n  return withKeysLock(dir, () => {",
-      "replace": "throw new Error('a payment ref is 32 hex characters')\n  return ((_d, f) => f())(dir, () => {",
+      "find": "throw new Error('the paying wallet is not known')\n  return withKeysLock(dir, () => {",
+      "replace": "throw new Error('the paying wallet is not known')\n  return ((_d, f) => f())(dir, () => {",
       "expect": "FAIL a held lock: it throws (the route answers \"send the same request again\"), nothing written"
     },
     {
       "name": "the key record loses its payment ref",
-      "find": "const record = { ...made.record, paid_ref: ref, ...(prior",
-      "replace": "const record = { ...made.record, ...(prior",
+      "find": "const record = { ...made.record, ...kept, paid_ref: ref, payer_salt",
+      "replace": "const record = { ...made.record, ...kept, payer_salt",
       "expect": "FAIL the keys file holds its hash with the payment ref, 30 days, source x402, never the key"
     },
     {
@@ -38,9 +38,9 @@
     },
     {
       "name": "delivery is noted on any record of the payment",
-      "find": "k.paid_ref === ref && String(k.id) === String(id))",
+      "find": "k.paid_ref === ref && String(k.id) === String(id) && k.hash === hash)",
       "replace": "k.paid_ref === ref)",
-      "expect": "FAIL noting delivery: only the record of that id, once"
+      "expect": "FAIL noting delivery: only the record of that id and key, once"
     },
     {
       "name": "any key of the payment is taken as received",
@@ -56,9 +56,57 @@
     },
     {
       "name": "re-issue has no gap",
-      "find": "      if (Number.isFinite(last) && now - last < KEY30_REISSUE_GAP_MS) return",
-      "replace": "      if (false) return",
+      "find": "  if (Number.isFinite(last) && now - last < KEY30_REISSUE_GAP_MS) return",
+      "replace": "  if (false) return",
       "expect": "FAIL ...a re-issue asked within the gap: 429 wait"
+    },
+    {
+      "name": "the not-written answer drops its action",
+      "find": " ...codeFields('payment_unknown'), key_status: 'not_written'",
+      "replace": " code: 'payment_unknown', key_status: 'not_written'",
+      "expect": "FAIL every keyless answer of the sale carries its code and the action for it"
+    },
+    {
+      "name": "a key is issued without its paying wallet",
+      "find": "  if (!/^0x[0-9a-f]{40}$/.test(String(payer))) throw new Error('the paying wallet is not known')\n",
+      "replace": "",
+      "expect": "FAIL a key without its paying wallet is never issued"
+    },
+    {
+      "name": "a reissue gets a new payer salt",
+      "find": "    const salt = prior && /^[0-9a-f]{32}$/.test(String(prior.payer_salt || '')) ? prior.payer_salt : newPayerSalt()",
+      "replace": "    const salt = newPayerSalt()",
+      "expect": "FAIL ...a key issued again keeps the paying wallet's salt"
+    },
+    {
+      "name": "a reissue drops what the owner noted (frozen_at, revoked_at, thawed_at)",
+      "find": "['created_at', 'revoked_at', 'frozen_at', 'thawed_at']",
+      "replace": "['created_at']",
+      "expect": "FAIL a replacement keeps the id, the first created_at and what the owner noted"
+    },
+    {
+      "name": "a frozen key is replaced",
+      "find": "  if (prior.frozen_at || isFrozen(id)) return { frozen: true, id }\n",
+      "replace": "",
+      "expect": "FAIL a frozen key is not replaced"
+    },
+    {
+      "name": "a revoked key is replaced",
+      "find": "  if (prior.revoked_at) return { revoked: true, id }\n",
+      "replace": "",
+      "expect": "FAIL a revoked key is not replaced"
+    },
+    {
+      "name": "a reissue gets a new id (its sessions and count start over)",
+      "find": "source: 'x402', id: prior ? prior.id : null })",
+      "replace": "source: 'x402', id: null })",
+      "expect": "FAIL a replacement keeps the key's id"
+    },
+    {
+      "name": "delivery noted by id alone (a late finish marks the new key)",
+      "find": "String(k.id) === String(id) && k.hash === hash)",
+      "replace": "String(k.id) === String(id))",
+      "expect": "FAIL noting delivery: only the record of that id and key, once"
     }
   ]
 }

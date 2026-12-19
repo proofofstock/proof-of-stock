@@ -12,12 +12,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS } from './stocks-wallet-scan.mjs'
+import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS } from './stocks-wallet-scan.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
 import { siteBar, SCAN } from './stocks-nav.mjs'
 import { createStocksWeb, SECURITY_HEADERS, batchUnits } from './stocks-web.mjs'
 import { ACTIONS } from './stocks-analytics.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
+import { sanitiseLogo, encodePng, SIZE as LOGO_SIZE } from './stocks-logos.mjs'
 import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3 } from '../scripts/stocks/onchain-pools.mjs'
 
 let passed = 0, failed = 0
@@ -86,6 +87,19 @@ const node = async (url, init) => {
   return { ok: false, status: 400, json: async () => ({}) }
 }
 
+console.log('the company logo rides the original row only (apps/stocks-logos.mjs)')
+{
+  const emitted = []
+  const LOGO = 'data:image/png;base64,QUFB'
+  const verdicts = { [REAL.NVDA]: { status: 'ok', body: { listed: true, symbol: 'NVDAc', name: 'NVIDIA', issuer: 'coinbase', isin: 'US67066G1040' } }, [FAKE]: { status: 'ok', body: { listed: false, isin: 'US67066G1040', impostor: { kinds: ['registry_symbol'], imitates_symbol: 'NVDAc', listed_address: REAL.NVDA } } } }
+  const data = { targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [FAKE, WEAK] }), verify: (c, a) => verdicts[a] || { status: 'ok', body: { listed: false, isin: 'US67066G1040' } }, links: { passport: () => 'p', report: () => 'r', logo: () => LOGO } }
+  const s = createWalletScan({ data, fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base' }, now: () => NOW })
+  await s.run({ wallet: W.mixed, chains: ['base'] }, (o) => emitted.push(o))
+  const held = emitted.filter((o) => o.t === 'holding')
+  check('a scan of a wallet holding an original, a look-alike of it and an unlisted token: the logo on the original line only', held.length === 3 && held.find((h) => h.state === 'original')?.logo === LOGO && held.filter((h) => 'logo' in h).length === 1, JSON.stringify(held.map((h) => [h.state, 'logo' in h])))
+  nodeCalls.length = 0 // the next block reads the node's calls from its own scan alone
+}
+
 console.log('the scan itself, on a fake node')
 {
   const emitted = []
@@ -99,6 +113,7 @@ console.log('the scan itself, on a fake node')
   check('then each holding with its verdict, in list order', JSON.stringify(emitted.filter((o) => o.t === 'holding').map((o) => o.state)) === '["original","lookalike","unlisted"]')
   check('a chain whose lists are not read is not scanned and says so: never clean', emitted.some((o) => o.t === 'chain_error' && o.chain === 'robinhood' && o.error === 'list_unavailable') && sum.chains.robinhood.error === 'list_unavailable')
   check('the summary counts each state', sum.original === 1 && sum.lookalike === 1 && sum.unlisted === 1 && sum.read === 4 && emitted.at(-1).t === 'done')
+  check('...and each chain read says what it set out to read, so it can be told read in full', sum.chains.base.targets === 4 && emitted.find((o) => o.t === 'chain' && o.chain === 'base').targets === 4 && sum.chains.base.read + sum.chains.base.unread === sum.chains.base.targets)
   check('the node is asked through Multicall3 at one pinned block', nodeCalls.every((c) => c.url === env.STP_RPC_BASE) && nodeCalls.filter((c) => /eth_call/.test(c.body)).length === 3)
   check('no line it emits carries the wallet', !JSON.stringify(emitted).toLowerCase().includes(W.mixed.slice(2)))
   const logs = []
@@ -270,7 +285,9 @@ console.log('the scan itself, on a fake node')
 
 console.log('the verdict: a closed list, never clean about what was not read')
 {
-  const sum = (o) => ({ original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 10, unread: 0, chains: { base: { read: 10, held: 0, unread: 0 } }, ...o })
+  // Each chain entry as run() writes it: what it set out to read beside what it read (targets = read + unread).
+  const full = (chains) => Object.fromEntries(Object.entries(chains).map(([c, v]) => [c, v.error || 'targets' in v ? v : { targets: v.read + v.unread, ...v }]))
+  const sum = (o) => { const s = { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 10, unread: 0, chains: { base: { read: 10, held: 0, unread: 0 } }, ...o }; s.chains = full(s.chains); return s }
   const bothOneDown = sum({ original: 2, chains: { base: { read: 10, held: 2, unread: 0 }, robinhood: { error: 'busy' } } })
   check('both chains asked, one not scanned: incomplete, never clean', walletVerdictOf(bothOneDown) === 'incomplete')
   check('...nor empty', walletVerdictOf(sum({ chains: { base: { read: 10, held: 0, unread: 0 }, robinhood: { error: 'list_unavailable' } } })) === 'incomplete')
@@ -286,6 +303,30 @@ console.log('the verdict: a closed list, never clean about what was not read')
   check('...and its lead says so, and calls nothing clean', /Robinhood Chain was not scanned/.test(scanLead(a)) && /No verdict for the whole wallet/.test(scanLead(a)), scanLead(a))
   const c = scanAnswer([], sum({ original: 2, chains: { base: { read: 10, held: 2, unread: 0 } } }), { checkedAt: 'x' })
   check('a clean lead is hedged: among the tokens we know, a look-alike flagged later not read', c.wallet_verdict === 'clean' && /among the tokens we know/.test(scanLead(c)) && /flagged after this scan/.test(scanLead(c)), scanLead(c))
+  // A chain counts as scanned only when read in full, by one predicate (outside reviews of #647 and #654).
+  check('a chain read in full: no error, counts that are numbers, something read, read and unread adding up to its targets', chainReadInFull({ targets: 10, read: 9, unread: 1 }) && !chainReadInFull({ targets: 4, read: 0, unread: 0 }) && !chainReadInFull({ targets: 0, read: 0, unread: 0 }) && !chainReadInFull({ targets: 10, read: 10 }) && !chainReadInFull({ targets: 10, read: 8, unread: 0 }) && !chainReadInFull({ read: 10, unread: 0 }) && !chainReadInFull({ error: 'busy' }) && !chainReadInFull(undefined))
+  check('...and a chain line\'s targets count as much as the entry\'s own', chainReadInFull({ read: 3, unread: 0 }, 3) && !chainReadInFull({ read: 3, unread: 0 }, 4))
+  const zeroChain = sum({ chains: { base: { read: 10, held: 0, unread: 0 }, robinhood: { targets: 4, read: 0, held: 0, unread: 0 } } })
+  check('a chain with no error that read none of its contracts: incomplete, never empty', walletVerdictOf(zeroChain) === 'incomplete')
+  const za = scanAnswer([], zeroChain, { checkedAt: 'x' })
+  check('...and the answer does not call it scanned, nor itself complete', za.wallet_verdict === 'incomplete' && za.complete === false && za.chains.robinhood.scanned === false && JSON.stringify(za.not_scanned) === '["robinhood"]', JSON.stringify(za.chains))
+  const noUnread = sum({ chains: { base: { targets: 10, read: 10, held: 0, unread: 0 } } }); delete noUnread.unread // the chain is whole; only the total lacks it
+  check('a summary with no unread count: unavailable, never empty', walletVerdictOf(noUnread) === 'unavailable' && scanAnswer([], noUnread, { checkedAt: 'x' }).complete === false)
+  check('a summary that read nothing: unavailable', walletVerdictOf(sum({ read: 0, chains: { base: { targets: 0, read: 0, held: 0, unread: 0 } } })) === 'unavailable' && walletVerdictOf(sum({ read: 0 })) === 'unavailable') // the second: its chain read in full, its total none
+  const lines = [{ t: 'chain', chain: 'base', targets: 10 }, { t: 'chain', chain: 'robinhood', targets: 4 }]
+  const missing = sum({})
+  check('a chain its own chain line named and the summary left out: incomplete, never empty', walletVerdictOf(missing, null, { base: 10, robinhood: 4 }) === 'incomplete' && scanAnswer(lines, missing, { checkedAt: 'x' }).wallet_verdict === 'incomplete' && scanAnswer(lines, missing, { checkedAt: 'x' }).chains.robinhood.scanned === false)
+  check('a chain that says it has unread tokens while the total says none: incomplete', walletVerdictOf(sum({ chains: { base: { targets: 10, read: 8, held: 0, unread: 2 } } })) === 'incomplete')
+  const hitShort = sum({ lookalike: 1, chains: { base: { targets: 10, read: 10, held: 1, unread: 0 } } }); delete hitShort.unknown
+  check('a look-alike found outranks a summary that could not answer: lookalike, never hidden', walletVerdictOf(hitShort) === 'lookalike' && walletVerdictOf(sum({ lookalike: 1, chains: { base: { error: 'node_unavailable' } } })) === 'lookalike')
+  // complete and wallet_verdict on one rule (scanIsWhole), outside review of #664: they disagreed about a chain read in part.
+  const partChain = scanAnswer([], sum({ chains: { base: { targets: 10, read: 8, held: 0, unread: 2 } } }), { checkedAt: 'x' })
+  check('a chain with unread tokens while the total says none: incomplete, and never complete', partChain.wallet_verdict === 'incomplete' && partChain.complete === false, JSON.stringify({ v: partChain.wallet_verdict, c: partChain.complete }))
+  const hitPart = scanAnswer([], hitShort, { checkedAt: 'x' })
+  check('a look-alike found in a summary missing a count: lookalike, and never complete', hitPart.wallet_verdict === 'lookalike' && hitPart.complete === false, JSON.stringify({ v: hitPart.wallet_verdict, c: hitPart.complete }))
+  const hitWhole = scanAnswer([], sum({ lookalike: 1, chains: { base: { targets: 10, read: 10, held: 1, unread: 0 } } }), { checkedAt: 'x' })
+  check('...and a look-alike in a scan read in full: lookalike and complete', hitWhole.wallet_verdict === 'lookalike' && hitWhole.complete === true, JSON.stringify({ v: hitWhole.wallet_verdict, c: hitWhole.complete }))
+  check('complete is the verdict\'s own rule: true exactly when the verdict is clean, mixed or empty, or a look-alike in a whole scan', [sum({}), zeroChain, noUnread, missing, hitShort, sum({ chains: { base: { targets: 10, read: 8, held: 0, unread: 2 } } })].every((x) => { const r = scanAnswer([], x, { checkedAt: 'x' }); return r.complete === (['clean', 'mixed', 'empty'].includes(r.wallet_verdict) || (r.wallet_verdict === 'lookalike' && scanIsWhole(x))) }))
   check('the known limit says a token\'s own contract gives its balance', /own contract/.test(c.known_limit) && /incomplete/.test(c.known_limit))
 }
 
@@ -307,7 +348,7 @@ console.log('the MCP tool passes on only a verdict from the closed list')
 console.log('the page never says clean about what it did not read')
 {
   const js = read('./stocks-web/scan.js')
-  check('a chain not scanned or a token unread makes the page say incomplete, after a look-alike and before empty and clean', /const partial = scanned\.length < asked \|\| unread > 0/.test(js) && js.indexOf("else if (sum.lookalike)") < js.indexOf("else if (partial)") && js.indexOf("else if (partial)") < js.indexOf("else if (!n) { kind = 'empty'"))
+  check('a chain not scanned or a token unread makes the page say incomplete, after a look-alike and before empty and clean', /const partial = scanned\.length < asked\.length \|\| unread > 0 \|\| Object\.values\(chains\)\.some\(\(c\) => c && c\.unread > 0\)/.test(js) && js.indexOf('if (fakes) { kind = \'lookalike\'') > 0 && js.indexOf('if (fakes) { kind = \'lookalike\'') < js.indexOf("else if (partial)") && js.indexOf("else if (partial)") < js.indexOf("else if (!n) { kind = 'empty'"))
   check('the request gives up after a time, by an AbortController', /new AbortController\(\)/.test(js) && /signal: ctl\.signal/.test(js) && /setTimeout\(\(\) => ctl\.abort\(\), SCAN_TIMEOUT_MS\)/.test(js))
   check('the page is never left scanning: running is reset in a finally', /finally \{ running = false; go\.disabled = false \}/.test(js))
   check('a stream that ends without its last line is said to have stopped, nothing called clean', /if \(!sum \|\| sum\.error\) finish\(\{ original: 0/.test(js))
@@ -364,8 +405,16 @@ write('base', [
   { address: WEAK, symbol: 'NVDA', name: 'nvda', kind: 'ticker_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: REAL.NVDA, first_seen_at: '2026-12-16T10:00:00Z' },
 ])
 write('robinhood', [{ address: RH_FAKE, symbol: 'NVDA', name: 'NVIDIA Robinhood Token', kind: 'issuer_name_suffix', ticker: 'NVDA', registry_symbol: 'NVDA', registry_address: RH_REAL, first_seen_at: '2026-12-16T09:00:00Z' }])
+// A logo folder of one: NVIDIA's ISIN (apps/stocks-logos.mjs). Tesla's has none, so its card keeps its plain look.
+const logoDir = path.join(tmp, 'logos')
+fs.mkdirSync(logoDir)
+const NVDA_PNG = sanitiseLogo(encodePng({ width: 8, height: 8, rgba: Buffer.alloc(8 * 8 * 4, 200) }))
+fs.writeFileSync(path.join(logoDir, 'US67066G1040.png'), NVDA_PNG)
+fs.writeFileSync(path.join(logoDir, 'manifest.json'), JSON.stringify({ size: LOGO_SIZE, logos: { US67066G1040: { file: 'US67066G1040.png', source: 'coinbase', sha256: 'x' } } }))
+const NVDA_LOGO = 'data:image/png;base64,' + NVDA_PNG.toString('base64')
 const logs = []
 const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl: lists, now: () => NOW, log: (m) => logs.push(String(m)), analytics: { dir: adir, interfaces: () => ({}) }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false },
+  logos: { dir: logoDir },
   simulate: { fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh' } } })
 const { port } = await app.start(0, '127.0.0.1')
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
@@ -384,12 +433,14 @@ try {
   check('a clean wallet: 200, a stream of lines kept nowhere, every holding an original', clean.r.status === 200 && clean.r.headers.get('cache-control') === 'no-store' && clean.r.headers.get('x-accel-buffering') === 'no' && done.t === 'done' && done.original === 2 && done.lookalike + done.unlisted + done.unknown === 0, clean.text.slice(0, 300))
   const rows = clean.lines.filter((o) => o.t === 'holding')
   check('...each with its symbol, issuer, amount and passport', rows.map((o) => `${o.symbol}/${o.issuer}/${o.amount}`).join(',') === 'NVDAc/Coinbase/12.5,TSLAc/Coinbase/3' && rows[0].passport === `./?chain=base&address=${REAL.NVDA}`)
+  check('the company logo: inline on NVIDIA\'s original row, none on Tesla\'s, whose ISIN has no logo', rows[0].logo === NVDA_LOGO && !('logo' in rows[1]), JSON.stringify(rows.map((o) => 'logo' in o)))
   check('...under the site\'s CSP', clean.r.headers.get('content-security-policy') === SECURITY_HEADERS['content-security-policy'])
   const mixed = await scan({ wallet: UPPER(W.mixed) })
   said.push(mixed.text)
   const md = mixed.lines?.at(-1) || {}
   const fakeRow = mixed.lines?.find((o) => o.state === 'lookalike') || {}
   check('a look-alike: called one, naming what it imitates, linking the real token and the Impostor Report', md.lookalike === 1 && md.original === 1 && md.unlisted === 1 && fakeRow.address === FAKE && fakeRow.imitates === 'NVDAc' && fakeRow.original_passport === `./?chain=base&address=${REAL.NVDA}` && fakeRow.report === `./impostors?chain=base&token=${FAKE}`, JSON.stringify(md))
+  check('...and the look-alike of NVIDIA wears no logo, though it imitates NVIDIA: only the original row has one', fakeRow.state === 'lookalike' && !('logo' in fakeRow) && mixed.lines.filter((o) => 'logo' in o).length === 1 && mixed.lines.find((o) => 'logo' in o).state === 'original')
   check('...both chains read when none is named', md.chains && md.chains.base && md.chains.robinhood && !md.chains.base.error && !md.chains.robinhood.error)
   const rh = await scan({ wallet: W.rh, chain: 'robinhood' })
   said.push(rh.text)
@@ -436,6 +487,7 @@ try {
   const h0 = ac.json?.holdings?.[0] || {}
   check('...each holding: ticker, token_address, listed true, its code, amount, an absolute passport', ac.json?.holdings?.length === 2 && h0.ticker === 'NVDAc' && h0.token_address === REAL.NVDA && h0.listed === true && h0.code === 'issuer_listed' && h0.amount === '12.5' && h0.issuer === 'Coinbase' && h0.passport === `https://proofofstock.com/?chain=base&address=${REAL.NVDA}`, JSON.stringify(h0))
   check('...with the summary, the counts, the chains, the time and the known limit', /on its issuer's own list/.test(ac.json?.summary || '') && /among the tokens we know/.test(ac.json?.summary || '') && ac.json?.counts?.original === 2 && ac.json.chains?.base?.scanned === true && ac.json.chains.base.read > 0 && ac.json.checked_at === new Date(NOW).toISOString() && /never seen/.test(ac.json.known_limit || ''))
+  check('...and no logo in a program\'s answer, though NVIDIA has one: a program gets names and addresses, not pictures', !/"logo"|data:image/.test(ac.text))
   const am = await api({ wallet: UPPER(W.mixed) })
   said.push(am.text)
   const fk = am.json?.holdings?.find((x) => x.state === 'lookalike') || {}
@@ -494,7 +546,9 @@ try {
   // The client's share, through the real routes: a budget whose quarter is one Base scan. One address's page scan
   // holds its share; its next scan, by the program route or MCP, is busy, while another address still scans. Were a
   // route not to pass the caller, its scan would run.
+  // This one also stands for the public copy, which has no logo folder (scripts/export-public.sh): no logos, no error.
   const tight = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl: lists, now: () => NOW, log: () => {}, analytics: { dir: adir, interfaces: () => ({}) }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false },
+    logos: { dir: path.join(tmp, 'no-logos-here') },
     simulate: { fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh', STP_SCAN_NODE_CALLS_PER_MIN: String(4 * wsb.calls_per_scan) } } })
   const tp = (await tight.start(0, '127.0.0.1')).port
   try {
@@ -502,6 +556,7 @@ try {
     const post = (p, ip = '198.51.100.250') => fetch(`http://127.0.0.1:${tp}/stocks${p}`, { method: 'POST', headers: hdr(ip), body: JSON.stringify({ wallet: W.clean, chain: 'base' }) })
     const mcpScan = async (ip) => (await (await fetch(`http://127.0.0.1:${tp}/stocks/mcp`, { method: 'POST', headers: hdr(ip), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'scan_wallet', arguments: { wallet: W.clean, chain: 'base' } } }) })).json()).result || {}
     const page = await (await post('/api/scan')).text()
+    check('with no logo folder (the public copy) the scan runs, and no line carries a logo: every card in its plain look', /"state":"original"/.test(page) && !/"logo"|data:image/.test(page), page.slice(0, 200))
     const prog = await post('/api/scan_wallet')
     const mcpA = await mcpScan('198.51.100.250')
     const mcpB = await mcpScan('198.51.100.251')

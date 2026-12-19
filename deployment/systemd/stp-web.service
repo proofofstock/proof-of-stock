@@ -78,6 +78,13 @@ Environment=STP_CODE_DIR=/var/lib/stp-code
 # Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-partner-keys; keys are issued into it with
 # sudo -u pos node scripts/stocks/partner-key.mjs issue --name <partner> (STP_PARTNER_KEYS_DIR set in that shell).
 Environment=STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys
+# The 30-day keys this site sells over x402 (apps/stocks-key-sale.mjs; their SHA-256 and the paying wallet's salted hash
+# only), in a directory of their own that this unit can write (owner, 20.12): the owner's directory above stays read
+# only. The site reads both, and a record here can never add or override an owner's key (apps/partner-keys.mjs
+# soldRecordRefused). Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-key30-keys. Without it
+# ("-" below) the site starts as before and sells no key. Thaw or revoke a sold key with partner-key.mjs, with
+# STP_KEY30_KEYS_DIR set in that shell.
+Environment=STP_KEY30_KEYS_DIR=/var/lib/stp-key30-keys
 # The Telegram bot's usage summary, counts only, for /stats (written by stp-tg-bot; read-only here).
 Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
 # When stp-health last finished a pass (apps/health-heartbeat.mjs), served at /api/status/heartbeat for the watchdog on
@@ -134,7 +141,7 @@ AmbientCapabilities=
 ProtectProc=invisible
 UMask=0077
 ProtectSystem=strict
-ReadWritePaths=/var/lib/stp-analytics /var/lib/stp-agent-test /var/lib/stp-b20 /var/lib/stp-signals
+ReadWritePaths=/var/lib/stp-analytics /var/lib/stp-agent-test /var/lib/stp-b20 /var/lib/stp-signals -/var/lib/stp-key30-keys
 # The recorder's private copies of third-party answers are not the site's to read: the path does not exist for it.
 InaccessiblePaths=-/var/lib/stp-raw
 # The bot's salt and hashed chat sets are the bot's alone: the site reads only the summary in /var/lib/stp-tg-bot-stats.

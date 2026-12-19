@@ -57,8 +57,8 @@
     },
     {
       "name": "a scan not called a scan of the whole",
-      "find": "      : s.lookalike ? [s.lookalike === 1 ? 'A look-alike is in this wallet.'",
-      "replace": "      : s.lookalike ? [s.lookalike === 1 ? 'Something is in this wallet.'",
+      "find": "fakes ? [fakes === 1 ? 'A look-alike is in this wallet.'",
+      "replace": "fakes ? [fakes === 1 ? 'Something is in this wallet.'",
       "expect": "FAIL ...and draws the verdict, each holding and its chain"
     },
     {
@@ -93,32 +93,32 @@
     },
     {
       "name": "a chain that was not read does not make the answer partial",
-      "find": "const partial = scanned.length < Object.keys(s.chains || {}).length || s.unread > 0",
-      "replace": "const partial = s.unread > 0",
+      "find": "const partial = scanned.length < named.length || s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)",
+      "replace": "const partial = s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)",
       "expect": "FAIL one of two chains busy: not the whole answer, never \"no tokenized stocks here\""
     },
     {
       "name": "tokens that did not answer do not make the answer partial",
-      "find": "const partial = scanned.length < Object.keys(s.chains || {}).length || s.unread > 0",
-      "replace": "const partial = scanned.length < Object.keys(s.chains || {}).length",
+      "find": "const partial = scanned.length < named.length || s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)",
+      "replace": "const partial = scanned.length < named.length",
       "expect": "FAIL tokens that did not answer: not the whole answer"
     },
     {
       "name": "the answer is never partial",
-      "find": "const partial = scanned.length < Object.keys(s.chains || {}).length || s.unread > 0",
+      "find": "const partial = scanned.length < named.length || s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)",
       "replace": "const partial = false",
       "expect": "FAIL one of two chains busy: not the whole answer, never \"no tokenized stocks here\""
     },
     {
-      "name": "a scan that read nothing is not called a failed scan",
-      "find": "const verdict = !scanned.length ? [",
-      "replace": "const verdict = false ? [",
+      "name": "nothing read not said as such",
+      "find": "      : !(fin(s.read) && s.read > 0) ? [",
+      "replace": "      : false ? [",
       "expect": "FAIL a stream that ends before its summary: we could not scan"
     },
     {
       "name": "a summary missing a count is taken as an answer",
-      "find": "      : !whole ? ['We could not scan right now: the answer came back incomplete",
-      "replace": "      : false ? ['We could not scan right now: the answer came back incomplete",
+      "find": "      : !scanned.length || !whole ? ['We could not scan right now: the answer came back incomplete",
+      "replace": "      : !scanned.length ? ['We could not scan right now: the answer came back incomplete",
       "expect": "FAIL a summary missing a count: we could not scan"
     },
     {
@@ -140,28 +140,40 @@
       "expect": "FAIL a summary with no unread count: we could not scan"
     },
     {
-      "name": "a summary that read nothing taken as an answer",
-      "find": "const whole = [s.original, s.lookalike, s.unlisted, s.unknown, s.read, s.unread].every(fin) && s.read > 0",
-      "replace": "const whole = [s.original, s.lookalike, s.unlisted, s.unknown, s.read, s.unread].every(fin)",
-      "expect": "FAIL a summary whose total read is none: we could not scan"
-    },
-    {
       "name": "a chain with no error counts as scanned whatever it read",
-      "find": "const readAll = ([c, v]) => !v.error && fin(v.read) && fin(v.unread) && v.read > 0 && v.read + v.unread === targets[c]",
-      "replace": "const readAll = ([c, v]) => !v.error",
+      "find": "const readInFull = (c, t) => !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(t) && c.read + c.unread === t",
+      "replace": "const readInFull = (c, t) => !!c && !c.error",
       "expect": "FAIL a chain that read none of its contracts is not named as scanned"
     },
     {
       "name": "a chain that read nothing still named as scanned",
-      "find": "const readAll = ([c, v]) => !v.error && fin(v.read) && fin(v.unread) && v.read > 0 && v.read + v.unread === targets[c]",
-      "replace": "const readAll = ([c, v]) => !v.error && fin(v.read) && fin(v.unread)",
+      "find": "const readInFull = (c, t) => !!c && !c.error && fin(c.read) && fin(c.unread) && c.read > 0 && fin(t) && c.read + c.unread === t",
+      "replace": "const readInFull = (c, t) => !!c && !c.error && fin(c.read) && fin(c.unread)",
       "expect": "FAIL a chain that read none of its contracts is not named as scanned"
     },
     {
-      "name": "a complete summary that read nothing called empty",
-      "find": "const readAll = ([c, v]) => !v.error && fin(v.read) && fin(v.unread) && v.read > 0 && v.read + v.unread === targets[c]",
-      "replace": "const readAll = ([c, v]) => !v.error && fin(v.read) && fin(v.unread) && v.read + v.unread === targets[c]",
-      "expect": "FAIL a complete summary that read nothing: we could not scan"
+      "name": "the total read not asked before \"nothing was read\"",
+      "find": "      : !(fin(s.read) && s.read > 0) ? [",
+      "replace": "      : !scanned.length ? [",
+      "expect": "FAIL chain entries with no unread count, three read: incomplete, never \"nothing was read\""
+    },
+    {
+      "name": "a chain's own unread count ignored",
+      "find": "const partial = scanned.length < named.length || s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)",
+      "replace": "const partial = scanned.length < named.length || s.unread > 0",
+      "expect": "FAIL a chain that says tokens did not answer while the total says none"
+    },
+    {
+      "name": "a chain its line announced and the summary left out not asked",
+      "find": "const named = [...new Set([...Object.keys(chains), ...Object.keys(targets)])]",
+      "replace": "const named = Object.keys(chains)",
+      "expect": "FAIL a chain its own line announced and the summary left out"
+    },
+    {
+      "name": "a look-alike hidden behind could-not-scan",
+      "find": "    const verdict = fakes ? [fakes === 1 ? 'A look-alike is in this wallet.' : fakes + ' look-alikes are in this wallet.', 'err']\n      : !(fin(s.read) && s.read > 0) ? [",
+      "replace": "    const verdict = !whole ? ['We could not scan right now: the answer came back incomplete.', 'err'] : fakes ? [fakes === 1 ? 'A look-alike is in this wallet.' : fakes + ' look-alikes are in this wallet.', 'err']\n      : !(fin(s.read) && s.read > 0) ? [",
+      "expect": "FAIL a look-alike found outranks a summary that came back incomplete"
     }
   ]
 }

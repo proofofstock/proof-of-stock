@@ -23,6 +23,10 @@
   var out = box.querySelector('[data-buy-out]')
   var keyEl = box.querySelector('[data-key]')
   var copyBtn = box.querySelector('[data-copy-key]')
+  var sessionBtn = box.querySelector('[data-start-session]')
+  var sessionOut = box.querySelector('[data-session-out]')
+  var sessionEl = box.querySelector('[data-session]')
+  var copySessionBtn = box.querySelector('[data-copy-session]')
   var route = box.getAttribute('data-buy-key')
   var payTo = String(box.getAttribute('data-pay-to') || '').toLowerCase()
   var wantAtomic = String(box.getAttribute('data-atomic') || '')
@@ -31,6 +35,8 @@
   var ADDRESS = /^0x[0-9a-f]{40}$/
   // The partner key's form, as apps/partner-keys.mjs mints it (KEY_RE there; apps/key-sale.test.mjs holds them equal).
   var KEY = /^pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/
+  // A session of that key (apps/stocks-key-session.mjs): the key alone opens nothing, a session from the paying wallet does.
+  var SESSION = /^pos_ps_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/
   var STORE = 'pos-key30-payment'
   var MAX_TRIES = 40 // about half an hour of asking in one go; the payment stays kept after that
   if (!go || !status || !out || !keyEl || !ADDRESS.test(payTo) || !ADDRESS.test(wantAsset) || !/^[0-9]+$/.test(wantAtomic) || !wantChain) return
@@ -118,16 +124,42 @@
   var wantReissue = false
 
   async function settle (p, reissue) {
+    var proof = null
     for (var i = 0; i < MAX_TRIES; i++) {
       var r = null, j = null
       var h = { 'payment-signature': p.header, 'x-pos-claim': p.claim }
       if (reissue) h['x-pos-reissue'] = '1'
+      if (reissue && proof) { h['x-pos-reissue-nonce'] = proof.nonce; h['x-pos-reissue-signature'] = proof.signature }
       try {
         r = await fetch(route, { method: 'GET', cache: 'no-store', credentials: 'omit', headers: h })
         try { j = await r.json() } catch (_) { j = null }
       } catch (_) { r = null }
       if (r && r.status === 200 && j && KEY.test(String(j.key))) return showKey(j, p)
       if (j && /^[0-9a-f]{32}$/.test(String(j.ref || ''))) { p.ref = j.ref; keep(p) }
+      // A new key is signed for by the wallet that paid (it kills the earlier key): the server's message, personal_sign,
+      // then the same request again with the proof. It moves no funds.
+      if (reissue && r && r.status === 401 && j && j.key_status === 'reissue_signature_required' && typeof j.message === 'string' && !proof) {
+        var w = wallet()
+        if (!w) { say('A new key needs a signature from the wallet that paid, in this browser.', true); wantReissue = true; go.disabled = false; return }
+        try {
+          say('Opening your wallet: sign the message to replace the key. It moves no funds.')
+          var acc = await w.request({ method: 'eth_requestAccounts' })
+          var who = String(acc && acc[0] || '').toLowerCase()
+          if (!ADDRESS.test(who)) throw new Error('the wallet gave no account')
+          proof = { nonce: String(j.nonce), signature: String(await w.request({ method: 'personal_sign', params: [utf8Hex(j.message), who] })) }
+        } catch (e) {
+          say(e && e.code === 4001 ? 'You declined in the wallet; no new key was made.' : (e && e.message) || 'no new key was made', true)
+          wantReissue = true; go.disabled = false
+          return
+        }
+        i--
+        continue
+      }
+      if (reissue && r && r.status === 401 && j && (j.key_status === 'not_the_payer' || j.key_status === 'bad_nonce' || j.key_status === 'bad_signature')) {
+        say((j.error || 'the signature was refused') + '. No new key was made; the key issued before still works if you have it.', true)
+        wantReissue = true; go.disabled = false
+        return
+      }
       if (r && r.status === 409 && j && j.key_status === 'already_shown') {
         drop()
         say('This payment\'s key was already shown once and is not shown again. If you did not get it, write to hello@proofofstock.com with the payment ref ' + j.ref + '.', true)
@@ -206,6 +238,66 @@
     await settle(p)
   })
 
+  function utf8Hex (text) { return hex(new TextEncoder().encode(text)) }
+
+  // A session for the key shown here (owner, 19.12: one consumer per key): the server's challenge, signed by this same
+  // wallet with personal_sign (it moves no funds), and the session token shown. The key and the token stay in the page.
+  // Renewed by itself while this tab is open: RENEW_BEFORE_MS before the hour is out, the same wallet is asked to sign
+  // the next challenge. A wallet always shows a personal_sign request, so the renewal opens the wallet's window; it
+  // cannot be signed silently. Declined or closed, the session simply ends at its hour.
+  var RENEW_BEFORE_MS = 5 * 60e3
+  var renewTimer = null
+  // This tab's own name in the signed challenge: its renewals are the same consumer even if its address changes. Random,
+  // kept only in this page, never stored.
+  var clientId = null
+  function clientOf () {
+    if (!clientId) { var b = new Uint8Array(16); crypto.getRandomValues(b); clientId = hex(b).slice(2) }
+    return clientId
+  }
+  function scheduleRenew (expiresAt) {
+    if (renewTimer) clearTimeout(renewTimer)
+    var ms = Date.parse(expiresAt) - Date.now() - RENEW_BEFORE_MS
+    if (!(ms > 0)) return
+    renewTimer = setTimeout(function () { return startSession(true) }, ms)
+  }
+  async function startSession (auto) {
+      var k = keyEl.textContent
+      var w = wallet()
+      if (!KEY.test(k) || !w) { say('A session needs the key shown here and the wallet that paid for it, in this browser.', true); return }
+      sessionBtn.disabled = true
+      try {
+        var at = route + '/session'
+        var r = await fetch(at, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'x-pos-key': k, 'content-type': 'application/json' }, body: JSON.stringify({ client: clientOf() }) })
+        var c = await r.json()
+        if (!r.ok || !c || typeof c.message !== 'string' || !/^[0-9a-f]{60}$/.test(String(c.nonce))) throw new Error((c && c.error) || 'the server gave no message to sign')
+        var accounts = await w.request({ method: 'eth_requestAccounts' })
+        var from = String(accounts && accounts[0] || '').toLowerCase()
+        if (!ADDRESS.test(from)) throw new Error('the wallet gave no account')
+        say('Opening your wallet: sign the message to start a session. It moves no funds.')
+        var signature = await w.request({ method: 'personal_sign', params: [utf8Hex(c.message), from] })
+        var s = await fetch(at, { method: 'POST', cache: 'no-store', credentials: 'omit', headers: { 'x-pos-key': k, 'content-type': 'application/json' }, body: JSON.stringify({ nonce: c.nonce, signature: String(signature), client: clientOf() }) })
+        var j = await s.json()
+        if (!s.ok || !j || !SESSION.test(String(j.session))) throw new Error((j && j.error) || 'no session was started')
+        sessionEl.textContent = j.session
+        sessionOut.hidden = false
+        say((auto ? 'Session renewed until ' : 'Session started until ') + j.expires_at + (auto ? '; copy the new token, the old one has ended.' : j.replaced ? '. It ended the session that was open for this key.' : '.') + ' It renews by itself while this tab is open; your wallet asks you to sign each time.')
+        scheduleRenew(j.expires_at)
+      } catch (e) {
+        say(e && e.code === 4001 ? 'You declined in the wallet; no session was started.' : (e && e.message) || 'no session was started', true)
+      }
+      sessionBtn.disabled = false
+  }
+  if (sessionBtn && sessionOut && sessionEl) {
+    sessionBtn.addEventListener('click', function () { return startSession(false) })
+  }
+  if (copySessionBtn && sessionEl) {
+    copySessionBtn.addEventListener('click', function () {
+      var t = sessionEl.textContent
+      if (!SESSION.test(t) || !navigator.clipboard) return
+      navigator.clipboard.writeText(t).then(function () { copySessionBtn.textContent = 'Copied'; setTimeout(function () { copySessionBtn.textContent = 'Copy session' }, 1600) }, function () {})
+    })
+  }
+
   if (copyBtn) {
     copyBtn.addEventListener('click', function () {
       var k = keyEl.textContent
@@ -222,5 +314,17 @@
     settle(resumed)
   } else if (!wallet()) {
     say('No wallet found in this browser yet. Open this page in a browser with a wallet (MetaMask, Rabby, Coinbase Wallet), or buy the key over x402 at /api/key30.')
+  }
+
+  var phone = document.querySelector('[data-key-qr]')
+  if (phone && typeof drawKeyQr === 'function') {
+    // The QR opens the order card so the wallet can complete the purchase here.
+    var page = null
+    try { page = new URL(phone.getAttribute('data-key-qr')) } catch (_) {}
+    if (page && page.protocol === 'https:' && page.pathname.endsWith('/impostors') && page.hash === '#key30' &&
+      !page.username && !page.password && !page.search && !/ethereum:/i.test(page.href) && !page.href.toLowerCase().includes(payTo) &&
+      drawKeyQr(phone.querySelector('canvas'), page.href)) {
+      phone.hidden = false
+    }
   }
 })()

@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 20.12: real company logos on /scan cards. A logo must never sit on a look-alike, unlisted or unknown card (it would lend a fake the company's credibility), must never be fetched from a third party or per held stock by the page (that would tell a host which stocks a scanned wallet holds), must be only the pixels of the issuer's own image, and must stay out of the public repository.",
+  "target": "scripts/stocks/fetch-logos.mjs",
+  "runner": [
+    "node",
+    "apps/logos.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any host is fetched",
+      "find": "return u.protocol === 'https:' && !u.username && !u.password && (IMAGE_HOSTS[source] || []).includes(u.hostname)",
+      "replace": "return u.protocol === 'https:'",
+      "expect": "FAIL ...never http, another host, another issuer's host, a host that only ends the same, or credentials in the URL"
+    },
+    {
+      "name": "a redirect is followed anywhere",
+      "find": "if (hop >= 2 || !next || !imageUrlOk(source, next))",
+      "replace": "if (hop >= 2 || !next)",
+      "expect": "FAIL ...a redirect to any other host is refused, never fetched"
+    },
+    {
+      "name": "redirects are followed without end",
+      "find": "if (hop >= 2 || !next || !imageUrlOk(source, next))",
+      "replace": "if (!next || !imageUrlOk(source, next))",
+      "expect": "FAIL ...and more than two redirects are refused"
+    },
+    {
+      "name": "Robinhood's generic image is used",
+      "find": "  for (const t of robinhood) if (ISIN_RE.test(t.isin || '')) want.add(t.isin)",
+      "replace": "  for (const t of robinhood) if (ISIN_RE.test(t.isin || '')) { want.add(t.isin); if (!cb.has(t.isin) && t.logoUrl) cb.set(t.isin, t.logoUrl) }",
+      "expect": "FAIL Robinhood's generic image is never used: a Robinhood share with no other image gets none"
+    },
+    {
+      "name": "Ondo before Coinbase",
+      "find": "    if (cb.has(isin)) out[isin] = { source: 'coinbase', url: cb.get(isin) }\n    else if (on.has(isin))",
+      "replace": "    if (on.has(isin)) out[isin] = { source: 'ondo', url: on.get(isin) }\n    else if (cb.has(isin))",
+      "expect": "FAIL Coinbase's own image first"
+    }
+  ]
+}
