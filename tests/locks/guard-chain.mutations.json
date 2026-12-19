@@ -131,6 +131,42 @@
       "find": "if (Number.isFinite(len) && len > max) throw",
       "replace": "if (false) throw",
       "expect": "FAIL a declared Content-Length past the cap throws before anything is read"
+    },
+    {
+      "name": "a node a block behind is taken as the chain's answer",
+      "find": "if (attempt < RPC_NOT_SEEN_ATTEMPTS && j.some(",
+      "replace": "if (false && j.some(",
+      "expect": "FAIL a node that has not seen the head yet is asked again"
+    },
+    {
+      "name": "a node that never catches up is asked without end",
+      "find": "if (attempt < RPC_NOT_SEEN_ATTEMPTS && j.some(",
+      "replace": "if (attempt < 9 && j.some(",
+      "expect": "FAIL ...a node that never catches up is asked three times at most"
+    },
+    {
+      "name": "any error is asked again",
+      "find": "(e.code === -32001 ||",
+      "replace": "(true ||",
+      "expect": "FAIL ...any other error a node gives is its answer too"
+    },
+    {
+      "name": "only the message arm: -32001 alone is not asked again",
+      "find": "(e.code === -32001 || /\\b(?:block|header) not found",
+      "replace": "(/\\b(?:block|header) not found",
+      "expect": "FAIL ...-32001 with a message that says nothing more"
+    },
+    {
+      "name": "only the code arm: the words under another code are not asked again",
+      "find": "(e.code === -32001 || /\\b(?:block|header) not found\\b|unknown block/i.test(String(e.message || '')))",
+      "replace": "(e.code === -32001)",
+      "expect": "FAIL ...-32000 saying"
+    },
+    {
+      "name": "a revert's message steers the retry",
+      "find": "!/execution reverted/i.test(String(e.message || '')) && ",
+      "replace": "",
+      "expect": "FAIL ...a revert whose message says \"block not found\""
     }
   ]
 }

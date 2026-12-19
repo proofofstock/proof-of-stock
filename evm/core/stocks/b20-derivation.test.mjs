@@ -4,7 +4,7 @@
 // Run: node evm/core/stocks/b20-derivation.test.mjs
 import fs from 'node:fs'
 import { keccak_256 } from '@noble/hashes/sha3.js'
-import { B20_FACTORY, VARIANT_ASSET, ISSUER_FACTORY, SEL_DERIVE, DERIVATION_STATES, DERIVATION_REASONS, DERIVATION_STALE_S, DISAGREE_REASON, deriveCalldata, deriveCalls, decodeDerivation, addressOf, boolWord, validSalts, pinnedSalts, precompileFact, disagrees } from './b20-derivation.mjs'
+import { B20_FACTORY, VARIANT_ASSET, ISSUER_FACTORY, SEL_DERIVE, DERIVATION_STATES, DERIVATION_REASONS, DERIVATION_STALE_S, DISAGREE_REASON, deriveCalldata, deriveCalls, decodeDerivation, addressOf, boolWord, validSalts, pinnedSalts, precompileFact, disagrees, eventSaltsOf } from './b20-derivation.mjs'
 import { MIRRORS } from '../../../scripts/stocks/issuer-mirror.mjs'
 import { PINS } from '../../guard/scripts/live-check.mjs'
 import { STALE_S } from './b20.mjs'
@@ -82,6 +82,25 @@ check('held, but off the list or another issuer\'s: not_checked', f(Bx, null, { 
 check('every field carries a sentence', [agree, dis, noInit, salt, heldUn, f(A, null), f(A, null, { chain: 'robinhood' }), f(A, null, { onIssuerList: false })].every((x) => typeof x.says === 'string' && x.says.length > 10))
 check('sources_disagree is a contradiction for check_before_buy and has its own held sentence', CONTRADICTED.includes(DISAGREE_REASON) && OWN_SENTENCE_REASONS.includes(DISAGREE_REASON))
 check('the hold has its own sentence: no verdict, naming the precompile, never "not listed"', /^no verdict: .*B20 precompile/.test(heldError(DISAGREE_REASON)) && !/not listed/.test(heldError(DISAGREE_REASON)))
+
+console.log('a new listing: the salt its creation event names (19.12)')
+{
+  const pin = new Map([[A, 7]])
+  const ev = eventSaltsOf([{ address: A, salt: 99 }, { address: Bx, salt: 8 }, { address: C, salt: 7 }, { address: '0x' + 'aa'.repeat(20), salt: 5 }, { address: PX(4), salt: -1 }, { address: PX(5), salt: 11 }, { address: PX(6), salt: 11 }, { address: PX(7), salt: 12 }, { address: PX(7), salt: 13 }, { address: PX(8) }], pin)
+  check('event salts: only for tokens the table lacks, with Coinbase\'s prefix, a salt no pinned token has, one claimed once', ev.size === 1 && ev.get(Bx) === 8, JSON.stringify([...ev]))
+  check('...none from nothing', eventSaltsOf(null, pin).size === 0 && eventSaltsOf([], pin).size === 0)
+  const d = deriveCalls([A, Bx, C], pin, new Map([[A, 50], [Bx, 8]]))
+  check('deriveCalls: a pinned salt wins over an event\'s; an event salt is marked from_event; no salt, no derive call', d.layout[0].salt === 7 && !d.layout[0].from_event && d.layout[1].salt === 8 && d.layout[1].from_event === true && d.layout[2].salt === null && d.calls.length === 5)
+  const dd = decodeDerivation([{ success: true, data: '0x' + w(1) }, { success: true, data: '0x' + w(A) }, { success: true, data: '0x' + w(1) }, { success: true, data: '0x' + w(Bx) }, { success: true, data: '0x' + w(1) }], d.layout)
+  check('...and the decoded token carries from_event', dd[Bx].from_event === true && dd[A].from_event === undefined)
+  const ok = f(Bx, reading({ [Bx]: { salt: 8, derived: Bx, initialized: true, from_event: true } }))
+  check('an event salt that gives the address: agree, salt_from creation_event, said so', ok.state === 'agree' && ok.created_by_issuer_factory === true && ok.salt_from === 'creation_event' && /the salt its creation event names/.test(ok.says))
+  const no = f(Bx, reading({ [Bx]: { salt: 8, derived: C, initialized: true, from_event: true } }))
+  check('an event salt that gives another address: salt_unknown (event_salt_not_derived), never a contradiction', no.state === 'salt_unknown' && no.reason === 'event_salt_not_derived' && no.created_by_issuer_factory === null && !disagrees(no) && DERIVATION_REASONS.includes(no.reason))
+  const noStub = f(Bx, reading({ [Bx]: { salt: 8, derived: Bx, initialized: false, from_event: true } }))
+  check('...nor one with no B20 stub there', noStub.state === 'salt_unknown' && !disagrees(noStub))
+  check('salt_unknown says "salt not found", never "never created"', /^Salt not found, so .* cannot prove yet/.test(no.says) && !/never created/i.test(no.says) && /^Salt not found/.test(salt.says))
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

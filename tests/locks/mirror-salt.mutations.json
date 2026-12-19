@@ -1,0 +1,16 @@
+{
+  "_finding": "Coordinator, 19.12, a live owner alert: ten new Coinbase listings, created on chain in a block the factory mirror had not reached yet, paged red as 'never created by its factory' for one run, and stayed salt_unknown on Base's B20 precompile until the salt table was rebuilt. A new listing now waits out a grace before the mirror alert; its salt comes from its creation event (the mirror records it), and such a salt can only agree: one that does not give the address is salt_unknown, never sources_disagree.",
+  "target": "scripts/stocks/issuer-mirror.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/issuer-mirror.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the mirror stops recording the creation's salt",
+      "find": ", salt: saltWord(word(d, 3)) }),",
+      "replace": " }),",
+      "expect": "FAIL Base: the salt is the fourth word of the data"
+    }
+  ]
+}

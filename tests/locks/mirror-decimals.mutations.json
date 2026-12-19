@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator, 19.12: the Base factory mirror decoded decimals from the creation event's fifth data word, which in the event Base logs is the name's length: every stored Base record carried it. The event carries no decimals; the decoder says null, a creation as Base logged it is held whole in the test, and records written before are read without it.",
+  "target": "scripts/stocks/issuer-mirror.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/issuer-mirror.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "decimals read from the fifth word again",
+      "find": "decimals: null, salt: saltWord(word(d, 3)) }),",
+      "replace": "decimals: parseInt(word(d, 4), 16), salt: saltWord(word(d, 3)) }),",
+      "expect": "FAIL a creation as Base logged it"
+    },
+    {
+      "name": "stored decimals read back as they were",
+      "find": "return m && MIRRORS[chain].staleDecimals ? withoutDecimals(m) : m",
+      "replace": "return m",
+      "expect": "FAIL a stored Base record"
+    }
+  ]
+}

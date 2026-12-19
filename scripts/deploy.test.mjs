@@ -41,9 +41,18 @@ console.log('deploy.sh, statically')
   check('the gate runs npm test with POS_BROWSER_TEST=off: no browser suite on the host, even one that has Chrome (17.12)', /\( cd "\$REL\.tmp" && POS_BROWSER_TEST=off npm test \)/.test(DEPLOY) && DEPLOY.split('\n').filter((l) => !/^\s*(#|echo )/.test(l) && /npm test/.test(l)).every((l) => /POS_BROWSER_TEST=off npm test/.test(l)))
   check('...and says why, and that a host with a browser must not change it', /a host that has a\n#\s+browser must not change the gate/.test(DEPLOY))
   check('a release is unpacked from the checked archive, never copied from the incoming directory', !/cp -a "\$SRC"/.test(DEPLOY) && DEPLOY.indexOf('sha256sum -c --status') > 0 && DEPLOY.indexOf('sha256sum -c --status') < DEPLOY.indexOf('tar -x -C "$REL.tmp" -f "$PRIV/archive.tar"'))
-  check('...and the private copy is removed however the script ends', DEPLOY.indexOf(`trap '[ -z "$PRIV" ] || rm -rf "$PRIV"' EXIT`) > 0 && DEPLOY.indexOf(`trap '[ -z "$PRIV" ] || rm -rf "$PRIV"' EXIT`) < DEPLOY.indexOf('PRIV=$(mktemp -d'))
+  check('...and the private copy is removed however the script ends', DEPLOY.indexOf(`trap '[ -z "$PRIV" ] || rm -rf "$PRIV"; unmark' EXIT`) > 0 && DEPLOY.indexOf(`trap '[ -z "$PRIV" ] || rm -rf "$PRIV"; unmark' EXIT`) < DEPLOY.indexOf('PRIV=$(mktemp -d'))
   check('...from one private copy, the same bytes checked and unpacked', /PRIV=\$\(mktemp -d "\$BASE\/\.archive\.XXXXXX"\)\n  cp "\$TAR" "\$PRIV\/archive\.tar"\n/.test(DEPLOY) && /sha256sum -c --status - \|\| \{ rm -rf "\$PRIV"/.test(DEPLOY) && !/tar -x -C "\$REL\.tmp" -f "\$TAR"/.test(DEPLOY))
   check('a failed restart, or one that leaves the same process, falls to the rollback', /RESTART FAILED: \$WEB_UNIT did not restart"; RESTARTED=0/.test(DEPLOY) && /\[ "\$PID_AFTER" = "\$PID_BEFORE" \]/.test(DEPLOY) && /if \[ "\$RESTARTED" != 1 \] \|\| ! wait_healthy; then/.test(DEPLOY))
+}
+
+// The host canary's markers (owner, 17.12: a deploy must not page the owner): read by scripts/stocks/host-canary.mjs.
+{
+  const lines = DEPLOY.split('\n'), at = (re) => lines.findIndex((l) => re.test(l))
+  check('the markers are written whole: a temporary file, then a rename', /mark \(\) \{ \{ printf '%s %s\\n' "\$\(date \+%s\)" "\$\{SHORT:-none\}" > "\$BASE\/\.\$1\.tmp" && chmod 0644 "\$BASE\/\.\$1\.tmp" && mv -f "\$BASE\/\.\$1\.tmp" "\$BASE\/\.\$1"; \}/.test(DEPLOY))
+  check('...and one that cannot be written is said, never a failed deploy', /2>\/dev\/null \|\| echo "note: the \$1 marker could not be written"; \}/.test(DEPLOY))
+  check('"deploying" is set once the deploy starts changing things, after every refusal of the arguments, and goes however it ends', at(/^mark deploying$/) > at(/move it away by hand and re-run"; exit 3/) && at(/^trap 'unmark' EXIT$/) === at(/^mark deploying$/) + 1 && /trap '\[ -z "\$PRIV" \] \|\| rm -rf "\$PRIV"; unmark' EXIT/.test(DEPLOY) && /unmark \(\) \{ rm -f "\$BASE\/\.deploying"/.test(DEPLOY))
+  check('"last-switch" is written each time current moves: the switch, and the rollback', lines.filter((l) => /^\s*mark last-switch$/.test(l)).length === 2 && /^mark last-switch$/.test(lines[at(/^ln -sfn "\$REL" "\$BASE\/current\.new"/) + 1]) && /^\s+mark last-switch$/.test(lines[at(/ln -sfn "\$PREV" "\$BASE\/current\.new"/) + 1]))
 }
 
 const have = (cmd, args) => { try { return spawnSync(cmd, args, { encoding: 'utf8' }).status === 0 } catch (_) { return false } }
@@ -127,6 +136,21 @@ exit 0`)
   {
     const h = host(); const r = run(h, { env: { HEALTHY: '0' } })
     check('control: a release that never gets healthy is rolled back, as before', r.status !== 0 && /HEALTH FAILED/.test(r.out) && current(h) === 'b'.repeat(40), r.out.slice(-300))
+  }
+  console.log('the canary\'s markers on the fake host')
+  {
+    const h = host(); const r = run(h)
+    const sw = fs.existsSync(path.join(h.base, '.last-switch')) ? fs.readFileSync(path.join(h.base, '.last-switch'), 'utf8') : ''
+    const t = Number(sw.split(' ')[0])
+    check('a deploy leaves .last-switch with the time and the release, and no .deploying behind it', r.status === 0 && /^\d{10} aaaaaaa\n$/.test(sw) && Math.abs(t - Date.now() / 1000) < 120 && !fs.existsSync(path.join(h.base, '.deploying')) && !fs.readdirSync(h.base).some((n) => n.endsWith('.tmp')), sw + r.out.slice(-200))
+  }
+  {
+    const h = host(); const r = run(h, { env: { HEALTHY: '0' } })
+    check('...a rolled-back deploy says its switch back too, and its .deploying is gone', r.status !== 0 && /^\d{10} /.test(fs.readFileSync(path.join(h.base, '.last-switch'), 'utf8')) && !fs.existsSync(path.join(h.base, '.deploying')), r.out.slice(-200))
+  }
+  {
+    const h = host(); const r = run(h, { hash: 'f'.repeat(64) })
+    check('...and an archive refused before anything changed leaves no .deploying behind', r.status === 3 && !fs.existsSync(path.join(h.base, '.deploying')) && !fs.existsSync(path.join(h.base, '.last-switch')), r.out.slice(-200))
   }
   fs.rmSync(tmp, { recursive: true, force: true })
 }

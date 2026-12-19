@@ -40,7 +40,7 @@
       "name": "Contact mails another address",
       "find": "href: 'mailto:hello@proofofstock.com'",
       "replace": "href: 'mailto:admin@proofofstock.com'",
-      "expect": "FAIL Company: Legal, a Contact that mails hello@"
+      "expect": "FAIL Company: Pricing, Terms, Privacy, a Contact that mails hello@"
     },
     {
       "name": "X opens in the same tab and hands over the opener",

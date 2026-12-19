@@ -1,0 +1,28 @@
+{
+  "_finding": "Coordinator, 19.12, a live owner alert: ten new Coinbase listings, created on chain in a block the factory mirror had not reached yet, paged red as 'never created by its factory' for one run, and stayed salt_unknown on Base's B20 precompile until the salt table was rebuilt. A new listing now waits out a grace before the mirror alert; its salt comes from its creation event (the mirror records it), and such a salt can only agree: one that does not give the address is salt_unknown, never sources_disagree.",
+  "target": "evm/core/stocks/b20-derivation.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/b20-derivation.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an event salt that does not derive becomes a contradiction",
+      "find": "  if (!made && t.from_event) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL an event salt that gives another address"
+    },
+    {
+      "name": "an event salt may reuse a pinned token's salt",
+      "find": "pinnedTable.has(a) || !isSalt(t.salt) || used.has(t.salt)) continue",
+      "replace": "pinnedTable.has(a) || !isSalt(t.salt)) continue",
+      "expect": "FAIL event salts: only for tokens the table lacks"
+    },
+    {
+      "name": "an event salt wins over a pinned one",
+      "find": "const salt = salts.has(address) ? salts.get(address) : fromEvent ? eventSalts.get(address) : null",
+      "replace": "const salt = eventSalts && eventSalts.has(address) ? eventSalts.get(address) : salts.has(address) ? salts.get(address) : null",
+      "expect": "FAIL deriveCalls: a pinned salt wins"
+    }
+  ]
+}

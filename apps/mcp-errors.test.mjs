@@ -50,6 +50,7 @@ const SAMPLE = {
 // Reached over HTTP only, never as an MCP tool's error (the routes named): each by its literal as written.
 const HTTP_ONLY = new Set([
   "'paid passes are not enabled'", // /api/pass
+  "'the 30-day key is not on sale on this server; write to hello@proofofstock.com'", "'the payment module answered in a way this route does not know; no key was written. Write to hello@proofofstock.com'", "'the key could not be noted as received right now; send the same request again in a minute'", "'that is not this payment\\'s key'", "'X-POS-Claim must be 64 hex characters (32 random bytes of your own); nothing was taken'", // /api/key30
   "'no anchor directory on this server'", "'no anchor written yet'", '`no Base transaction in the last ${Math.min(days.length, 4)} anchors`', // /anchors/ routes
   "'too many requests, try again in a minute'", '`too many failed payments from this client; try again in ${waitM} minute${waitM === 1 ? \'\' : \'s\'}`', // the HTTP rate limit
   '`${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`', // /api/history/cases, older events without a partner key

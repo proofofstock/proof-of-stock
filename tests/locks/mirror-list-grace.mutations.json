@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator, 19.12, a live owner alert: ten new Coinbase listings, created on chain in a block the factory mirror had not reached yet, paged red as 'never created by its factory' for one run, and stayed salt_unknown on Base's B20 precompile until the salt table was rebuilt. A new listing now waits out a grace before the mirror alert; its salt comes from its creation event (the mirror records it), and such a salt can only agree: one that does not give the address is salt_unknown, never sources_disagree.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a new listing pages at once again",
+      "find": "!elsewhere.includes(a) && now - since(a) >= LISTING_GRACE_MS)",
+      "replace": "!elsewhere.includes(a))",
+      "expect": "FAIL a new listing the mirror has not seen yet, inside the grace"
+    },
+    {
+      "name": "code the factory did not create waits out the grace",
+      "find": "const elsewhere = odd.filter((a) => waiting[a]?.result === 'created_elsewhere')",
+      "replace": "const elsewhere = []",
+      "expect": "FAIL ...code its factory did not create"
+    }
+  ]
+}

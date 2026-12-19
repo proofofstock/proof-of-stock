@@ -1,0 +1,35 @@
+{
+  "_finding": "Owner, 19.12 (an iPhone screenshot): on a phone the wallet field was a thin strip with faint words over a big Scan button in the same box, easy to miss. It is now the form's main element: its own rim and ground, 16px type, the button under it.",
+  "target": "apps/stocks-web/scan.css",
+  "runner": [
+    "node",
+    "apps/site-bar-phone-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "small type, so iOS zooms in on focus",
+      "find": "background: color-mix(in srgb, var(--text) 7%, var(--ink)); font-size: var(--fs-h4); }",
+      "replace": "background: color-mix(in srgb, var(--text) 7%, var(--ink)); font-size: var(--fs-sm); }",
+      "expect": "FAIL 375 px, /stocks/scan: 16px type"
+    },
+    {
+      "name": "no rim on the field",
+      "find": "height: 56px; padding: 0 16px; border: 1.5px solid",
+      "replace": "height: 56px; padding: 0 16px; border: 0px solid",
+      "expect": "FAIL 375 px, /stocks/scan: a rim and a ground of its own"
+    },
+    {
+      "name": "the field a thin strip",
+      "find": "  .sc-input { flex: none; height: 56px;",
+      "replace": "  .sc-input { flex: none; height: 30px;",
+      "expect": "FAIL 375 px, /stocks/scan: the field at least 44 px tall"
+    },
+    {
+      "name": "the button beside the field again",
+      "find": "  .sc-field { flex-direction: column; gap: 10px;",
+      "replace": "  .sc-field { flex-direction: row; gap: 10px;",
+      "expect": "FAIL 375 px, /stocks/scan: the field the whole width, the button under it"
+    }
+  ]
+}

@@ -46,6 +46,49 @@ contract VerdictVerifierTest is Base {
         v.notice = VerdictVerifier.NOTICE;
     }
 
+    /// The golden vector base_buy_allowed_policy of verdict-vectors.json: signed by the JavaScript signer WITH a request
+    /// nonce (0x77..77) and a policy hash. It proves the nonce is inside the signed struct on both sides: change the
+    /// nonce in the message and the JavaScript signature no longer verifies, whatever nonce the caller expects.
+    bytes32 internal constant NONCE_JS = 0x7777777777777777777777777777777777777777777777777777777777777777;
+    bytes32 internal constant DIGEST_JS_NONCE = 0x10d0746bb32e2ae9dacb101fcea9eca0e4fac25a71732901a62e823e62a13766;
+    bytes32 internal constant HASH_JS_NONCE = 0x734253a2095adae41e9457fa3758ba58f8e5258727b753c49a851c2749f733d9;
+    bytes internal constant SIG_JS_NONCE =
+        hex"6895fcdb04a162640e5ca960c9ce443cb8aedd54d955604f6637efea0e6fee983a25b9dab030519dca5d835c2ded24e65b05215d573456bf520ae90f1679d88a1c";
+
+    function _jsNonceVector() internal pure returns (VerdictVerifier.Verdict memory v) {
+        v = _vector();
+        v.code = 7; // buy_allowed
+        v.policyHash = 0x56978d2f1a9e0ca0b4269c1faa0e693a16361c1a6d21308dce4c7a9843ed88ed;
+        v.requestNonce = NONCE_JS;
+    }
+
+    function test_jsVectorWithANonce_digestAndSigner() public pure {
+        assertEq(VerdictVerifier.hashVerdict(_jsNonceVector()), HASH_JS_NONCE, "hashStruct, nonce inside");
+        assertEq(VerdictVerifier.digest(_jsNonceVector(), 8453), DIGEST_JS_NONCE, "digest");
+        assertEq(VerdictVerifier.recover(DIGEST_JS_NONCE, SIG_JS_NONCE), TEST_SIGNER, "ecrecover");
+    }
+
+    /// Audit of #649, B2: a buyer who rewrites requestNonce to the consumer's expected nonce breaks the signature.
+    function test_jsVectorWithANonce_rewritingTheNonceBreaksTheSignature() public {
+        vmc.chainId(8453);
+        vm.warp(1800000100);
+        assertTrue(VerdictVerifier.allowsBuy(_jsNonceVector(), SIG_JS_NONCE, TEST_SIGNER, TOKEN, NONCE_JS), "as signed, for its own request");
+        VerdictVerifier.Verdict memory v = _jsNonceVector();
+        bytes32 other = keccak256("the consumer's own request");
+        v.requestNonce = other;
+        assertFalse(VerdictVerifier.allowsBuy(v, SIG_JS_NONCE, TEST_SIGNER, TOKEN, other), "nonce rewritten to the one expected: refused");
+        assertFalse(VerdictVerifier.allowsBuy(_jsNonceVector(), SIG_JS_NONCE, TEST_SIGNER, TOKEN, other), "as signed, another request: refused");
+    }
+
+    /// The nonce a consumer derives for one request (audit 18.12, item 8): this test contract, a buyer, a counter.
+    bytes32 internal constant NONCE = keccak256("consumer 0xC0, buyer 0xB0, request 1");
+
+    /// The golden vector as it would be for one request: its own nonce, signed here by the test key.
+    function _nv() internal pure returns (VerdictVerifier.Verdict memory v) {
+        v = _vector();
+        v.requestNonce = NONCE;
+    }
+
     function test_digestMatchesTheJavaScriptSigner() public pure {
         assertEq(VerdictVerifier.digest(_vector(), 8453), DIGEST, "digest");
         assertEq(VerdictVerifier.domainSeparator(8453), 0xbfa486efd09b2cba6e25add3ea7bec576c7cc9f6d76d76b4d8a61c0456485604, "domain separator");
@@ -76,27 +119,27 @@ contract VerdictVerifierTest is Base {
     function test_allowsBuyOnItsChainInItsWindow() public {
         vmc.chainId(8453);
         vm.warp(1800000100);
-        assertTrue(VerdictVerifier.allowsBuy(_vector(), SIG, TEST_SIGNER, TOKEN), "valid on Base");
+        assertTrue(VerdictVerifier.allowsBuy(_nv(), _sign(_nv()), TEST_SIGNER, TOKEN, NONCE), "valid on Base");
     }
 
     function test_crossChainReplayFails() public {
         vmc.chainId(4663);
         vm.warp(1800000100);
-        assertFalse(VerdictVerifier.allowsBuy(_vector(), SIG, TEST_SIGNER, TOKEN), "a Base statement on Robinhood Chain");
+        assertFalse(VerdictVerifier.allowsBuy(_nv(), _sign(_nv()), TEST_SIGNER, TOKEN, NONCE), "a Base statement on Robinhood Chain");
     }
 
     function test_tamperExpiryAndExpectationsFail() public {
         vmc.chainId(8453);
         vm.warp(1800000100);
-        VerdictVerifier.Verdict memory v = _vector();
+        VerdictVerifier.Verdict memory v = _nv();
         v.blockNumber += 1;
-        assertFalse(VerdictVerifier.allowsBuy(v, SIG, TEST_SIGNER, TOKEN), "a field changed");
-        assertFalse(VerdictVerifier.allowsBuy(_vector(), SIG, address(0xBEEF), TOKEN), "another trusted key");
-        assertFalse(VerdictVerifier.allowsBuy(_vector(), SIG, TEST_SIGNER, address(0xCAFE)), "another token");
+        assertFalse(VerdictVerifier.allowsBuy(v, _sign(_nv()), TEST_SIGNER, TOKEN, NONCE), "a field changed");
+        assertFalse(VerdictVerifier.allowsBuy(_nv(), _sign(_nv()), address(0xBEEF), TOKEN, NONCE), "another trusted key");
+        assertFalse(VerdictVerifier.allowsBuy(_nv(), _sign(_nv()), TEST_SIGNER, address(0xCAFE), NONCE), "another token");
         vm.warp(1800000300 + 31);
-        assertFalse(VerdictVerifier.allowsBuy(_vector(), SIG, TEST_SIGNER, TOKEN), "expired");
+        assertFalse(VerdictVerifier.allowsBuy(_nv(), _sign(_nv()), TEST_SIGNER, TOKEN, NONCE), "expired");
         vm.warp(1800000300 + 30);
-        assertTrue(VerdictVerifier.allowsBuy(_vector(), SIG, TEST_SIGNER, TOKEN), "at the skew boundary");
+        assertTrue(VerdictVerifier.allowsBuy(_nv(), _sign(_nv()), TEST_SIGNER, TOKEN, NONCE), "at the skew boundary");
     }
 
     /// The statement signed by the test key over Base's domain, low s.
@@ -110,7 +153,8 @@ contract VerdictVerifierTest is Base {
     }
 
     function _allows(VerdictVerifier.Verdict memory v) internal view returns (bool) {
-        return VerdictVerifier.allowsBuy(v, _sign(v), TEST_SIGNER, TOKEN);
+        if (v.requestNonce == bytes32(0)) v.requestNonce = NONCE; // a statement for this request
+        return VerdictVerifier.allowsBuy(v, _sign(v), TEST_SIGNER, TOKEN, NONCE);
     }
 
     function test_theTestKeyIsTheVectorsSigner() public pure {
@@ -123,8 +167,28 @@ contract VerdictVerifierTest is Base {
         VerdictVerifier.Verdict memory v = _vector();
         v.keyId = address(0);
         // A signature ecrecover cannot use: recover gives address(0), which must never match an unset key.
-        assertFalse(VerdictVerifier.allowsBuy(v, _slice(SIG, 0, 64), address(0), TOKEN), "zero key, 64-byte signature");
-        assertFalse(VerdictVerifier.allowsBuy(v, new bytes(65), address(0), TOKEN), "zero key, zero signature");
+        assertFalse(VerdictVerifier.allowsBuy(v, _slice(SIG, 0, 64), address(0), TOKEN, bytes32(0)), "zero key, 64-byte signature");
+        assertFalse(VerdictVerifier.allowsBuy(v, new bytes(65), address(0), TOKEN, bytes32(0)), "zero key, zero signature");
+    }
+
+    /// Audit 18.12, item 8: a statement is bound to one request of one consumer through its nonce.
+    function test_theNonceBindsTheStatementToOneRequest() public {
+        vmc.chainId(8453);
+        vm.warp(1800000100);
+        VerdictVerifier.Verdict memory v = _nv();
+        bytes memory sig = _sign(v);
+        assertTrue(VerdictVerifier.allowsBuy(v, sig, TEST_SIGNER, TOKEN, NONCE), "its own request");
+        assertFalse(VerdictVerifier.allowsBuy(v, sig, TEST_SIGNER, TOKEN, keccak256("another request")), "another consumer's or request's nonce");
+        // A statement made without a nonce (requestNonce zero) binds to nothing, so it is never accepted.
+        VerdictVerifier.Verdict memory open = _vector();
+        assertFalse(VerdictVerifier.allowsBuy(open, _sign(open), TEST_SIGNER, TOKEN, bytes32(0)), "no nonce, no buy");
+    }
+
+    function test_nonceHelperBindsConsumerAndBuyer() public view {
+        bytes32 a = VerdictVerifier.consumerNonce(address(this), address(0xB0), 1);
+        assertTrue(a != VerdictVerifier.consumerNonce(address(0xC1), address(0xB0), 1), "another consumer");
+        assertTrue(a != VerdictVerifier.consumerNonce(address(this), address(0xB1), 1), "another buyer");
+        assertTrue(a != VerdictVerifier.consumerNonce(address(this), address(0xB0), 2), "another request");
     }
 
     function test_resignedVectorStillAllows() public {

@@ -98,9 +98,11 @@ console.log('the browser, against the CSP and the front-end scripts')
   check('no cookie set or read: no document.cookie (in any spelling) anywhere in the front end, no Set-Cookie in any server module', all.length > 5 && !all.some(([, s]) => /document\s*(?:\.\s*cookie|\[\s*['"`]cookie)|cookieStore/.test(s)) && !/set-cookie/i.test(server))
   check('nothing in local storage or IndexedDB', !all.some(([, s]) => /localStorage|indexedDB|openDatabase/.test(s)))
   const sess = all.filter(([, s]) => /sessionStorage/.test(s))
-  const sessKeys = sess.length === 1 ? [...sess[0][1].matchAll(/setItem\(\s*(['"`])([^'"`]+)\1/g)].map((m) => m[2]) : []
-  check('session storage: one flag, the home page\'s intro, in app.js only, written once', sess.length === 1 && sess[0][0] === 'app.js' && sessKeys.join() === 'pos-intro' && (sess[0][1].match(/setItem\(/g) || []).length === 1 && (sess[0][1].match(/sessionStorage/g) || []).length === 1)
-  check('...as the page says', sectionOf('browser').includes('No cookies, set or read. Nothing in local storage. The home page keeps one flag in the tab\'s session storage so its opening animation plays once per visit.'))
+  // The Buy button's signed payment is the one other entry (outside review, 18.12): kept until the key is received.
+  const app = sess.find(([f]) => f === 'app.js'), buy = sess.find(([f]) => f === 'buy-key.js')
+  const sessKeys = app ? [...app[1].matchAll(/setItem\(\s*(['"`])([^'"`]+)\1/g)].map((m) => m[2]) : []
+  check('session storage: the home page\'s intro flag in app.js (written once), and the Buy button\'s signed payment in buy-key.js, nothing else', sess.length === 2 && Boolean(app) && sessKeys.join() === 'pos-intro' && (app[1].match(/setItem\(/g) || []).length === 1 && (app[1].match(/sessionStorage/g) || []).length === 1 && Boolean(buy) && (buy[1].match(/sessionStorage\.setItem\(/g) || []).length === 1 && /sessionStorage\.setItem\(STORE, JSON\.stringify\(p\)\)/.test(buy[1]) && /var STORE = 'pos-key30-payment'/.test(buy[1]), sess.map(([f]) => f).join())
+  check('...as the page says', sectionOf('browser').includes('No cookies, set or read. Nothing in local storage. The home page keeps one flag in the tab\'s session storage so its opening animation plays once per visit. When you buy the 30-day key, the Buy button keeps the payment you signed and a random number of its own in that tab\'s session storage until the key is in your hands, so a reload cannot lose it; then it removes them. It never keeps the key.'))
   // The service worker keeps only the site's own files, never an answer.
   const sw = read(web + 'sw.js')
   const shell = (/const SHELL = \/\^\(\?:(.*)\)\$\/\s*$/m.exec(sw) || [])[1] || ''

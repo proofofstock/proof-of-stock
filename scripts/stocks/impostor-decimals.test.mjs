@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fillDecimals, toAsk, readDecimalsFile, DECIMALS_FILE, DECIMALS_MAX_BUDGET, RETRY_AFTER_MS, RETRY_TRIES } from './impostor-decimals.mjs'
+import { fillDecimals, toAsk, readDecimalsFile, decimalsGap, DECIMALS_FILE, DECIMALS_MAX_BUDGET, RETRY_AFTER_MS, RETRY_TRIES } from './impostor-decimals.mjs'
 import { ONCHAIN } from './onchain-pools.mjs'
 import { fakeChain } from './test-fake-chain.mjs'
 import { PUBLIC_WINDOW_DAYS } from '../../apps/stocks-impostors-public.mjs'
@@ -37,6 +37,14 @@ console.log('what is asked')
   check('a failed address waits before it is asked again, and is given up on after its tries', !a.includes(addr(3)) && a.includes(addr(4)) && !a.includes(addr(5)), JSON.stringify(a))
 }
 
+console.log('what the list lacks: one predicate for the page and the alert')
+{
+  const items = [item(1), item(2), item(3), item(4)]
+  const g = decimalsGap({ items, known: (a) => a === addr(1), failed: { [addr(2)]: { tries: RETRY_TRIES, at: NOW }, [addr(3)]: { tries: 1, at: NOW } } })
+  check('known is not lacking; given up after its tries is given_up; a failed one still to retry, and one never asked, wait', g.waiting === 2 && g.given_up === 1, JSON.stringify(g))
+  check('...nothing lacking: zero and zero', JSON.stringify(decimalsGap({ items, known: () => true })) === JSON.stringify({ waiting: 0, given_up: 0 }))
+}
+
 console.log('reading the chain')
 {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'impdec-'))
@@ -57,8 +65,10 @@ console.log('reading the chain')
   // The chain down: what was known stays, and the run says why it read nothing.
   await fillDecimals({ root, chain: 'base', items, now: NOW + 7 * 3600e3, budget: 10, fetchImpl })
   const before = fs.readFileSync(path.join(root, 'stock-peg', DECIMALS_FILE), 'utf8')
-  const down = await fillDecimals({ root, chain: 'base', items: [...items, item(9)], now: NOW + 7 * 3600e3, budget: 10, fetchImpl: async () => new Response('', { status: 503 }) })
+  const down = await fillDecimals({ root, chain: 'base', items: [...items, item(9)], now: NOW + 8 * 3600e3, budget: 10, fetchImpl: async () => new Response('', { status: 503 }) })
   const after = readDecimalsFile(root)
+  check('...the run that reached the chain is dated, and what is still to read in the window is counted (the one waiting a retry included)', f.ok_at === new Date(NOW).toISOString() && f.error === null && r.waiting === 1 && f.waiting === 1, JSON.stringify([f.ok_at, f.error, r.waiting]))
+  check('...a failed run keeps the last good date and says its error, for /api/status and stp-health', after.ok_at === JSON.parse(before).ok_at && after.ok_at !== null && typeof after.error === 'string' && after.error.length > 0 && after.waiting >= 1, JSON.stringify([after.ok_at, after.error, after.waiting]))
   check('the chain unreachable: nothing known is lost, no try is counted, and the error is said', down.error && down.read === 0 && after.decimals[addr(1)] === 18 && JSON.stringify(after.decimals) === JSON.stringify(JSON.parse(before).decimals) && after.failed[addr(9)] === undefined, JSON.stringify(down))
   let keyedAsked = 0
   const viaPublic = await fillDecimals({ root: path.join(root, 'pub'), chain: 'base', items: [item(1)], now: NOW, budget: 10, fetchImpl: chain.fetch(async () => { keyedAsked++; return new Response('', { status: 404 }) }) })
@@ -68,9 +78,30 @@ console.log('reading the chain')
   check('the public node only, even where the host has a keyed node set', viaPublic.read === 1 && viaPublic2.read === 1 && keyedAsked === 0, JSON.stringify([viaPublic, viaPublic2, keyedAsked]))
   const noRpc = await fillDecimals({ root, chain: 'nowhere', items: [item(9)], now: NOW, budget: 10, fetchImpl })
   check('a chain with no node: an error, never a guess', noRpc.error && noRpc.read === 0)
+  // Two writers: a backfill by hand renames its file while the hourly run is reading the chain. The hourly run keeps what
+  // the backfill read about the addresses it did not ask itself.
+  {
+    const r2 = path.join(root, 'two')
+    let slow = null
+    const gate = new Promise((res) => { slow = res })
+    const hourly = fillDecimals({ root: r2, chain: 'base', items: [item(1), item(2)], now: NOW, budget: 1, fetchImpl: async (u, o) => { await gate; return fetchImpl(u, o) } })
+    await fillDecimals({ root: r2, chain: 'base', items: [item(1), item(2)], now: NOW, budget: 10, fetchImpl })
+    slow()
+    await hourly
+    const both = readDecimalsFile(r2)
+    check('the later rename keeps the other writer\'s reads of the addresses it did not ask', both.decimals[addr(1)] === 18 && both.decimals[addr(2)] === 6, JSON.stringify(both.decimals))
+    const dead = path.join(r2, 'stock-peg', `${DECIMALS_FILE}.1.x.tmp`)
+    fs.writeFileSync(dead, '{')
+    fs.utimesSync(dead, new Date(NOW - 2 * 3600e3), new Date(NOW - 2 * 3600e3))
+    const fresh = path.join(r2, 'stock-peg', `${DECIMALS_FILE}.2.y.tmp`)
+    fs.writeFileSync(fresh, '{')
+    fs.utimesSync(fresh, new Date(NOW), new Date(NOW))
+    await fillDecimals({ root: r2, chain: 'base', items: [item(1), item(2)], now: NOW, budget: 10, fetchImpl })
+    check('a tmp file an hour old or more, left by a writer that died, is removed; a fresh one is not', !fs.existsSync(dead) && fs.existsSync(fresh))
+  }
   fs.writeFileSync(path.join(root, 'stock-peg', DECIMALS_FILE), JSON.stringify({ decimals: { [addr(1)]: 300, [addr(2)]: 6, nope: 1 }, failed: { [addr(3)]: { tries: 'x' } } }))
   const bad = readDecimalsFile(root)
-  check('the file read back: only addresses with a uint8, only well-formed tries', JSON.stringify(bad) === JSON.stringify({ decimals: { [addr(2)]: 6 }, failed: {} }), JSON.stringify(bad))
+  check('the file read back: only addresses with a uint8, only well-formed tries', JSON.stringify({ decimals: bad.decimals, failed: bad.failed }) === JSON.stringify({ decimals: { [addr(2)]: 6 }, failed: {} }) && bad.ok_at === null && bad.error === null, JSON.stringify(bad))
   fs.rmSync(root, { recursive: true, force: true })
 }
 

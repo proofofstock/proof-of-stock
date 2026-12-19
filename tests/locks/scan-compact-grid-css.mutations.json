@@ -1,0 +1,23 @@
+{
+  "_finding": "Owner, 18.12: the /scan strips keep a small fixed height and fold away once the scan ends (scan.js CELLS, scan-compact-grid.mutations.json).",
+  "target": "apps/stocks-web/scan.css",
+  "runner": [
+    "node",
+    "apps/scan-page-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "the strips stay when the scan ends",
+      "find": ".is-done .sc-scope { display: none; }",
+      "replace": ".is-done .sc-scope { opacity: .55; }",
+      "expect": "FAIL a 1366×768 laptop: once done the strips fold away and one line keeps every count"
+    },
+    {
+      "name": "tall cells",
+      "find": "grid-auto-rows: 10px; gap: 2px; }",
+      "replace": "grid-auto-rows: 60px; gap: 2px; }",
+      "expect": "FAIL a 1366×768 laptop: the strips stay small while they fill"
+    }
+  ]
+}

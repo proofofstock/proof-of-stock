@@ -61,6 +61,11 @@ export const OWN_ERRORS = [
   'policy\\.[a-z_]{1,40} must be (true or false|(a whole number|a fraction \\(0\\.03 is 3%\\)|a number)( from [0-9.]{1,12} to [0-9.]{1,12}, or null to turn the rule off)?)',
   '[a-z_]{1,40} is always checked; a policy cannot turn it off',
   'unknown (argument|policy field) ([A-Za-z0-9_.-]{1,40}|\\(a name that looks like a key or an address, not repeated\\))',
+  // The local stdio server's own refusals (apps/stocks-mcp-stdio.mjs): fixed sentences about the site's answer it read.
+  'the site\'s answer carried no time \\(no Date header\\), so its ages cannot be told; no answer is given',
+  'the batch answer did not match the addresses asked; no answer is given for the batch',
+  'the manifest of \\d{4}-\\d{2}-\\d{2} could not be read; no hash is given for that day',
+  'the site\'s index names the manifest of (\\d{4}-\\d{2}-\\d{2}) under another name than manifest-\\1\\.json; it is not read here, and no hash is given for that day',
 ].map((p) => new RegExp('^(?:' + p + ')$'))
 export const STATUS_ERROR = Object.freeze({ 400: 'the request was refused as given; check the arguments against the tool\'s input schema', 404: 'nothing is recorded for that', 429: 'too many requests; try again in a minute' })
 export const UNAVAILABLE = 'the service is unavailable right now; try again in a minute'

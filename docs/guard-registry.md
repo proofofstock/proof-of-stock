@@ -16,12 +16,24 @@ What a reader trusts when it calls `requireAcquirable(token)`:
    - Robinhood Chain: Robinhood's token factory, `tokenAddress(bytes32 id)`, must return this very token for the id
      it was anchored with. A copy of the factory deployed by someone else (same event, same `create`) is a different
      address, and only the pinned address is asked.
-   - Base, Coinbase: the B20 factory precompile must say `isB20(token)`, and the token must be the address
+   - Base, Coinbase: the B20 factory precompile must say `isB20Initialized(token)` (the token was created there;
+     `isB20` alone is only an address-range check, true for an address nobody created), and the token must be the address
      `getB20Address(ASSET, coinbaseFactory, salt)` derives. Anyone can create a B20 token; only Coinbase's factory
-     derives Coinbase's addresses.
+     derives Coinbase's addresses. This proves Coinbase's factory created the token. That the token is Coinbase's
+     stock is an assumption about the factory: it holds while the factory creates only for Coinbase. Read on
+     18.12.2026, `deployToken` reverts for anyone without its `TOKEN_DEPLOYER_ROLE`, and the one account seen creating
+     tokens holds that role (a fork test checks this). The factory is upgradeable by Coinbase, so the fork test also
+     pins its implementation and fails when it changes.
+     **This pin is point in time.** It describes the factory at the block the fork test reads, not the factory as it
+     will be. On 18.12.2026 the role that grants creation rights and the role that upgrades the factory were each
+     held by a single externally owned account, not a multisig. Either key can change who may create, with no
+     upgrade and no delay. The guard would then call a token from the new creator Coinbase's, as long as Coinbase's
+     factory created it. The fork test (`POS_FORK=1`) checks the role admins, their holders, the implementation, and
+     that every other function that writes refuses a stranger. It only catches a change when it runs; it is not yet
+     scheduled.
    - Base, Dinari: Dinari's own `DShareFactory.isTokenDShare(token)`, the check Dinari's order processor makes.
 2. **Anchoring is permissionless.** `anchorRobinhood(id)` and `anchorCoinbase(token, salt)` only record which key
-   proves a token; the whole proof (for Coinbase both `isB20` and the derivation) is checked again on every read.
+   proves a token; the whole proof (for Coinbase both `isB20Initialized` and the derivation) is checked again on every read.
    Anyone can anchor; a wrong key cannot pass. An anchor whose proof no longer holds can be replaced by anyone with
    one that holds; a valid anchor is never displaced. An anchor that fails does not hide Dinari's live answer.
 3. **The issuer's own switches are read live**: Robinhood's token and beacon `paused()`, B20 `isPaused(TRANSFER)` and
@@ -34,9 +46,16 @@ What a reader trusts when it calls `requireAcquirable(token)`:
    lease then ends within `MAX_LEASE`. A BEATER writes one timestamp; with no beat for `MAX_STALENESS` (30 minutes)
    every token reads STALE. So a stolen key can stop acquiring until the guardian acts and the last lease runs out,
    and can never make a token acquirable that the issuer does not vouch for.
-5. **Keys are managed by a guardian with a delay.** Granting a role takes `GRANT_DELAY` (48 hours) and anyone may
-   execute it after that; revoking is immediate. No account holds two roles. Moving the guardian also waits the delay,
-   and a role proposal made under one guardian cannot be executed under the next.
+5. **Keys are managed by a guardian with a delay.** Granting a HALTER takes `GRANT_DELAY` (48 hours), a BEATER
+   `BEATER_GRANT_DELAY` (6 hours: a beater can only keep the guard looking fresh, and a lost one must be replaceable
+   before every token reads STALE for days). Anyone may execute a grant after its delay and within `GRANT_GRACE`
+   (7 days) of it; after that the proposal lapses. A new proposal for a role replaces every proposal of that role
+   still pending, and reports each one it ends (`RoleProposalCancelled`), as a new guardian does for the proposals of
+   the one before; a new guardian proposal reports the one it replaces. Revoking is immediate. No account holds two roles. Moving the guardian also waits the delay, and a
+   role proposal made under one guardian cannot be executed under the next.
+   **Pins are probed at deployment.** The constructor reads one word from every function the guard will call on each
+   pinned address (and refuses the deploy if any does not answer), and a B20 factory pin needs the policy registry pin
+   and Coinbase's factory with it. A pin that cannot answer would read as "paused" or "not listed" forever.
 6. **Robinhood code changes are visible.** If the implementation behind Robinhood's token beacon differs from the
    accepted one, every Robinhood token reads CODE_CHANGED (this is read live on every call). `noteImplementation()`
    (anyone may call) accepts a new implementation once two of its sightings are `CODE_COOLDOWN` (24 hours) apart. It
@@ -46,6 +65,12 @@ What a reader trusts when it calls `requireAcquirable(token)`:
 
 What it does not claim: that the issuer is solvent, that the price is right, that a pool is deep. It answers one
 question: is this the issuer's token, and is acquiring it allowed right now.
+
+What a contract that reads it still has to cover: the guard gates the acquisition the contract makes, not claims
+on the stock that change hands afterwards. A vault's shares and an LP position in a hooked pool (the position NFT,
+an ERC-6909 balance) are transferable claims on stock already inside: during a halt they can be sold over the
+counter and redeemed, and no `requireAcquirable` is asked. The examples state this; a contract that must stop it
+gates those transfers itself.
 
 ## The answer
 
@@ -95,12 +120,18 @@ node scripts/live-check.mjs   # the precompile reads a fork cannot run, against 
 ## PosGuard on Base Sepolia (testnet)
 
 **TESTNET ONLY.** This deployment is for testing the contract in public. It protects nothing and nobody should
-integrate it. The tokens it lists are worthless test tokens, and it pins testnet stand-ins in place of the
+integrate it.
+
+> **Previous version, to be replaced.** The PosGuard address below runs the code from before the fixes of the full
+> outside review of 18 December 2026 (no pin probes, `isB20` rather than `isB20Initialized`, a 48-hour BEATER grant,
+> no `proposeRoles`). The trust statement above describes the fixed code, which is not yet deployed. A redeploy will
+> replace this address; the 14 days of beats and the drills run only on the new one, and "What this deployment shows"
+> below applies to the new one only. The tokens it lists are worthless test tokens, and it pins testnet stand-ins in place of the
 issuers' factories.
 
 | Contract (Base Sepolia, chain 84532) | Address |
 |---|---|
-| PosGuard (testnet) | [`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933`](https://base-sepolia.blockscout.com/address/0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933) |
+| PosGuard (testnet, **previous version, to be replaced**) | [`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933`](https://base-sepolia.blockscout.com/address/0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933) |
 | TestnetB20Issuer (stand-in for Coinbase's factory) | [`0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB`](https://base-sepolia.blockscout.com/address/0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB) |
 | TestnetDShareFactory (stand-in for Dinari's factory) | [`0xA83479080bd9e9a0A96f81D37Be25f305A12774B`](https://base-sepolia.blockscout.com/address/0xA83479080bd9e9a0A96f81D37Be25f305A12774B) |
 | Test dShare `TESTDS` (worthless) | [`0x806Cb7318048b02ad9ABae8809A5D23034D3f6d1`](https://base-sepolia.blockscout.com/address/0x806Cb7318048b02ad9ABae8809A5D23034D3f6d1) |
@@ -123,11 +154,11 @@ What is pinned:
 
 The stand-ins (`src/testnet/TestnetIssuers.sol`) have one owner, the deployer, who plays the issuer: only it can
 create or pause a token. `TestnetB20Issuer` creates real B20 tokens through Base's precompile, so the Coinbase path
-runs end to end here: `isB20`, the address derived from (ASSET, the factory, the salt), and the token's own
+runs end to end here: `isB20Initialized`, the address derived from (ASSET, the factory, the salt), and the token's own
 `isPaused`. A local fork cannot run that path. The deploy script refuses any chain but Base Sepolia, and no mainnet
 deployment pins a stand-in.
 
-**What this deployment shows.** The contract as written runs on a real chain, against Base's real B20 precompile:
+**What this deployment shows** (once redeployed with the fixed code; not the previous version above). The contract as written runs on a real chain, against Base's real B20 precompile:
 - identity is read live, and a token that the pinned factory did not create is NOT_LISTED, even with the same name and
   symbol;
 - keys can only restrict, and the guardian grants roles only after the delay;
@@ -142,8 +173,15 @@ beats with no unplanned STALE, and four drills (a stolen halter, a stolen beater
 then, the trust statement above describes the code, not a running service. The mainnet trust statement adds the
 issuer: its factory admin can still add a token to its own map. On this testnet the "issuer" is our deployer.
 
-Roles: the guardian is set at deployment. HALTER and BEATER keys are granted later through `proposeRole` and the
-48-hour delay; the deployer holds no role. Every key was created by the owner, and the deploy tools read none.
+Roles: the guardian is set at deployment. Two HALTER and two BEATER keys are granted later through `proposeRoles` and
+the delays (48 hours for a halter, 6 hours for a beater); the deployer holds no role. The guardian is the owner's own
+wallet on this testnet (the deploy tool deploys to Base Sepolia only); a mainnet guardian is a multisig. Every key was created by the owner, and the deploy tools read none.
+
+Operations: a beat every 5 minutes from its own host and user, sent only after every intended halt is confirmed on
+chain at the safe head by two public nodes ([deployment/GUARD-OPS.md](../deployment/GUARD-OPS.md),
+`evm/guard/ops/beat.mjs`). The four drills are scripted (`evm/guard/ops/drill.mjs`) and each step is recorded with its
+transaction or the block of its reads on [the drills page](guard-drills.md). The example consumers (a v4 hook and a
+vault, `src/examples`) are deployed by `node scripts/deploy-testnet.mjs examples`; no pool is created.
 
 ```
 cd evm/guard
@@ -156,7 +194,8 @@ POS_FORK=1 forge test --match-contract BaseSepoliaLive     # the live deployment
 
 - Mainnet waits for the testnet period and an outside audit, with every finding closed or answered.
 - The guardian a multisig (2-of-3 hardware keys), tested with a revoke drill before the first grant.
-- At least two HALTER keys and one BEATER key, each a different account on its own host, granted through the delay.
+- At least two HALTER keys and two BEATER keys, each a different account, the halters on another host than the
+  beaters, granted through the delays.
   Hot keys sit under systemd credentials, never in env files.
 - Pins per chain: Robinhood Chain gets the Robinhood factory and beacon; Base gets the B20 factory, the B20 policy
   registry, Coinbase's factory and Dinari's factory.

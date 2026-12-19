@@ -344,14 +344,25 @@ export const WEEKS_SHOWN = 12
 
 /** Where a list is linked only while it answers: a link to a path that does not answer 200 is never written. */
 export const IMPOSTOR_LIST_FILLING = 'Impostor token list: filling'
-function impostorListPhrase ({ impostors, denylist }) {
-  if (impostors) return `<a href="${IMPOSTOR_LIST_PATH.slice(1)}">${IMPOSTOR_LIST_PATH}</a> (the look-alikes of the last 14 days, each tagged ${IMPOSTOR_TAG}, with its version history in <a href="api/history">/api/history</a>)`
-  // The list names a look-alike only with its decimals, read from the chain: until they are read, no link to it.
-  return `${IMPOSTOR_LIST_FILLING}: it names a look-alike only once its decimals are read from the chain${denylist ? `; until then the look-alikes of the last 14 days are in <a href="denylist.json">/denylist.json</a>` : ''}`
+/** The impostor list's states (the site's impostorListState): only "served" answers 200, and each other one is said as
+ *  what it is, never as "filling" when it is not (outside review of #652). */
+export const IMPOSTOR_LIST_STATES = Object.freeze(['served', 'filling', 'stalled', 'empty', 'unreadable', 'withheld'])
+function impostorListPhrase ({ state, denylist }) {
+  const p = IMPOSTOR_LIST_PATH
+  if (state === 'served') return `<a href="${p.slice(1)}">${p}</a> (the look-alikes of the last 14 days, each tagged ${IMPOSTOR_TAG}, with its version history in <a href="api/history">/api/history</a>)`
+  // Decimals still being read from the chain: the list names a look-alike only with them.
+  if (state === 'filling') return `${IMPOSTOR_LIST_FILLING}: it names a look-alike only once its decimals are read from the chain${denylist ? `; until then the look-alikes of the last 14 days are in <a href="denylist.json">/denylist.json</a>` : ''}`
+  // Every look-alike lacking decimals is one the chain would not give them for: no wait will fill it, an operator looks.
+  if (state === 'stalled') return `${p} has no entry right now: the decimals of its look-alikes could not be read from the chain${denylist ? `; they are in <a href="denylist.json">/denylist.json</a>` : ''}`
+  if (state === 'empty') return `${p} has no entry: no look-alike first seen in the last 14 days can be listed`
+  if (state === 'unreadable') return `${p} is not served right now: a list of look-alike flags could not be checked against its issuer list`
+  if (state === 'withheld') return `${p} is withheld right now: it failed its own schema check`
+  return `${p} is not served right now`
 }
 
 /** /history: the per-week counts of one chain, and the short block that links the record together.
- *  lists says which lists answer now ({ tokenlist, impostors, denylist }, each true or false); unsaid is "not served". */
+ *  lists says which lists answer now: { tokenlist: bool, impostor_state: one of IMPOSTOR_LIST_STATES, denylist: bool }, the
+ *  same impostor_state recordBlocks takes; unsaid is "not served". */
 export function historyRecordPart ({ record, chain, lists = {} }) {
   const rows = record.weeks.slice(0, WEEKS_SHOWN).map((w) => [esc(w.week), n(w.opened), n(w.closed_gone), n(w.closed_listed)])
   const weeks = `<h3>Look-alike cases per week</h3>
@@ -360,7 +371,7 @@ export function historyRecordPart ({ record, chain, lists = {} }) {
   const block = `<section class="hs-api rc-record" id="track-record" aria-label="Track record"><h3>Track record</h3><ul>
   <li>Each look-alike case above links the <a href="anchors/">daily anchor</a> that first holds it: the manifest of the day its row was written, timestamped in Bitcoin, so a case cannot be dated earlier after the fact.</li>
   <li>How often the issuer lists we hold were older than their limit, and the accuracy of our guard: <a href="status#freshness">Status</a>.</li>
-  <li>Open lists in the token lists format: ${lists.tokenlist ? '<a href="tokenlist.json">/tokenlist.json</a> (the issuers\' tokens)' : '/tokenlist.json (the issuers\' tokens; not served right now, an issuer list is not fresh)'}. ${impostorListPhrase(lists)}.</li>
+  <li>Open lists in the token lists format: ${lists.tokenlist ? '<a href="tokenlist.json">/tokenlist.json</a> (the issuers\' tokens)' : '/tokenlist.json (the issuers\' tokens; not served right now, an issuer list is not fresh)'}. ${impostorListPhrase({ state: lists.impostor_state, denylist: lists.denylist })}.</li>
 </ul></section>`
   return { weeks, block }
 }
@@ -393,7 +404,8 @@ export function statusRecordPart ({ freshness, site, accuracy, chainNames = {} }
  * source says now.
  * @param {{ cases: Record<string, ReturnType<typeof caseRecord> & { archive_started_at?: string|null }>,
  *           freshness: Record<string, { stats: object|null, error: string|null }>, accuracy: object,
- *           lists: { tokenlist: { tokens: number, version: object }|null, impostors: { tokens: number, version: object }|null },
+ *           lists: { tokenlist: { tokens: number, version: object }|null, impostors: { tokens: number, version: object }|null,
+ *                    impostor_state?: string, denylist?: boolean },
  *           anchors: { days: number, newest: string|null }, chainNames?: Record<string, string> }} o
  */
 export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chainNames = {} }) {
@@ -413,7 +425,7 @@ export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chai
       text: accuracy.state === 'measured' ? `${n(accuracy.false_alarms)} false alarms and ${n(accuracy.misses)} misses in a sample of ${n(accuracy.sample)}, ${esc(accuracy.window_from.slice(0, 10))} to ${esc(accuracy.window_to.slice(0, 10))}; the method is on Status.` : `Measuring since ${esc(dateWords(accuracy.since))}; the first result, with its false alarms and misses, after ${esc(dateWords(accuracy.result_after))}.` },
     // Linked only while served: the heading goes to the first list that answers now, else to /history's record.
     { id: 'lists', title: 'Open lists', href: lists.tokenlist ? 'tokenlist.json' : lists.impostors ? IMPOSTOR_LIST_PATH.slice(1) : lists.denylist ? 'denylist.json' : 'history#track-record',
-      text: `${lists.tokenlist ? `${n(lists.tokenlist.tokens)} issuer tokens in <a href="tokenlist.json">/tokenlist.json</a>, version ${esc(v(lists.tokenlist))}` : '/tokenlist.json is not served right now (an issuer list is not fresh)'}; ${lists.impostors ? `${n(lists.impostors.tokens)} look-alikes of the last 14 days in <a href="${IMPOSTOR_LIST_PATH.slice(1)}">${IMPOSTOR_LIST_PATH}</a>, version ${esc(v(lists.impostors))}, each tagged ${IMPOSTOR_TAG}` : impostorListPhrase({ impostors: false, denylist: lists.denylist })}. ${lists.impostors ? 'In the token lists format, free' : 'Free'}, no key.` },
+      text: `${lists.tokenlist ? `${n(lists.tokenlist.tokens)} issuer tokens in <a href="tokenlist.json">/tokenlist.json</a>, version ${esc(v(lists.tokenlist))}` : '/tokenlist.json is not served right now (an issuer list is not fresh)'}; ${lists.impostors ? `${n(lists.impostors.tokens)} look-alikes of the last 14 days in <a href="${IMPOSTOR_LIST_PATH.slice(1)}">${IMPOSTOR_LIST_PATH}</a>, version ${esc(v(lists.impostors))}, each tagged ${IMPOSTOR_TAG}` : impostorListPhrase({ state: lists.impostor_state, denylist: lists.denylist })}. ${lists.impostors ? 'In the token lists format, free' : 'Free'}, no key.` },
     { id: 'anchors', title: 'Daily anchors', href: 'anchors/',
       text: anchors.days ? `${n(anchors.days)} daily manifests anchored in Bitcoin through OpenTimestamps, the newest for ${esc(anchors.newest)}. An anchor proves a file existed in that form by that day, not that it was right.` : 'No anchor manifest yet.' },
   ]

@@ -356,6 +356,8 @@ export const SEQUENCER_FEED: string
 export const SEQUENCER_GRACE_S: number
 /** A latest block older than this many seconds means the chain could not say: 120. */
 export const HEAD_STALE_S: number
+/** How many times a batch is asked when the node says it has not seen the block a call names yet (the first ask included). */
+export const RPC_NOT_SEEN_ATTEMPTS: number
 /** Robinhood Chain's public JSON-RPC, the guard's default for paused() there (0.7.0). */
 export const ROBINHOOD_RPC: string
 /** paused() (OpenZeppelin Pausable) selector, read on Robinhood Chain (0.7.0). */

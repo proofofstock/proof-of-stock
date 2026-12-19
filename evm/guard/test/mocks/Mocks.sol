@@ -66,6 +66,7 @@ contract MockRHBeacon {
 
 /// A token whose paused() can be set or broken: a Robinhood BeaconProxy or a Dinari dShare.
 contract MockPausableToken {
+    uint8 public constant decimals = 18;
     bool public isPaused;
     bool public broken;
 
@@ -103,22 +104,40 @@ contract MockB20Factory {
         (deriveBump, deriveBroken) = (bump, broken);
     }
 
-    function isB20(address t) external view returns (bool) {
-        return created[t];
+    /// As on the real precompile, a prefix check: true for any address in the B20 range, created or not (here every
+    /// address stands in that range). The guard must not take it as proof of creation (audit 18.12, NIT 13).
+    function isB20(address) external pure returns (bool) {
+        return true;
+    }
+
+    /// The real precompile: isB20 is an address-prefix check, isB20Initialized is true only once createB20 ran.
+    mapping(address => bool) public initialized;
+
+    function isB20Initialized(address t) external view returns (bool) {
+        return initialized[t];
+    }
+
+    function setInitialized(address t, bool b) external {
+        initialized[t] = b;
     }
 
     /// What createB20 does for `sender`: marks the derived address as a B20. The caller etches the token code there.
     function markCreated(uint8 variant, address sender, bytes32 salt) external returns (address t) {
         t = derive(variant, sender, salt);
         created[t] = true;
+        initialized[t] = true;
     }
 
+    /// Created (and so initialized) or not. A derived address nobody created has neither.
     function setB20(address t, bool b) external {
         created[t] = b;
+        initialized[t] = b;
     }
 }
 
 contract MockB20Token {
+    uint8 public constant decimals = 18;
+
     mapping(uint8 => bool) public pausedFeature;
     mapping(bytes32 => uint64) public policy;
     bool public broken;
@@ -187,6 +206,7 @@ contract MockDShareFactory {
 
 /// A plain ERC-20 for the vault: the stock token as the vault sees it.
 contract MockERC20 {
+    uint8 public decimals = 18;
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(address => uint256)) public allowance;
     bool public isPaused;
@@ -197,6 +217,10 @@ contract MockERC20 {
 
     function setPaused(bool p) external {
         isPaused = p;
+    }
+
+    function setDecimals(uint8 d) external {
+        decimals = d;
     }
 
     function paused() external view returns (bool) {
@@ -240,6 +264,8 @@ contract ReturnBomb {
 
 /// An ERC-20 that answers paused() and credits less than it is asked to move (a fee on transfer).
 contract MockShortToken {
+    uint8 public constant decimals = 18;
+
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(address => uint256)) public allowance;
 
@@ -272,6 +298,8 @@ contract MockShortToken {
 
 /// An ERC-20 that calls back into `hookTarget` from transferFrom while armed.
 contract MockReentrantToken {
+    uint8 public constant decimals = 18;
+
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(address => uint256)) public allowance;
     address public hookTarget;

@@ -27,12 +27,15 @@ const rhLog = (token, name, symbol, block = 100) => {
   const data = '0x' + w(BigInt('0x' + token.slice(2))) + w(0x60) + w(0x60 + n.length / 2) + n + sy
   return { address: MIRRORS.robinhood.factory, topics: [MIRRORS.robinhood.topic0, '0x' + '7c'.repeat(32)], data, blockNumber: '0x' + block.toString(16), blockHash: H('d1'), transactionHash: H('aa'), logIndex: '0x1' }
 }
-// A Coinbase factory log: topic1 the token; data: offset name, offset symbol, ..., decimals at word 4.
-const cbLog = (token, name, symbol, block = 48459900) => {
+// A Coinbase factory log in the layout Base logs (REAL_CB_LOG below): topic1 the token; data: the name's offset, the
+// symbol's offset, an address, the B20 salt; then the name and the symbol. No decimals.
+const cbLog = (token, name, symbol, block = 48459900, salt = 0) => {
   const n = s(name), sy = s(symbol)
-  const data = '0x' + w(0xa0) + w(0xa0 + n.length / 2) + w(0) + w(0) + w(18) + n + sy
+  const data = '0x' + w(0x80) + w(0x80 + n.length / 2) + w(BigInt('0x38467be00970af18076fd08f6b4cf38ba91572b1')) + w(salt) + n + sy
   return { address: MIRRORS.base.factory, topics: [MIRRORS.base.topic0, '0x' + w(BigInt('0x' + token.slice(2)))], data, blockNumber: '0x' + block.toString(16), blockHash: H('d2'), transactionHash: H('bb'), logIndex: '0x2' }
 }
+// One creation as Base logged it, verbatim (Coinbase's factory, block 72176384, eth_getTransactionReceipt, 19.12).
+const REAL_CB_LOG = {"address":"0x4ba3e29e254f25e94e61c4c9d67b37027331534d","topics":["0x5c43a3074411409ce140dea2139563c088f43588c8ab6a2b8e2119a670576ce1","0x000000000000000000000000b20000000000000000000000f0903148c534ed56","0x000000000000000000000000e090ecbee12d4b6aee5e73ff60945f2545ef5c6f"],"data":"0x000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000c000000000000000000000000038467be00970af18076fd08f6b4cf38ba91572b100000000000000000000000000000000000000000000000000000000000002200000000000000000000000000000000000000000000000000000000000000019416b616d616920546563686e6f6c6f676965732c20496e632e000000000000000000000000000000000000000000000000000000000000000000000000000005414b414d63000000000000000000000000000000000000000000000000000000","blockNumber":"0x44d5300","blockHash":"0xeb4e712e6defed754cebf1af87e305a7778f227bd377947e5ecf1a4bd81c6898","transactionHash":"0xa0e3c74d7ce596fbd2fef88821ed229ed9d521888604c53f567ad4f85ee3c711","logIndex":"0x5d","removed":false}
 const ok = (result) => new Response(JSON.stringify({ result }))
 const fin = (n, t = 1_764_000_000) => ({ number: '0x' + n.toString(16), timestamp: '0x' + t.toString(16) })
 
@@ -42,7 +45,15 @@ console.log('decoding, and a log is checked before it counts')
   const r = tokenOf('robinhood', rhLog(T, 'Tesla • Robinhood Token', 'TSLA'))
   check('Robinhood: the token is the first word of the data, then name and symbol, with its block hash', r && r.address === T && r.symbol === 'TSLA' && r.name === 'Tesla • Robinhood Token' && r.block === 100 && r.log_index === 1 && r.block_hash === H('d1'), JSON.stringify(r))
   const c = tokenOf('base', cbLog(N, 'NVIDIA Corporation', 'NVDAc'))
-  check('Base: the token is topic1, the decimals the fifth word', c && c.address === N && c.symbol === 'NVDAc' && c.decimals === 18, JSON.stringify(c))
+  check('Base: the token is topic1, name and symbol from their offsets, and no decimals (the event has none)', c && c.address === N && c.symbol === 'NVDAc' && c.name === 'NVIDIA Corporation' && c.decimals === null, JSON.stringify(c))
+  const real = tokenOf('base', REAL_CB_LOG)
+  check('a creation as Base logged it: the token, its name and symbol, salt 544, and decimals null, never the name\'s length (25)', real && real.address === '0xb20000000000000000000000f0903148c534ed56' && real.name === 'Akamai Technologies, Inc.' && real.symbol === 'AKAMc' && real.salt === 544 && real.decimals === null && real.block === 72176384, JSON.stringify(real))
+  check('...and the fixture builder writes that same layout', tokenOf('base', cbLog(real.address, real.name, real.symbol, real.block, 544)).salt === 544 && REAL_CB_LOG.data.slice(2 + 4 * 64) === cbLog(real.address, real.name, real.symbol, real.block, 544).data.slice(2 + 4 * 64) && REAL_CB_LOG.data.slice(2, 2 + 2 * 64) === cbLog(real.address, real.name, real.symbol).data.slice(2, 2 + 2 * 64))
+  // The event's fourth word is the token's B20 salt (b20-derivation.mjs eventSaltsOf); the real layout has it at word 3.
+  const withSalt = (saltWord) => { const l = cbLog(N, 'NVIDIA Corporation', 'NVDAc'); return { ...l, data: l.data.slice(0, 2 + 3 * 64) + saltWord + l.data.slice(2 + 4 * 64) } }
+  const cs = tokenOf('base', withSalt(w(544)))
+  check('Base: the salt is the fourth word of the data', cs && cs.salt === 544 && cs.address === N, JSON.stringify(cs))
+  check('...a salt too large for a number is left out, never rounded; Robinhood has none', !('salt' in tokenOf('base', withSalt('f'.repeat(64)))) && !('salt' in r))
   check('a log with another topic0 is not a token', tokenOf('robinhood', { ...rhLog(T, 'x', 'y'), topics: ['0x' + '11'.repeat(32)] }) === null && tokenOf('nochain', rhLog(T, 'x', 'y')) === null)
   check('a log emitted by another contract is not a token', tokenOf('base', { ...cbLog(N, 'x', 'y'), address: '0x' + '11'.repeat(20) }) === null)
   check('a removed log (a reorganisation) is not a token', tokenOf('base', { ...cbLog(N, 'x', 'y'), removed: true }) === null)
@@ -126,6 +137,14 @@ console.log('one validator, and a file it does not trust is rebuilt')
   const hosts = []
   await updateMirror({ chain: 'base', dir, paceMs: 0, budgetMs: 1e9, env: { STP_LOGS_RPC_BASE: 'https://logs.example.test' }, clock: () => now + 180e3, fetchImpl: async (url, init) => { hosts.push(new URL(url).host); const b = JSON.parse(init.body); return ok(b.method === 'eth_getBlockByNumber' ? fin(48459816 + 1500) : []) } })
   check('STP_LOGS_RPC_<CHAIN> replaces the source', hosts.length > 0 && hosts.every((h) => h === 'logs.example.test'))
+  // Records written before 19.12 carry the name's length as decimals: read as null, and gone from the file at the next write.
+  const dd = path.join(tmp, 'dec'); fs.mkdirSync(dd)
+  fs.writeFileSync(path.join(dd, 'mirror.json'), JSON.stringify({ ...good, tokens: [{ ...good.tokens[0], name: 'NVIDIA Corporation', decimals: 18 }], revoked: [{ ...good.tokens[0], address: '0x' + 'b3'.repeat(20), decimals: 25, revoked_at: '2026-11-25T11:00:00Z', why: 'test' }] }))
+  const rd = readMirror(dd, 'base', now)
+  check('a stored Base record\'s decimals (the name\'s length, before 19.12) is read as null, revoked ones too', rd && rd.tokens[0].decimals === null && rd.tokens[0].name === 'NVIDIA Corporation' && rd.revoked[0].decimals === null)
+  await updateMirror({ chain: 'base', dir: dd, paceMs: 0, budgetMs: 1e9, clock: () => now, fetchImpl: async (url, init) => { const b = JSON.parse(init.body); return ok(b.method === 'eth_getBlockByNumber' ? fin(48460000 + 10) : []) } })
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dd, 'mirror.json'), 'utf8'))
+  check('...and the next scan writes the file without it', onDisk.tokens[0].decimals === null && onDisk.revoked[0].decimals === null)
 }
 
 console.log('a recorded creation is checked again, and can be taken back')

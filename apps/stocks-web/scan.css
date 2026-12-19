@@ -43,25 +43,28 @@
   --lock: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='10' height='7' rx='1.6'/%3E%3Cpath d='M5.5 7V5a2.5 2.5 0 0 1 5 0v2'/%3E%3C/svg%3E"); }
 
 /* ---- the stage ---- */
-.sc-stage { max-width: 760px; margin: 44px auto 0; scroll-margin-top: 84px; }
+.sc-stage { max-width: 760px; margin: 28px auto 0; scroll-margin-top: 84px; }
 .sc-stage[hidden] { display: none; }
 .sc-status { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 2px 12px; }
 .sc-phase { margin: 0; color: var(--text); font: 500 var(--fs-sm)/1.5 var(--mono); }
 .is-scanning .sc-phase::after { content: '▍'; margin-left: 4px; color: var(--accent-hi); animation: sc-blink 1s steps(1) infinite; }
 .sc-count { margin: 0; color: var(--ok); font: 600 var(--fs-xs)/1.5 var(--mono); white-space: nowrap; }
-.sc-scope { display: grid; gap: 12px; }
+/* Two chains side by side where there is room: one row of strips, whatever is read. */
+.sc-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; }
 .sc-scope:empty { display: none; }
-.sc-chain-scope { position: relative; padding: 14px 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: radial-gradient(120% 140% at 0% 0%, rgba(0, 82, 255, .09), transparent 60%), var(--glass); overflow: hidden; transition: opacity .4s, border-color .4s; }
-.is-done .sc-chain-scope { opacity: .55; }
+.sc-chain-scope { position: relative; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 14px; background: radial-gradient(120% 140% at 0% 0%, rgba(0, 82, 255, .09), transparent 60%), var(--glass); overflow: hidden; transition: opacity .4s, border-color .4s; }
+/* Once the scan ends the strips fold away; the status line keeps each chain's count, and the verdict sits under the form. */
+.is-done .sc-scope { display: none; }
 .sc-chain-scope.is-failed { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
-.sc-scope-head { display: flex; justify-content: space-between; margin-bottom: 11px; color: var(--dim); font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.sc-scope-head { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--dim); font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
 .sc-scope-n { color: var(--faint); font-variant-numeric: tabular-nums; }
 .is-failed .sc-scope-n::after { content: ' · not read'; color: var(--warn); }
 
-/* The grid: one cell per contract the server reads. A batch lights when its balances come back, in a wave across
-   the batch; a cell whose balance is not zero turns green and stays lit. A beam runs over the grid while it is read. */
-.sc-grid { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(9px, 1fr)); gap: 3px; }
-.sc-cell { display: block; aspect-ratio: 1; border-radius: 2px; background: #0f1520; box-shadow: inset 0 0 0 1px #161d2a; }
+/* The strip: at most 96 cells (scan.js CELLS), three rows of 32, each an equal share of the contracts read, so its height
+   is fixed whatever the count (owner, 18.12). A cell lights when its share is read, in a wave across the batch; a cell
+   where a holding was found turns green and stays lit. A beam runs over the strip while it is read. */
+.sc-grid { position: relative; display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); grid-auto-rows: 10px; gap: 2px; }
+.sc-cell { display: block; border-radius: 2px; background: #0f1520; box-shadow: inset 0 0 0 1px #161d2a; }
 .sc-cell.read { background: color-mix(in srgb, var(--accent-hi) 22%, #0f1520); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-hi) 30%, transparent); animation: sc-lit .7s ease-out both; animation-delay: calc(var(--d, 0) * 220ms); }
 /* A token whose contract gave no balance: not read, shown so. */
 .sc-cell.miss { background: var(--warn); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 60%, #fff); }
@@ -156,16 +159,27 @@
 @media (max-width: 760px) {
   .sc-main { padding: 34px 4px 8px; }
   .sc-form { margin-top: 26px; }
-  .sc-field { flex-direction: column; padding: 6px; }
-  .sc-input { height: 50px; font-size: var(--fs-sm); }
+  /* The field first and plain to see (owner, 19.12: on a phone it was a thin strip over a big button). Its own box with a
+     rim and a lighter ground, the button under it; 16px type, so iOS does not zoom in on focus. */
+  .sc-field { flex-direction: column; gap: 10px; padding: 0; border: 0; background: none; box-shadow: none; }
+  .sc-field:focus-within { box-shadow: none; }
+  .sc-input { flex: none; height: 56px; padding: 0 16px; border: 1.5px solid color-mix(in srgb, var(--accent-hi) 55%, var(--line)); border-radius: 12px;
+    background: color-mix(in srgb, var(--text) 7%, var(--ink)); font-size: var(--fs-h4); }
+  .sc-input::placeholder { color: var(--dim); }
+  .sc-input:focus { border-color: var(--accent-hi); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-hi) 30%, transparent); }
   .sc-go { width: 100%; height: 48px; }
   .sc-how { grid-template-columns: minmax(0, 1fr); margin-top: 44px; }
-  .sc-verdict { flex-direction: column; align-items: flex-start; gap: 14px; padding: 20px; }
-  .sc-seal { width: 56px; height: 56px; }
+  /* The seal beside the words, not above them: the verdict stays short enough to leave the holdings in reach. */
+  .sc-verdict { align-items: flex-start; gap: 14px; margin-top: 12px; padding: 18px 16px; }
+  .sc-seal { width: 44px; height: 44px; }
+  .sc-verdict-t { font-size: var(--fs-h3); }
   .sc-row { grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "mark main" "mark state" "meta meta"; padding: 14px; gap: 6px 12px; }
   .sc-row-mark, .sc-mark, .sc-spin { width: 34px; height: 34px; }
   .sc-row-state { justify-items: start; text-align: left; }
-  .sc-grid { grid-template-columns: repeat(auto-fill, minmax(7px, 1fr)); gap: 2px; }
+  .sc-scope { grid-template-columns: minmax(0, 1fr); }
+  .sc-status { flex-direction: column; gap: 2px; }
+  .sc-count { white-space: normal; }
+  .sc-grid { grid-auto-rows: 8px; gap: 2px; }
 }
 
 /* ---- still ---- */

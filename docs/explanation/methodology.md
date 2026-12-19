@@ -643,6 +643,9 @@ create a B20 token, so `isB20` or `isB20Initialized` alone is true for an impost
 verdict" (`sources_disagree`) when, at one block on two RPCs, the precompile does not give the listed address for
 Coinbase's factory and its pinned salt; that stands until two RPCs agree, at a later block, that the factory created
 it. When the precompile cannot be read for a record it never contradicted, the verdict is what it would be without it.
+A new listing the pinned salt table does not have yet is checked with the salt its creation event names (the factory
+mirror reads it from the event's data): if the precompile gives the address for it, the record is `agree`; if not, it
+is `salt_unknown`, which holds nothing. Only a pinned salt can take a listing back to "no verdict".
 Chainlink's feeds over Coinbase's tokens are prices (`oracles` on the passport), not a statement about who issued a
 token, and Chainlink publishes no product over B20 as such.
 
@@ -681,8 +684,9 @@ Everything above is checked by our service, off chain. PosGuard is the same iden
 contract, at the moment another contract calls it: it reads the issuer's own factory live, and our keys can only stop
 buying for a while, never make a token pass. It is deployed on **Base Sepolia, a testnet only**, for public testing
 before an outside audit. It protects nothing yet, its tokens are worthless test tokens, and it pins testnet stand-ins
-where Coinbase's and Dinari's factories would be. The testnet contract is
-`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933` on Base Sepolia. What it proves, what it does not, and every address are in
+where Coinbase's and Dinari's factories would be. The testnet contract now at
+`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933` on Base Sepolia is the previous version, from before the fixes of
+18 December 2026, and is to be replaced by a redeploy of the fixed code. What it proves, what it does not, and every address are in
 `docs/guard-registry.md` ("PosGuard on Base Sepolia (testnet)") in the public repository. It is not on any mainnet.
 
 <a id="assumptions"></a>

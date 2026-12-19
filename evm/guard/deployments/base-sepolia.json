@@ -1,6 +1,8 @@
 {
   "testnet": true,
   "notice": "TESTNET ONLY. Base Sepolia. Not a mainnet deployment; the issuer contracts below are testnet stand-ins, not Coinbase or Dinari.",
+  "pre_audit": true,
+  "status": "PREVIOUS VERSION (before the fixes of the full outside review of 18.12), to be replaced by a redeploy. This address runs the earlier code: no pin probes, isB20 rather than isB20Initialized, a 48-hour BEATER grant, no proposeRoles. The 14 days of beats and the drills do not run on it.",
   "network": "base-sepolia",
   "chain_id": 84532,
   "rpc": "https://sepolia.base.org",

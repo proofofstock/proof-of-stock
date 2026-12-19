@@ -92,7 +92,7 @@
     },
     {
       "name": "/denylist.json is answered with the decisions log unread",
-      "find": "      if (decUnread.length) return send(res, 503, { error: 'the denylist decisions log could not be read just now' }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'no-store' })\n",
+      "find": "    if (Object.keys(CHAINS).some((c) => !decisions.has(c) && decisionsError.get(c))) return { status: 503, error: 'the denylist decisions log could not be read just now', noStore: true }\n",
       "replace": "",
       "expect": "FAIL ...the /denylist.json 503 says it is the decisions log, and is never stored"
     }

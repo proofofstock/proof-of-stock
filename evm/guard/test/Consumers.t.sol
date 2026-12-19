@@ -108,6 +108,7 @@ contract HookDirectionTest is BadStates {
             vm.expectPartialRevert(IPosGuard.NotAcquirable.selector);
             hook.beforeSwap(address(this), k, _buy(k, address(rhToken)), "");
             ModifyLiquidityParams memory p;
+            p.liquidityDelta = 1e18; // adding: a removal (delta <= 0) is never gated
             vm.expectPartialRevert(IPosGuard.NotAcquirable.selector);
             hook.beforeAddLiquidity(address(this), k, p, "");
             (bytes4 sel,,) = hook.beforeSwap(address(this), k, _sell(k, address(rhToken)), "");

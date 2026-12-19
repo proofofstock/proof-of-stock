@@ -21,9 +21,10 @@
 // THE FREE TIER AND x402. A refusal of the site's rate gate (401, 402, 429) comes back as the tool's error result
 // (isError: true, as MCP puts a tool's failures), opening with the site's own message: a 402 carries the site's x402
 // offer as it was sent (structuredContent.x402, and the x402 v2 PAYMENT-REQUIRED header decoded in
-// structuredContent.payment_required), a 429 its retry_after_s. This server holds no wallet and sends no payment. The
-// site keys a pass by the caller's IP address (IPv6: its /56), so a pass bought over x402 at /api/pass from the same
-// machine covers this server's calls too. A partner key, optional, is read from POS_KEY and sent as X-POS-Key; with
+// structuredContent.payment_required), a 429 its retry_after_s when the site gave one. This server holds no wallet and
+// sends no payment, so it cannot pay the offer's resource itself; the result says where to pay (structuredContent.pay_at,
+// the offer's own resource on the site). The site keys a pass by the caller's IP address (IPv6: its /56), so a pass
+// bought over x402 from the same machine covers this server's calls too. A partner key, optional, is read from POS_KEY and sent as X-POS-Key; with
 // none set, nothing identifies the caller but its address.
 //
 // ⚠ NOTHING LOGGED, NOTHING STORED. stdout carries JSON-RPC lines only and stderr nothing; no request or answer is kept
@@ -111,6 +112,8 @@ export function createClient ({ origin = ORIGIN, fetchImpl = fetch, timeoutMs = 
     post: (path, json) => request(path, { method: 'POST', json }),
     /** A file's bytes (verify_anchor's proofs are binary). @param {string} path */
     file: (path) => request(path, { accept: '*/*' }),
+    /** Whether a partner key is sent: a refusal then names POS_KEY as its likely cause. */
+    hasKey: Boolean(keyHeader['x-pos-key']),
     /** One JSON-RPC message to the public API's MCP route. @param {unknown} msg */
     mcp: (msg) => request('/mcp', { method: 'POST', json: msg, accept: 'application/json, text/event-stream' }),
   }
@@ -124,7 +127,8 @@ const strip = (/** @type {any} */ b) => { if (!b || typeof b !== 'object' || Arr
 const noAnswer = (/** @type {Answer} */ r) => (r.status === 0 ? `proofofstock.com gave no answer (${r.reason}); try again in a minute` : (r.body && typeof r.body.error === 'string' ? r.body.error : 'the service is unavailable right now; try again in a minute'))
 /**
  * The site's own clock at this answer: its Date header, plus the Age a cache held it for. Null without a Date header. A
- * cached answer is thus as old as it is, and the caller's own clock never stands in for the site's.
+ * cached answer is thus as old as it is. Where it is null the answer is refused (siteTimeMissing), never aged or dated
+ * on this machine's clock, which may be anything.
  * @param {Answer} r
  */
 export function siteNow (r) {
@@ -135,6 +139,8 @@ export function siteNow (r) {
 }
 /** When the site made this answer: its Date header (a cache's Age is time after it). Null without one. @param {Answer} r */
 const madeAt = (r) => { const d = r.headers ? Date.parse(String(r.headers.get('date') || '')) : NaN; return Number.isFinite(d) ? d : null }
+/** The refusal of an answer that carries no time of the site's: no age or date is told from this machine's clock. */
+const siteTimeMissing = () => publicError('the site\'s answer carried no time (no Date header), so its ages cannot be told; no answer is given')
 const q = (/** @type {Record<string, unknown>} */ o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString()
 
 /**
@@ -142,18 +148,28 @@ const q = (/** @type {Record<string, unknown>} */ o) => new URLSearchParams(Obje
  * The site's /mcp route answers a 401 or 429 as a JSON-RPC error of its own (its message and data kept) and a 402, on
  * every route, as the x402 offer itself (put whole in structuredContent.x402, its v2 PAYMENT-REQUIRED header decoded
  * beside it). The code and action are the closed list's (evm/core/stocks/answer-codes.mjs), by the status.
- * @param {unknown} id @param {Answer} r
+ * @param {unknown} id @param {Answer} r @param {{ hasKey?: boolean }} [opts]
  */
-export function gateResult (id, r) {
+export function gateResult (id, r, { hasKey = false } = {}) {
   const b = r.body
   const rpc = b && typeof b === 'object' && b.jsonrpc === '2.0' && b.error && typeof b.error === 'object' ? b.error : null
   const code = r.status === 402 ? 'payment_required' : r.status === 429 ? 'rate_limited' : 'refused'
   const said = rpc ? rpc.message : b && typeof b === 'object' ? b.error : null
   const message = typeof said === 'string' && said ? said : code === 'payment_required' ? 'payment required' : code === 'rate_limited' ? 'too many requests, try again in a minute' : 'refused'
+  // Where the offer says to pay: its own resource, on the site and nowhere else (a 402 from the site names the route it
+  // was asked on, or /mcp). This server cannot present the payment, so the agent pays that address itself. On the site,
+  // a payment that answers a route's over-the-limit 402 buys the same pass as /api/pass (docs/how-to/pay-per-call.md:
+  // "Get. 200, and a pass"), keyed by the payer's IP address; it is not a one-call purchase.
+  const offered = b && typeof b === 'object' && Array.isArray(b.accepts) && b.accepts[0] && typeof b.accepts[0].resource === 'string' ? b.accepts[0].resource : null
+  const payAt = offered && offered.startsWith(ORIGIN + '/') ? offered : PASS_URL
   // Ours, after the site's: what this server can and cannot do about it.
   const tail = code === 'payment_required'
-    ? ` This local server sends no payment. A pass bought over x402 at ${PASS_URL} from this machine's IP address covers its calls; a partner key goes in POS_KEY.`
-    : code === 'rate_limited' ? ' This local server asks once and does not retry; wait, then call again.' : ''
+    ? (payAt === offered
+      ? ` This local server cannot pay this offer: it sends no payment. To pay, repeat this call at ${payAt} yourself with an x402 client and the payment: on the site, that payment buys a pass (the same one ${PASS_URL} sells up front), not this call alone, for the paying machine's IP address, so made from this machine it then covers this server's calls too.`
+      : ` This offer does not name an address on ${ORIGIN}, so it is not taken as the site's: pay nothing from it. This local server sends no payment; a pass is bought at ${PASS_URL}, from its own offer, with an x402 client.`) +
+      (hasKey ? ' The partner key in POS_KEY did not cover this call.' : ' A partner key, if you have one, goes in POS_KEY.')
+    : code === 'rate_limited' ? ' This local server asks once and does not retry; wait, then call again.'
+    : hasKey ? ' The partner key in POS_KEY was refused: fix it, or unset POS_KEY to use the free limit.' : ''
   /** @type {Record<string, unknown>} */
   const sc = { ...codeFields(code), error: message + tail, http_status: r.status }
   if (rpc && rpc.data && typeof rpc.data === 'object') sc.site = rpc.data
@@ -162,8 +178,10 @@ export function gateResult (id, r) {
     let v2 = null
     try { const h = r.headers && r.headers.get('payment-required'); v2 = h ? JSON.parse(Buffer.from(h, 'base64').toString('utf8')) : null } catch (_) { v2 = null }
     sc.payment_required = v2
+    sc.pay_at = payAt
   }
-  if (r.status === 429) { const ra = r.headers && Number(r.headers.get('retry-after')); sc.retry_after_s = ra && ra > 0 ? ra : 60 }
+  // The wait only as the site gave it, in seconds: never a guess of ours.
+  if (r.status === 429) { const ra = r.headers ? Number(r.headers.get('retry-after')) : NaN; if (Number.isFinite(ra) && ra > 0) sc.retry_after_s = ra }
   return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: message + tail }, { type: 'text', text: JSON.stringify(sc) }], structuredContent: sc, isError: true } }
 }
 
@@ -173,10 +191,9 @@ export function gateResult (id, r) {
  * @param {ReturnType<typeof createClient>} client
  * @param {string} name  the tool's own name (an old name already mapped)
  * @param {Record<string, any>} args  arguments the tool's schema accepted
- * @param {() => number} now
  * @returns {Promise<{ gate: Answer } | { data: Record<string, any>, unmapped?: boolean }>}
  */
-async function dataFor (client, name, args, now) {
+async function dataFor (client, name, args) {
   /** @param {Answer} r @param {(r: Answer) => Record<string, any>} make */
   const answered = (r, make) => (GATE_STATUSES.includes(r.status) ? { gate: r } : { data: make(r) })
   /** A route's { status, body } as the site's data functions give it; no answer is a 503 with its sentence. */
@@ -228,7 +245,8 @@ async function dataFor (client, name, args, now) {
         if (r.status !== 200 || !r.body) throw publicError(noAnswer(r))
         const { missing: _m, ...b } = strip(r.body)
         const at = madeAt(r)
-        return { ...b, ...(at == null ? {} : { generated_at: new Date(at).toISOString() }), source: `${CHAINS[args.chain].issuer} issuer registry` }
+        if (at == null) throw siteTimeMissing()
+        return { ...b, generated_at: new Date(at).toISOString(), source: `${CHAINS[args.chain].issuer} issuer registry` }
       } }))
     }
     case 'get_stock_passport': {
@@ -262,17 +280,32 @@ async function dataFor (client, name, args, now) {
       const r = await client.get('/api/status')
       // Ages at the site's own time of this answer (siteNow: a cached copy counts as old as it is), so neither this
       // machine's clock nor a cache can make a stopped part look current.
-      return answered(r, () => ({ freshness: () => { if (r.status !== 200 || !r.body) throw publicError(noAnswer(r)); return freshnessOf(r.body, siteNow(r) ?? now()) } }))
+      return answered(r, () => ({ freshness: () => {
+        if (r.status !== 200 || !r.body) throw publicError(noAnswer(r))
+        const at = siteNow(r)
+        if (at == null) throw siteTimeMissing()
+        return freshnessOf(r.body, at)
+      } }))
     }
     case 'verify_anchor': {
       const idx = await client.get('/anchors/')
       if (GATE_STATUSES.includes(idx.status)) return { gate: idx }
       if (idx.status !== 200 || !idx.body || !Array.isArray(idx.body.days)) return { data: { anchor: () => { throw publicError(noAnswer(idx)) } } }
-      // Newest first, whatever order the index lists them in: a bare call is about the latest day.
-      const days = idx.body.days.filter((/** @type {any} */ d) => d && typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day)).map((/** @type {any} */ d) => d.day).sort().reverse()
+      // The days the index names with a manifest, newest first whatever its order: a bare call is about the latest
+      // anchored day, and a day is looked up only among these. A day with no manifest yet (null) is passed over; one whose
+      // manifest is named otherwise than the day's own file stays, and is refused below, never said to have no anchor.
+      const entries = idx.body.days.filter((/** @type {any} */ d) => d && typeof d.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.day) && d.manifest != null)
+      const days = entries.map((/** @type {any} */ d) => d.day).sort().reverse()
       const day = args.day || days[0]
-      const entry = idx.body.days.find((/** @type {any} */ d) => d && d.day === day)
+      const entry = entries.find((/** @type {any} */ d) => d.day === day)
       if (!entry) return { data: { anchor: () => null } }
+      // Only the day's own file is that day's manifest: another name (another day's file, a renamed one, a path off
+      // /anchors/) is flagged, and no hash is given, since its proofs and its day could not be told apart here.
+      const own = `anchors/manifest-${day}.json`
+      if (entry.manifest !== own) {
+        // The index's name is not repeated: it is the site's text, and only our fixed sentences reach the client.
+        return { data: { anchor: () => { throw publicError(`the site's index names the manifest of ${day} under another name than manifest-${day}.json; it is not read here, and no hash is given for that day`) } } }
+      }
       // Only the names the site's own file route serves; each read once, held in memory, never written.
       const named = [entry.manifest, entry.mirror, entry.btc_check, ...(Array.isArray(entry.proofs) ? entry.proofs : [])].filter((p) => p != null)
       const paths = named.filter((p) => typeof p === 'string' && p.startsWith('anchors/') && ANCHOR_FILE_RE.test(p.slice('anchors/'.length))).slice(0, MAX_ANCHOR_FILES)
@@ -287,7 +320,7 @@ async function dataFor (client, name, args, now) {
       return {
         data: {
           anchor: () => {
-            if (!files.has(`manifest-${day}.json`)) throw publicError(noAnswer(got[0] || idx))
+            if (!files.has(`manifest-${day}.json`)) throw publicError(`the manifest of ${day} could not be read; no hash is given for that day`)
             const a = anchorFrom({ read: (n) => { const b = files.get(n); if (!b) throw new Error('absent'); return b }, names: () => [...files.keys()] }, day)
             if (!a) return null
             const at = `${ORIGIN}/anchors/`
@@ -311,9 +344,9 @@ async function dataFor (client, name, args, now) {
 
 /**
  * The stdio server's message handler: one parsed JSON-RPC message → the response object, or null for none.
- * @param {{ client?: ReturnType<typeof createClient>, now?: () => number }} [opts]
+ * @param {{ client?: ReturnType<typeof createClient> }} [opts]
  */
-export function createStdioServer ({ client = createClient(), now = Date.now } = {}) {
+export function createStdioServer ({ client = createClient() } = {}) {
   // The HTTP server with no data: initialize, ping, tools/list, prompts and the argument checks, exactly as the site's.
   const base = createMcpHttp(/** @type {any} */ ({ chains: Object.keys(CHAINS), maxHours: MAX_HOURS }))
   /** @param {any} msg  a message mcpMessage accepted */
@@ -325,12 +358,12 @@ export function createStdioServer ({ client = createClient(), now = Date.now } =
     const args = msg.params.arguments === undefined ? {} : msg.params.arguments
     if (VIA_MCP.includes(name)) {
       const r = await client.mcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: msg.params })
-      if (GATE_STATUSES.includes(r.status)) return gateResult(msg.id, r)
+      if (GATE_STATUSES.includes(r.status)) return gateResult(msg.id, r, { hasKey: client.hasKey })
       if (r.status === 200 && r.body && r.body.jsonrpc === '2.0' && (r.body.result || r.body.error)) return { ...r.body, id: msg.id }
       return { jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: noAnswer(r) }], structuredContent: { ...codeFields('unavailable'), error: noAnswer(r) }, isError: true } }
     }
-    const got = await dataFor(client, name, args, now)
-    if ('gate' in got) return gateResult(msg.id, got.gate)
+    const got = await dataFor(client, name, args)
+    if ('gate' in got) return gateResult(msg.id, got.gate, { hasKey: client.hasKey })
     if (got.unmapped) return { jsonrpc: '2.0', id: msg.id, result: { content: [{ type: 'text', text: 'this tool is not answered by the local server; call it over https://proofofstock.com/mcp' }], structuredContent: { ...codeFields('unavailable'), error: 'this tool is not answered by the local server; call it over https://proofofstock.com/mcp' }, isError: true } }
     // The HTTP server's own tool code, over this call's data: the same sentences, codes and next steps as the site's.
     // Only the functions this tool calls are given; the HTTP server's code calls no other for it.

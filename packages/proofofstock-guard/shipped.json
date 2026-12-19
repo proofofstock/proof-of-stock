@@ -1,9 +1,9 @@
 {
-  "version": "0.7.0",
+  "version": "0.7.2",
   "files": {
-    "package.json": "88276c4637f8819d287342d16df626b123744440352c91c90867768adba8ad43",
-    "index.mjs": "1f69b8732d09a7295b0a55896309690265fbe5b065e23fcd29e8399540c1bc52",
-    "index.d.ts": "b680e3044aafd0a2979f531f8e3621ebb6c8a4f95c5d34a1c9c514ac6d3daf71",
+    "package.json": "71e71d227963dc91dfce3331177d96aabfccc8ab97a6908af9c25f0ca5263473",
+    "index.mjs": "df8f451fd84d31536254d48b5f1f5e3658c97f016ac548eeb5b6acb105907173",
+    "index.d.ts": "42f8a13ba0f11b8a79b77bf276d973c13ffc6607b319d38c48478f065ac97bec",
     "agentkit.mjs": "53f0f6daaf5531bae04e7c2649c73bd2d5e9515422a0630c6aed1f6aaf55328c",
     "agentkit.d.ts": "d22f096717f3b2601decf40253bbc947927132dc3024ee041fd0a12405d0eec1",
     "cli.mjs": "cfdeafe9bf921312c88e2a0fcc179df88db78d8713d5b3837a65b129e5486c14",

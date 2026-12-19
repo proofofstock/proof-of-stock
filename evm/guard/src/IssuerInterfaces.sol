@@ -28,6 +28,9 @@ interface IB20Factory {
     function isB20(address token) external view returns (bool);
     /// The address createB20 assigns for (variant, sender, salt). Variant 0 is ASSET.
     function getB20Address(uint8 variant, address sender, bytes32 salt) external view returns (address);
+    /// True only once createB20 ran at this address. isB20 alone is an address-prefix check (true for any derived
+    /// address, created or not: read on Base Sepolia, 18.12).
+    function isB20Initialized(address token) external view returns (bool);
 }
 
 /// Base: a B20 token (code 0xEF; its logic is the node's precompile).

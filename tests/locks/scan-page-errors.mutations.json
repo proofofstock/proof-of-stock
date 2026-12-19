@@ -3,7 +3,8 @@
   "target": "apps/stocks-web/scan.js",
   "runner": [
     "node",
-    "apps/scan-page-browser.test.mjs"
+    "apps/scan-page-browser.test.mjs",
+    "--required"
   ],
   "mutations": [
     {
@@ -44,7 +45,7 @@
     },
     {
       "name": "the page moved for results already in view",
-      "find": "  const bringIn = (e) => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }) }\n",
+      "find": "  const bringIn = (e) => { const top = docTop(e) - window.scrollY, bottom = top + e.offsetHeight; if (top < 0 || bottom > window.innerHeight) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }) }\n",
       "replace": "  const bringIn = (e) => { window.scrollBy(0, 200); e.scrollIntoView({ block: 'nearest', behavior: 'auto' }) }\n",
       "expect": "FAIL ...and on a screen where the results are already in view, the page does not move"
     }

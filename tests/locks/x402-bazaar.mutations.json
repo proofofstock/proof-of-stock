@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the pass purchase reaches the settle without its Bazaar extension",
-      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')",
-      "replace": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'pass')",
+      "find": ": { resource: resourceOf(req), extensions }, named || 'pass')",
+      "replace": ": { resource: resourceOf(req), extensions: null }, named || 'pass')",
       "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
     },
     {
       "name": "the pass purchase does not name its route",
-      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')",
-      "replace": "const r = await purchaseOrUnknown(pay.header, key, {}, 'pass')",
+      "find": ": { resource: resourceOf(req), extensions }, named || 'pass')",
+      "replace": ": {}, named || 'pass')",
       "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
     },
     {

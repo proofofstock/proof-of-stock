@@ -1,0 +1,46 @@
+{
+  "_finding": "PR 651 audit (18.12): a client that leaves mid-settlement closes the response, and the stop must still wait for the settlement itself, up to the payment's cap.",
+  "target": "apps/graceful-stop.mjs",
+  "runner": [
+    "node",
+    "apps/graceful-stop-settle.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a settlement is not counted",
+      "find": "    settling.add(token)\n",
+      "replace": "\n",
+      "expect": "FAIL the client has gone: no request is in flight, one settlement is"
+    },
+    {
+      "name": "the stop waits on sockets only",
+      "find": "        if (live.size === 0 && settling.size === 0) { if",
+      "replace": "        if (live.size === 0) { if",
+      "expect": "FAIL the stop ends only once the settlement has"
+    },
+    {
+      "name": "a settlement past the cap holds the stop for ever",
+      "find": "          if (live.size === 0 && ms >= payDrainMs) {",
+      "replace": "          if (false) {",
+      "expect": "FAIL the stop goes on without it at the payment's cap"
+    },
+    {
+      "name": "a failed settlement stays counted",
+      "find": ".then(work).finally(release)",
+      "replace": ".then(work).then((v) => { release(); return v })",
+      "expect": "FAIL its answer, and its failure"
+    },
+    {
+      "name": "the stop is never marked over",
+      "find": "const resolve = (r) => { stopped = true; resolveStop(r) }",
+      "replace": "const resolve = (r) => { resolveStop(r) }",
+      "expect": "FAIL ...ends when it is released (twice is once), and is then over"
+    },
+    {
+      "name": "a hold is never released",
+      "find": "    return () => { settling.delete(token) }\n",
+      "replace": "    return () => {}\n",
+      "expect": "FAIL its answer, and its failure"
+    }
+  ]
+}

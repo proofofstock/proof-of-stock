@@ -51,7 +51,9 @@ function stub (routes) {
   }
   return { fetchImpl, seen }
 }
-const serverWith = (routes, opts = {}) => { const s = stub(routes); return { ...s, server: createStdioServer({ client: createClient({ fetchImpl: s.fetchImpl, ...opts }), now: () => Date.parse('2026-12-18T10:00:00Z') }) } }
+const serverWith = (routes, opts = {}) => { const s = stub(routes); return { ...s, server: createStdioServer({ client: createClient({ fetchImpl: s.fetchImpl, ...opts }) }) } }
+/** A status answer the test site gave (section 3), for the checks of an answer without the site's time (section 4). */
+let SITE_STATUS = null
 const call = (server, name, args, id = 7) => server.handleMessage({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } })
 /** Run the entry with `env`, feed it `lines`, and collect what it writes. */
 async function runEntry (entry, env, lines) {
@@ -84,7 +86,8 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
     const b = await runEntry(link, EMPTY_ENV, [JSON.stringify(INIT)])
     check('...and started through a link to it, as npm installs the bin, it still answers', b.parsed && b.parsed.length === 1 && b.parsed[0].result && b.parsed[0].result.serverInfo.name === 'proof-of-stock', b.out.slice(0, 200) + b.err.slice(0, 200))
     fs.rmSync(link, { force: true })
-  } else check('...and started through a link to it, as npm installs the bin, it still answers (this machine makes no links: not run)', true)
+  } else if (process.platform === 'win32') console.log('  skip ...and started through a link to it (this Windows machine makes no links; CI runs it on Linux)')
+  else check('...and started through a link to it, as npm installs the bin, it still answers', false, 'no link could be made here')
 }
 
 // ── 2 and 3. A real site: tools/list, and every JSON-API tool's answer, equal the site's own ───────────────────────────
@@ -128,8 +131,8 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
     return new Response(res.status === 204 ? null : await res.arrayBuffer(), { status: res.status, headers: h })
   }
   const mcpOf = (origin) => async (name, args) => (await (await fetch(origin + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'x-real-ip': nextIp() }, body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: args } }) })).json())
-  // The stdio server on THIS machine's clock (years from the site's): only the site's answer can give it the site's time.
-  const stdioOf = (origin) => createStdioServer({ client: createClient({ origin, fetchImpl: viaSite }), now: () => Date.now() })
+  // The stdio server reads no clock of its own: every age and date in its answer is taken from the site's answer.
+  const stdioOf = (origin) => createStdioServer({ client: createClient({ origin, fetchImpl: viaSite }) })
 
   // 2. tools/list
   const http = await (await fetch(`${locked.origin}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(LIST) })).json()
@@ -147,6 +150,7 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
   // 3. every JSON-API tool, against the site's own /mcp answer
   const calls = [
     [open, 'find_stock_token', { chain: 'base', query: 'NVDA' }], [open, 'find_stock_token', { chain: 'robinhood', query: 'Tesla' }], [locked, 'find_stock_token', { chain: 'base', query: 'zzzz' }],
+    [locked, 'find_stock_token', { chain: 'base', query: 'NVDA' }], [locked, 'check_before_buy', { chain: 'base', token: 'NVDAc', usd: 10 }], [locked, 'simulate_buy', { chain: 'base', token: A, usd: 10 }],
     [open, 'get_stock_passport', { chain: 'base', address: A }], [open, 'get_stock_passport', { chain: 'base', ticker: 'NVDAc', include_series: true, hours: 12 }], [open, 'get_stock_passport', { chain: 'base', ticker: 'ZZZQ' }],
     [locked, 'get_stock_passport', { chain: 'base', address: A }], [open, 'get_stock_passport', { chain: 'robinhood', address: X }],
     [open, 'verify_stock_tokens', { chain: 'base', addresses: [A, X, A] }], [open, 'verify_stock_tokens', { chain: 'robinhood', addresses: [R] }], [locked, 'verify_stock_tokens', { chain: 'base', addresses: [A] }],
@@ -171,6 +175,7 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
   }
   const anchor = await call(stdioOf(open.origin), 'verify_anchor', {})
   check('...a bare verify_anchor is about the newest day, its pending proof read here and the proof of other bytes called so', anchor.result.structuredContent.day === '2026-11-07' && anchor.result.structuredContent.proofs.map((p) => p.state).sort().join() === 'other-digest,pending', JSON.stringify(anchor.result.structuredContent).slice(0, 300))
+  SITE_STATUS = await (await fetch(`${open.origin}/api/status`, { headers: { 'x-real-ip': nextIp() } })).json()
   await open.app.stop(); await locked.app.stop()
   if (anchorEnv === undefined) delete process.env.STP_ANCHOR_DIR; else process.env.STP_ANCHOR_DIR = anchorEnv
 }
@@ -200,7 +205,17 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
 
   const k = serverWith({ '/api/status': json(401, { error: 'X-POS-Key is not a key of this server' }) }, { key: ' pos_pk_0123abcd_' + 'x'.repeat(43) + ' ' })
   const kr = await call(k.server, 'get_data_freshness', {})
-  check('a partner key, when given, goes in X-POS-Key, and the site\'s refusal of it comes back as the tool\'s error', k.seen[0].init.headers['x-pos-key'] === 'pos_pk_0123abcd_' + 'x'.repeat(43) && kr.result && kr.result.isError && kr.result.structuredContent.code === 'refused' && kr.result.content[0].text === 'X-POS-Key is not a key of this server', JSON.stringify(kr).slice(0, 300))
+  check('a partner key, when given, goes in X-POS-Key, and the site\'s refusal of it comes back as the tool\'s error, naming POS_KEY', k.seen[0].init.headers['x-pos-key'] === 'pos_pk_0123abcd_' + 'x'.repeat(43) && kr.result && kr.result.isError && kr.result.structuredContent.code === 'refused' && kr.result.content[0].text.startsWith('X-POS-Key is not a key of this server') && kr.result.content[0].text.includes('POS_KEY'), JSON.stringify(kr).slice(0, 300))
+
+  // An answer that carries no time of the site's is refused, never aged or dated on this machine's clock.
+  const dated = serverWith({ '/api/status': json(200, SITE_STATUS, { date: 'Sun, 08 Nov 2026 14:00:00 GMT' }) })
+  const undated = serverWith({ '/api/status': json(200, SITE_STATUS) })
+  const fd = await call(dated.server, 'get_data_freshness', {}), fu = await call(undated.server, 'get_data_freshness', {})
+  check('an answer without the site\'s time (no Date header) is no answer: get_data_freshness, which answers with one', SITE_STATUS && fd.result && !fd.result.isError && fu.result && fu.result.isError === true && fu.result.structuredContent.code === 'unavailable', JSON.stringify({ fd: fd.result?.isError, fu: fu.result }).slice(0, 300))
+  const fnd = serverWith({ '/api/find?chain=base&q=TSLA': json(200, body) })
+  const fdd = serverWith({ '/api/find?chain=base&q=TSLA': json(200, body, { date: 'Sun, 08 Nov 2026 14:00:00 GMT' }) })
+  const fr = await call(fnd.server, 'find_stock_token', { chain: 'base', query: 'TSLA' }), fa = await call(fdd.server, 'find_stock_token', { chain: 'base', query: 'TSLA' })
+  check('...and find_stock_token, never dated on this machine\'s clock: the same answer dated by the site answers, undated it is refused for want of a time', fa.result && !fa.result.isError && fa.result.structuredContent.generated_at === '2026-11-08T14:00:00.000Z' && fr.result && fr.result.isError === true && fr.result.structuredContent.code === 'unavailable' && /carried no time/.test(fr.result.content[0].text), JSON.stringify({ fa: fa.result?.structuredContent?.generated_at, fr: fr.result }).slice(0, 300))
 }
 
 // ── 5. A paid call gives the site's 402 information; a free-tier refusal is passed on, as the tool's error result ──────
@@ -212,7 +227,10 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
   const r = await call(server, 'check_before_buy', { chain: 'base', token: 'TSLA', usd: 50 })
   const sc = r.result && r.result.structuredContent
   check('a paid tool gives the 402 information as its error result: the site\'s x402 offer whole, its v2 header decoded, code payment_required', r.id === 7 && r.result && r.result.isError === true && sc.code === 'payment_required' && sc.action === 'buy_pass' && sc.http_status === 402 && JSON.stringify(sc.x402) === JSON.stringify(offer) && JSON.stringify(sc.payment_required) === JSON.stringify(v2) && r.result.content[0].text.startsWith(offer.error), JSON.stringify(r).slice(0, 400))
-  check('...saying this server pays nothing and where a pass is bought that covers its calls', r.result.content[0].text.includes('sends no payment') && r.result.content[0].text.includes(PASS_URL) && sc.error === r.result.content[0].text)
+  check('...saying this server cannot pay it, and to pay the offer\'s own resource directly, which buys a pass covering this machine', r.result.content[0].text.includes('cannot pay this offer') && r.result.content[0].text.includes(`repeat this call at ${offer.accepts[0].resource} yourself`) && r.result.content[0].text.includes('buys a pass') && r.result.content[0].text.includes('not this call alone') && sc.pay_at === offer.accepts[0].resource && sc.error === r.result.content[0].text, r.result.content[0].text)
+  const elsewhere = serverWith({ '/api/check_before_buy': json(402, { ...offer, accepts: [{ ...offer.accepts[0], resource: 'https://pay.example.com/x' }] }) })
+  const er = await call(elsewhere.server, 'check_before_buy', { chain: 'base', token: 'TSLA', usd: 50 })
+  check('...an offer naming an address off the site is never repeated as where to pay: the site\'s pass route instead', er.result.structuredContent.pay_at === PASS_URL && !er.result.content[0].text.includes('call at https://pay.example.com') && er.result.content[0].text.includes('pay nothing from it'), er.result.content[0].text)
   check('...after one POST of the call\'s own arguments, and no payment sent', seen.length === 1 && seen[0].init.method === 'POST' && JSON.parse(seen[0].init.body).usd === 50 && !Object.keys(seen[0].init.headers).some((h) => /payment/i.test(h)))
   const viaMcp = serverWith({ '/mcp': json(402, offer, { 'payment-required': header }) })
   const m = await call(viaMcp.server, 'compare_venues', { symbol: 'TSLA' })
@@ -222,6 +240,9 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
   check('a free-tier refusal (429) is passed on with the site\'s own message and its wait, as the tool\'s error result', t.result && t.result.isError && t.result.content[0].text.startsWith('too many requests, try again in a minute') && t.result.structuredContent.code === 'rate_limited' && t.result.structuredContent.retry_after_s === 45, JSON.stringify(t).slice(0, 300))
   const busyMcp = serverWith({ '/mcp': json(429, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'your pass is active: it allows 600 units a minute; slow down a little' } }, { 'retry-after': '5' }) })
   const u = await call(busyMcp.server, 'list_largest_gaps', {})
+  const noWait = serverWith({ '/api/status': json(429, { error: 'too many requests, try again in a minute' }) })
+  const nw = await call(noWait.server, 'get_data_freshness', {})
+  check('...a wait the site did not give is not made up', nw.result && nw.result.isError && !('retry_after_s' in nw.result.structuredContent), JSON.stringify(nw.result.structuredContent))
   check('...and the MCP route\'s own refusal with its message, under our id', u.id === 7 && u.result && u.result.isError && u.result.content[0].text.startsWith('your pass is active: it allows 600 units a minute; slow down a little') && u.result.structuredContent.retry_after_s === 5, JSON.stringify(u))
 }
 
@@ -244,7 +265,7 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
 
 // ── 7. A batch's rows are matched to the addresses asked ────────────────────────────────────────────────────────────────
 {
-  const L = '0x' + '11'.repeat(20), F = '0x' + '22'.repeat(20)
+  const L = '0x' + 'c1'.repeat(20), F = '0x' + 'ab'.repeat(20)
   const row = (a, listed) => ({ address: a, listed, symbol: listed ? 'NVDAc' : null, issuer: 'coinbase', impostor: null, coverage_verdict: 'definite', co_registries_unavailable: [] })
   const ask = `/api/verify?chain=base&addresses=${encodeURIComponent([F, L].join(','))}`
   for (const [what, rows] of [['in another order', [row(L, true), row(F, false)]], ['one short', [row(F, false)]], ['for another address', [row(F, false), row('0x' + '33'.repeat(20), true)]]]) {
@@ -252,7 +273,7 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
     const r = await call(server, 'verify_stock_tokens', { chain: 'base', addresses: [F, L] })
     check(`a batch answer whose rows do not match the addresses asked (${what}) is no answer for the batch, never a verdict moved onto a neighbour`, r.result && r.result.isError === true && r.result.structuredContent.code === 'unavailable', JSON.stringify(r).slice(0, 300))
   }
-  const { server } = serverWith({ [ask]: json(200, { chain: 'base', count: 2, results: [row('0x' + '22'.repeat(20).toUpperCase(), false), row(L, true)], list_proof: null }) })
+  const { server } = serverWith({ [ask]: json(200, { chain: 'base', count: 2, results: [row('0x' + 'AB'.repeat(20), false), row('0x' + 'C1'.repeat(20), true)], list_proof: null }) })
   const r = await call(server, 'verify_stock_tokens', { chain: 'base', addresses: [F, L] })
   check('...and rows that match, in any letter case, give each address its own verdict', r.result && !r.result.isError && r.result.structuredContent.results[0].listed === false && r.result.structuredContent.results[1].listed === true, JSON.stringify(r).slice(0, 300))
 }
@@ -274,6 +295,19 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
   check('...a bare call is about the newest day, whatever order the index lists them in', sc && sc.day === day && sc.days[0] === day, sc && sc.days && sc.days.join())
   check('...and a file the index names that could not be read is said, never quietly dropped', sc && Array.isArray(sc.unread) && sc.unread.includes(proof) && /could not be read/.test(sc.computed_here), JSON.stringify(sc).slice(0, 400))
   check('...reading only the index and that day\'s files', seen.every((s) => s.path === '/anchors/' || s.path.includes(day)))
+  // The newest day in the index has no manifest yet: a bare call is about the newest ANCHORED day.
+  const later = { ...index, days: [{ day: '2026-12-18', manifest: null, proofs: [] }, ...index.days] }
+  const lt = serverWith({ '/anchors/': json(200, later), [`/anchors/manifest-${day}.json`]: new Response(manifest), [`/anchors/mirror-${day}.json`]: json(200, { sha256: digest, mirrors: [] }), [`/anchors/${proof}`]: json(404, { error: 'not found' }) })
+  const lr = await call(lt.server, 'verify_anchor', {})
+  check('...a day the index names with no manifest is passed over: the bare call is about the newest anchored day', lr.result && !lr.result.isError && lr.result.structuredContent.day === day && !lr.result.structuredContent.days.includes('2026-12-18'), JSON.stringify(lr.result).slice(0, 300))
+  const gone = serverWith({ '/anchors/': json(200, index), [`/anchors/manifest-${day}.json`]: json(404, { error: 'not found' }), [`/anchors/mirror-${day}.json`]: json(200, { sha256: digest, mirrors: [] }), [`/anchors/${proof}`]: json(404, { error: 'not found' }) })
+  const gr = await call(gone.server, 'verify_anchor', { day })
+  // The index names the day's manifest under another name (here the day before's file): flagged, never its hash, never "no anchor".
+  const odd = { ...index, days: index.days.map((d) => d.day === day ? { ...d, manifest: 'anchors/manifest-2026-01-01.json' } : d) }
+  const ot = serverWith({ '/anchors/': json(200, odd), '/anchors/manifest-2026-01-01.json': new Response(manifest), [`/anchors/manifest-${day}.json`]: new Response(manifest) })
+  const or = await call(ot.server, 'verify_anchor', {})
+  check('...a day whose manifest the index names otherwise is still the newest day, and is refused by name, with no hash', or.result && or.result.isError === true && or.result.structuredContent.code === 'unavailable' && or.result.content[0].text.includes('under another name than manifest-' + day + '.json') && !JSON.stringify(or.result).includes(digest) && ot.seen.every((x) => x.path === '/anchors/'), JSON.stringify(or.result).slice(0, 300))
+  check('...and a day whose manifest cannot be read gets no hash at all', gr.result && gr.result.isError === true && gr.result.content[0].text === `the manifest of ${day} could not be read; no hash is given for that day` && !JSON.stringify(gr.result).includes(digest), JSON.stringify(gr.result).slice(0, 300))
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

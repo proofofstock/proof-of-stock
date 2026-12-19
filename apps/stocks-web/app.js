@@ -442,12 +442,21 @@
     const held = lines.filter((o) => o.t === 'holding')
     const s = sum && !sum.error ? sum : { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: {} }
     // The verdict as /scan words it (scan.js finish): nothing not read is ever called clean or empty.
-    const scanned = Object.entries(s.chains || {}).filter(([, c]) => !c.error).map(([c]) => SCAN_CHAIN[c] || c)
-    const partial = scanned.length < Object.keys(s.chains || {}).length || (s.unread || 0) > 0
+    // A chain counts as scanned only when it read every contract it set out to read: no error, and its read and unread
+    // add up to the targets its own chain line named (outside review of #647: a chain with read 0 and no error was named
+    // in the clean answer). Read in part, it makes the answer partial; read in none, the scan could not answer.
+    const fin = Number.isFinite
+    const targets = {}
+    for (const o of lines) if (o.t === 'chain' && fin(o.targets)) targets[o.chain] = o.targets
+    const readAll = ([c, v]) => !v.error && fin(v.read) && fin(v.unread) && v.read > 0 && v.read + v.unread === targets[c]
+    const scanned = Object.entries(s.chains || {}).filter(readAll).map(([c]) => SCAN_CHAIN[c] || c)
+    // A summary missing a count, unread included, or one that read nothing, is not an answer: never called clean (a
+    // missing count would read as none).
+    const whole = [s.original, s.lookalike, s.unlisted, s.unknown, s.read, s.unread].every(fin) && s.read > 0
+    const partial = scanned.length < Object.keys(s.chains || {}).length || s.unread > 0
     const n = s.original + s.lookalike + s.unlisted + s.unknown
-    // A summary missing a count, or one that read nothing, is not an answer: never called clean (NaN would read as none).
-    const whole = [s.original, s.lookalike, s.unlisted, s.unknown, s.read].every(Number.isFinite) && s.read > 0
-    const verdict = !scanned.length || !whole ? ['We could not scan right now. Nothing was read, so nothing is called clean.', 'err']
+    const verdict = !scanned.length ? ['We could not scan right now. Nothing was read, so nothing is called clean.', 'err']
+      : !whole ? ['We could not scan right now: the answer came back incomplete, so nothing is called clean.', 'err']
       : s.lookalike ? [s.lookalike === 1 ? 'A look-alike is in this wallet.' : s.lookalike + ' look-alikes are in this wallet.', 'err']
         : partial ? ['Not the whole answer: we could not read everything we know on this wallet, so it is not called clean.', 'muted']
           : !n ? ['No tokenized stocks here: none of the ' + s.read + ' stock tokens and look-alikes we know on ' + scanned.join(' and ') + '.', '']

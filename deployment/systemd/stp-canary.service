@@ -53,8 +53,9 @@ StateDirectory=stp-canary
 # names, URLs and short reasons.
 StateDirectoryMode=0755
 ReadWritePaths=/var/lib/stp-canary
-# Five checks, each its own browser, and a minute's wait before a failed one is asked again: a few minutes at most.
-TimeoutStartSec=10min
+# Five checks, each its own browser, and a minute's wait before a failed one is asked again; near a deploy, 90 s more
+# and a third asking (scripts/stocks/host-canary.mjs): a few minutes, rarely ten.
+TimeoutStartSec=15min
 MemoryMax=1G
 StandardOutput=journal
 StandardError=journal

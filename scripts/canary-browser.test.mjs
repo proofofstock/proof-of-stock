@@ -60,12 +60,12 @@ if (!hasBrowser) {
     check('...and that the page lists neither chain', res.some((r) => r.name === '/now lists both chains' && !r.ok), JSON.stringify(res))
     // A made-up site on the loopback, small copies of the pages the checks read, each way a check must go red, and the
     // way it stays green. Every lock on a check's rule is reachable from here (outside review of #568).
-    const mode = { home: 'fine', impostors: 'clipped', now: 'one-empty', demo: 'good', typed: 'good' }
+    const mode = { exam: 'shown', home: 'fine', impostors: 'clipped', now: 'one-empty', demo: 'good', typed: 'good' }
     const head = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>fixture</title></head><body style="margin:0">'
     const wide = '7,777 wallets · 5,555 real · $3,333,333.33 '.repeat(6)
     const passport = (sym, verdict) => `<div class="block"><div class="echo"><b></b><span>${sym.replace(/c$/, '')}</span></div><div class="card is-ok"><div class="cardhead"><div><h2>${sym} · made up</h2></div><span class="verdict">${verdict}</span></div></div></div>`
     const pages = {
-      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form><span id="exam-chip">7777 checked</span>`
+      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form>${mode.exam === 'shown' ? '<span id="exam-chip">7777 checked</span>' : '<span id="exam-chip" hidden>Exam &middot; <i class="exam-s"></i></span><script>fetch("/api/exam").then((r) => { if (!r.ok) throw new Error(r.status); const c = document.getElementById("exam-chip"); c.querySelector(".exam-s").textContent = "851/851"; c.hidden = false }).catch(() => {})</script>'}`
         + (mode.home === 'wide' ? '<div style="width:2000px;height:10px">wide</div>' : '')
         + (mode.home === 'self-cut' ? `<table><tr><td style="display:block;max-width:200px;overflow:hidden;white-space:nowrap">${wide}</td></tr></table>` : '')
         + `<script>
@@ -92,12 +92,14 @@ if (!hasBrowser) {
               : m === 'warn-original' ? card('Original', 'warn', 'The search missed the issuer\\'s own NVDA, so I ask the issuer-listed search.') + card('Passport', 'ok', 'NVDAc, Issuer-listed.')
               : card('Original', 'ok', 'The original: NVDAc, found by Proof of Stock.'))
               + (m === 'good' || m === 'limited-no-fallback' || m === 'fell-back' || m === 'fell-back-rpc' || m === 'warn-original' ? card('Quote', 'ok', 'Proof of Stock\\'s simulated buy: inside my limit.') + card('Swap', 'sim', 'Swap simulated.')
-                : card('Quote', 'warn', 'The simulated buy could not be made: busy.') + card('Stopped', 'warn', 'I stop here.')))
+                : card('Guard', 'warn', 'I could not check it.<div class="fields" style="display:grid"><div class="field" style="display:flex"><span class="k">reason</span><span class="dots-fill"></span><span class="v">sequencer_unknown</span></div></div>') + card('Quote', 'warn', 'The simulated buy could not be made: busy.') + card('Stopped', 'warn', 'I stop here.')))
             e.target.disabled = false }, 200) })
         </script></main></body></html>`,
     }
+    let examCalls = 0
     const site = http.createServer((req, res) => {
       const p = new URL(req.url, 'http://x').pathname, body = pages[p] ? pages[p]() : null
+      if (p === '/api/exam') { examCalls++; const ok = mode.exam === 'refused-once' ? examCalls > 1 : mode.exam === 'hidden-ok' ? false : mode.exam !== 'refused-always'; res.writeHead(ok ? 200 : mode.exam === 'hidden-ok' ? 503 : 402, { 'content-type': 'application/json' }); res.end('{}'); return }
       if (p === '/impostors' && !body) { res.writeHead(502, { 'content-type': 'text/html' }); res.end('<!doctype html><title>502</title><h1>502 Bad Gateway</h1>'); return }
       res.writeHead(body ? 200 : 204, body ? { 'content-type': 'text/html' } : {}); res.end(body || '')
     })
@@ -145,12 +147,25 @@ if (!hasBrowser) {
       check('...a warn Original card with no fallback said is red, though NVDAc shows later and the buy is simulated', at(r, /finds NVIDIA's original/).length === 1 && at(r, /finds NVIDIA's original/).every((x) => !x.ok) && at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => x.ok), JSON.stringify(r))
       mode.demo = 'refused'
       r = await quiet(['demo'])
-      check('..."The simulated buy could not be made", then a stop: the buy is red, words or not', at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => !x.ok), JSON.stringify(r))
+      check('...the guard unable to check, "The simulated buy could not be made", then a stop: the buy is red, words or not, and says the guard\'s reason code, the value on its own line', at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => !x.ok && /reason: reason sequencer_unknown/.test(x.detail)), JSON.stringify(r))
       r = await quiet(['terminal'])
       check('the terminal: the linked passport and the typed one, each read from its own answer: green', at(r, /passport/).length === 2 && r.every((x) => x.ok), JSON.stringify(r))
       mode.typed = 'unreadable'
       r = await quiet(['terminal'])
       check('...a typed TSLA that could not be read is red, though the NVDAc passport above still says Issuer-listed', at(r, /typed TSLA/).length === 1 && at(r, /typed TSLA/).every((x) => !x.ok && /could not be read/.test(x.detail)), JSON.stringify(r))
+      // The exam chip hides when api/exam is refused (HTTP 402, the free minute spent by the checks before it). One refusal
+      // is waited out and the page opened again; a second refusal, or a chip hidden for any other reason, stays red.
+      process.env.CANARY_EXAM_RETRY_MS = '50'
+      mode.exam = 'refused-once'; examCalls = 0
+      r = await quiet(['exam'])
+      check('the exam chip refused once with 402 and shown at the second try is green, and says it took two', at(r, /exam chip/).length === 1 && at(r, /exam chip/)[0].ok && /second try/.test(at(r, /exam chip/)[0].detail) && examCalls === 2, JSON.stringify(r))
+      mode.exam = 'refused-always'; examCalls = 0
+      r = await quiet(['exam'])
+      check('...refused again after the wait it is red, naming the refusal', at(r, /exam chip/).every((x) => !x.ok && /402/.test(x.detail) && /refused again/.test(x.detail)) && examCalls === 2, JSON.stringify(r))
+      mode.exam = 'hidden-ok'; examCalls = 0
+      r = await quiet(['exam'])
+      check('...a chip hidden by an answer that is not a 402 is red at once, with no wait', at(r, /exam chip/).every((x) => !x.ok && /hidden/.test(x.detail)) && examCalls === 1, JSON.stringify(r))
+      mode.exam = 'shown'
       mode.demo = 'good'; mode.typed = 'good'; mode.impostors = 'scrolls'; mode.now = 'both'
       // Each group on its own, all green: it answers every name it owes, and no name it does not owe, so a check that
       // stopped answering cannot go unseen by the host canary, which counts only what EXPECTED lists (outside review of #577).

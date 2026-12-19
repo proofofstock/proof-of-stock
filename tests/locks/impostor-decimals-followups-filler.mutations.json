@@ -1,0 +1,22 @@
+{
+  "_finding": "outside review of #652, 18.12: say \"filling\" only when the impostor list is filling; the decimals filler's failure reaches stp-health; the list's cache key is its content; llms.txt, the 404 body and /api/history send an agent to /denylist.json while the list is not served. Each mutation below breaks one of those and its test must turn red.",
+  "target": "scripts/stocks/impostor-decimals.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-decimals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a failed run moves the good date",
+      "find": "ok_at: error ? file.ok_at : new Date(now).toISOString()",
+      "replace": "ok_at: new Date(now).toISOString()",
+      "expect": "FAIL ...a failed run keeps the last good date"
+    },
+    {
+      "name": "the error is not kept",
+      "find": "new Date(now).toISOString(), error, waiting,",
+      "replace": "new Date(now).toISOString(), error: null, waiting,",
+      "expect": "FAIL ...a failed run keeps the last good date"
+    }
+  ]
+}

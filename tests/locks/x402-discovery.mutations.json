@@ -68,15 +68,27 @@
     },
     {
       "name": "the catalogue text sells the old case archive with the pass",
-      "find": "(GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key; the pass does not open them. The API:",
+      "find": "(GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. The API:",
       "replace": "(GET /api/history/series), and the impostor case archive older than 30 days. The API:",
       "expect": "FAIL ...older impostor case events: a 30-day key, never sold with the pass, in the description and the guidance"
     },
     {
       "name": "the x-guidance sells old case events with the pass",
-      "find": "sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key in X-POS-Key; the pass does not open them.`",
+      "find": "sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them.`",
       "replace": "sold with a pass, as are impostor case events older than 30 days (GET /api/history/cases with an older since, or any until).`",
       "expect": "FAIL ...older impostor case events: a 30-day key, never sold with the pass, in the description and the guidance"
+    },
+    {
+      "name": "the description gives no way to get the key",
+      "find": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. The API:",
+      "replace": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key. The pass does not open them. The API:",
+      "expect": "FAIL ...and how to get one: the X-POS-Key header and the address to ask, in both; the sentence sells nothing with a pass"
+    },
+    {
+      "name": "the guidance gives no way to get the key",
+      "find": "need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them.`",
+      "replace": "need a 30-day key. The pass does not open them.`",
+      "expect": "FAIL ...and how to get one: the X-POS-Key header and the address to ask, in both; the sentence sells nothing with a pass"
     }
   ]
 }

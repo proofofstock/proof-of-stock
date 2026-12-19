@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator, 19.12, a live owner alert: ten new Coinbase listings, created on chain in a block the factory mirror had not reached yet, paged red as 'never created by its factory' for one run, and stayed salt_unknown on Base's B20 precompile until the salt table was rebuilt. A new listing now waits out a grace before the mirror alert; its salt comes from its creation event (the mirror records it), and such a salt can only agree: one that does not give the address is salt_unknown, never sources_disagree.",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "apps/b20-derivation-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an event salt that does not derive makes a sticky hold",
+      "find": "} else if (!t.from_event && !holds.has(a)) {",
+      "replace": "} else if (!holds.has(a)) {",
+      "expect": "FAIL an event salt that does not give the address"
+    },
+    {
+      "name": "the cycle drops the event salts",
+      "find": "...(eventSalts && eventSalts.size ? { eventSalts } : {}),",
+      "replace": "",
+      "expect": "FAIL the event's salt gives the address"
+    }
+  ]
+}

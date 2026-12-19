@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #656, 18.12: /denylist.json is named as the fallback only while it answers; the page's \"filling\"/\"stalled\" and the stp-health alert come from one predicate (decimalsGap); the filler keeps a concurrent writer's reads. Each mutation below breaks one of those and its test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "stalled said as filling",
+      "find": "  if (state === 'filling') return",
+      "replace": "  if (state === 'filling' || state === 'stalled') return",
+      "expect": "FAIL \"filling\" is said only in the filling state"
+    }
+  ]
+}

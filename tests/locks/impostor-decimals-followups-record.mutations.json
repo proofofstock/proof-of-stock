@@ -1,0 +1,22 @@
+{
+  "_finding": "outside review of #652, 18.12: say \"filling\" only when the impostor list is filling; the decimals filler's failure reaches stp-health; the list's cache key is its content; llms.txt, the 404 body and /api/history send an agent to /denylist.json while the list is not served. Each mutation below breaks one of those and its test must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "unreadable said as filling",
+      "find": "  if (state === 'unreadable') return",
+      "replace": "  if (state === 'unreadable') return IMPOSTOR_LIST_FILLING\n  if (false) return",
+      "expect": "FAIL \"filling\" is said only in the filling state"
+    },
+    {
+      "name": "empty said as filling",
+      "find": "  if (state === 'filling') return",
+      "replace": "  if (state === 'filling' || state === 'empty') return",
+      "expect": "FAIL \"filling\" is said only in the filling state"
+    }
+  ]
+}

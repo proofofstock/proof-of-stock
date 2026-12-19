@@ -28,7 +28,7 @@
       "name": "the one-row bar is kept down to 760px, where four tabs and the button no longer fit",
       "find": "@media (max-width: 900px) {\n  .site-bar, .site-bar.has-extra {",
       "replace": "@media (max-width: 760px) {\n  .site-bar, .site-bar.has-extra {",
-      "expect": "FAIL below 900px the brand and the button share a row"
+      "expect": "FAIL below 900px the brand, the scan and the button share a row"
     },
     {
       "name": "beside the docs search box the one row is kept down to 1000px",
@@ -38,7 +38,7 @@
     },
     {
       "name": "the narrowest phones keep the name and the wide tabs, so Docs falls off at 320px",
-      "find": "@media (max-width: 360px) { .site-name { display: none; } .site-tab { padding: 8px 7px; font-size: var(--fs-sm); } }",
+      "find": "@media (max-width: 360px) { .site-name { display: none; } .site-tab, .site-scan { padding: 8px 7px; font-size: var(--fs-sm); } }",
       "replace": "",
       "expect": "FAIL on the narrowest phones the logo stands alone"
     }

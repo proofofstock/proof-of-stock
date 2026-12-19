@@ -42,7 +42,7 @@ export function scanPage ({ assets } = {}) {
     <form class="sc-form" id="sc-form" autocomplete="off" novalidate>
       <label class="sc-label" for="sc-wallet">Wallet address</label>
       <div class="sc-field">
-        <input id="sc-wallet" class="sc-input" type="text" inputmode="text" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="0x… a Base or Robinhood Chain wallet" maxlength="80" aria-describedby="sc-err sc-hint">
+        <input id="sc-wallet" class="sc-input" type="text" inputmode="text" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Paste a wallet address (0x…)" maxlength="80" aria-describedby="sc-err sc-hint">
         <button class="sc-go" id="sc-go" type="submit"><span class="sc-go-ring" aria-hidden="true"></span><span class="sc-go-text">Scan</span></button>
       </div>
       <fieldset class="sc-chains">

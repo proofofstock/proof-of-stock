@@ -62,7 +62,9 @@ export function siteTabs ({ current, root = './' }) {
  * @param {string} [p.root]
  */
 export function siteScan ({ current, root = './' }) {
-  return `<a class="site-scan" href="${esc(root + SCAN.href)}" aria-label="${esc(SCAN.label)}"${current === SCAN.id ? ' aria-current="page"' : ''}><span class="site-scan-radar" aria-hidden="true"></span><span class="site-scan-long" aria-hidden="true">${esc(SCAN.label)}</span><span class="site-scan-short" aria-hidden="true">${esc(SCAN.short)}</span></a>`
+  // On /scan itself the page's own form is the scan: a second one in the bar only repeated it (owner, 19.12).
+  if (current === SCAN.id) return ''
+  return `<a class="site-scan" href="${esc(root + SCAN.href)}" aria-label="${esc(SCAN.label)}"><span class="site-scan-radar" aria-hidden="true"></span><span class="site-scan-long" aria-hidden="true">${esc(SCAN.label)}</span><span class="site-scan-short" aria-hidden="true">${esc(SCAN.short)}</span></a>`
 }
 
 /**
@@ -76,7 +78,7 @@ export function siteBar ({ current, root = './', extra = '' }) {
   return `<header class="site-bar${extra ? ' has-extra' : ''}">
     <a class="site-brand" href="${esc(root)}" aria-label="Proof of Stock, home"><span class="site-logo" aria-hidden="true"></span><span class="site-name">Proof of Stock</span></a>
     ${siteTabs({ current, root })}${extra ? `\n    <div class="site-extra">${extra}</div>` : ''}
-    ${siteScan({ current, root })}
+    ${siteScan({ current, root }) || '<!-- no scan entry: this page is the scan -->'}
     <a class="site-cta" href="${esc(root + CTA.href)}"><span aria-hidden="true">+</span> ${esc(CTA.label)}</a>
   </header>`
 }

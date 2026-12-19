@@ -1,0 +1,29 @@
+{
+  "_finding": "Owner, 18.12: /scan drew one cell per contract read (about 2,000 on Base, 4,200 on Robinhood Chain), so every scan pushed the verdict screens down. The strips have a fixed number of cells, fold away when the scan ends, and the verdict sits under the form.",
+  "target": "apps/stocks-web/scan.js",
+  "runner": [
+    "node",
+    "apps/scan-page-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "a cell per contract again",
+      "find": "const CELLS = 96",
+      "replace": "const CELLS = 1e6",
+      "expect": "FAIL a 1366×768 laptop: the strips stay small while they fill"
+    },
+    {
+      "name": "the counts dropped when the strips fold",
+      "find": "    count.textContent = [...scenes.values()].map(",
+      "replace": "    count.textContent = ''; void [...scenes.values()].map(",
+      "expect": "FAIL a 1366×768 laptop: once done the strips fold away and one line keeps every count"
+    },
+    {
+      "name": "the page chases the whole stage while it scans",
+      "find": "        bringIn(s.box)\n",
+      "replace": "        bringIn(stage)\n",
+      "expect": "FAIL a 1366×768 laptop: the verdict is on screen with no scroll"
+    }
+  ]
+}

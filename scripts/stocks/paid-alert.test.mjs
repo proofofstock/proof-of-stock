@@ -169,5 +169,15 @@ console.log('sending: a record that cannot be written, refusals in a row, the ou
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+console.log('the named offers: a 30-day key and a case context call (owner, 17.12 and 18.12)')
+{
+  const k = paidEvent({ ref: 'ab'.repeat(16), atomic: '50000000', offer: 'key30', via: 'own', at: '2026-12-18T12:00:00.000Z' })
+  check('a 30-day key event keeps its five fields, names the offer and no pass terms', k && JSON.stringify(Object.keys(k)) === JSON.stringify(['ref', 'atomic', 'offer', 'via', 'at']) && k.offer === 'key30', JSON.stringify(k))
+  check('...and its message says 50.00 USDC, a 30-day key, never a pass', /Payment received: 50\.00 USDC, a 30-day key, our own settlement, ref ab/.test(paidText(k)) && !/pass/.test(paidText(k)), paidText(k))
+  const c = paidEvent({ ref: 'cd'.repeat(16), atomic: '50000', offer: 'case', via: 'cdp', at: '2026-12-18T12:00:00.000Z' })
+  check('a case context event: 0.05 USDC, a case context call', c && /0\.05 USDC, a case context call/.test(paidText(c)), c && paidText(c))
+  check('an offer it does not know, or a named offer with pass terms, is refused', paidEvent({ ref: 'ab'.repeat(16), atomic: '1', offer: 'gold', via: 'own', at: '2026-12-18T12:00:00.000Z' }) === null && paidEvent({ ref: 'ab'.repeat(16), atomic: '1', offer: 'key30', passMinutes: 10, passRate: 600, via: 'own', at: '2026-12-18T12:00:00.000Z' }) === null)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exitCode = 1

@@ -110,7 +110,8 @@ import { statusPage, usageOf } from './stocks-status.mjs'
 import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
 import { archiveAt } from './stocks-archive.mjs'
 import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
-import { readDecimalsFile } from '../scripts/stocks/impostor-decimals.mjs'
+import { KEY30_PATH, KEY30_CLAIM_HEADER, KEY30_RECEIVED_HEADER, KEY30_REISSUE_HEADER, issueKey30, markKey30Delivered, confirmKey30Received, keysDirWritable, keysFileReads, key30Answer, key30NotWritten } from './stocks-key-sale.mjs'
+import { readDecimalsFile, decimalsGap } from '../scripts/stocks/impostor-decimals.mjs'
 import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
 import { statsPage, lastRuns, readBotUsage, STATS_GATE } from './stocks-stats.mjs'
 import { createAgentCount } from './stocks-agent-count.mjs'
@@ -130,7 +131,7 @@ import { createPoolStore } from './stocks-pools.mjs'
 import { POOL_EVENTS } from '../evm/core/stocks/pool-life.mjs'
 import { createAnalytics, parseHit, verdictsOf } from './stocks-analytics.mjs'
 import { createServerTimings, routeGroup, serverPanel, startsLine } from './stocks-server-timings.mjs'
-import { createDrain, drainMsOf, PAY_DRAIN_MS } from './graceful-stop.mjs'
+import { createDrain, drainMsOf, PAY_DRAIN_MS, stopOnSignals } from './graceful-stop.mjs'
 import { createPageCache } from './bounded-page-cache.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYouMean, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
@@ -151,7 +152,7 @@ import { createFaultLog, watched } from './route-faults.mjs'
 import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
 import { parseInput as parseCheck, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
 import { createB20Reader } from './b20-reader.mjs'
-import { precompileFact, disagrees, DISAGREE_REASON } from '../evm/core/stocks/b20-derivation.mjs'
+import { precompileFact, disagrees, DISAGREE_REASON, eventSaltsOf, pinnedSalts } from '../evm/core/stocks/b20-derivation.mjs'
 import { transfersOf } from '../evm/core/stocks/b20.mjs'
 import { operatorName } from '../scripts/stocks/rpc-operators.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
@@ -264,6 +265,7 @@ const STATIC = Object.freeze({
   '/agent-test.css': ['agent-test.css', 'text/css; charset=utf-8'],
   '/impostors.css': ['impostors.css', 'text/css; charset=utf-8'],
   '/impostors.js': ['impostors.js', 'text/javascript; charset=utf-8'],
+  '/buy-key.js': ['buy-key.js', 'text/javascript; charset=utf-8'],
   // /scan, the wallet scan (apps/stocks-scan-page.mjs): its script and its stylesheet.
   '/scan.js': ['scan.js', 'text/javascript; charset=utf-8'],
   '/scan.css': ['scan.css', 'text/css; charset=utf-8'],
@@ -507,7 +509,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     docs.has('how-to/check-before-buy.md') ? `- [Allow or deny a purchase under your policy](${origin}/docs/how-to/check-before-buy.md): GET or POST ${origin}/api/check_before_buy, or the MCP tool check_before_buy; ALLOW, DENY or UNKNOWN with each rule's evidence, and no evidence means no ALLOW` : null,
     docs.has('reference/passport.md') ? `- [Issuer transfer rules (B20)](${origin}/docs/reference/passport.md#field-transfers): on Base, each listed token's transfer rules as the chain holds them, open, restricted or paused, on the passport and in simulate_buy` : null,
     `- [Token list](${origin}/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list to import; never an impostor`,
-    `- [Impostor token list](${origin}/tokenlist-impostors.json): the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days in the same token list format, every entry tagged \`impostor\` with the genuine contract it copies: a blocklist to import, never tokens to show; its version history is in /api/history`,
+    `- [Impostor token list](${origin}/tokenlist-impostors.json): the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days in the same token list format, every entry tagged \`impostor\` with the genuine contract it copies: a blocklist to import, never tokens to show; its version history is in /api/history. While it answers 404 (no look-alike can be listed with its decimals yet: its body says "filling", "stalled" or "empty"), ${origin}/denylist.json has the same look-alikes without decimals; every refusal's body names in \`instead\` what answers then, or null when nothing does (a 503: a flag list cannot be checked, and /denylist.json is 503 too)`,
     `- [Look-alike list](${origin}/denylist.json): the look-alikes flagged in the last ${PUBLIC_WINDOW_DAYS} days, on both chains, in one file, with each chain's total, to warn before a swap; not a token list`,
     `- [Scan a wallet](${origin}/scan): what a wallet holds in tokenized stocks, and whether any of it is a look-alike; for a program, POST ${origin}/api/scan_wallet with {"wallet":"0x…","chain":"base"} as a JSON body, or the MCP tool scan_wallet: wallet_verdict, and per holding the ticker, listed true or false and a look-alike's real address. The wallet goes in the body only, and is not stored or logged`,
     `- [Impostor Report](${origin}/impostors): the counts of every look-alike, and those first seen in the last ${PUBLIC_WINDOW_DAYS} days by name, ranked and dated, each beside the issuer's real contract; how many wallets bought look-alikes and, of them, how many likely real buyers (no round trip within an hour, no bot pattern, not the creator's) paid how many dollars, as totals per chain (the same in /api/impostors \`bought\`; never per look-alike, never an address); older cases need a 30-day key (planned, 50 USDC, one x402 payment) and the per-look-alike fields stay ours; a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
@@ -668,7 +670,7 @@ export function createStocksWeb ({
   // simulate_buy (docs/simulate-buy-tz.md): { fetchImpl, env, aggregatorPerS }. A test hands in its fake aggregator and
   // node here; unset, the site's own fetchImpl and the host's environment (STP_RPC_*, STP_AGGREGATOR_PER_S).
   simulate: simOpts = {},
-  drain: drainOpts = {}, // { ms, payMs }: how long a stop waits for requests in flight (apps/graceful-stop.mjs)
+  drain: drainOpts = {}, // { ms, payMs }: how long a stop waits for requests in flight (apps/graceful-stop.mjs); { create } for a test
   example: exampleOpts = {}, // the landing's live simulate_buy example (apps/stocks-dry-run.mjs); asked only with { enabled: true }
   // The B20 transfer rules (docs/b20-transfers-tz.md): { enabled, fetchImpl, env }. Read from Base in the refresh
   // cycle through the factory mirror's RPC pair; unset, the site's own fetchImpl and the host's environment. A test hands
@@ -822,10 +824,20 @@ export function createStocksWeb ({
   // module threw after the broadcast and before it recorded the outcome, the retry is refused as already used while the
   // USDC has moved. So the client is told not to sign a new payment, and where to write with the transaction.
   const purchaseUnknown = []
+  const RESTARTING = 'the server is restarting; this payment was not taken: send it again in a few seconds'
+  const RESTART_RETRY_S = 5
   let purchaseUnknownSeq = 0
   async function purchaseOrUnknown (header, key, opts, route) {
+    // A stop that is over waits for nothing more: the process is about to exit. A payment not yet taken is refused, not
+    // started under it (outside audit of PR 657, 18.12); nothing has moved, so sending it again to the next process is safe.
+    if (drain.stopped()) {
+      log('[x402] a payment arrived after the stop was over on ' + route + ': refused, nothing taken')
+      return { ok: false, restarting: true, status: 503, retryAfterS: RESTART_RETRY_S, code: 'unavailable', error: RESTARTING }
+    }
     try {
-      const result = await x402.purchase(header, key, opts)
+      // Held by the drain (apps/graceful-stop.mjs) as a settlement: a stop waits for it even if its client has gone away.
+      // `drain` is made with the server, below, before any request can reach here.
+      const result = await drain.settle(() => x402.purchase(header, key, opts))
       if (result?.ok === false && result.code === 'payment_unknown') {
         const requestId = crypto.randomBytes(8).toString('hex')
         log('[x402] payment outcome unknown on ' + route + ' (request id ' + requestId + ')')
@@ -848,6 +860,25 @@ export function createStocksWeb ({
   }
   // The paid routes, as catalogues read them (apps/x402-discovery.mjs): the Bazaar extension in their 402, and /openapi.json.
   const PASS_BAZAAR = x402.enabled ? passBazaar(x402) : null
+  // The 30-day key on sale (apps/stocks-key-sale.mjs): only with a payment module that names the key30 offer at exactly
+  // 50 USDC and a keys directory this process can write. Otherwise /api/key30 is a 404 and the page keeps "write to us".
+  // One exception, a test: on Base Sepolia (chain 84532) the module may price it lower, from 1 to 50 USDC
+  // (STP_X402_TEST_KEY30_USD in the module); on any other chain anything but exactly 50 USDC closes the sale.
+  const key30PriceOk = (atomic, net) => atomic === '50000000' || (net?.testnet === true && net.chainId === 84532 && /^[1-9][0-9]{6,7}$/.test(String(atomic)) && Number(atomic) <= 50e6)
+  // Checked at most every 10 s (outside review): a route that costs no unit does no disk work per anonymous call.
+  let saleSeen = { at: -Infinity, sale: null }
+  const keySale = () => {
+    const t = now()
+    if (t - saleSeen.at < 10e3) return saleSeen.sale
+    saleSeen = { at: t, sale: keySaleNow() }
+    return saleSeen.sale
+  }
+  const keySaleNow = () => {
+    if (!x402.enabled || typeof x402.offerAcceptsV2 !== 'function' || !x402.offers || !key30PriceOk(x402.offers.key30?.atomic, x402.network) || !partnerKeysDir) return null
+    if (!keysFileReads(partnerKeysDir)) { log('[x402] the 30-day key is not on sale: the keys file does not read'); return null }
+    if (!keysDirWritable(partnerKeysDir)) return null
+    return { usd: x402.offers.key30.usd, payTo: x402.payTo, testnet: Boolean(x402.network?.testnet), chainId: x402.network?.chainId ?? null, usdc: String(x402.network?.usdc || ''), path: KEY30_PATH }
+  }
   const SERIES_BAZAAR = x402.enabled ? seriesBazaar() : null
   const openApi = x402.enabled ? openApiOf({ origin: publicOrigin + publicPath, priceUsd: x402.priceUsd, passMinutes: x402.passMinutes, passRate: x402.passRate, freeRate: FREE_PER_MINUTE, version: appVersion }) : null
   const passLine = x402.enabled
@@ -1083,8 +1114,8 @@ export function createStocksWeb ({
   }
   // The look-alikes' own decimals, read from the chain by the hourly list run (scripts/stocks/impostor-decimals.mjs):
   // most look-alikes have no pool in the pool book, so without this the impostor token list could not name them.
-  const impostorDecimalsBook = new Map() // chain → Map(address → decimals)
-  function refreshImpostorDecimals (chain) { impostorDecimalsBook.set(chain, new Map(Object.entries(readDecimalsFile(roots[chain]).decimals))) }
+  const impostorDecimalsBook = new Map() // chain → the filler's file: { decimals: Map, ok_at, error, waiting }
+  function refreshImpostorDecimals (chain) { const f = readDecimalsFile(roots[chain]); impostorDecimalsBook.set(chain, { ...f, decimals: new Map(Object.entries(f.decimals)) }) }
   // ...and what the chain returned for decimals() when a case opened (the case's text_evidence), once per archive read.
   const caseDecimalsCache = new Map() // chain → { events, map }
   function caseDecimals (chain) {
@@ -1097,10 +1128,11 @@ export function createStocksWeb ({
     caseDecimalsCache.set(chain, { events, map })
     return map
   }
-  // Every source of a look-alike's decimals, each read from the chain: the hourly filler, the case's own evidence, the
-  // pool book (the last one wins where they overlap; they read the same immutable value).
-  function impostorDecimalsOf (chain) {
-    return new Map([...(impostorDecimalsBook.get(chain) || new Map()), ...caseDecimals(chain), ...(decimalsBook.get(chain) || new Map())])
+  // A look-alike's decimals from any source that read them from the chain: the pool book, the case's own evidence, the
+  // hourly filler (the same immutable value; the first that has it answers). Asked per address: no merged copy is built.
+  function impostorDecimalOf (chain, address) {
+    const a = String(address || '').toLowerCase()
+    return decimalsBook.get(chain)?.get(a) ?? caseDecimals(chain).get(a) ?? impostorDecimalsBook.get(chain)?.decimals.get(a)
   }
   // /tokenlist.json, built once per read of the issuer lists and of the pool book (the cache key says which).
   let tokenListCache = { key: null, body: null }
@@ -1117,6 +1149,18 @@ export function createStocksWeb ({
     tokenListCache = { key, body: list }
     return { body: list }
   }
+  // What the impostor list lacks, per chain and in all (scripts/stocks/impostor-decimals.mjs decimalsGap): the page's
+  // state and /api/status's impostor_decimals (stp-health) are both this, never two counts of their own.
+  function impostorGap (items, decimals) {
+    const per = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, decimalsGap({ items: items[c], known: (a) => decimals[c].has(a), failed: impostorDecimalsBook.get(c)?.failed || {} })]))
+    return { per, waiting: Object.values(per).reduce((t, g) => t + g.waiting, 0), given_up: Object.values(per).reduce((t, g) => t + g.given_up, 0) }
+  }
+  function chainGap (c) {
+    const pub = publishedImpostors(c)
+    if (pub.error) return null
+    const items = publicWindow(pub.items, { now: now() })
+    return decimalsGap({ items, known: (a) => impostorDecimalOf(c, a) !== undefined, failed: impostorDecimalsBook.get(c)?.failed || {} })
+  }
   // /tokenlist-impostors.json: the public window of the published look-alike lists, as a token list of tagged entries.
   let impostorListCache = { key: null, body: null, omitted: 0 }
   function impostorTokenList () {
@@ -1124,13 +1168,20 @@ export function createStocksWeb ({
     const unread = Object.keys(CHAINS).filter((c) => pub[c].error)
     if (unread.length) return { missing: unread }
     const items = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, publicWindow(pub[c].items, { now: now() })]))
-    const decimals = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, impostorDecimalsOf(c)]))
-    const key = Object.keys(CHAINS).map((c) => decimals[c].size + ':' + items[c].map((i) => i.address).join(',')).join('|')
-    if (impostorListCache.key === key) return impostorListCache.body ? { body: impostorListCache.body, omitted: impostorListCache.omitted } : { empty: true, omitted: impostorListCache.omitted }
+    // Only the window's own decimals: the key is what the list is made of (each address with its decimals), so a new
+    // address read is a new key whatever else the sources dropped (outside review of #652: a key by size missed one).
+    const decimals = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, new Map(items[c].flatMap((i) => { const d = impostorDecimalOf(c, i.address); return d === undefined ? [] : [[String(i.address).toLowerCase(), d]] }))]))
+    // Each entry's other fields too (symbol, name, the genuine contract it copies): a corrected one is a new key.
+    const key = Object.keys(CHAINS).map((c) => items[c].map((i) => `${i.address}:${decimals[c].get(String(i.address).toLowerCase()) ?? '-'}:${i.symbol}:${i.name}:${i.registry_address}`).join(',')).join('|')
+    // Why there is no entry, by the one predicate stp-health alerts on (decimalsGap): look-alikes whose decimals are still
+    // being read (filling), only look-alikes the filler gave up on (stalled), or none in the window (empty).
+    const gap = impostorGap(items, decimals)
+    const filling = gap.waiting > 0, stalled = !filling && gap.given_up > 0
+    if (impostorListCache.key === key) return impostorListCache.body ? { body: impostorListCache.body, omitted: impostorListCache.omitted } : { empty: true, filling, stalled, omitted: impostorListCache.omitted }
     const chains = Object.keys(CHAINS).map((c) => ({ chainId: CHAINS[c].chainId, items: items[c], decimals: decimals[c] }))
     const draft = buildImpostorList({ chains, version: { major: 0, minor: 0, patch: 0 }, timestamp: new Date(now()).toISOString(), logoURI: `${publicOrigin}${publicPath}/logo.png` })
     // The schema asks for one token at least: an empty window is said as such, never a list that fails a wallet's check.
-    if (!draft.list.tokens.length) { impostorListCache = { key, body: null, omitted: draft.omitted }; return { empty: true, omitted: draft.omitted } }
+    if (!draft.list.tokens.length) { impostorListCache = { key, body: null, omitted: draft.omitted }; return { empty: true, filling, stalled, omitted: draft.omitted } }
     // The version moves only when the content does (apps/stocks-record.mjs nextVersion), and its timestamp is when.
     const v = listVersions.observe('impostors', draft.list.tokens)
     draft.list.version = v.version
@@ -1140,13 +1191,25 @@ export function createStocksWeb ({
     impostorListCache = { key, body: draft.list, omitted: draft.omitted }
     return { body: draft.list, omitted: draft.omitted }
   }
-  // Whether /denylist.json answers 200 now for a caller without a key (its route below, the same two conditions).
-  function denylistServed () {
-    if (Object.keys(CHAINS).some((c) => !decisions.has(c) && decisionsError.get(c))) return false
-    return Object.keys(CHAINS).every((c) => !publishedImpostors(c).error)
+  // Why /denylist.json would refuse now, or null when it answers: the one predicate its route and the links share.
+  function denylistRefusal () {
+    if (Object.keys(CHAINS).some((c) => !decisions.has(c) && decisionsError.get(c))) return { status: 503, error: 'the denylist decisions log could not be read just now', noStore: true }
+    const unread = Object.keys(CHAINS).filter((c) => publishedImpostors(c).error)
+    if (unread.length) return { status: 503, error: `the ${unread.join(' and ')} list of flags could not be checked against the issuer list right now` }
+    return null
   }
+  const denylistServed = () => !denylistRefusal()
+  // The impostor list's state, said as it is: served, filling (decimals still being read), stalled (only look-alikes
+  // whose decimals the filler gave up on), empty (no look-alike in the window), unreadable (a flag list could not be
+  // checked) or withheld (it failed its own check). Only "served" is linked.
+  function impostorListState () {
+    const t = impostorTokenList()
+    return t.body ? 'served' : t.missing ? 'unreadable' : t.problems ? 'withheld' : t.filling ? 'filling' : t.stalled ? 'stalled' : 'empty'
+  }
+  // Where to read the look-alikes while the impostor list does not answer: /denylist.json, named only while it answers.
+  const insteadNow = () => (denylistServed() ? `${publicOrigin}${publicPath}${DENYLIST_PATH}` : null)
   // Which lists answer now, for the links of /record and /history: a list that does not answer 200 is never linked.
-  function listsServed () { return { tokenlist: Boolean(tokenList().body), impostors: Boolean(impostorTokenList().body), denylist: denylistServed() } }
+  function listsServed () { return { tokenlist: Boolean(tokenList().body), impostor_state: impostorListState(), denylist: denylistServed() } }
   // The days that have an anchor manifest (STP_ANCHOR_DIR, as /anchors/ lists them).
   function anchorDaysNow () {
     const dir = process.env.STP_ANCHOR_DIR || null
@@ -1178,7 +1241,7 @@ export function createStocksWeb ({
     const tl = tokenList()
     const il = impostorTokenList()
     return recordBlocks({ cases, freshness: freshnessHistory(), accuracy: accuracyOf(process.env.STP_ACCURACY_FILE || null),
-      lists: { tokenlist: tl.body ? { tokens: tl.body.tokens.length, version: tl.body.version } : null, impostors: il.body ? { tokens: il.body.tokens.length, version: il.body.version } : null, denylist: denylistServed() },
+      lists: { tokenlist: tl.body ? { tokens: tl.body.tokens.length, version: tl.body.version } : null, impostors: il.body ? { tokens: il.body.tokens.length, version: il.body.version } : null, impostor_state: impostorListState(), denylist: denylistServed() },
       anchors: { days: anchorDays.length, newest: anchorDays[anchorDays.length - 1] || null }, chainNames: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAIN_LABEL[c] || c])) })
   }
   function siteHistory () { try { return siteRecordOf({ days: timings.days(30), since: timings.since() }) } catch (_) { return null } }
@@ -1218,6 +1281,8 @@ export function createStocksWeb ({
     return [...new Set([...own, ...(poolBook.get('base')?.get(addr) || [])])]
   }
   // ── The signal feed and the partner tier (apps/stocks-signals.mjs) ──────────────────────────────────────────────
+  // Where the partner keys live: the signals' own keys directory, read by the feed and written by the 30-day key sale.
+  const partnerKeysDir = sigOpts.keysDir !== undefined ? sigOpts.keysDir : (process.env.STP_PARTNER_KEYS_DIR || sigOpts.dir || process.env.STP_SIGNALS_DIR || null)
   const signals = createSignals({
     chains: Object.keys(CHAINS), origin: publicOrigin + publicPath, history, now, log,
     readingsOf: (c) => windows[c].get().window?.byToken || null,
@@ -1230,14 +1295,16 @@ export function createStocksWeb ({
     dir: sigOpts.dir !== undefined ? sigOpts.dir : (process.env.STP_SIGNALS_DIR || null), webhooks: sigOpts.webhooks || {},
     // The symbols filter: the ticker rule every tool shares, over simulate_buy's own search (owner, 15.12).
     resolveSymbol: (c, t) => resolveTokenArg(simData.find, c, t),
-    keysDir: sigOpts.keysDir !== undefined ? sigOpts.keysDir : (process.env.STP_PARTNER_KEYS_DIR || sigOpts.dir || process.env.STP_SIGNALS_DIR || null),
+    keysDir: partnerKeysDir,
   })
   function refreshB20 () {
     const records = b20 ? freshRecords('base') : null
     // A new reading drops /api/status/b20's cached body: the route never answers older than the reader.
     // derive: every record on Coinbase's list, held ones too, for the precompile's derivation (b20-derivation.mjs): a
     // listing that check holds is read again, and comes back when the two agree.
-    return records ? b20.refresh(records, { poolsOf: b20PoolsOf, derive: listedRecords('base')?.raw || [] }).finally(() => { b20StatusBody = null }) : Promise.resolve()
+    // eventSalts: a new listing the pinned salt table lacks is checked with the salt its creation event names, as the
+    // factory mirror recorded it (19.12); such a salt can only agree, never contradict (b20-derivation.mjs).
+    return records ? b20.refresh(records, { poolsOf: b20PoolsOf, derive: listedRecords('base')?.raw || [], eventSalts: eventSaltsOf(mirrorOf('base')?.tokens || [], b20Opts.salts || pinnedSalts()) }).finally(() => { b20StatusBody = null }) : Promise.resolve()
   }
   /**
    * `base_precompile` for an address on Base (evm/core/stocks/b20-derivation.mjs): whether Coinbase's factory created it,
@@ -1987,6 +2054,11 @@ export function createStocksWeb ({
         readings_tokens: w.window ? w.window.byToken.size : null, readings_age_s: w.window ? Math.round((now() - w.window.loaded_at) / 1000) : null, readings_error: w.error ? internal(`readings ${c}`, w.error, 'the readings could not be read') : null,
         newest_reading_at: newest == null ? null : new Date(newest).toISOString(), newest_reading_age_s: newest == null ? null : Math.round((now() - newest) / 1000),
         impostors_listed: imp && imp.items ? imp.items.length : null, impostors_age_s: Number.isFinite(impAt) ? Math.round((now() - impAt) / 1000) : null,
+        // The look-alikes' decimals filler (scripts/stocks/impostor-decimals.mjs), for stp-health: how long since a run
+        // reached the chain, whether its last run failed (the node's own text is logged, never published), and what the
+        // impostor list lacks by the page's own predicate (decimalsGap): waiting to be read, and given up on.
+        impostor_decimals: (({ ok_at: okAt, error } = {}) => ({ ok_age_s: Number.isFinite(Date.parse(okAt || '')) ? Math.round((now() - Date.parse(okAt)) / 1000) : null,
+          error: error ? internal(`impostor decimals ${c}`, error, 'the last run could not read the chain') : null, ...(chainGap(c) || { waiting: null, given_up: null }) }))(impostorDecimalsBook.get(c)),
         // Another issuer's list on this chain (Ondo on Robinhood, Dinari on Base): while one is not fresh the denylist is 503 and no
         // address off the primary list is called a look-alike, so stp-health alerts on it (post-deploy audit, 08.12).
         co_lists: coLists.status().filter((s) => s.chain === c).map((s) => ({ issuer: s.issuer, registry_age_s: s.registry_age_s, fresh: s.fresh, last_read_failed: s.last_read_failed, from_disk: s.from_disk, uptime_s: s.uptime_s,
@@ -2823,18 +2895,31 @@ export function createStocksWeb ({
       send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: capped.error } } : { error: capped.error, retry_after_s: capped.waitS }, undefined, { ...headers, ...cors, ...noStore, 'retry-after': String(capped.waitS) })
       return true
     }
-    const buy = () => limitBuy(req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore })
+    // From here the payment step holds the stop (apps/graceful-stop.mjs, hold), through the route's own reads before the
+    // purchase and the bookkeeping after it, whatever the client's socket does (outside audit of PR 657, 18.12).
+    const release = drain.hold()
+    let started = false
+    const buy = async () => { started = true; try { return await limitBuy(req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore }) } finally { release() } }
     // A header that cannot be a payment at all is refused now, not held: the route would otherwise read and check a body
     // for a client past its minute only to refuse the payment after (outside review, 15.12). The form check is cheap and
     // decides nothing about the money: a header that passes it still goes through the whole purchase when it is taken.
-    return payLater && paymentFormOk(pay.header) ? buy : buy()
+    // A held payment the route never takes (a 400, a 413, a client gone before its body) lets the stop go when its answer
+    // is over: nothing was taken, so there is nothing to wait for.
+    if (payLater && paymentFormOk(pay.header)) {
+      // An answer already over (its client gone while the route awaited something before this gate) never sends its
+      // 'close' again: then the hold goes now, or it would hold every later stop to its cap (outside audit of PR 662).
+      const over = () => { if (!started) release() }
+      if (res.writableEnded || res.destroyed || res.closed) over(); else res.once('close', over)
+      return buy
+    }
+    return buy()
   }
   async function limitBuy (req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore }) {
     // The route it was paid on goes to the facilitator with the payment (30.11, the x402 Bazaar). The free routes carry no
     // Bazaar extension: they answer 200 to a stranger, and the Bazaar lists only a route that answers a stranger with 402.
     const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')
     if (!r.ok) {
-      if (!r.pending) failNoted(key)
+      if (!r.pending && !r.restarting) failNoted(key)
       // The code beside the text (evm/core/stocks/answer-codes.mjs): payment_unknown with its request id, so an agent
       // branches on a field, never on our prose; in JSON-RPC it rides in error.data.
       const meta = { ...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused'), ...(r.requestId ? { request_id: r.requestId } : {}), ...(r.retryAfterS ? { retry_after_s: r.retryAfterS } : {}) }
@@ -2860,7 +2945,10 @@ export function createStocksWeb ({
   // rides in the PAYMENT-REQUIRED header, where every byte counts. 08.12: the series' 402 sent about 4.1 KB of response
   // headers, past the 4 KB nginx reads from the app by default (proxy_buffer_size), and nginx answered 502 instead, so
   // x402scan could not list the route. apps/history-series.test.mjs holds the headers under 3.75 KB.
-  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false, offerOnly = false }) {
+  // `named`: a named offer of the payment module ('key30'), sold here instead of the pass: its own 402 and its own
+  // purchase, and the module's answer handed back in `paid.r` for the route to act on (the key, its ref). A live pass buys
+  // nothing of it: its route passes `spent` as always true.
+  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false, offerOnly = false, named = null, paid = null, claim = null }) {
     const key = clientKey(clientIp(req))
     if (x402.passActive(key) && !(spent && spent())) return false
     const noStore = { 'cache-control': 'no-store' }
@@ -2871,6 +2959,11 @@ export function createStocksWeb ({
       const resource = resourceOf(req), error = brief ? why : why + '; ' + x402.description
       // A route made to be bought (/api/pass) answers the v2 form in the body too: a v2 reader, or a catalogue that reads
       // the body, sees one version only. The other paid routes keep the v1 body their clients already read.
+      if (named) {
+        const nv2 = x402.offerAcceptsV2(named, { resource, error: why })
+        send(res, 402, nv2, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, 'payment-required': b64json(nv2) })
+        return true
+      }
       const v2 = v2Body ? offerV2({ resource, error, extensions }) : null
       send(res, 402, v2 || x402.accepts({ resource, error }), undefined, { ...cors, ...noStore, ...offerHeaders({ resource, error, extensions }) })
       return true
@@ -2882,16 +2975,23 @@ export function createStocksWeb ({
       send(res, 429, { error: capped.error, retry_after_s: capped.waitS }, undefined, { ...cors, ...noStore, 'retry-after': String(capped.waitS) })
       return true
     }
-    // The route and its Bazaar extension go to the facilitator with the payment, the same ones its 402 named (30.11).
-    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')
-    if (!r.ok) {
-      if (!r.pending) failNoted(key)
-      send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}), ...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused'), ...(r.requestId ? { request_id: r.requestId } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
-      return true
-    }
-    passFails.delete(key)
-    for (const [h, v] of Object.entries({ ...PAY_EXPOSE, ...receiptHeaders(r, pay.version) })) res.setHeader(h, v)
-    return false
+    // The payment step holds the stop, the purchase and its bookkeeping after it (outside audit of PR 657, 18.12). The
+    // step stays in this function, whole: what it reads of the gate's arguments (the offer named, its claim, `paid`) is
+    // in scope here, never passed on by hand to a helper that a later argument would miss (the 19.12 deploy gate).
+    const release = drain.hold()
+    try {
+      // The route and its Bazaar extension go to the facilitator with the payment, the same ones its 402 named (30.11).
+      const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions: null } : { resource: resourceOf(req), extensions }, named || 'pass')
+      if (!r.ok) {
+        if (!r.pending && !r.restarting) failNoted(key)
+        send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}), ...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused'), ...(r.requestId ? { request_id: r.requestId } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
+        return true
+      }
+      passFails.delete(key)
+      for (const [h, v] of Object.entries({ ...PAY_EXPOSE, ...receiptHeaders(r, pay.version) })) res.setHeader(h, v)
+      if (paid) paid.r = r
+      return false
+    } finally { release() }
   }
   const passFails = createFailTable({ now }) // client key -> { since, n }: failed purchases in the current window
 
@@ -2907,6 +3007,84 @@ export function createStocksWeb ({
     if (k && !k.ok) { send(res, k.status, { error: k.error }, undefined, { ...cors, 'cache-control': 'no-store' }); return true }
     send(res, 403, { error: `${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS, with_key: KEY_ONLY }, undefined, { ...cors, 'cache-control': 'no-store' })
     return true
+  }
+
+  /**
+   * GET /api/key30: the 402 that asks exactly 50 USDC; with a payment, the module settles it as the key30 offer,
+   * and only a confirmed settlement writes the key (apps/stocks-key-sale.mjs), shown once in this answer and never logged.
+   */
+  async function routeKey30 (req, res) {
+    const cors = { 'access-control-allow-origin': '*' }
+    const noStore = { ...cors, 'cache-control': 'no-store' }
+    const sale = keySale()
+    if (!sale) return send(res, 404, { error: 'the 30-day key is not on sale on this server; write to hello@proofofstock.com' }, undefined, cors)
+    // The one payment path (passGate, purchaseOrUnknown): the offer, the cap of failed payments, and every refusal.
+    // The buyer's connection, watched from the start: a settlement can take seconds, and a buyer who reloaded or lost the
+    // connection meanwhile would be handed a key nobody receives (and its finish noted as delivered). Gone, no key is
+    // written: the same payment, asked again, writes it then (coordinator audit, 18.12, found in the Base Sepolia run).
+    let gone = false
+    res.once('close', () => { if (!res.writableFinished) gone = true })
+    const paid = {}
+    // The buyer's own name for this payment, if it sent one: 64 hex characters, else none (the module then binds the
+    // payment to the address, as for a pass). Never logged.
+    const rawClaim = String(req.headers[KEY30_CLAIM_HEADER] || '').toLowerCase()
+    const claim = /^[0-9a-f]{64}$/.test(rawClaim) ? rawClaim : null
+    // A claim sent and malformed is refused before any payment is read: sold without it, the buyer would lose the right
+    // to ask again from another address without knowing (coordinator audit, 18.12, second round).
+    if (rawClaim && !claim) return send(res, 400, { error: 'X-POS-Claim must be 64 hex characters (32 random bytes of your own); nothing was taken', ...codeFields('bad_arguments') }, undefined, noStore)
+    if (await passGate(req, res, { cors, why: `a 30-day key: one payment of exactly ${sale.usd} USDC, no renewal; the key is in the paid answer, once`, named: 'key30', paid, spent: () => true, claim })) return
+    const r = paid.r
+    // A module that settled something else is never answered with a key (a pass header on this route never gets here:
+    // its amount is refused first).
+    if (!r || r.offer !== 'key30' || !/^[0-9a-f]{32}$/.test(String(r.ref))) {
+      log('[x402] ALERT /api/key30: the module answered ok without the key30 offer and its ref; no key written')
+      return send(res, 500, { error: 'the payment module answered in a way this route does not know; no key was written. Write to hello@proofofstock.com' }, undefined, noStore)
+    }
+    // The buyer confirms it holds the key (a claimed payment only): the same payment, the same claim, the key sent back.
+    const received = claim ? String(req.headers[KEY30_RECEIVED_HEADER] || '') : ''
+    if (received) {
+      let ok = false
+      try { ok = confirmKey30Received({ dir: partnerKeysDir, ref: r.ref, key: received, now: now() }) } catch (e) {
+        log(`[x402] the 30-day key for ref ${r.ref} could not be noted as received: ${String(e && e.message || e).slice(0, 120)}`)
+        return send(res, 503, { error: 'the key could not be noted as received right now; send the same request again in a minute', code: 'unavailable', ref: r.ref, retry_after_s: 60 }, undefined, { ...noStore, 'retry-after': '60' })
+      }
+      if (ok) log(`[x402] 30-day key for ref ${r.ref} received by the buyer`)
+      return send(res, ok ? 200 : 409, ok ? { received: true, ref: r.ref, key_status: 'received' } : { error: 'that is not this payment\'s key', code: 'refused', key_status: 'not_this_key', ref: r.ref }, undefined, noStore)
+    }
+    if (gone || req.socket?.destroyed) {
+      log(`[x402] 30-day key for ref ${r.ref} not written: the buyer's connection closed before the settlement answered; the same payment writes it`)
+      return
+    }
+    let issued
+    // A new key in place of one issued and not received: only when the buyer asks (X-POS-Reissue: 1).
+    const reissue = String(req.headers[KEY30_REISSUE_HEADER] || '').trim() === '1'
+    try { issued = issueKey30({ dir: partnerKeysDir, ref: r.ref, now: now(), reissue }) } catch (e) {
+      // The settlement stands; the key is written by the same header's retry. The journal names the ref, never a key.
+      log(`[x402] ALERT 30-day key not written for ref ${r.ref}: ${String(e && e.message || e).slice(0, 120)}`)
+      const a = key30NotWritten(r.ref)
+      return send(res, a.status, a.body, undefined, { ...noStore, 'retry-after': '60' })
+    }
+    if ('notReceived' in issued) log(`[x402] 30-day key ${issued.id} for ref ${r.ref}: issued, not received; no new key unless the buyer asks`)
+    if ('key' in issued) {
+      log(`[x402] 30-day key ${issued.record.id} ${issued.reissued ? 're-issued at the buyer\'s ask (the earlier one was not received)' : 'written'} for ref ${r.ref}, until ${issued.record.expires_at}`)
+      // Delivered once the whole answer is handed to the connection; until then a retry of the same payment issues it again.
+      const id = issued.record.id
+      // The keys lock may be held a moment by another purchase: a few tries, then an ALERT (the record stays "not
+      // delivered", and only this buyer's same payment could replace it).
+      // With a claim the buyer says when it has the key (above): a finish proves nothing then.
+      if (!claim) res.once('finish', () => {
+        if (gone) return
+        const note = (left) => {
+          try { markKey30Delivered({ dir: partnerKeysDir, ref: r.ref, id, now: now() }) } catch (e) {
+            if (left > 0) return setTimeout(() => note(left - 1), 250).unref()
+            log(`[x402] ALERT 30-day key ${id} for ref ${r.ref} delivered, not noted: ${String(e && e.message || e).slice(0, 120)}`)
+          }
+        }
+        note(8)
+      })
+    }
+    const a = key30Answer(issued, r.ref)
+    return send(res, a.status, a.body, undefined, { ...noStore, ...(a.retryAfterS ? { 'retry-after': String(a.retryAfterS) } : {}) })
   }
 
   /** GET /api/history/series: checked whole before any payment, then a pass with credits left, then the answer. */
@@ -3197,9 +3375,10 @@ export function createStocksWeb ({
     if (sub === IMPOSTOR_LIST_PATH) {
       const t = impostorTokenList()
       const cors = { 'access-control-allow-origin': '*' }
-      if (t.missing) return send(res, 503, { error: `the ${t.missing.join(' and ')} list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'no-store' })
-      if (t.empty) return send(res, 404, { error: `no look-alike first seen in the last ${PUBLIC_WINDOW_DAYS} days can be listed with its decimals right now; a token list needs one entry at least`, omitted: t.omitted }, undefined, { ...cors, 'cache-control': 'public, max-age=60' })
-      if (t.problems) return send(res, 500, { error: 'the impostor token list failed its own schema check and is withheld' }, undefined, cors)
+      if (t.missing) return send(res, 503, { error: `the ${t.missing.join(' and ')} list of flags could not be checked against the issuer list right now`, state: 'unreadable', instead: insteadNow() }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'no-store' })
+      // Where to go instead: /denylist.json names the same look-alikes without decimals (llms.txt says so too).
+      if (t.empty) return send(res, 404, { error: `no look-alike first seen in the last ${PUBLIC_WINDOW_DAYS} days can be listed with its decimals right now; a token list needs one entry at least`, state: t.filling ? 'filling' : t.stalled ? 'stalled' : 'empty', omitted: t.omitted, instead: insteadNow() }, undefined, { ...cors, 'cache-control': 'public, max-age=60' })
+      if (t.problems) return send(res, 500, { error: 'the impostor token list failed its own schema check and is withheld', state: 'withheld', instead: insteadNow() }, undefined, cors)
       return send(res, 200, t.body, undefined, { ...cors, 'cache-control': 'public, max-age=60' })
     }
     // The look-alikes flagged right now, both chains, one file (apps/stocks-denylist.mjs; owner, 27.11): free, any
@@ -3208,11 +3387,10 @@ export function createStocksWeb ({
     if (sub === DENYLIST_PATH) {
       const cors = { 'access-control-allow-origin': '*' }
       // A decisions log never read well: which rows were removed on dispute is not known, so no file (outside review, 15.12).
-      const decUnread = Object.keys(CHAINS).filter((c) => !decisions.has(c) && decisionsError.get(c))
-      if (decUnread.length) return send(res, 503, { error: 'the denylist decisions log could not be read just now' }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'no-store' })
+      // One predicate with the links of /record and /history (denylistRefusal), so they cannot drift apart.
+      const refusal = denylistRefusal()
+      if (refusal) return send(res, refusal.status, { error: refusal.error }, undefined, { ...cors, 'retry-after': '60', ...(refusal.noStore ? { 'cache-control': 'no-store' } : {}) })
       const pub = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, publishedImpostors(c)]))
-      const unread = Object.keys(CHAINS).filter((c) => pub[c].error)
-      if (unread.length) return send(res, 503, { error: `the ${unread.join(' and ')} list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60' })
       const key = signals.keys.fromRequest(req)
       if (key && !key.ok) return send(res, key.status, { error: key.error }, undefined, { ...cors, 'cache-control': 'no-store' })
       const keyed = Boolean(key && key.ok)
@@ -3598,8 +3776,8 @@ export function createStocksWeb ({
         return send(res, 200, png, 'image/png', { 'cache-control': partial ? 'public, max-age=60' : 'public, max-age=600' })
       }
       const build = () => {
-        const html = impostorsPage({ chains: m.chains, chain: chainF, sort, row: caseRow, olderToken: Boolean(oldRow), unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread', origin: site, now: now(), generatedAt: m.generatedAt,
-          assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}`, ripples: `ripples.js?v=${version('/ripples.js')}` } })
+        const html = impostorsPage({ chains: m.chains, chain: chainF, sort, row: caseRow, olderToken: Boolean(oldRow), unknownToken: tokState === 'unknown', tokenUnread: tokState === 'unread', origin: site, now: now(), generatedAt: m.generatedAt, keySale: keySale(),
+          assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, irCss: `impostors.css?v=${version('/impostors.css')}`, irJs: `impostors.js?v=${version('/impostors.js')}`, buyJs: `buy-key.js?v=${version('/buy-key.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}`, ripples: `ripples.js?v=${version('/ripples.js')}` } })
         // The page's own link: the report (per chain), or the case. A case's picture changes with the list, so its link does.
         const canonical = site + '/' + reportHref({ chain: caseRow ? caseRow.chain : chainF, token: caseRow ? caseRow.address : null })
         const own = headOf(html)
@@ -3752,6 +3930,10 @@ export function createStocksWeb ({
       return send(res, 200, { pass: { active: true, until: until ? new Date(until).toISOString() : null, minutes: x402.passMinutes, units_per_minute: x402.passRate } }, undefined, { ...cors, 'cache-control': 'no-store' })
     }
 
+    // The 30-day key (apps/stocks-key-sale.mjs): one x402 payment of exactly 50 USDC, the key in the paid answer, once.
+    // A GET, as every paid route here; it costs no unit, like /api/pass, and failed payments are capped per client as on every paid route.
+    if (sub === KEY30_PATH) return routeKey30(req, res)
+
     // The paid history series (apps/stocks-series.mjs): every refusal first, then the pass and its credits.
     if (sub === '/api/history/series') return routeSeries(req, res, url)
 
@@ -3798,7 +3980,7 @@ export function createStocksWeb ({
       // The track record (apps/stocks-record.mjs): the cases we opened per week and their closes, our errors apart; the
       // impostor token list's version history; the accuracy lab's state; where each part comes from.
       impostorTokenList()
-      idx.track_record = { anchors: 'anchors/', impostor_token_list: { path: IMPOSTOR_LIST_PATH.slice(1), versions: listVersions.history('impostors') }, accuracy: accuracyOf(process.env.STP_ACCURACY_FILE || null), freshness: 'api/status (freshness_history per chain)', note: 'Computed when asked, from the case archive and the anchor directory; a case\'s first anchor is the manifest of the day its first observed row was written.' }
+      idx.track_record = { anchors: 'anchors/', impostor_token_list: { path: IMPOSTOR_LIST_PATH.slice(1), state: impostorListState(), instead_while_not_served: insteadNow(), versions: listVersions.history('impostors') }, accuracy: accuracyOf(process.env.STP_ACCURACY_FILE || null), freshness: 'api/status (freshness_history per chain)', note: 'Computed when asked, from the case archive and the anchor directory; a case\'s first anchor is the manifest of the day its first observed row was written.' }
       for (const c of Object.keys(idx.chains || {})) {
         idx.chains[c].cases.record = caseRecord({ events: history.raw(c).events })
         const pl = poolStore.list(c, { limit: 1 })
@@ -3955,7 +4137,7 @@ export function createStocksWeb ({
   server.headersTimeout = 10_000
   // A stop lets the requests in flight finish, for at most STP_DRAIN_MS (one that carries a payment, PAY_DRAIN_MS),
   // while new connections wait in systemd's socket for the next process (apps/graceful-stop.mjs).
-  const drain = createDrain(server, { drainMs: drainOpts.ms ?? drainMsOf(), payDrainMs: drainOpts.payMs ?? PAY_DRAIN_MS, isPayment: (incoming) => paymentOf(incoming) !== null, log })
+  const drain = (drainOpts.create || createDrain)(server, { drainMs: drainOpts.ms ?? drainMsOf(), payDrainMs: drainOpts.payMs ?? PAY_DRAIN_MS, isPayment: (incoming) => paymentOf(incoming) !== null, log })
   let timer = null, sweepTimer = null
   return {
     server, refreshAll, x402,
@@ -3999,11 +4181,11 @@ export function createStocksWeb ({
     // The requests in flight first (each still counted, its timing kept), then the timers, then the day's files written.
     async stop () {
       const d = await drain.stop()
-      if (!d.drained) log(`[stocks-web] stopped with ${d.cut} request(s) cut after ${Math.round(d.ms / 1000)} s`)
+      if (!d.drained) log(`[stocks-web] stopped with ${d.cut} request(s) cut${d.settling ? ` and ${d.settling} settlement(s) still running` : ''} after ${Math.round(d.ms / 1000)} s`)
       clearInterval(timer); clearInterval(sweepTimer); signals.stop(); timings.stop(); limitLog.stop()
     },
     /** Requests in flight, and whether a stop has begun: for the tests. */
-    drainState: () => ({ inFlight: drain.inFlight(), draining: drain.draining() }),
+    drainState: () => ({ inFlight: drain.inFlight(), settling: drain.settlingNow(), draining: drain.draining() }),
     // The server's timings, for the tests of /stats' Server tab.
     timings,
   }
@@ -4045,5 +4227,6 @@ if (isEntryPoint(import.meta.url)) {
   delete process.env.LISTEN_FDS; delete process.env.LISTEN_PID; delete process.env.LISTEN_FDNAMES
   const a = await app.start(Number(process.env.STOCKS_WEB_PORT || 3005), process.env.STOCKS_WEB_HOST || '127.0.0.1', { fd })
   console.log(`[stocks-web] listening on ${a.address}:${a.port}${fd != null ? ' (socket from systemd)' : ''}`)
-  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { app.stop().finally(() => process.exit(0)) })
+  // A signal ends the process only once the app's stop is done: the drain of what it took (apps/graceful-stop.mjs).
+  stopOnSignals(app)
 }

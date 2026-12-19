@@ -1,0 +1,64 @@
+{
+  "_finding": "The 30-day key is one live key per settled payment, shown once (owner, 18.12). issueKey30 finds a payment's ref in the keys file before it writes, under the keys lock: a delivered key is never shown or issued again, and a key written and never delivered is replaced in its own record (coordinator audit, 18.12), so the payment still has one key.",
+  "target": "apps/stocks-key-sale.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a payment whose key was delivered gets another",
+      "find": "    if (prior && prior.delivered_at) return { already: true, id: String(prior.id) }\n",
+      "replace": "",
+      "expect": "FAIL the same payment again: 409, no key, the ref, and still one key in the file"
+    },
+    {
+      "name": "the key is written outside the keys lock",
+      "find": "throw new Error('a payment ref is 32 hex characters')\n  return withKeysLock(dir, () => {",
+      "replace": "throw new Error('a payment ref is 32 hex characters')\n  return ((_d, f) => f())(dir, () => {",
+      "expect": "FAIL a held lock: it throws (the route answers \"send the same request again\"), nothing written"
+    },
+    {
+      "name": "the key record loses its payment ref",
+      "find": "const record = { ...made.record, paid_ref: ref, ...(prior",
+      "replace": "const record = { ...made.record, ...(prior",
+      "expect": "FAIL the keys file holds its hash with the payment ref, 30 days, source x402, never the key"
+    },
+    {
+      "name": "a re-issued key is added beside the undelivered one",
+      "find": "    const keys = prior ? j.keys.map((k) => (k === prior ? record : k)) : [...j.keys, record]\n",
+      "replace": "    const keys = [...j.keys, record]\n",
+      "expect": "FAIL not delivered: the same payment gets a new key in the same record"
+    },
+    {
+      "name": "a re-issued key gets 30 days of its own",
+      "find": "    const expiresAt = first || new Date(now + KEY30_DAYS * 86400e3).toISOString()\n",
+      "replace": "    const expiresAt = new Date(now + KEY30_DAYS * 86400e3).toISOString()\n",
+      "expect": "FAIL not delivered: the same payment gets a new key in the same record"
+    },
+    {
+      "name": "delivery is noted on any record of the payment",
+      "find": "k.paid_ref === ref && String(k.id) === String(id))",
+      "replace": "k.paid_ref === ref)",
+      "expect": "FAIL noting delivery: only the record of that id, once"
+    },
+    {
+      "name": "any key of the payment is taken as received",
+      "find": "k.paid_ref === ref && k.hash === hashKey(key))",
+      "replace": "k.paid_ref === ref)",
+      "expect": "FAIL ...the replaced key sent back: 409 not_this_key, nothing noted"
+    },
+    {
+      "name": "a plain retry rewrites the keys file with a new key",
+      "find": "    if (prior && !reissue) return { notReceived: true, id: String(prior.id) }\n",
+      "replace": "",
+      "expect": "FAIL a plain retry of a key not received: \"not received\", no new key, the file not rewritten"
+    },
+    {
+      "name": "re-issue has no gap",
+      "find": "      if (Number.isFinite(last) && now - last < KEY30_REISSUE_GAP_MS) return",
+      "replace": "      if (false) return",
+      "expect": "FAIL ...a re-issue asked within the gap: 429 wait"
+    }
+  ]
+}

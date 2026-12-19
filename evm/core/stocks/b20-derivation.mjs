@@ -26,7 +26,12 @@
 //   does not decode: the verdict stays as it would be without this source, with the field saying why.
 // ⚠ THE SALT TABLE IS PINNED HERE, NOT FETCHED. b20-salts.json, built by scripts/stocks/b20-salts.mjs from the
 //   precompile itself, held by a test and a mutation lock. A listed token with no salt is `salt_unknown`: the address
-//   cannot be recomputed, which says nothing against it.
+//   cannot be recomputed, which says nothing against it, and holds nothing.
+// ⚠ A NEW LISTING'S SALT COMES FROM ITS CREATION EVENT, AND IT CAN ONLY AGREE (19.12: ten new listings were
+//   salt_unknown until the table was rebuilt). The factory mirror records each creation's salt (scripts/stocks/
+//   issuer-mirror.mjs, the event's fourth word); eventSaltsOf gives those the table lacks. Such a salt is a claim, not a
+//   pin: if the precompile gives this address for it, the token is `agree`; if not, it is `salt_unknown`
+//   (event_salt_not_derived), never `sources_disagree`. Only a pinned salt can contradict a listing.
 
 import fs from 'node:fs'
 import { ISSUER_ADDRESS_PREFIX } from './verify.mjs'
@@ -45,7 +50,7 @@ export const DERIVATION_STALE_S = 900
 /** Every state the field may carry. Closed: a test holds the code to it. */
 export const DERIVATION_STATES = Object.freeze(['agree', 'sources_disagree', 'salt_unknown', 'unavailable', 'not_checked'])
 /** Every reason an `unavailable` or `not_checked` field may carry. Closed. */
-export const DERIVATION_REASONS = Object.freeze(['not_read_yet', 'read_failed', 'single_source', 'rpc_disagree', 'stale', 'bad_answer', 'not_on_issuer_list', 'listed_by_other_issuer', 'not_base'])
+export const DERIVATION_REASONS = Object.freeze(['event_salt_not_derived', 'not_read_yet', 'read_failed', 'single_source', 'rpc_disagree', 'stale', 'bad_answer', 'not_on_issuer_list', 'listed_by_other_issuer', 'not_base'])
 /** The hold reason a contradicted listing gets, beside the list locks' (listing-hold.mjs heldError has its sentence). */
 export const DISAGREE_REASON = 'sources_disagree'
 
@@ -114,24 +119,44 @@ export function pinnedSalts () {
  * The calls for some tokens: isB20Initialized(token) for each, and getB20Address(ASSET, Coinbase's factory, salt) for
  * each that has a salt. Returns { calls, layout }, where layout[i] = { address, salt, init, derive } are call indexes.
  */
-export function deriveCalls (addresses, salts = pinnedSalts()) {
+export function deriveCalls (addresses, salts = pinnedSalts(), eventSalts = null) {
   const calls = [], layout = []
   for (const a0 of addresses) {
     const address = low(a0)
     if (!ADDRESS.test(address)) continue
-    const salt = salts.has(address) ? salts.get(address) : null
+    // A pinned salt first; a creation event's only where none is pinned, and marked so it can never contradict.
+    const fromEvent = !salts.has(address) && Boolean(eventSalts && eventSalts.has(address))
+    const salt = salts.has(address) ? salts.get(address) : fromEvent ? eventSalts.get(address) : null
     const init = calls.push({ to: B20_FACTORY, data: deriveCalldata.isB20Initialized(address) }) - 1
     const derive = salt == null ? null : calls.push({ to: B20_FACTORY, data: deriveCalldata.getB20Address(salt) }) - 1
-    layout.push({ address, salt, init, derive })
+    layout.push({ address, salt, init, derive, ...(fromEvent ? { from_event: true } : {}) })
   }
   return { calls, layout }
+}
+
+/**
+ * Salts read from the factory's creation events (the mirror's tokens: { address, salt }), for the tokens the pinned table
+ * lacks: a lowercase address with Coinbase's prefix, a salt that is a non-negative integer, and one no other token has
+ * (pinned or not): a salt two tokens claim is neither's. Pure.
+ */
+export function eventSaltsOf (tokens, pinnedTable = pinnedSalts()) {
+  const used = new Set(pinnedTable.values()), byAddress = new Map(), bad = new Set()
+  for (const t of Array.isArray(tokens) ? tokens : []) {
+    const a = low(t && t.address)
+    if (!ADDRESS.test(a) || a.slice(0, ISSUER_ADDRESS_PREFIX.base.length) !== ISSUER_ADDRESS_PREFIX.base || pinnedTable.has(a) || !isSalt(t.salt) || used.has(t.salt)) continue
+    if (byAddress.has(a) && byAddress.get(a) !== t.salt) bad.add(a)
+    byAddress.set(a, t.salt)
+  }
+  const claims = new Map()
+  for (const s of byAddress.values()) claims.set(s, (claims.get(s) || 0) + 1)
+  return new Map([...byAddress].filter(([a, s]) => !bad.has(a) && claims.get(s) === 1))
 }
 
 /** What the precompile answered, per token: { address: { salt, derived, initialized } }, null where a call failed. */
 export function decodeDerivation (results, layout) {
   const out = {}
   for (const l of layout) {
-    out[l.address] = { salt: l.salt, derived: l.derive == null ? null : addressOf(results[l.derive]), initialized: boolWord(results[l.init]) }
+    out[l.address] = { salt: l.salt, derived: l.derive == null ? null : addressOf(results[l.derive]), initialized: boolWord(results[l.init]), ...(l.from_event ? { from_event: true } : {}) }
   }
   return out
 }
@@ -169,6 +194,9 @@ export function precompileFact ({ chain, address, onIssuerList, listedBy = null,
     says: `Not created by Coinbase's factory at ${shortAddr(ISSUER_FACTORY)} by Base's B20 precompile at block ${block}, while Coinbase's list names it. The latest read could not check it again (${cur.reason || cur.state}): no verdict until two RPCs agree that factory created it.` }
 }
 
+/** salt_unknown, said the same everywhere: it proves nothing either way, and holds nothing. */
+const SALT_NOT_FOUND = 'Salt not found, so Base\'s B20 precompile cannot prove yet that Coinbase\'s factory created this token. That says nothing against it: the verdict is what it would be without this check.'
+
 /** The field from the latest reading alone. */
 function currentFact ({ chain, address, onIssuerList, listedBy = null, reading, now, mono = null }) {
   const addr = low(address)
@@ -185,12 +213,14 @@ function currentFact ({ chain, address, onIssuerList, listedBy = null, reading, 
   if (stale) return none('unavailable', 'stale', { salt, ...at })
   const t = reading.tokens[addr]
   if (!t) return none('unavailable', 'not_read_yet', { salt, ...at })
-  if (t.salt == null) return { ...none('salt_unknown', null, at), b20_initialized: t.initialized ?? null, says: `Coinbase's factory could not be checked on Base's B20 precompile: no salt is pinned for this token yet. That says nothing against it.` }
+  if (t.salt == null) return { ...none('salt_unknown', null, at), b20_initialized: t.initialized ?? null, says: SALT_NOT_FOUND }
   if (t.initialized == null || (t.derived == null)) return none('unavailable', 'bad_answer', { salt: t.salt, ...at })
   const made = t.initialized === true && t.derived === addr
+  // A salt from the creation event that does not give this address is no salt: never a contradiction (see the top).
+  if (!made && t.from_event) return { ...none('salt_unknown', 'event_salt_not_derived', at), b20_initialized: t.initialized, says: SALT_NOT_FOUND }
   const fields = { created_by_issuer_factory: made, b20_initialized: t.initialized, salt: t.salt, ...at, ...base }
   return made
-    ? { state: 'agree', ...fields, reason: null, says: `Created by Coinbase's factory at ${shortAddr(ISSUER_FACTORY)}: Base's B20 precompile gives this address for that factory and salt ${t.salt}, at block ${at.block}.` }
+    ? { state: 'agree', ...fields, ...(t.from_event ? { salt_from: 'creation_event' } : {}), reason: null, says: `Created by Coinbase's factory at ${shortAddr(ISSUER_FACTORY)}: Base's B20 precompile gives this address for that factory and salt ${t.salt}${t.from_event ? ' (the salt its creation event names)' : ''}, at block ${at.block}.` }
     : { state: DISAGREE_REASON, ...fields, reason: null, says: `Not created by Coinbase's factory at ${shortAddr(ISSUER_FACTORY)} by Base's B20 precompile at block ${at.block}, while Coinbase's list names it: no verdict until the two agree.` }
 }
 // The salt the field names is the reading's own; before any reading, the pinned one.

@@ -1,0 +1,88 @@
+{
+  "_finding": "The 30-day key is sold only by a payment module that names the key30 offer at exactly 50 USDC, and a key is written only for a module answer that says it settled that offer with its ref (owner, 18.12). An older module would settle any header as a 0.01 pass: without these gates the route could hand a key for a cent, or for nothing.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sale opens with any key30 price",
+      "find": "!key30PriceOk(x402.offers.key30?.atomic, x402.network) || ",
+      "replace": "",
+      "expect": "FAIL a key30 offer that is not exactly 50 USDC: /api/key30 is a 404 that names hello@"
+    },
+    {
+      "name": "the test price opens the sale off Base Sepolia",
+      "find": "(net?.testnet === true && net.chainId === 84532 && ",
+      "replace": "(",
+      "expect": "FAIL mainnet with a key30 offer of 10 USDC: the sale stays closed"
+    },
+    {
+      "name": "a pass settlement (ok and a ref, no key30 offer) writes a key",
+      "find": "r.offer !== 'key30' || ",
+      "replace": "",
+      "expect": "FAIL a module answer with a ref but not the key30 offer (a pass settlement) writes no key"
+    },
+    {
+      "name": "the key route offers and buys the pass instead of the key",
+      "find": "named: 'key30', paid, spent: () => true, claim })",
+      "replace": "named: 'pass', paid, spent: () => true, claim })",
+      "expect": "FAIL the 402 asks exactly 50 USDC to the payee"
+    },
+    {
+      "name": "the buyer's claim never reaches the module",
+      "find": "named ? { name: named, claim, resource: resourceOf(req), extensions: null }",
+      "replace": "named ? { name: named, claim: null, resource: resourceOf(req), extensions: null }",
+      "expect": "FAIL the buyer's claim (X-POS-Claim, 64 hex, any case) is handed to the module"
+    },
+    {
+      "name": "the sale opens over a keys file that does not read",
+      "find": "    if (!keysFileReads(partnerKeysDir)) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL a keys file that does not read: not on sale (404)"
+    },
+    {
+      "name": "a delivered key is never noted as delivered",
+      "find": "        note(8)\n",
+      "replace": "",
+      "expect": "FAIL ...and noted as delivered once its answer was handed over"
+    },
+    {
+      "name": "a key is written for a buyer whose connection is gone",
+      "find": "    if (gone || req.socket?.destroyed) {\n",
+      "replace": "    if (false) {\n",
+      "expect": "FAIL the buyer left while it settled (a reload): no key written"
+    },
+    {
+      "name": "a claimed key is noted delivered when its answer leaves",
+      "find": "      if (!claim) res.once('finish', () => {",
+      "replace": "      res.once('finish', () => {",
+      "expect": "FAIL a claimed payment: 200 with the key, and not noted as delivered by the answer leaving"
+    },
+    {
+      "name": "a key sent back counts as a receipt without a claim",
+      "find": "    const received = claim ? String(req.headers[KEY30_RECEIVED_HEADER] || '') : ''",
+      "replace": "    const received = String(req.headers[KEY30_RECEIVED_HEADER] || '')",
+      "expect": "FAIL a key sent back without a claim is not a receipt"
+    },
+    {
+      "name": "a malformed claim is sold as no claim",
+      "find": "    if (rawClaim && !claim) return send(res, 400,",
+      "replace": "    if (false) return send(res, 400,",
+      "expect": "FAIL the buyer's claim (X-POS-Claim, 64 hex, any case) is handed to the module; none sent is none; a malformed one is a 400"
+    },
+    {
+      "name": "the buyer's ask for a new key is not passed on",
+      "find": "    const reissue = String(req.headers[KEY30_REISSUE_HEADER] || '').trim() === '1'\n",
+      "replace": "    const reissue = false\n",
+      "expect": "FAIL ...asked after the gap: 200 with a new key"
+    },
+    {
+      "name": "a plain retry re-issues by itself",
+      "find": "    const reissue = String(req.headers[KEY30_REISSUE_HEADER] || '').trim() === '1'\n",
+      "replace": "    const reissue = true\n",
+      "expect": "FAIL the same payment after a key was written and never delivered: 409 not_received"
+    }
+  ]
+}

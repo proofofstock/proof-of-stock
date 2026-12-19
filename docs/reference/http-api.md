@@ -54,6 +54,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 - [`GET /.well-known/pos-verdict-keys.json`](#route-verdict-keys)
 - [Paid passes (x402)](#paid-passes)
 - [`GET /api/history/series`, paid](#route-series)
+- [`GET /api/key30`, the 30-day key, paid](#route-key30)
 - [Monitoring](#monitoring)
 
 <a id="basics"></a>
@@ -1429,6 +1430,7 @@ The [signal feed](#route-signals)'s state is `GET /api/status/signals`, for moni
 | `impostors_listed` | integer or null | tokens on the impostor list (`/api/impostors`) | null until the list is read |
 | `impostor_buyers_age_s` | integer or null | seconds since who-bought-the-fake last read a new window or had none left to read | null until it has |
 | `impostors_age_s` | integer or null | seconds since that list was generated | the list is written every hour |
+| `impostor_decimals` | object | the look-alikes' decimals filler (`scripts/stocks/impostor-decimals.mjs`, with the hourly list): `ok_age_s`, seconds since a run last reached the chain or had nothing to ask; `error`, a fixed text when the last run failed (the node's own answer is logged, never published); `waiting` and `given_up`, look-alikes of the window with no decimals from any source, still to read or given up on after every try, the same count the pages' "filling" and "stalled" come from | `ok_age_s` null until the filler has written its file, `waiting` and `given_up` null while the chain's flag list is unread; stp-health alerts when `given_up` is above 0, or `waiting` is above 0 and `ok_age_s` is past three hours or null |
 | `wallet_scan` | object | the wallet scan on this chain: `targets` (tokens on its lists), `calls_per_scan` (node calls one scan of the chain makes), `budget_per_min` and `client_share` (the scans' node calls a minute, and the most one caller holds), and `unread_tokens` (each token whose `balanceOf` failed lately: `address`, `since`, the start of the clock hour of its first miss, and `misses_last_full_hour`, how many scans missed it in the last whole clock hour, and `failing_an_hour`, true once it has missed across an hour, or missed an hour or more ago with no answer seen since; it goes at the first clock hour a whole hour after its last miss once a scan has seen it answer, or when it leaves the lists). The tokens are as they stood when the current clock hour began, so nothing in them changes between two hours, whatever is scanned: what changes at the hour tells at most the hour in which some scan of the chain missed or read a token. No wallet is in it | stp-health alerts when `calls_per_scan` passes an eighth of `budget_per_min`, or a token's `failing_an_hour` is true |
 | `code_reader` | object or null | the code reader behind `code_fingerprint`: `free_nodes` and `host_node` (how many free nodes the chain has, and whether the host's node is set: with one free node and none, no reading is confirmed, so none is served), `block`, `read_at`, `full_read_at` (its last read of every slot), `last_mode` (`full` or `events`), `last_by_host` (boolean: whether the host's node answered the last reading), `read_every_cycle` (fingerprints of a proxy kind that emits no upgrade event, read again every refresh), `logs_failed_last` (null, or why its last events read failed and it read every slot instead: `reason` and, when no second node agreed, `confirm`, each one of `logs_behind`, `bad_answer`, `unconfirmed`, `nodes_disagree`, `node_error`, and `at`), and today's calls (UTC `day`): `host_calls` and `host_calls_by_method` to the host's own node, `free_calls` and `free_calls_by_method` to the free nodes | the reader is off |
 | `freshness_history` | object or null | the issuer list over time, from the recorder's run log (one row per run, every 15 minutes, each day's file anchored): `since`, `days_in_span`, `days_recorded` (days it ran), `days_list_read` (days it read the list whole), `runs`, `complete_reads`, `stale_stretches` (times the last complete read was older than 30 minutes, the alarm's own limit), `stale_minutes`, `longest_stale_minutes`, `stale_now`, `last_read_at`, `latest` (the newest stretches, `from`, `to` or null while it lasts, `minutes`) | no run recorded yet; `freshness_history_error` says why |
@@ -1589,8 +1591,13 @@ curl -fsS https://proofofstock.com/tokenlist-impostors.json
 read with `symbol()` and `name()` when a case opens (the case's `text_evidence.decimals`), by the hourly list run for
 the look-alikes of the window that lack it (`scripts/stocks/impostor-decimals.mjs`, a bounded number per run on the
 chain's public node, with a wait before an address that did not answer is asked again), or from the pool book. The rest
-are left out until read, and `/denylist.json` still names them. While none can be listed, `/record` and `/history` say
-"Impostor token list: filling" and link `/denylist.json` instead.
+are left out until read, and `/denylist.json` still names them. `/record` and `/history` link the list only while it
+answers, and otherwise say why: "Impostor token list: filling" (decimals still being read, with a link to
+`/denylist.json`), stalled (every look-alike that lacks decimals is one the chain would not give them for after every
+try), no entry (no look-alike in the window), a flag list that could not be checked, or withheld. `/api/history`
+carries the same as `track_record.impostor_token_list.state` (`served`, `filling`, `stalled`, `empty`, `unreadable` or
+`withheld`), with `instead_while_not_served`: the URL of `/denylist.json` while it answers, else null. "Filling" and
+"stalled" are the same count stp-health alerts on (`/api/status` `impostor_decimals.waiting` and `given_up`).
 
 **Version.** It moves only when the content does: a token removed bumps the major, one added the minor, any other
 change the patch, starting at 2.0.0; `timestamp` is when that version began. The dated history of versions is in
@@ -1598,7 +1605,8 @@ change the patch, starting at 2.0.0; `timestamp` is when that version began. The
 
 **When it is not served.** 503 while either chain's flags cannot be checked against its issuer list; 404 while no
 look-alike of the window can be listed with its decimals (the format asks for one entry at least); 500 if it fails its
-own format check.
+own format check. Every refusal's body says `state` (`unreadable`, `filling`, `stalled`, `empty` or `withheld`) and
+`instead`: the URL of `/denylist.json` while it answers, else null (in the 503 it is 503 too).
 
 ---
 
@@ -1923,6 +1931,57 @@ Only the paid route is in it; the free API is this page.
 | Failure | 402 `it has not been taken`: the signature verified but no transaction was broadcast |
 | Over the pass | a client over even 600 units a minute gets the plain 429, `Retry-After: 5`; a pass is never sold to whoever has one |
 | Off by default | without the host's payee and settlement key file every refusal stays the plain 429 of the day before, and no 402 is ever served |
+
+<a id="route-key30"></a>
+### `GET /api/key30`
+
+The 30-day key on sale: one x402 payment of exactly **50 USDC** on Base, no renewal, no account. The paid answer carries a
+partner key for the `X-POS-Key` header, valid 30 days, that opens what a 30-day key opens: `/denylist.json` and
+`/api/history/cases` back 30 days, and the signal feed without its delay. People buy the same key from the Buy button on
+[`/impostors`](https://proofofstock.com/impostors#key): their own wallet signs the same payment, and the page sends it here.
+
+Without a payment: `402`, the offer as x402 v2 in the body and in `PAYMENT-REQUIRED`, `amount: "50000000"` (6 decimals).
+It costs no unit. Pay it with x402 v2: the same request with `PAYMENT-SIGNATURE`.
+
+Send `X-POS-Claim` with the payment, and with every retry of it: 32 random bytes of your own, as 64 hex characters.
+With it, the payment is yours from any address (an agent behind changing egress, a person on another network);
+without it, only from the address that paid. The payment header alone never claims the key: an EIP-3009 authorization
+is public in the settlement's calldata once it lands, so anyone could rebuild the header. A claim that is not 64 hex
+characters is refused with `400` before anything is read; the claim never paces purchases, the address does.
+
+```json
+{
+  "key": "pos_pk_…",
+  "header": "X-POS-Key",
+  "use": "Send it as the X-POS-Key header; valid 30 days; no renewal.",
+  "expires_at": "2027-01-17T12:00:00.000Z",
+  "valid_days": 30,
+  "renewal": false,
+  "units_per_minute": 600,
+  "ref": "<32 hex>",
+  "shown_once": true
+}
+```
+
+Then send the key back once, to say you have it: the same request (the same `PAYMENT-SIGNATURE` and `X-POS-Claim`) with
+`X-POS-Key-Received: <the key>` answers `200` with `received: true`, and from then on the payment answers `409`. Until
+the key is received, the same payment asked again answers `409`, `key_status: "not_received"`: the key was issued and may
+be in your hands, and it works. If you do not have it, ask again with `X-POS-Reissue: 1`: a new key in the same record,
+with the same expiry, and `"reissued": true`; the earlier one stops working. A new key is never issued without that
+header, and at most one every two minutes (`429`, `key_status: "reissue_wait"`, `Retry-After`). This is how a key whose
+answer never arrived (a reload, a broken connection, a proxy) is never lost. Without a claim there is no receipt: the key
+counts as delivered once its answer has been handed to the connection.
+
+| | |
+|---|---|
+| Exact price | only 50000000 atomic USDC is accepted: 49.99 or 50.01 is refused before anything is sent, as is a pass payment (0.01) on this route or a key payment on any other |
+| Shown once | the key is in this answer only. The server keeps its SHA-256, the payment's `ref` and when it was delivered (`delivered_at`), never the key; it is in no log |
+| The same payment again | once its key was received (or, without a claim, its answer delivered): `409`, `key_status: "already_shown"`, no key, the `ref`; never a second charge. Lost it: write to hello@proofofstock.com with the `ref`. Before that: `409 not_received`, and a new key only with `X-POS-Reissue: 1` |
+| A key sent back that is not this payment's live key | `409`, `key_status: "not_this_key"` (it was replaced by a later answer); nothing noted |
+| Not settled yet | `402` with `pending: true` or `payment_unknown`: no key is written until the settlement is confirmed on chain. Do not sign again; send the same request with the same header later |
+| Settled, key not written | `503`, `code: "payment_unknown"`, `key_status: "not_written"`, `Retry-After: 60`: the same request with the same header writes it then, once |
+| Who may ask again | for 31 days: the same header with the same `X-POS-Claim` from any address, or without a claim the address that paid. The header without its claim, or from another address, gets `this payment has already been used` |
+| Not on sale | `404` where the payment module or the keys directory is not ready; the page then keeps "write to us" |
 
 <a id="route-series"></a>
 ### `GET /api/history/series`

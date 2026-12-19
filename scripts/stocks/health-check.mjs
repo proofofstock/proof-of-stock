@@ -43,6 +43,7 @@ import { auditDue, auditAll } from './peg-audit.mjs'
 import { redactUrls } from './rpc-operators.mjs'
 import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
 import { readTimers, timerChecks } from './timer-checks.mjs'
+import { guardHealthChecks } from '../../evm/guard/ops/beat-health.mjs'
 import { EXAM_RAW_URL, EXAM_MAX_AGE_MS, EXAM_MAX_BYTES } from '../../apps/stocks-exam.mjs'
 
 export const THRESHOLDS = Object.freeze({
@@ -50,6 +51,9 @@ export const THRESHOLDS = Object.freeze({
   reading_age_s: 1800, // the readings are marked stale past this
   impostors_age_s: 3 * 3600, // the list is rebuilt every hour and a run takes under one: two runs missed
   impostor_buyers_ledger_bytes: 1024 ** 3, // the private purchase ledger past 1 GiB: look at the disk and the backup (scripts/stocks/impostor-buyers.mjs LEDGER_ALERT_BYTES)
+  // The look-alikes' decimals filler (scripts/stocks/impostor-decimals.mjs) runs with the hourly list: no run reached the
+  // chain for three hours while look-alikes wait for decimals, and /tokenlist-impostors.json stops growing or stays 404.
+  impostor_decimals_age_s: 3 * 3600,
   impostor_buyers_age_s: 6 * 3600, // who bought the fake: no cursor moved on for six hourly runs (impostor-buyers.mjs STALE_ALARM_MS)
   run_age_s: 1800, // the recorder runs every 15 minutes
   pair_error_share: 0.2, // DexScreener answered with an error (429 included) for more than this share of a run's tokens
@@ -107,7 +111,7 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
       // Dark: the precompile checked nothing for some listed token for DERIVE_DARK_CYCLES cycles in a row (one RPC, two
       // that disagree, calls that revert). A standing hold stays, but a new contradiction would not be seen.
       if (Number.isInteger(dv.dark_cycles)) put('b20:base:derivation-dark', dv.dark_cycles >= DERIVE_DARK_CYCLES, dv.dark_cycles >= DERIVE_DARK_CYCLES ? `Base: the B20 precompile has not been read for every listed token for ${dv.dark_cycles} cycles in a row (state ${String(dv.state).slice(0, 20)}, ${dv.unavailable ?? '?'} record(s) unchecked). Holds already made stay; a new contradiction is not seen until it reads again.` : 'Base: the B20 precompile is read for every listed token again.')
-      if (Number.isInteger(dv.salt_unknown)) put('b20:base:salts', dv.salt_unknown > 0, dv.salt_unknown > 0 ? `Base: ${dv.salt_unknown} record(s) on Coinbase's list have no salt in evm/core/stocks/b20-salts.json, so the B20 precompile cannot recompute their address (salt_unknown, which holds nothing). Rebuild the table: node scripts/stocks/b20-salts.mjs --write, in a PR.` : 'Base: every listed record has a salt pinned again.')
+      if (Number.isInteger(dv.salt_unknown)) put('b20:base:salts', dv.salt_unknown > 0, dv.salt_unknown > 0 ? `Base: ${dv.salt_unknown} record(s) on Coinbase's list: salt not found, so creation by Coinbase's factory can't be proven on the B20 precompile yet (salt_unknown: this says nothing against them and holds nothing; the factory mirror still checks each creation). Usually a new listing the mirror has not read yet; if it stays, rebuild the table: node scripts/stocks/b20-salts.mjs --write, in a PR.` : 'Base: every listed record has a salt again.')
     }
     put('b20:base:blind', blind, blind ? `Base: the B20 transfer rules have not been read from both RPCs ${Number.isFinite(okAt) ? 'for ' + Math.round((now - okAt) / 60000) + ' min' : 'since the site started'}${b20.last_error ? ' (' + String(b20.last_error).slice(0, 40) + ')' : ''}. Passports say unknown and no change is seen until a read succeeds.` : 'Base: the B20 transfer rules are read again.')
   }
@@ -177,6 +181,17 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
         const over = cr.host_calls > THRESHOLDS.code_reader_host_calls_day
         const top = over ? Object.entries(cr.host_calls_by_method || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([m, k]) => `${String(m).slice(0, 32)} ${k}`).join(', ') : ''
         put(`code-reader-budget:${c}`, over, over ? `${n}: the code reader made ${cr.host_calls} calls to the host's node today (${cr.day}), over its budget of ${THRESHOLDS.code_reader_host_calls_day}${top ? ' (' + top + ')' : ''}. The free nodes may be down, or slots are read every cycle again; see the stp-web journal for [code] lines.` : `${n}: the code reader is within its budget on the host's node.`)
+      }
+      // A site of a release before the field says nothing. waiting and given_up are the site's own predicate for what the
+      // impostor list lacks (decimalsGap), the one its pages say "filling" or "stalled" by: a look-alike given up on is an
+      // alert at once (no wait fills it); one waiting is, once no run reached the chain for the limit. Nothing lacking is
+      // never an alert.
+      const dec = s.impostor_decimals
+      if (dec && typeof dec === 'object') {
+        const gaveUp = Number.isInteger(dec.given_up) && dec.given_up > 0
+        const stuck = Number.isInteger(dec.waiting) && dec.waiting > 0 && (dec.ok_age_s == null || dec.ok_age_s > THRESHOLDS.impostor_decimals_age_s)
+        const why = [gaveUp ? `the decimals of ${dec.given_up} look-alike(s) could not be read after every try` : null, stuck ? `the decimals of ${dec.waiting} look-alike(s) have not been read ${dec.ok_age_s == null ? 'since the filler started' : 'for ' + Math.round(dec.ok_age_s / 3600) + ' h'}${dec.error ? ` (${String(dec.error).slice(0, 120)})` : ''}` : null].filter(Boolean).join('; ')
+        put(`impostor-decimals:${c}`, gaveUp || stuck, why ? `${n}: ${why}. /tokenlist-impostors.json leaves them out; see the stp-impostors journal.` : `${n}: the look-alikes' decimals are read again.`)
       }
       put(`impostors:${c}`, impOld, impOld ? `${n}: the look-alike list is ${s.impostors_age_s == null ? 'missing' : Math.round(s.impostors_age_s / 3600) + ' h old'} (it is rebuilt every hour).` : `${n}: the look-alike list is fresh again.`)
     }
@@ -395,9 +410,24 @@ export function mirrorChecks (put, name, chain, mirror, now) {
   put('mirror-revoked:' + chain, recent.length > 0, recent.length ? name + ': ' + recent.length + ' token creation(s) the issuer\'s factory was recorded making are no longer on the chain (first ' + recent[0].address + ': ' + recent[0].why + '). Look before trusting it.' : name + ': no token creation has been taken back in the last 7 days.')
   const c = mirror?.comparison
   if (!c) return
+  // A listing newer than LISTING_GRACE_MS is not a finding (19.12: Coinbase listed ten tokens before the block that
+  // created them was finalized, and the red alert said "never created" for one run). Its verdict is withheld meanwhile,
+  // as before. Past the grace, or when the lookup found code the factory did not create, a person looks.
   const odd = c.on_list_not_created || []
-  put('mirror-list:' + chain, odd.length > 0, odd.length ? name + ': ' + odd.length + ' token(s) on the issuer list were never created by its factory on chain (first ' + odd[0] + '). The list or the mirror is wrong; verdicts for those tokens are withheld.' : name + ': every token on the issuer list was created by its factory on chain again.')
+  const waiting = mirror.awaiting && typeof mirror.awaiting === 'object' ? mirror.awaiting : {}
+  const since = (a) => { const t = Date.parse(waiting[a]?.since); return Number.isFinite(t) ? t : -Infinity }
+  const elsewhere = odd.filter((a) => waiting[a]?.result === 'created_elsewhere')
+  const late = odd.filter((a) => !elsewhere.includes(a) && now - since(a) >= LISTING_GRACE_MS)
+  const fresh = odd.length - elsewhere.length - late.length
+  const lookedOf = (a) => (waiting[a]?.result ? 'lookup: ' + String(waiting[a].result).slice(0, 24) : 'not looked up yet')
+  put('mirror-list:' + chain, elsewhere.length + late.length > 0,
+    elsewhere.length ? name + ': ' + elsewhere.length + ' token(s) on the issuer list have code on chain that its factory did not create (first ' + elsewhere[0] + ')' + (late.length ? ', and ' + late.length + ' more not seen created at all for over ' + Math.round(LISTING_GRACE_MS / 60e3) + ' min' : '') + '. The list or the mirror is wrong; verdicts for those tokens are withheld.'
+      : late.length ? name + ': ' + late.length + ' token(s) on the issuer list have not been seen created by its factory for over ' + Math.round(LISTING_GRACE_MS / 60e3) + ' min (first ' + late[0] + ', ' + lookedOf(late[0]) + '). The list, the mirror or its RPC is wrong; verdicts for those tokens are withheld until the mirror sees each creation.'
+        : fresh > 0 ? name + ': no token on the issuer list is overdue for its factory creation (' + fresh + ' new listing(s) wait for a finalized block).'
+          : name + ': every token on the issuer list was seen created by its factory on chain again.')
 }
+/** How long a new listing may wait for the mirror to see its creation before it alerts: finality, then two runs. */
+export const LISTING_GRACE_MS = 60 * 60e3
 
 /**
  * Warn before the deadline is hit (12.11: a Robinhood run stopped at its deadline with no warning before). Bad when
@@ -1269,6 +1299,8 @@ if (isEntryPoint(import.meta.url)) {
   }
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns, failedSteps: canarySteps }))
   checks.push(...hostCanaryChecks({ ...readHostCanary(), now }))
+  // The PosGuard testnet beat (evm/guard/ops/beat-health.mjs): read from the chain, only once a beater is named in the record.
+  try { checks.push(...await guardHealthChecks({ now })) } catch (e) { notChecked.push('the PosGuard testnet beat (' + String(e && e.name || 'error') + ')') }
   const examReport = await readExamReport()
   let examRuns = null, examRunsError = null
   try { const r = await fetch(EXAM_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) examRuns = canaryRunsOf(await r.json()); else examRunsError = `HTTP ${r.status}` } catch (e) { examRunsError = String(e && e.name || e) }

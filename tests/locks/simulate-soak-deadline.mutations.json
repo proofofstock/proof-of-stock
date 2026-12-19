@@ -1,0 +1,23 @@
+{
+  "_finding": "PR 651 audit (18.12): the soak pinned a 20 s budget, so the production deadline (8 s, then 1 s) never ran there. It now runs the default, and a slow aggregator may cut only the wallet's dry run, never the quote, the sell-back or the answer.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.soak.test.mjs",
+    "--cases=1500"
+  ],
+  "mutations": [
+    {
+      "name": "a deadline short enough to cut the quote itself",
+      "find": "export const ANSWER_BUDGET_MS = 8_000",
+      "replace": "export const ANSWER_BUDGET_MS = 2_000",
+      "expect": "FAIL one failed read is retried, never the answer"
+    },
+    {
+      "name": "the simulator ignores the production budget (the soak never reaches the deadline)",
+      "find": "budgetMs = budgetOf(env),",
+      "replace": "budgetMs = 20_000,",
+      "expect": "FAIL the production deadline was reached"
+    }
+  ]
+}

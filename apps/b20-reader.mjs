@@ -342,8 +342,8 @@ export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, 
  * (evm/core/stocks/b20-derivation.mjs): isB20Initialized and getB20Address(ASSET, factory, salt), at the same block as
  * the tokens, on one RPC: { block, block_hash, read_at, error, source_state, tokens }. A throw is the caller's.
  */
-export async function readDerivation ({ fetchImpl, url, head, addresses, salts = pinnedSalts(), deadline = Infinity, clock = () => Date.now(), pace = null, limits = null }) {
-  const { calls, layout } = deriveCalls(addresses, salts)
+export async function readDerivation ({ fetchImpl, url, head, addresses, salts = pinnedSalts(), eventSalts = null, deadline = Infinity, clock = () => Date.now(), pace = null, limits = null }) {
+  const { calls, layout } = deriveCalls(addresses, salts, eventSalts)
   const r = calls.length ? await multicallAt(fetchImpl, url, calls, head.hash, { deadline, clock, pace, limits }) : []
   return { block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, tokens: decodeDerivation(r, layout) }
 }
@@ -448,7 +448,8 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     for (const [a, t] of Object.entries(reading.tokens || {})) {
       if (t.salt == null || t.derived == null || t.initialized == null) continue
       const made = t.initialized === true && t.derived === a
-      if (made) { if (holds.delete(a)) changed = true } else if (!holds.has(a)) { holds.set(a, { salt: t.salt, derived: t.derived, initialized: t.initialized, block: reading.block, block_hash: reading.block_hash, read_at: reading.read_at }); changed = true }
+      // A salt from a creation event can lift a hold, never make one: only a pinned salt contradicts (b20-derivation.mjs).
+      if (made) { if (holds.delete(a)) changed = true } else if (!t.from_event && !holds.has(a)) { holds.set(a, { salt: t.salt, derived: t.derived, initialized: t.initialized, block: reading.block, block_hash: reading.block_hash, read_at: reading.read_at }); changed = true }
     }
     if (changed) saveHolds()
   }
@@ -460,9 +461,10 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   // A third RPC set to something refused is said once, by name of the variable only (its value may carry a key).
   if (thirdRefused(env)) log(`[b20] ${THIRD_ENV} refused: not an https URL; the pair reads alone`)
 
-  function refresh (records, { poolsOf = () => [], derive = [] } = {}) {
+  // eventSalts: salts the factory's creation events name, for listings the pinned table lacks (eventSaltsOf), this cycle.
+  function refresh (records, { poolsOf = () => [], derive = [], eventSalts = null } = {}) {
     if (inFlight) return inFlight
-    inFlight = (async () => { try { await cycle(records || [], poolsOf, derive || []) } finally { inFlight = null } })()
+    inFlight = (async () => { try { await cycle(records || [], poolsOf, derive || [], eventSalts) } finally { inFlight = null } })()
     return inFlight
   }
 
@@ -511,7 +513,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     setDerivation({ block: null, block_hash: null, read_at: t, error: state ? null : 'read_failed', source_state: state, tokens: null })
   }
 
-  async function cycle (records, poolsOf, derive = []) {
+  async function cycle (records, poolsOf, derive = [], eventSalts = null) {
     counters.cycles++
     const start = now()
     const deadline = start + CYCLE_DEADLINE_MS
@@ -586,7 +588,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     const oracleReads = Promise.all(used.map((x) => readOracles({ fetchImpl, url: x.url, head: common, ...readOpts }))).then((xs) => xs, () => null)
     // The derivation beside them, compared whole like the oracles: a failure of its own is its own (unavailable).
     const deriveOpts = { ...readOpts, deadline: Math.min(deadline, now() + DERIVE_DEADLINE_MS) }
-    const deriveReads = deriveList.length ? Promise.all(used.map((x) => readDerivation({ fetchImpl, url: x.url, head: common, addresses: deriveList, ...(salts ? { salts } : {}), ...deriveOpts }))).then((xs) => xs, () => null) : Promise.resolve(null)
+    const deriveReads = deriveList.length ? Promise.all(used.map((x) => readDerivation({ fetchImpl, url: x.url, head: common, addresses: deriveList, ...(salts ? { salts } : {}), ...(eventSalts && eventSalts.size ? { eventSalts } : {}), ...deriveOpts }))).then((xs) => xs, () => null) : Promise.resolve(null)
     try {
       ;[ra, rb] = await Promise.all(used.map((x) => readTokens({ fetchImpl, url: x.url, tokens, head: common, ...readOpts })))
     } catch (e) { await Promise.all([oracleReads, deriveReads]); return failCycle(tokens, codeOf(e), 'single_source', e?.detail || null) }

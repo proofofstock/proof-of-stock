@@ -3,7 +3,20 @@ pragma solidity 0.8.30;
 
 import {IPosGuard} from "../IPosGuard.sol";
 
+/// The two B20 reads the vault makes itself (PosGuard reads only the receiver scope).
+interface IB20PolicyReads {
+    function policyId(bytes32 scope) external view returns (uint64);
+    function policyExists(uint64 policyId) external view returns (bool);
+    function isAuthorized(uint64 policyId, address account) external view returns (bool);
+}
+
+/// The policy registry PosGuard is pinned to, so the vault asks the same one.
+interface IPosGuardRegistry {
+    function B20_POLICY_REGISTRY() external view returns (address);
+}
+
 interface IERC20Min {
+    function decimals() external view returns (uint8);
     function balanceOf(address) external view returns (uint256);
     function transfer(address, uint256) external returns (bool);
     function transferFrom(address, address, uint256) external returns (bool);
@@ -11,12 +24,28 @@ interface IERC20Min {
 
 /// @title GuardedVault (example)
 /// @notice An ERC-4626 vault over one tokenized stock. Money in (deposit, mint) asks PosGuard first and is refused
-///         when the stock is not acquirable, or when the issuer's own rule blocks the share receiver; maxDeposit and
-///         maxMint answer 0 then. Previews quote regardless, as ERC-4626 asks. Money out (withdraw, redeem) is never
-///         gated, so a halt or a blocklist never traps a holder.
+///         when the stock is not acquirable, or when the issuer's own rule blocks the share receiver or cannot be read
+///         (Robinhood's blocklist, a B20 receiver policy); maxDeposit and maxMint answer 0 then. Dinari publishes no
+///         receiver rule PosGuard reads, so for a dShare the receiver is not checked here and the dShare's own transfer
+///         rules apply when the stock leaves the vault. Previews quote regardless, as ERC-4626 asks.
+///         Money out (withdraw, redeem) is never gated by PosGuard, so a halt or a stale beat never traps a holder.
+///         EXITS STILL NEED THE ISSUER: the vault is the sender and the caller of every transfer out, so an issuer
+///         rule that stops the vault itself (a B20 sender or executor policy, Robinhood's blocklist, a dShare
+///         restriction) stops withdrawals too. The constructor refuses a stock whose issuer rule does not let this
+///         vault receive it (the receiver rule, the one PosGuard reads). For a B20 stock the vault also reads the
+///         issuer's sender and executor policies for itself, at deploy and before every deposit: a vault the issuer
+///         does not let send is not built, and takes no deposit while that holds or cannot be read (second review of
+///         #649, item 4). That keeps new money out of a vault whose exit is shut; it cannot reopen the exit for money
+///         already in, and nothing can stop the issuer changing its rules later. Robinhood's blocklist is one list
+///         for sender and receiver, so the receiver check covers it. For a dShare the vault's exit is NOT checked:
+///         Dinari publishes no rule PosGuard or the vault reads.
+///         UNITS: assets are the token's raw units, as balanceOf and transfer count them. A B20 asset's multiplier (a
+///         split) changes only its UI view (balanceOfUI, toUIAmount); raw balances and transfer amounts stay as they
+///         are (Base's B20 specification, "Multipliers"), so the exact-credit check holds through a split. Shares are
+///         not split-adjusted: show them through the token's toUIAmount, not as share counts.
 ///         Scope: the guard covers entering the vault. Shares are an ERC-20 of their own and move freely between
 ///         holders: a vault that must carry the issuer's recipient rule onto its shares gates share transfers itself.
-/// @dev Example code: virtual shares and assets (offset 1) against the first-depositor inflation attack, a deposit
+/// @dev Example code: virtual shares (10^18) and one virtual asset against the first-depositor donation, a deposit
 ///      that would mint zero shares refused, the asset's credit checked to be exact, one lock over every entry and
 ///      exit. No fees.
 contract GuardedVault {
@@ -25,7 +54,16 @@ contract GuardedVault {
 
     string public name;
     string public symbol;
-    uint8 public constant decimals = 18;
+    /// FIRST-DEPOSITOR DONATION (audit of #649). Shares are priced as (totalSupply + 10^18) / (totalAssets + 1): an
+    /// attacker who deposits first and donates D to the vault takes a victim's deposit a down to zero shares only once
+    /// D exceeds about a * 10^18, and loses the donation doing it. Residual griefing: a donation of D strands up to
+    /// D / 10^18 of a later deposit per share of rounding, which for any real stock is dust. With an offset of 1 (the
+    /// earlier code) a donation equal to the victim's deposit stranded half of it.
+    uint256 internal constant VIRTUAL_SHARES = 1e18;
+    uint8 internal constant DECIMALS_OFFSET = 18;
+
+    /// The asset's own decimals plus the offset: one raw unit of the asset is 10^18 raw units of shares at the start.
+    uint8 public immutable decimals;
     uint256 public totalSupply;
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(address => uint256)) public allowance;
@@ -40,6 +78,11 @@ contract GuardedVault {
     error TransferFailed();
     error ZeroShares();
     error ReceiverBlocked(address receiver);
+    error ReceiverUnknown(address receiver);
+    error VaultNotAuthorized(address vault);
+    error NotAListedStock(address stock);
+    /// The issuer's B20 sender or executor policy does not let this vault send the stock, or cannot be read.
+    error VaultCannotExit(address vault);
     error Reentered();
 
     uint256 private _lock = 1;
@@ -58,6 +101,57 @@ contract GuardedVault {
         asset = stock;
         name = name_;
         symbol = symbol_;
+        decimals = IERC20Min(stock).decimals() + DECIMALS_OFFSET;
+        // Where the issuer has a receiver rule, it must let this vault hold the stock (audit 18.12, item 5).
+        // Only over a stock an issuer's factory vouches for: a "GuardedVault" over an impostor would carry a label
+        // it has not earned, even though every deposit into it would revert (audit of #649, N4).
+        (bool listed, uint8 issuer) = guard.isIssuerToken(stock);
+        if (!listed) revert NotAListedStock(stock);
+        if (issuer != DINARI) {
+            (bool known, bool allowed) = guard.recipientAllowed(stock, address(this));
+            if (!known || !allowed) revert VaultNotAuthorized(address(this));
+        }
+        if (issuer == COINBASE && !_canSend(guard, stock)) revert VaultCannotExit(address(this));
+    }
+
+    uint8 internal constant COINBASE = 2;
+    uint8 internal constant DINARI = 3;
+    /// keccak256("TRANSFER_SENDER_POLICY"), against a transfer's `from`; keccak256("TRANSFER_EXECUTOR_POLICY"),
+    /// against its msg.sender (docs.base.org, B20). Every exit is a transfer from the vault, made by the vault.
+    bytes32 internal constant B20_SENDER_SCOPE = 0xb81736c875ab819dd97f59f2a6542cfb731ad52b4ae15a6f24df2fb02b0327f5;
+    bytes32 internal constant B20_EXECUTOR_SCOPE = 0x10be5173aff2a44e748bd9acd8b19fe34689581398a9db7ba2fb671e786ff7d8;
+    uint256 internal constant READ_GAS = 100_000;
+
+    /// True only if both B20 policies are read and let this vault send. Policy 0 is the built-in "always allow".
+    function _canSend(IPosGuard guard, address stock) internal view returns (bool) {
+        address reg = IPosGuardRegistry(address(guard)).B20_POLICY_REGISTRY();
+        return _scopeAllows(reg, stock, B20_SENDER_SCOPE) && _scopeAllows(reg, stock, B20_EXECUTOR_SCOPE);
+    }
+
+    function _scopeAllows(address reg, address stock, bytes32 scope) internal view returns (bool) {
+        (bool ok, uint256 pid) = _word(stock, abi.encodeCall(IB20PolicyReads.policyId, (scope)));
+        if (!ok || pid > type(uint64).max) return false;
+        if (pid == 0) return true;
+        uint256 yes;
+        (ok, yes) = _word(reg, abi.encodeCall(IB20PolicyReads.policyExists, (uint64(pid))));
+        if (!ok || yes != 1) return false;
+        (ok, yes) = _word(reg, abi.encodeCall(IB20PolicyReads.isAuthorized, (uint64(pid), address(this))));
+        return ok && yes == 1;
+    }
+
+    /// One capped static read answering exactly one word; anything else is a failed read.
+    function _word(address target, bytes memory data) internal view returns (bool ok, uint256 w) {
+        if (target == address(0)) return (false, 0);
+        bytes memory ret;
+        (ok, ret) = target.staticcall{gas: READ_GAS}(data);
+        if (!ok || ret.length != 32) return (false, 0);
+        w = abi.decode(ret, (uint256));
+    }
+
+    /// The exit gate for deposits: only a B20 stock has rules the vault can read about itself sending.
+    function _exitOpen() internal view returns (bool) {
+        (, uint8 issuer) = GUARD.isIssuerToken(asset);
+        return issuer != COINBASE || _canSend(GUARD, asset);
     }
 
     // ---------------------------------------------------------------- accounting
@@ -66,29 +160,34 @@ contract GuardedVault {
     }
 
     function convertToShares(uint256 assets) public view returns (uint256) {
-        return _mulDiv(assets, totalSupply + 1, totalAssets() + 1, false);
+        return _mulDiv(assets, totalSupply + VIRTUAL_SHARES, totalAssets() + 1, false);
     }
 
     function convertToAssets(uint256 shares) public view returns (uint256) {
-        return _mulDiv(shares, totalAssets() + 1, totalSupply + 1, false);
+        return _mulDiv(shares, totalAssets() + 1, totalSupply + VIRTUAL_SHARES, false);
     }
 
-    /// The issuer's rule for a receiver: refused only when it is known and says no (unknown is not a refusal: the
-    /// issuer's own transfer still applies its rules on the way out).
-    function _receiverBlocked(address receiver) internal view returns (bool) {
+    /// The issuer's rule for a receiver: 0 allowed, 1 blocked, 2 unknown. Unknown is refused (audit 18.12, item 3)
+    /// except for a dShare, whose issuer has no receiver rule PosGuard reads.
+    function _receiver(address receiver) internal view returns (uint8) {
         (bool known, bool allowed) = GUARD.recipientAllowed(asset, receiver);
-        return known && !allowed;
+        if (known) return allowed ? 0 : 1;
+        (, uint8 issuer) = GUARD.isIssuerToken(asset);
+        return issuer == DINARI ? 0 : 2;
     }
 
     function _open(address receiver) internal view returns (bool ok) {
         (ok,) = GUARD.isSafe(asset);
-        ok = ok && !_receiverBlocked(receiver);
+        ok = ok && _receiver(receiver) == 0 && _exitOpen();
     }
 
-    /// Reverts NotAcquirable or ReceiverBlocked.
+    /// Reverts NotAcquirable, VaultCannotExit, ReceiverBlocked or ReceiverUnknown.
     function _gate(address receiver) internal view {
         GUARD.requireAcquirable(asset);
-        if (_receiverBlocked(receiver)) revert ReceiverBlocked(receiver);
+        if (!_exitOpen()) revert VaultCannotExit(address(this));
+        uint8 r = _receiver(receiver);
+        if (r == 1) revert ReceiverBlocked(receiver);
+        if (r == 2) revert ReceiverUnknown(receiver);
     }
 
     // ---------------------------------------------------------------- money in: gated
@@ -105,7 +204,7 @@ contract GuardedVault {
     }
 
     function previewMint(uint256 shares) public view returns (uint256) {
-        return _mulDiv(shares, totalAssets() + 1, totalSupply + 1, true);
+        return _mulDiv(shares, totalAssets() + 1, totalSupply + VIRTUAL_SHARES, true);
     }
 
     function deposit(uint256 assets, address receiver) external nonReentrant returns (uint256 shares) {
@@ -136,7 +235,7 @@ contract GuardedVault {
     }
 
     function previewWithdraw(uint256 assets) public view returns (uint256) {
-        return _mulDiv(assets, totalSupply + 1, totalAssets() + 1, true);
+        return _mulDiv(assets, totalSupply + VIRTUAL_SHARES, totalAssets() + 1, true);
     }
 
     function previewRedeem(uint256 shares) public view returns (uint256) {

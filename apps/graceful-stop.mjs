@@ -10,6 +10,9 @@
 //   4. except a request that carries a payment (x402: X-PAYMENT or PAYMENT-SIGNATURE): a cut there can leave the payer's
 //      USDC of unknown fate, so it alone may run on to PAY_DRAIN_MS, under the unit's TimeoutStopSec=150. The other
 //      requests are still cut at DRAIN_MS.
+//   5. and a settlement, held by `settle`, is waited for itself, not through its request's socket: a client that goes
+//      away (nginx's proxy_read_timeout, a dropped connection) closes the response while the settlement still runs, and
+//      the process must not exit under it (outside audit of PR 651, 18.12). It too is waited for up to PAY_DRAIN_MS.
 // ⚠ NOTHING IS RETRIED HERE OR BY THE PROXY. A request is finished by the process that took it, or cut; the proxy
 //   (deployment/nginx/proofofstock.xyz.conf) never sends a POST again (no `non_idempotent`), so a settlement is never
 //   sent twice. The test that fires requests through a restart and counts drops: apps/graceful-restart.test.mjs.
@@ -44,13 +47,16 @@ export function drainMsOf (env = process.env) {
  *   web server passes its own paymentOf, the one place payment headers are read (none counts as a payment by default)
  * @param {() => number} [o.now]
  * @param {(line: string) => void} [o.log]
- * @returns {{ stop(): Promise<{ drained: boolean, cut: number, ms: number }>, inFlight(): number, draining(): boolean }}
+ * @returns {{ stop(): Promise<{ drained: boolean, cut: number, settling: number, ms: number }>, settle<T>(work: () => Promise<T>): Promise<T>, hold(): () => void, inFlight(): number, settlingNow(): number, draining(): boolean, stopped(): boolean }}
  */
 export function createDrain (server, { drainMs = DRAIN_MS, payDrainMs = PAY_DRAIN_MS, isPayment = () => false, now = Date.now, log = () => {} } = {}) {
   const live = new Set()
   const paying = new WeakSet()
+  // The settlements running now, one token each: gone when the settlement ends, whatever its socket does.
+  const settling = new Set()
   let draining = false
   let stopping = null
+  let stopped = false
   server.on('request', (req, res) => {
     live.add(res)
     if (isPayment(req)) paying.add(res)
@@ -58,6 +64,24 @@ export function createDrain (server, { drainMs = DRAIN_MS, payDrainMs = PAY_DRAI
     if (draining && !res.headersSent) res.shouldKeepAlive = false
     res.once('close', () => { live.delete(res) })
   })
+  /**
+   * Hold the stop for a payment step from its first moment (the header accepted, before any await of its route) until
+   * the caller releases it, after its own bookkeeping (outside audit of PR 657, 18.12). Up to PAY_DRAIN_MS, as below.
+   * The release it returns may be called any number of times.
+   */
+  function hold () {
+    const token = {}
+    settling.add(token)
+    return () => { settling.delete(token) }
+  }
+  /**
+   * Run one settlement (`work`) and hold the stop until it is done, up to PAY_DRAIN_MS. Its result and its failure pass
+   * through unchanged: this only counts it. A caller with bookkeeping after it holds the whole step with `hold`.
+   */
+  function settle (work) {
+    const release = hold()
+    return Promise.resolve().then(work).finally(release)
+  }
   function stop () {
     if (stopping) return stopping
     draining = true
@@ -67,10 +91,12 @@ export function createDrain (server, { drainMs = DRAIN_MS, payDrainMs = PAY_DRAI
     if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections()
     for (const res of live) if (!res.headersSent) res.shouldKeepAlive = false
     let cutCount = 0
-    stopping = new Promise((resolve) => {
+    stopping = new Promise((resolveStop) => {
+      // Once the stop is over, nothing may start a settlement: the process is about to exit (`stopped`).
+      const resolve = (r) => { stopped = true; resolveStop(r) }
       const tick = () => {
         const ms = now() - t0
-        if (live.size === 0) { if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections(); return resolve({ drained: cutCount === 0, cut: cutCount, ms }) }
+        if (live.size === 0 && settling.size === 0) { if (typeof server.closeIdleConnections === 'function') server.closeIdleConnections(); return resolve({ drained: cutCount === 0, cut: cutCount, settling: 0, ms }) }
         // Past the cap, every request but a payment is cut; past the payment's cap, everything still running.
         if (ms >= drainMs) {
           const doomed = [...live].filter((res) => ms >= payDrainMs || !paying.has(res))
@@ -79,7 +105,12 @@ export function createDrain (server, { drainMs = DRAIN_MS, payDrainMs = PAY_DRAI
             log(`[stop] ${doomed.length} request(s) still running after ${Math.round(ms / 1000)} s: cut`)
             for (const res of doomed) { live.delete(res); try { res.destroy() } catch (_) { /* already gone */ } }
           }
-          if (live.size === 0) return resolve({ drained: cutCount === 0, cut: cutCount, ms })
+          if (live.size === 0 && settling.size === 0) return resolve({ drained: cutCount === 0, cut: cutCount, settling: 0, ms })
+          // A settlement cannot be cut: past the payment's cap the stop goes on without it, and says so.
+          if (live.size === 0 && ms >= payDrainMs) {
+            log(`[stop] ALERT ${settling.size} settlement(s) still running after ${Math.round(ms / 1000)} s: the process ends under them`)
+            return resolve({ drained: false, cut: cutCount, settling: settling.size, ms })
+          }
         }
         setTimeout(tick, TICK_MS)
       }
@@ -87,5 +118,32 @@ export function createDrain (server, { drainMs = DRAIN_MS, payDrainMs = PAY_DRAI
     })
     return stopping
   }
-  return { stop, inFlight: () => live.size, draining: () => draining }
+  return { stop, settle, hold, inFlight: () => live.size, settlingNow: () => settling.size, draining: () => draining, stopped: () => stopped }
+}
+
+/**
+ * How the service ends on SIGTERM (systemctl stop/restart) or SIGINT: the app's whole stop (the drain above, then its
+ * timers and the day's files), awaited, and only then the exit. One signal starts one stop; a second meanwhile changes
+ * nothing. The entry point of apps/stocks-web.mjs calls this and nothing else on a signal, and
+ * apps/graceful-restart.test.mjs drives the same function in a real restart.
+ *
+ * A stop that fails (the day's files not written: ENOSPC, EACCES; no stop at all) still ends the process, but never
+ * silently (outside audit, 18.12): one ALERT line in the journal with the reason, and exit code 1, so systemd marks the
+ * unit failed and its OnFailure=stp-alert@ tells the owner (deployment/systemd/stp-web.service). A restart still starts
+ * the next process: the failed state is the old one's.
+ * @param {{ stop(): Promise<unknown> }} app
+ * @param {{ proc?: { on(sig: string, fn: () => void): unknown, exit(code: number): void }, signals?: string[], log?: (line: string) => void }} [o]
+ */
+export function stopOnSignals (app, { proc = process, signals = ['SIGTERM', 'SIGINT'], log = (line) => console.error(line) } = {}) {
+  let stopping = null
+  const onSignal = () => {
+    if (stopping) return
+    stopping = Promise.resolve().then(() => app.stop()).then(() => proc.exit(0), (e) => {
+      // One line, the reason's own words cut short: no request, client or payer is in it.
+      try { log(`[stop] ALERT the stop failed, exiting 1: ${String((e && (e.code || e.message)) || e).replace(/\s+/g, ' ').slice(0, 200)}`) } catch (_) { /* the exit comes all the same */ }
+      proc.exit(1)
+    })
+  }
+  for (const sig of signals) proc.on(sig, onSignal)
+  return { stopping: () => stopping }
 }

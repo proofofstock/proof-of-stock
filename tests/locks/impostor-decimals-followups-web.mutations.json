@@ -1,0 +1,46 @@
+{
+  "_finding": "outside review of #652, 18.12: say \"filling\" only when the impostor list is filling; the decimals filler's failure reaches stp-health; the list's cache key is its content; llms.txt, the 404 body and /api/history send an agent to /denylist.json while the list is not served. Each mutation below breaks one of those and its test must turn red.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a cache key by size",
+      "find": "const key = Object.keys(CHAINS).map((c) => items[c].map((i) => `${i.address}:${decimals[c].get(String(i.address).toLowerCase()) ?? '-'}:${i.symbol}:${i.name}:${i.registry_address}`).join(',')).join('|')",
+      "replace": "const key = Object.keys(CHAINS).map((c) => ((decimalsBook.get(c)?.size ?? 0) + caseDecimals(c).size + (impostorDecimalsBook.get(c)?.decimals.size ?? 0)) + ':' + items[c].map((i) => i.address).join(',')).join('|')",
+      "expect": "FAIL /tokenlist-impostors.json: a look-alike read in place of a pruned one"
+    },
+    {
+      "name": "every bodyless state said filling",
+      "find": "t.missing ? 'unreadable' : t.problems ? 'withheld' : t.filling ? 'filling' : t.stalled ? 'stalled' : 'empty'",
+      "replace": "'filling'",
+      "expect": "FAIL a flag list that cannot be read: the list's state is unreadable"
+    },
+    {
+      "name": "no filling flag on the 404",
+      "find": "state: t.filling ? 'filling' : t.stalled ? 'stalled' : 'empty', omitted",
+      "replace": "state: 'empty', omitted",
+      "expect": "FAIL /tokenlist-impostors.json: 404 while no look-alike"
+    },
+    {
+      "name": "the 404 names nowhere to go",
+      "find": "omitted: t.omitted, instead: insteadNow() }",
+      "replace": "omitted: t.omitted }",
+      "expect": "FAIL /tokenlist-impostors.json: 404 while no look-alike"
+    },
+    {
+      "name": "llms.txt drops the fallback",
+      "find": ", ${origin}/denylist.json has the same look-alikes without decimals;",
+      "replace": ";",
+      "expect": "FAIL llms.txt: the impostor list line says when it does not answer"
+    },
+    {
+      "name": "/api/status drops the filler's error",
+      "find": "error: error ? internal(`impostor decimals ${c}`, error, 'the last run could not read the chain') : null,",
+      "replace": "error: null,",
+      "expect": "FAIL /api/status: the filler's last good run"
+    }
+  ]
+}

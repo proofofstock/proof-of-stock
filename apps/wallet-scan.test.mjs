@@ -333,7 +333,7 @@ console.log('the page and the bar')
 {
   const page = scanPage({ assets: { css: 'a.css', docsCss: 'b.css', scanCss: 'c.css', scanJs: 'd.js', beacon: 'e.js' } })
   check('the page: a form with no action or method, an input, the three chain choices', /<form class="sc-form" id="sc-form" autocomplete="off" novalidate>/.test(page) && !/<form[^>]*\b(action|method)=/.test(page) && /id="sc-wallet"/.test(page) && ['both', 'base', 'robinhood'].every((c) => page.includes(`value="${c}"`)))
-  check('the bar marks the scan as the page open', /<a class="site-scan" href="\.\/scan" aria-label="Scan a wallet" aria-current="page">/.test(page))
+  check('on /scan the bar has no scan entry: the page\'s own form is the scan (owner, 19.12)', !/class="site-scan/.test(page) && /<!-- no scan entry: this page is the scan -->/.test(page) && /class="site-tabs/.test(page) && /class="site-cta/.test(page))
   check('nothing the CSP forbids: no inline style, script or handler', !/<script>|<style|\sstyle=|\son[a-z]+=/.test(page))
   const words = (page + read('./stocks-web/scan.js') + read('./stocks-wallet-scan.mjs')).toLowerCase()
   check('never the word "checker" (owner rule)', !words.includes('checker'))

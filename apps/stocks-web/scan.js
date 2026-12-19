@@ -2,7 +2,8 @@
 // draws the answer as it streams in (apps/stocks-wallet-scan.mjs): the contracts read in batches, each holding found,
 // compared with the issuer's list, then its verdict, then the whole wallet's.
 //
-// The drawing follows the stream: a batch of contracts lights when the server has read it, a row appears when its
+// The drawing follows the stream: a strip of cells per chain, each cell a share of the contracts read (a fixed number of
+// cells whatever the count, owner 18.12: a cell per contract made the page screens long), fills as the server reads, a row appears when its
 // balance came back, its verdict when the server sent it. Each step is held on screen for a moment so an eye can follow
 // it (STEP_MS), never longer than the work and never by a timer of its own. Under prefers-reduced-motion every step is
 // drawn at once.
@@ -24,7 +25,9 @@
   const act = (v) => document.dispatchEvent(new CustomEvent('pos:act', { detail: { x: 'scan', v } }))
   const short = (a) => a.slice(0, 6) + '…' + a.slice(-4)
   // The page moves only to show results, and only when they are off screen (owner, 18.12: an error scrolled it down).
-  const bringIn = (e) => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > window.innerHeight) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }) }
+  // Measured by layout, not by the box on screen: the verdict rises in with a transform, and its first frame sits lower.
+  const docTop = (e) => { let y = 0; for (let n = e; n; n = n.offsetParent) y += n.offsetTop; return y }
+  const bringIn = (e) => { const top = docTop(e) - window.scrollY, bottom = top + e.offsetHeight; if (top < 0 || bottom > window.innerHeight) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }) }
   // Why a scan was refused, in words: a route of ours that answers 403, 404 or 405 is not served right now (18.12: the
   // live nginx was behind the release and refused POST /api/scan), not a connection that failed.
   const refusedWords = (status, error) => status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.'
@@ -52,22 +55,26 @@
   })
   $('sc-again-btn').addEventListener('click', () => { stage.hidden = true; again.hidden = true; root.classList.remove('is-scanning', 'is-done'); input.value = ''; input.focus() })
 
-  // ---- the scene: one grid per chain, a cell per contract read ----------------------------------------------------------
-  const scenes = new Map() // chain → { box, cells, of, done, hits: [], pending: [] }
+  // ---- the scene: one strip per chain, a fixed number of cells ----------------------------------------------------------
+  // Base reads about 2,000 contracts and Robinhood Chain about 4,200: a cell each made the strip screens tall and pushed
+  // the verdict far down (owner, 18.12). Now a chain has CELLS cells at most, each standing for an equal share of its
+  // contracts, so the strip keeps its height whatever the count; the counter keeps the exact numbers. The holdings found
+  // are the rows below, with their names and links: a lit cell only says where in the read one was found.
+  const CELLS = 96
+  const scenes = new Map() // chain → { box, cells, of, done, n, cellsN }
   function sceneFor (chain, of) {
     const box = el('div', 'sc-chain-scope')
     box.dataset.chain = chain
     const head = el('div', 'sc-scope-head')
     head.append(el('span', 'sc-scope-chain', CHAIN[chain]), el('span', 'sc-scope-n', `0 / ${of}`))
     box.append(head)
-    const s = { chain, box, of, done: 0, n: head.lastChild, cells: [], pending: [] }
-    {
+    const cellsN = Math.min(Math.max(0, of | 0), CELLS)
+    const s = { chain, box, of, done: 0, n: head.lastChild, cells: [], cellsN }
+    if (cellsN) {
       const grid = el('div', 'sc-grid')
-      // One cell per contract read: what the server reads is what lights.
       const frag = document.createDocumentFragment()
-      for (let i = 0; i < of; i++) frag.append(el('i', 'sc-cell'))
+      for (let i = 0; i < cellsN; i++) frag.append(el('i', 'sc-cell'))
       grid.append(frag)
-      grid.style.setProperty('--n', String(of))
       s.cells = grid.children
       box.append(grid)
     }
@@ -75,14 +82,19 @@
     scenes.set(chain, s)
     return s
   }
+  // The cell a contract's index falls in, and the index one past a cell's last contract.
+  const cellOf = (s, i) => Math.min(s.cellsN - 1, Math.floor(i * s.cellsN / s.of))
+  const cellEnd = (s, c) => Math.ceil((c + 1) * s.of / s.cellsN)
   async function drawBatch (s, from, to, hits, miss = []) {
     s.done = to
     s.n.textContent = `${to} / ${s.of}`
     phase.textContent = `Reading ${CHAIN[s.chain]}: ${to} of ${s.of} contracts`
-    {
-      for (let i = from; i < to; i++) { const c = s.cells[i]; if (c) { c.classList.add('read'); c.style.setProperty('--d', String((i - from) / Math.max(1, to - from))) } }
-      for (const h of hits) s.cells[h] && s.cells[h].classList.add('hit')
-      for (const m of miss) s.cells[m] && s.cells[m].classList.add('miss')
+    if (s.cellsN) {
+      // A cell lights once every contract it stands for has been read.
+      const first = cellOf(s, from), last = cellOf(s, Math.max(from, to - 1))
+      for (let c = first; c <= last; c++) { const e = s.cells[c]; if (e && cellEnd(s, c) <= to) { e.classList.add('read'); e.style.setProperty('--d', String((c - first) / Math.max(1, last - first))) } }
+      for (const h of hits) { const e = s.cells[cellOf(s, h)]; if (e) e.classList.add('hit') }
+      for (const m of miss) { const e = s.cells[cellOf(s, m)]; if (e) e.classList.add('miss') }
     }
     await sleep(STEP_MS.batch)
   }
@@ -173,7 +185,8 @@
     if (scanned.length) notes.push(`Read ${sum.read} contracts on ${scanned.join(' and ')} at one block: every issuer's stock token and every look-alike we have flagged. A token we have never seen is not read.`)
     foot.textContent = notes.join(' ')
     phase.textContent = kind === 'error' ? 'Scan stopped.' : 'Scan finished.'
-    count.textContent = ''
+    // The strips fold away (scan.css .is-done): what each chain read stays as one line, the verdict comes up under the form.
+    count.textContent = [...scenes.values()].map((s) => CHAIN[s.chain] + ' ' + (s.box.classList.contains('is-failed') ? 'not read' : s.done + ' / ' + s.of)).join(' · ')
     root.classList.remove('is-scanning'); root.classList.add('is-done', 'v-' + kind)
     again.hidden = false
     verdict.focus({ preventScroll: true })
@@ -239,7 +252,8 @@
       }
       if (o.t === 'chain') {
         const s = sceneFor(o.chain, o.targets)
-        bringIn(stage)
+        // The strip just drawn, not the whole stage: the rows below it grow, and chasing them would carry the form off screen.
+        bringIn(s.box)
         phase.textContent = `Reading ${CHAIN[o.chain]}: the issuers' stock tokens and the look-alikes we know`
         count.textContent = `${o.targets} contracts`
         await sleep(STEP_MS.batch)

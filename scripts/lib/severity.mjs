@@ -57,6 +57,7 @@ export const ALERT_LEVELS = Object.freeze([
   ['impostors:*', 'medium'],
   ['impostor-buyers:*', 'medium'],
   ['impostor-buyers-ledger:*', 'medium'],
+  ['impostor-decimals:*', 'medium'], // the impostor token list stops growing; /denylist.json still names them
   // The code reader's day on the host's node past its budget (scripts/stocks/health-check.mjs): the bill, not a verdict.
   ['code-reader-budget:*', 'medium'],
   // The wallet scan (scripts/stocks/health-check.mjs): a scan grown past its share of the node budget, or a token whose

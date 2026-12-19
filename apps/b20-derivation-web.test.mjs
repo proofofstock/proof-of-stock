@@ -207,6 +207,46 @@ console.log('unreachable: both nodes down from the start, nothing ever contradic
   await s2.app.stop()
 }
 
+console.log('a new listing: the salt its creation event names (19.12)')
+{
+  // Another data root, whose factory mirror recorded each creation's salt (scripts/stocks/issuer-mirror.mjs tokenOf).
+  // NOS has no pinned salt; its event names 3. BAD's event names 5, but its pinned salt 2 wins.
+  const rootWith = (nosSalt) => {
+    const r = fs.mkdtempSync(path.join(tmp, 'ev-'))
+    fs.cpSync(base, r, { recursive: true })
+    const f = path.join(r, 'stock-peg', 'mirror.json'), m = JSON.parse(fs.readFileSync(f, 'utf8'))
+    m.tokens = [tok(OK, { salt: 1 }), tok(BAD, { salt: 5 }), tok(NOS, { salt: nosSalt })]
+    fs.writeFileSync(f, JSON.stringify(m))
+    return r
+  }
+  const bootAt = async (root, ch) => {
+    const node = b20Node(ch, { now: () => NOW })
+    const app = createStocksWeb({ listingHold: { enabled: false }, roots: { base: root, robinhood: rh }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, b20: { fetchImpl: node.fetchImpl, env: {}, salts: SALTS, dir: fs.mkdtempSync(path.join(tmp, 'evs-')) } })
+    const { port } = await app.start(0, '127.0.0.1')
+    await app.b20Refresh()
+    return { app, get: async (p) => { const res = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: res.status, json: await res.json().catch(() => null) } } }
+  }
+  const OTHER2 = B(10)
+  const ch = createB20Chain({ tokens: { [OK]: open, [BAD]: open, [NOS]: open }, factory: { made: { 1: OK, 2: OTHER, 3: NOS, 5: BAD, 4: OTHER2 }, initialized: [OK, OTHER, NOS, BAD, OTHER2] } })
+  const a = await bootAt(rootWith(3), ch)
+  const v = await a.get(`/verify?chain=base&address=${NOS}`)
+  const f = v.json?.base_precompile
+  check('the event\'s salt gives the address: agree, salt 3, salt_from creation_event, and it validates', v.status === 200 && v.json.listed === true && f?.state === 'agree' && f.salt === 3 && f.salt_from === 'creation_event' && /the salt its creation event names/.test(f.says) && validField(f), JSON.stringify(f))
+  const vb = await a.get(`/verify?chain=base&address=${BAD}`)
+  check('...a pinned salt wins over an event\'s: BAD is still read at salt 2 and held', vb.status === 503 && vb.json.reason === 'sources_disagree' && vb.json.base_precompile?.salt === 2, JSON.stringify(vb.json?.base_precompile))
+  const dv = (await a.get('/api/status')).json?.base?.b20?.derivation
+  check('/api/status: no salt_unknown left', dv && dv.salt_unknown === 0 && dv.agree === 2, JSON.stringify(dv))
+  await a.app.stop()
+  // The event names a salt that gives another address: no salt, never a contradiction.
+  const b = await bootAt(rootWith(4), ch)
+  const w = await b.get(`/verify?chain=base&address=${NOS}`)
+  const g = w.json?.base_precompile
+  check('an event salt that does not give the address: salt_unknown (event_salt_not_derived), listed, not held', w.status === 200 && w.json.listed === true && g?.state === 'salt_unknown' && g.reason === 'event_salt_not_derived' && g.created_by_issuer_factory === null && /^Salt not found/.test(g.says) && validField(g), JSON.stringify(g))
+  await b.app.b20Refresh()
+  check('...and it stays listed the next cycle (no hold was made)', (await b.get(`/verify?chain=base&address=${NOS}`)).json?.listed === true)
+  await b.app.stop()
+}
+
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

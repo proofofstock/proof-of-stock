@@ -155,12 +155,20 @@ proofofstock.com's public API, under the same free limit as any client:
   their call goes to `https://proofofstock.com/mcp` and its answer comes back as it is.
 
 Past the free limit the call comes back as the tool's error result (`isError: true`), opening with the site's own
-message: a 429 with `retry_after_s`, a paid call with the site's x402 offer in `structuredContent.x402` (its v2
-`PAYMENT-REQUIRED` header decoded in `structuredContent.payment_required`). **The local server holds no wallet and sends
-no payment, so it cannot buy a pass itself.** The site keys a pass by the caller's IP address (IPv6: its /56): a pass
-bought over x402 at `https://proofofstock.com/api/pass` from the same machine covers the local server's calls, and an
-agent that pays per call from its own wallet can also call `https://proofofstock.com/mcp` directly. A partner key, if
-you have one, goes in the optional `POS_KEY` variable and is sent as `X-POS-Key`; it is the only variable read.
+message: a 429 with `retry_after_s` when the site gave a wait, a paid call with the site's x402 offer in
+`structuredContent.x402` (its v2 `PAYMENT-REQUIRED` header decoded in `structuredContent.payment_required`).
+**The local server holds no wallet and sends no payment, so it cannot pay that offer.** `structuredContent.pay_at`
+names where to pay it: the address the offer is for on proofofstock.com (repeat the call there with your own x402
+client and the payment). On the site that payment buys a pass, not that call alone: the same pass
+`https://proofofstock.com/api/pass` sells up front, for the paying machine's IP address (IPv6: its /56), so paid from
+the same machine it covers the local server's calls too. An offer that names an address off proofofstock.com is not
+taken as the site's: pay nothing from it (`pay_at` is then `/api/pass`, whose own offer you pay); behind a shared NAT, VPN or hosted runner that address is
+shared, and so are its free limit and its pass. An agent that pays per call from its own wallet can also call
+`https://proofofstock.com/mcp` directly. A partner key, if you have one, goes in the optional `POS_KEY` variable and
+is sent as `X-POS-Key`; it is the only variable read.
+
+Ages and dates come from the site's answer (its `Date` header), never this machine's clock: an answer that carries
+no time is refused rather than aged locally.
 
 ## Check us, not just our answers
 

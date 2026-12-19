@@ -97,6 +97,9 @@ console.log('the script: the examples themselves, text only, no wallet')
   {
     const docsWallet = (read('../docs/reference/http-api.md').match(/-X POST https:\/\/proofofstock\.com\/api\/simulate[\s\S]{0,200}?"wallet": "(0x[0-9a-fA-F]{40})"/) || [])[1]
     check('the dry run is for the example address of /api/simulate\'s own docs, handed to the example as such', Boolean(docsWallet) && js.includes(`const EXAMPLE_WALLET = '${docsWallet}'`) && /dryRunWallet: EXAMPLE_WALLET,/.test(js) && /dryRunWallet, maxPremium/.test(search))
+    // A guard that does not allow the buy names its reason code in the trader's view, a closed code and never its free text
+    // (17.12: a node a block behind read as sequencer_unknown, and the page and the canary could only say "could not check").
+    check('the Guard card\'s trader view names the guard\'s reason code when it does not allow, a code and nothing else', /!d\.allow && \/\^\[a-z\]\[a-z0-9_\]\{1,40\}\$\/\.test\(String\(d\.reason_code \|\| ''\)\) \? \['Reason', d\.reason_code\] : null/.test(js))
     check('...said to be an example, nobody\'s wallet, in plain words and in the trader\'s view', /an example address \(\$\{short\(e\.wallet\)\}, from Proof of Stock's docs; nobody's wallet\)/.test(js) && /`\$\{short\(e\.wallet\)\}: example from the docs`/.test(js) && /dry run is for an example address from Proof of Stock\\'s docs/.test(read('./stocks-demo-page.mjs')))
     check('...and a reader\'s own address, typed in the Developer view, takes its place', /dryWallet: from \|\| EXAMPLE_WALLET/.test(js) && /const wallet = onBehalfOf \|\| from \|\| dryRunWallet \|\| null/.test(buy))
   }

@@ -25,6 +25,11 @@
 #   The browser suites run as required in the public repository's CI (scripts/export-public.sh), which every release
 #   passes first. The host has Chrome since 17.12, for the host canary (stp-canary.service) only: a host that has a
 #   browser must not change the gate, whose fonts and user differ from CI's and would fail layouts that CI passes.
+# ⚠ TWO MARKERS FOR THE HOST CANARY (owner, 17.12: a deploy must not page the owner). $BASE/.deploying exists while a
+#   deploy runs (from its first change to its end, however it ends) and $BASE/.last-switch says when `current` last
+#   moved, a rollback included. Each holds "<unix seconds> <sha7>", written to a temporary file and renamed, so a reader
+#   never sees half of one. scripts/stocks/host-canary.mjs reads them: a failure near a deploy is asked again 90 s later
+#   before it alerts. A marker that cannot be written is said and never fails a deploy.
 set -eu
 
 BASE=${STP_BASE:-/opt/stp}
@@ -36,6 +41,8 @@ wait_healthy () {
   return 1
 }
 running_sha () { [ -f "$BASE/current/.release-sha" ] && cat "$BASE/current/.release-sha" || echo none; }
+mark () { { printf '%s %s\n' "$(date +%s)" "${SHORT:-none}" > "$BASE/.$1.tmp" && chmod 0644 "$BASE/.$1.tmp" && mv -f "$BASE/.$1.tmp" "$BASE/.$1"; } 2>/dev/null || echo "note: the $1 marker could not be written"; }
+unmark () { rm -f "$BASE/.deploying" "$BASE/.deploying.tmp" 2>/dev/null || true; }
 
 if [ "${1:-}" = "--status" ]; then
   echo "running release : $(readlink -f "$BASE/current" 2>/dev/null || echo none)"
@@ -63,6 +70,9 @@ REL="$BASE/releases/$SHORT"
 if [ -f "$REL/.release-sha" ] && [ "$(cat "$REL/.release-sha")" != "$FULL" ]; then
   echo "REFUSED: $REL was built from $(cat "$REL/.release-sha"), not $FULL (the same short sha $SHORT); move it away by hand and re-run"; exit 3
 fi
+# From here on the deploy changes things: the canary is told, and the marker goes however the script ends.
+mark deploying
+trap 'unmark' EXIT
 
 if [ ! -f "$REL/.release-sha" ]; then
   echo "building $REL"
@@ -72,7 +82,7 @@ if [ ! -f "$REL/.release-sha" ]; then
   # (pre-merge audit, 08.12).
   [ -f "$TAR" ] || { echo "REFUSED: no archive at $TAR"; exit 3; }
   # Removed however the script ends: a set -e abort (a full disk in cp or tar) left it behind (pre-merge audit, 08.12).
-  PRIV=""; trap '[ -z "$PRIV" ] || rm -rf "$PRIV"' EXIT
+  PRIV=""; trap '[ -z "$PRIV" ] || rm -rf "$PRIV"; unmark' EXIT
   PRIV=$(mktemp -d "$BASE/.archive.XXXXXX")
   cp "$TAR" "$PRIV/archive.tar"
   printf '%s  %s\n' "$ARCHIVE_SHA" "$PRIV/archive.tar" | sha256sum -c --status - || { rm -rf "$PRIV"; echo "REFUSED: $TAR does not hash to $ARCHIVE_SHA, the archive ship.sh sent; nothing built"; exit 3; }
@@ -99,6 +109,7 @@ fi
 sh "$REL/scripts/host-files.sh" copy "$BASE" "$REL"
 PREV=$(readlink -f "$BASE/current" 2>/dev/null || true)
 ln -sfn "$REL" "$BASE/current.new" && mv -T "$BASE/current.new" "$BASE/current"
+mark last-switch
 main_pid () { systemctl show -p MainPID --value "$WEB_UNIT" 2>/dev/null || echo 0; }
 if systemctl cat "$WEB_UNIT" >/dev/null 2>&1; then
   # A failed restart must not end the script under set -e with the new release switched in: it falls to the rollback,
@@ -114,6 +125,7 @@ if systemctl cat "$WEB_UNIT" >/dev/null 2>&1; then
   if [ "$RESTARTED" != 1 ] || ! wait_healthy; then
     echo "$([ "$RESTARTED" = 1 ] && echo 'HEALTH FAILED' || echo 'RESTART FAILED') after switch: restoring $PREV"
     if [ -n "$PREV" ] && ln -sfn "$PREV" "$BASE/current.new" && mv -T "$BASE/current.new" "$BASE/current"; then
+      mark last-switch
       systemctl restart "$WEB_UNIT" || echo "restart of the restored release failed"
       if wait_healthy; then echo "ROLLED BACK: $(running_sha) is healthy"; else echo "ROLLED BACK BUT UNHEALTHY: $(running_sha) does not answer /healthz; look at journalctl -u $WEB_UNIT"; exit 4; fi
     else

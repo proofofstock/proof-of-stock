@@ -483,6 +483,32 @@ console.log('Base itself: the token\'s pause and the sequencer (0.5.0)')
     const open = await go({ paused: { [LISTED]: { [f]: true } } }, { failOpen: true })
     check(`isPaused(${f}) true: "paused", refused, and failOpen does not let it through`, shut.allow === false && shut.decision === 'paused' && new RegExp(f).test(shut.reason) && open.allow === false && open.decision === 'paused', shut.reason)
   }
+  // A public RPC behind a load balancer: the head comes from one node, and the reads at that block number can land on
+  // another that has not seen it yet ("block not found", -32001). That is a node a block behind, not a chain that cannot
+  // say: asked again after a pause, it answers (17.12: the Demo Agent said "Could not check" for NVDAc several times a day).
+  const lagging = (misses, error = { code: -32001, message: 'block not found' }) => (f) => { let left = misses, asked = 0; const wrapped = async (url, init) => {
+    const body = init && typeof init.body === 'string' ? JSON.parse(init.body) : null
+    if (String(url) === BASE_RPC && Array.isArray(body) && body.some((c) => c.method === 'eth_call')) { asked++; if (left > 0) { left--; return new Response(JSON.stringify(body.map((c) => ({ jsonrpc: '2.0', id: c.id, error }))), { status: 200, headers: { 'content-type': 'application/json' } }) } }
+    return f(url, init) }; wrapped.asked = () => asked; return wrapped }
+  let lag = null
+  const caughtUp = await go({}, { fetchImplWrap: (f) => (lag = lagging(1)(f)) })
+  check('a node that has not seen the head yet is asked again: allowed once it answers, not "could not check"', caughtUp.allow === true && caughtUp.decision === 'listed' && caughtUp.onchain.sequencer.state === 'up' && lag.asked() === 2, JSON.stringify({ decision: caughtUp.decision, reason: caughtUp.reason, asked: lag.asked() }))
+  const neverUp = await go({}, { fetchImplWrap: (f) => (lag = lagging(99)(f)) })
+  check('...a node that never catches up is asked three times at most, then the chain could not say: unknown, as before', neverUp.allow === false && neverUp.decision === 'unknown' && lag.asked() === 3, JSON.stringify({ decision: neverUp.decision, asked: lag.asked() }))
+  // Each arm on its own (outside review of #583): the code a node uses for a block it has not seen, with any message, and
+  // the words nodes use for it under another code; a revert's message never, whatever its code.
+  for (const [label, error] of [['-32001 with a message that says nothing more', { code: -32001, message: 'resource not available' }], ['-32000 saying "block not found"', { code: -32000, message: 'block not found: 0x4438c68' }], ['-32000 saying "header not found"', { code: -32000, message: 'header not found' }], ['-32000 saying "unknown block"', { code: -32000, message: 'unknown block' }]]) {
+    const r = await go({}, { fetchImplWrap: (f) => (lag = lagging(1, error)(f)) })
+    check(`...${label}: asked again, then allowed`, r.allow === true && lag.asked() === 2, JSON.stringify({ decision: r.decision, asked: lag.asked() }))
+  }
+  for (const [label, error] of [['-32001', { code: -32001, message: 'execution reverted: block not found' }], ['3', { code: 3, message: 'execution reverted: header not found' }]]) {
+    const r = await go({}, { fetchImplWrap: (f) => (lag = lagging(1, error)(f)) })
+    check(`...a revert whose message says "block not found" (code ${label}) is an answer: never asked again`, r.decision === 'unknown' && lag.asked() === 1, JSON.stringify({ decision: r.decision, asked: lag.asked() }))
+  }
+  const otherErr = await go({}, { fetchImplWrap: (f) => (lag = lagging(1, { code: -32602, message: 'invalid argument 0' })(f)) })
+  check('...any other error a node gives is its answer too: never asked again', otherErr.decision === 'unknown' && lag.asked() === 1, JSON.stringify({ decision: otherErr.decision, asked: lag.asked() }))
+  const reverted = await go({ paused: { [LISTED]: { MINT: 'revert' } } }, { fetchImplWrap: (f) => (lag = lagging(0)(f)) })
+  check('...while a call that reverted is an answer, never asked again', reverted.decision === 'unknown' && lag.asked() === 1, JSON.stringify({ decision: reverted.decision, asked: lag.asked() }))
   const seize = await go({ paused: { [LISTED]: { SEIZE: true } } })
   check('isPaused(SEIZE) true alone does not refuse: it is the issuer\'s tool, shown in onchain', seize.allow === true && seize.onchain.paused.SEIZE === true)
   for (const [what, v] of [['reverted', 'revert'], ['answered neither 0 nor 1', 'garbage']]) {

@@ -213,6 +213,7 @@ systemctl start stp-health.service; journalctl -u stp-health -n 3 --no-pager
 systemctl start stp-peg.timer stp-impostors.timer stp-mirror.timer stp-anchor.timer stp-anchor-mirror.timer stp-peg-daily.timer stp-lab.timer stp-health.timer stp-invariants.timer stp-paid-alert.timer stp-peg-quotes.timer stp-canary.timer
 systemctl enable --now pos-backup.timer
 systemctl list-timers --no-pager | grep -E 'stp-|pos-'
+systemctl status pos-guard-beat-1.timer pos-guard-beat-2.timer --no-pager   # the PosGuard testnet beaters: write nothing under /var/lib/pos, never stopped for a data move
 sh /opt/stp/current/scripts/deploy.sh --status
 ```
 

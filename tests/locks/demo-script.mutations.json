@@ -133,6 +133,12 @@
       "expect": "FAIL an unverified buy (exit 4) is drawn as unverified"
     },
     {
+      "name": "the Guard card hides its reason code",
+      "find": " !d.allow && /^[a-z][a-z0-9_]{1,40}$/.test(String(d.reason_code || '')) ? ['Reason', d.reason_code] : null,",
+      "replace": "",
+      "expect": "FAIL the Guard card's trader view names the guard's reason code"
+    },
+    {
       "name": "the fallback is not marked for the canary",
       "find": "node.dataset.fallback = 'market_search'",
       "replace": "node.dataset.fallback = ''",

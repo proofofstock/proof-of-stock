@@ -160,6 +160,14 @@ console.log('served: installable, and no wallet anywhere')
     path.join(HERE, '..', 'packages', 'proofofstock-guard', 'index.mjs'), path.join(HERE, '..', 'packages', 'proofofstock-guard', 'examples', 'agent-buy.mjs'), path.join(HERE, '..', 'packages', 'proofofstock-guard', 'examples', 'agent-search.mjs')]
   for (const f of files) {
     const t = fs.readFileSync(f, 'utf8'), hit = WALLET.find((re) => re.test(t))
+    // The one exception (owner, 18.12, "x402 + Buy button"): the 30-day key's Buy button asks the person's own wallet to
+    // sign one payment, and only that. It never sends a transaction or signs anything else; it is on /impostors only,
+    // and only while the key is on sale (apps/key-sale.test.mjs).
+    if (path.basename(f) === 'buy-key.js') {
+      const asks = [...new Set([...t.matchAll(/method: '([a-z_A-Z0-9]+)'/g)].map((m) => m[1]).filter((m) => m !== 'GET'))].sort()
+      check('buy-key.js asks the wallet for its account, its chain and one typed-data signature, nothing else', JSON.stringify(asks) === JSON.stringify(['eth_chainId', 'eth_requestAccounts', 'eth_signTypedData_v4', 'wallet_addEthereumChain', 'wallet_switchEthereumChain'].sort()) && !/eth_sendTransaction|personal_sign|eth_sign'|wallet_sendCalls|walletconnect/i.test(t), JSON.stringify(asks))
+      continue
+    }
     check(`${path.basename(f)}: asks no wallet for anything`, !hit, String(hit))
   }
 }

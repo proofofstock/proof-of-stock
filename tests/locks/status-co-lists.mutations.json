@@ -20,8 +20,8 @@
     },
     {
       "name": "the denylist 503 cached",
-      "find": "list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60' })",
-      "replace": "list of flags could not be checked against the issuer list right now` }, undefined, { ...cors, 'retry-after': '60', 'cache-control': 'public, max-age=60' })",
+      "find": "...(refusal.noStore ? { 'cache-control': 'no-store' } : {})",
+      "replace": "...(refusal.noStore ? { 'cache-control': 'no-store' } : { 'cache-control': 'public, max-age=60' })",
       "expect": "FAIL ...and that 503 may not be cached (post-deploy audit, 08.12)"
     }
   ]

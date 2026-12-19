@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #656, 18.12: /denylist.json is named as the fallback only while it answers; the page's \"filling\"/\"stalled\" and the stp-health alert come from one predicate (decimalsGap); the filler keeps a concurrent writer's reads. Each mutation below breaks one of those and its test must turn red.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no alert on given-up look-alikes",
+      "find": "put(`impostor-decimals:${c}`, gaveUp || stuck,",
+      "replace": "put(`impostor-decimals:${c}`, stuck,",
+      "expect": "FAIL ...and stp-health alerts on it by the same predicate"
+    }
+  ]
+}

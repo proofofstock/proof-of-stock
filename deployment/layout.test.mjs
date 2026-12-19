@@ -75,7 +75,7 @@ console.log('every unit')
   check('the units are all here', ['stp-web.service', 'stp-peg.service', 'stp-impostors.service', 'stp-mirror.service', 'stp-anchor.service', 'stp-anchor-mirror.service', 'stp-health.service', 'stp-alert@.service', 'pos-backup.service'].every((u) => units[u]), Object.keys(units).join())
   for (const [name, text] of Object.entries(units)) {
     const user = values(text, 'User')
-    check(`${name}: runs as a dedicated user, never root`, user.length === 1 && (name === 'stp-canary.service' ? user[0] === 'stp-canary' : ['pos', 'pos-backup'].includes(user[0])) && values(text, 'Group')[0] === user[0], user.join())
+    check(`${name}: runs as a dedicated user, never root`, user.length === 1 && (name === 'stp-canary.service' ? user[0] === 'stp-canary' : name === 'pos-guard-beat@.service' ? user[0] === 'posguard' : ['pos', 'pos-backup'].includes(user[0])) && values(text, 'Group')[0] === user[0], user.join())
     check(`${name}: the file system is read-only to it except what it names`, values(text, 'ProtectSystem').join() === 'strict' && values(text, 'NoNewPrivileges').join() === 'true')
     const writes = [...words(text, 'ReadWritePaths'), ...words(text, 'StateDirectory').map((d) => '/var/lib/' + d), ...words(text, 'CacheDirectory').map((d) => '/var/cache/' + d)]
     check(`${name}: writes nothing under /var/lib/stp or /root`, writes.every((p) => !OLD.test(p)), writes.join(' '))
@@ -178,7 +178,21 @@ console.log('the units that write our data')
   // chat bot, it signs nothing and moves nothing, so it goes by the same LoadCredential path rather than the environment.
   // The two alert units take their token as a credential too (security audit, 08.12), but through a host-only drop-in
   // (deployment/ALERTS.md), not from these files: see below. Any other unit still fails here.
-  check('exactly two units are given a credential: the anchor mirror (the key) and the Telegram bot (a chat token)', credentialed.sort().join() === 'stp-anchor-mirror.service,stp-tg-bot.service', credentialed.join())
+  // The PosGuard beat (18.12, testnet) is the third, let in by name: its key holds BEATER on the Base Sepolia guard and
+  // nothing else (it cannot halt, lift a halt or grant a role), and it runs as its own user, posguard, away from pos.
+  // One template, one instance per beater key (two from launch, audit 18.12): each instance its own key file.
+  check('exactly three units are given a credential: the anchor mirror, the Telegram bot and the PosGuard testnet beat', credentialed.sort().join() === 'pos-guard-beat@.service,stp-anchor-mirror.service,stp-tg-bot.service', credentialed.join())
+  {
+    const beat = units['pos-guard-beat@.service']
+    const beatTimers = ['1', '2'].map((i) => fs.readFileSync(path.join(UNITS_DIR, `pos-guard-beat-${i}.timer`), 'utf8'))
+    check('pos-guard-beat@: each instance its own beater key from the owner file by name, never the environment or a command line', values(beat, 'LoadCredential').join() === 'posguard-beater:/etc/pos/posguard-beater-%i.key' && !/KEY=|--key/.test(beat.replace(/^#.*$/gm, '')) && !values(beat, 'EnvironmentFile').length)
+    check('...and its own status file, so one beater never overwrites the other\'s', values(beat, 'Environment').includes('POSGUARD_STATUS=/var/lib/posguard/beat-status-%i.json'))
+    check('...as posguard, writing only its own state directory, blind to our data, the ledgers and the alerts', words(beat, 'StateDirectory').join() === 'posguard' && !values(beat, 'ReadWritePaths').length && ['-/var/lib/pos', '-/var/lib/stp-x402', '-/var/lib/stp-paid', '-/var/lib/stp-alerts', '-/var/lib/stp-impostor-buyers'].every((p) => words(beat, 'InaccessiblePaths').includes(p)) && values(beat, 'Environment').every((e) => !e.startsWith('STOCKS_ROOT_')))
+    check('...the same closed sandbox as the anchor mirror', /^SystemCallFilter=@system-service$/m.test(beat) && /^UMask=0077$/m.test(beat) && /^ProcSubset=pid$/m.test(beat) && words(beat, 'RestrictAddressFamilies').sort().join() === 'AF_INET,AF_INET6,AF_UNIX')
+    check('...two beaters, each a beat every 5 minutes, 2.5 minutes apart, well under the 30 of MAX_STALENESS, and a run cut before the next',
+      values(beatTimers[0], 'OnCalendar').join() === '*:0/5' && values(beatTimers[1], 'OnCalendar').join() === '*:2/5:30' &&
+      values(beatTimers[0], 'Unit').join() === 'pos-guard-beat@1.service' && values(beatTimers[1], 'Unit').join() === 'pos-guard-beat@2.service' && values(beat, 'TimeoutStartSec').join() === '4min')
+  }
   const tg = units['stp-tg-bot.service']
   check('stp-tg-bot: the token comes from the owner file, by name, never from the environment or a command line', values(tg, 'LoadCredential').join() === 'tg-bot:/etc/pos/tg-bot.env' && !/TG_BOT_TOKEN=/.test(tg.replace(/^#.*$/gm, '')))
   // Two directories of its own (08.12): its state (the alert keys, the usage salt and hashed chats) and a counts-only

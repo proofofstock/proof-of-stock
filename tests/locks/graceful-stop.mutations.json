@@ -1,6 +1,9 @@
 {
   "target": "apps/graceful-stop.mjs",
-  "runner": ["node", "apps/graceful-restart.test.mjs"],
+  "runner": [
+    "node",
+    "apps/graceful-restart.test.mjs"
+  ],
   "mutations": [
     {
       "name": "a stop keeps accepting new connections",
@@ -25,6 +28,36 @@
       "find": "    for (const res of live) if (!res.headersSent) res.shouldKeepAlive = false\n",
       "replace": "\n",
       "expect": "FAIL a request in flight is finished, with Connection: close"
+    },
+    {
+      "name": "the process exits on a signal before the app's stop is done",
+      "find": "    stopping = Promise.resolve().then(() => app.stop()).then(() => proc.exit(0), (e) => {\n",
+      "replace": "    proc.exit(0); stopping = Promise.resolve().then(() => app.stop()).then(() => {}, (e) => {\n",
+      "expect": "FAIL SIGTERM starts the app's stop, and the process does not exit while the stop runs"
+    },
+    {
+      "name": "a second signal starts a second stop",
+      "find": "    if (stopping) return\n",
+      "replace": "\n",
+      "expect": "FAIL ...a second signal meanwhile starts no second stop"
+    },
+    {
+      "name": "a failed stop exits 0, as before",
+      "find": "      proc.exit(1)\n",
+      "replace": "      proc.exit(0)\n",
+      "expect": "FAIL a stop that fails still exits, but with code 1"
+    },
+    {
+      "name": "a failed stop says nothing",
+      "find": "      try { log(`[stop] ALERT the stop failed",
+      "replace": "      try { (() => {})(`[stop] ALERT the stop failed",
+      "expect": "FAIL ...and says why in one ALERT line"
+    },
+    {
+      "name": "a log that throws skips the exit",
+      "find": " } catch (_) { /* the exit comes all the same */ }\n",
+      "replace": " } finally { }\n",
+      "expect": "FAIL ...a log that throws does not stop the exit"
     }
   ]
 }

@@ -1,0 +1,46 @@
+{
+  "_finding": "Outside review of #656, 18.12: /denylist.json is named as the fallback only while it answers; the page's \"filling\"/\"stalled\" and the stp-health alert come from one predicate (decimalsGap); the filler keeps a concurrent writer's reads. Each mutation below breaks one of those and its test must turn red.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the fallback named while it is down",
+      "find": "const insteadNow = () => (denylistServed() ? `${publicOrigin}${publicPath}${DENYLIST_PATH}` : null)",
+      "replace": "const insteadNow = () => `${publicOrigin}${publicPath}${DENYLIST_PATH}`",
+      "expect": "FAIL ...the 503 names nowhere to go instead"
+    },
+    {
+      "name": "stalled said as empty",
+      "find": "t.filling ? 'filling' : t.stalled ? 'stalled' : 'empty'\n",
+      "replace": "t.filling ? 'filling' : 'empty'\n",
+      "expect": "FAIL only look-alikes given up on"
+    },
+    {
+      "name": "given-up counted as waiting on the page",
+      "find": "const filling = gap.waiting > 0, stalled",
+      "replace": "const filling = gap.waiting + gap.given_up > 0, stalled",
+      "expect": "FAIL only look-alikes given up on"
+    },
+    {
+      "name": "/api/status counts its own gap",
+      "find": "...(chainGap(c) || { waiting: null, given_up: null })",
+      "replace": "waiting: null, given_up: null",
+      "expect": "FAIL ...and stp-health alerts on it by the same predicate"
+    },
+    {
+      "name": "the node's own error published",
+      "find": "error ? internal(`impostor decimals ${c}`, error, 'the last run could not read the chain') : null",
+      "replace": "error || null",
+      "expect": "FAIL /api/status: the filler's last good run"
+    },
+    {
+      "name": "a corrected entry keeps the old key",
+      "find": ":${i.symbol}:${i.name}:${i.registry_address}`",
+      "replace": "`",
+      "expect": "FAIL a corrected look-alike"
+    }
+  ]
+}

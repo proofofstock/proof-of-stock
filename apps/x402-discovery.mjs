@@ -20,7 +20,7 @@
 // <meta name="description">, scraped from the origin at registration (evm/core/stocks/page-meta.mjs).
 
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
-import { KEY_TERMS, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
+import { KEY_TERMS, KEY_CONTACT, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 
 /** The one public contact, the address on every page and in security.txt. */
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
@@ -142,12 +142,12 @@ const freeGet = ({ operationId, summary, description, parameters, docs }) => ({
  * the server's own configuration: the price, the pass and the free rate.
  */
 export function infraDescription ({ origin, priceUsd, passMinutes, passRate, freeRate }) {
-  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and with it History: ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth (GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key; the pass does not open them. The API: ${origin}/docs/reference/http-api.md.`
+  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and with it History: ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth (GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. The API: ${origin}/docs/reference/http-api.md.`
 }
 
 /** The x-guidance line: which route first, and when to pay. */
 function guidanceOf ({ priceUsd, passMinutes, passRate, freeRate }) {
-  return `Before an agent buys a tokenized stock: GET /api/check_before_buy (or /verify for the issuer check alone), then GET /api/simulate for a quote at your size. These are free at ${freeRate} units a minute and answer 402 with an x402 offer once the minute is spent. GET /api/pass buys a ${passMinutes}-minute pass at ${passRate} units a minute for ${priceUsd} USDC on Base; History, GET /api/history/series, is ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth for the same ${priceUsd} USDC, sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key in X-POS-Key; the pass does not open them.`
+  return `Before an agent buys a tokenized stock: GET /api/check_before_buy (or /verify for the issuer check alone), then GET /api/simulate for a quote at your size. These are free at ${freeRate} units a minute and answer 402 with an x402 offer once the minute is spent. GET /api/pass buys a ${passMinutes}-minute pass at ${passRate} units a minute for ${priceUsd} USDC on Base; History, GET /api/history/series, is ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth for the same ${priceUsd} USDC, sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them.`
 }
 
 /** /openapi.json: the paid routes with their price and 402, and the main free routes, for catalogues that read OpenAPI first. */

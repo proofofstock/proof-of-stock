@@ -78,6 +78,10 @@ check('the Solidity verifier test carries the first vector\'s digest, whole sign
   // Comments are stripped first, so a constant left only in a comment does not count.
   const sol = fs.readFileSync(path.join(here, '../../guard/test/VerdictVerifier.t.sol'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').toLowerCase()
   const v = vectors[0]
+  // ...and the vector signed with a request nonce, so the nonce is checked inside the struct on both sides.
+  const n = vectors.find((x) => x.name === 'base_buy_allowed_policy')
+  if (!n || /^0x0+$/.test(n.statement.message.requestNonce)) return false
+  if (![n.digest, n.statement.signature, n.hashStruct, n.statement.message.requestNonce, n.statement.message.policyHash].every((h) => sol.includes(h.slice(2)))) return false
   return sol.includes(v.digest.slice(2)) && sol.includes(v.statement.signature.slice(2)) && sol.includes(v.signer.slice(2)) && sol.includes(v.hashStruct.slice(2)) && sol.includes(v.domainSeparator.slice(2))
 })())
 

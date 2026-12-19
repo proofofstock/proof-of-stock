@@ -1,0 +1,163 @@
+// evm/guard/scripts/mutate.mjs: targeted mutants of the audit 18.12 fixes. Each mutant undoes one fix; the offline forge
+// suite must fail on it (the mutant is "killed"). A mutant that survives is a fix no test holds.
+//
+//   node scripts/mutate.mjs            all mutants, one forge run each; exit 1 if any survives or does not apply
+//   node scripts/mutate.mjs --list     the mutants only
+//   node scripts/mutate.mjs --only <text>   only the mutants whose id contains <text>
+//
+// A kill is a named test failing (forge --json, or a "FAIL <check>" line of a node test), and, where a mutant names
+// the test that must catch it, that one (review of #660, S4). A compile error is not a kill (BROKEN), nor a red run
+// without a named failure (UNCLEAR). Each runner is first run on the unmutated source; a red baseline aborts.
+//
+// The source is restored after every mutant, also on error or Ctrl-C. Run from evm/guard with a clean src/.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const D = 'scripts/deploy-testnet.mjs'
+const G = 'src/PosGuard.sol', V = 'src/examples/GuardedVault.sol', H = 'src/examples/PosGuardHook.sol', VV = 'src/examples/VerdictVerifier.sol'
+
+/**
+ * [id, file, from, to, test?, expect?]: `from` must occur exactly once; `test` names a node test to run instead of
+ * forge (null for forge); `expect` is a substring of the failing test or check that must be among the failures.
+ */
+export const MUTANTS = Object.freeze([
+  ['1 probes off', G, '        _probePins(pins);\n', ''],
+  ['1 rh factory probe', G, '            (ok,) = _readAddress(pins.rhFactory, abi.encodeCall(IRHFactory.tokenAddress, (bytes32(0))));\n            if (!ok) revert BadPins();\n', ''],
+  ['1 beacon paused probe', G, '            (ok,) = _readBool(pins.rhBeacon, abi.encodeCall(IRHBeacon.paused, ()));\n            if (!ok) revert BadPins();\n', ''],
+  ['1 beacon blocklist probe', G, '            (ok,) = _readBool(pins.rhBeacon, abi.encodeCall(IRHBeacon.isBlocked, (address(this))));\n            if (!ok) revert BadPins();\n', ''],
+  ['1 b20 initialized probe', G, '            (ok,) = _readBool(pins.b20Factory, abi.encodeCall(IB20Factory.isB20Initialized, (address(this))));\n            if (!ok) revert BadPins();\n', ''],
+  ['1 b20 derive probe', G, '            if (!ok || a == address(0)) revert BadPins();\n', ''],
+  ['1 registry probe', G, '            (ok,) = _readBool(pins.b20PolicyRegistry, abi.encodeCall(IB20PolicyRegistry.policyExists, (uint64(0))));\n            if (!ok) revert BadPins();\n', ''],
+  ['1 dshare probe', G, '            (ok,) = _readBool(pins.dshareFactory, abi.encodeCall(IDShareFactory.isTokenDShare, (address(this))));\n            if (!ok) revert BadPins();\n', ''],
+  ['3 registry rule off', G, '        if ((pins.b20PolicyRegistry == address(0)) != (pins.cbFactory == address(0))) revert BadPins();\n', ''],
+  ['2 no grace', G, '        if (block.timestamp > uint256(eta) + GRANT_GRACE) revert ProposalExpired(eta);\n', ''],
+  ['2 no supersede', G, ' || roleRoundOf[role][account] != roleRound[role]) {', ') {'],
+  ['7 beater delay = halter delay', G, '(role == BEATER ? BEATER_GRANT_DELAY : GRANT_DELAY)', 'GRANT_DELAY'],
+  ['11 dead proposals block', G, 'if (hasRole[other][account] || isPending(other, account)) revert RoleConflict(account);', 'if (hasRole[other][account] || roleEta[other][account] != 0) revert RoleConflict(account);'],
+  ['10 sitting guardian proposable', G, ' || next == guardian || ', ' || '],
+  ['12 revoke silent', G, '            if (live) emit RoleProposalCancelled(role, account);\n', ''],
+  ['12 cancel guardian silent', G, '        if (_guardianPending()) emit GuardianProposalCancelled(p);', '        if (_guardianPending()) {}', null, 'test_12_'],
+  ['12 code clear silent', G, '                emit CodeChangeCleared(pendingImpl);\n', ''],
+  ['12 extended always true', G, '        moved = u > l.until;\n', '        moved = true;\n'],
+  ['s4 revoke reports dead proposals', G, '            if (live) emit RoleProposalCancelled(role, account);', '            emit RoleProposalCancelled(role, account);'],
+  ['s4 cancel takes dead proposals', G, '        if (!isPending(role, account)) revert NoProposal();', '        if (roleEta[role][account] == 0) revert NoProposal();'],
+  ['n6 guardian proposal never lapses', G, '        if (block.timestamp > uint256(pendingGuardianEta) + GRANT_GRACE) revert ProposalExpired(pendingGuardianEta);\n', ''],
+  ['13 isB20 instead of initialized', G, 'abi.encodeCall(IB20Factory.isB20Initialized, (token))', 'abi.encodeCall(IB20Factory.isB20, (token))'],
+  ['15 removal gated', H, '        if (params.liquidityDelta <= 0) return this.beforeAddLiquidity.selector;\n', ''],
+  ['16 same quote twice', H, ' || quoteA == quoteB) {', ') {'],
+  ['17 decimals fixed', V, '        decimals = IERC20Min(stock).decimals() + DECIMALS_OFFSET;', '        decimals = 18 + DECIMALS_OFFSET;'],
+  ['s1 offset back to 1', V, '    uint256 internal constant VIRTUAL_SHARES = 1e18;', '    uint256 internal constant VIRTUAL_SHARES = 1;'],
+  ['3 vault unknown is open', V, '        return issuer == DINARI ? 0 : 2;', '        return 0;'],
+  ['n4 vault over an unlisted stock', V, '        if (!listed) revert NotAListedStock(stock);\n', ''],
+  ['5 vault built anywhere', V, '            if (!known || !allowed) revert VaultNotAuthorized(address(this));\n', ''],
+  ['8 nonce outside the typehash', VV, 'address keyId,bytes32 requestNonce,string notice', 'address keyId,string notice'],
+  ['8 nonce outside the encoding', VV, 'v.keyId, v.requestNonce, keccak256', 'v.keyId, bytes32(0), keccak256'],
+  ['8 nonce unchecked', VV, '        if (expectedNonce == bytes32(0) || v.requestNonce != expectedNonce) return false;\n', ''],
+  ['8 zero nonce accepted', VV, 'if (expectedNonce == bytes32(0) || v.requestNonce != expectedNonce) return false;', 'if (v.requestNonce != expectedNonce) return false;'],
+  ['r2-1 isAuthorized probe', G, '            (ok,) = _readBool(\n                pins.b20PolicyRegistry, abi.encodeCall(IB20PolicyRegistry.isAuthorized, (uint64(0), address(this)))\n            );\n            if (!ok) revert BadPins();\n', '', null, 'test_r2_1_registryWithoutIsAuthorizedIsRefused'],
+  ['r2-4 deposit ignores the exit', V, '        if (!_exitOpen()) revert VaultCannotExit(address(this));\n', '', null, 'test_r2_4_noDeposit'],
+  ['r2-4 maxDeposit ignores the exit', V, ' && _receiver(receiver) == 0 && _exitOpen();', ' && _receiver(receiver) == 0;', null, 'test_r2_4_noDeposit'],
+  ['r2-4 vault built that cannot exit', V, '        if (issuer == COINBASE && !_canSend(guard, stock)) revert VaultCannotExit(address(this));\n', '', null, 'test_r2_4_noVaultBuiltThatCouldNotExit'],
+  ['r2-4 executor scope unread', V, ' && _scopeAllows(reg, stock, B20_EXECUTOR_SCOPE)', '', null, 'test_r2_4_noDepositWhileTheExecutorPolicyStopsTheVault'],
+  ['r2-4 sender scope unread', V, '_scopeAllows(reg, stock, B20_SENDER_SCOPE) && ', '', null, 'test_r2_4_noDepositWhileTheSenderPolicyStopsTheVault'],
+  ['r2-4 unknown policy open', V, '        if (!ok || yes != 1) return false;\n', '', null, 'test_r2_4_noDeposit'],
+  ['r2-5 displaced guardian silent', G, '        _endGuardianProposal(next); // displaced, not silently\n', '', null, 'test_r2_5_aGuardianProposalDisplacedEmits'],
+  ['r2-5 lapsed guardian reported', G, '        return pendingGuardian != address(0) && block.timestamp <= uint256(pendingGuardianEta) + GRANT_GRACE;', '        return pendingGuardian != address(0);', null, 'test_s3_'],
+  ['r2-5 new round silent', G, '        _reportEnded(role);\n', '', null, 'test_r2_5_aNewRoundCancelsTheLiveProposalsItDisplaces'],
+  ['r2-5 dead round members reported', G, '            if (isPending(role, accounts[k])) emit RoleProposalCancelled(role, accounts[k]);', '            emit RoleProposalCancelled(role, accounts[k]);', null, 'test_r2_5_'],
+  ['r2-5 new guardian silent', G, '        _reportEnded(HALTER);\n        _reportEnded(BEATER);\n', '', null, 'test_r2_5_aNewGuardianReportsTheProposalsItEnds'],
+  ['r2-2 deploy ignores a paused read', D, ' PAUSED: 8n, NOT_LISTED', ' NOT_LISTED', 'guard.test.mjs', 'freshly anchored B20'],
+  ['r2-2 deploy ignores an unknown receiver', D, "  if (recipientKnown !== 'true') out.push('recipientAllowed() is unknown')", "  if (false) out.push('recipientAllowed() is unknown')", 'guard.test.mjs', 'freshly anchored B20'],
+  ['s1 deploy accepts a refusing receiver', D, "  else if (recipientAllowed !== 'true') out.push('recipientAllowed() refuses under policy 0')\n", '', 'guard.test.mjs', 'freshly anchored B20'],
+  ['s1 record forgets the untested path', D, "symbol: 'TESTB20', non_zero_policy_path: NON_ZERO_POLICY_PATH } } : {}),", "symbol: 'TESTB20' } } : {}),", 'guard.test.mjs', 'the B20 test token, anchored at deploy'],
+  ['s3 lapsed seat cleared silently', G, '        else emit GuardianProposalCleared(p);\n', '', null, 'test_s3_'],
+  ['s3 lapsed successor still blocks roles', G, '(account == pendingGuardian && _guardianPending())', 'account == pendingGuardian', null, 'test_s3_aLapsedSuccessorIsNotTreatedAsPending'],
+  ['n1 re-proposal reported as displaced', G, '        if (p == address(0) || p == next) return;', '        if (p == address(0)) return;', null, 'test_n1_'],
+  ['n2 duplicates allowed', G, '            if (roleRoundOf[role][account] == round) revert BadAccount(account);\n', '', null, 'test_n2_'],
+  ['p660 beat sends to an old guard', 'ops/beat.mjs', "  try { refuseOldGuard(rec) } catch (e) { fail('old_guard', e.message) }\n", '', 'ops/beat.test.mjs', 'is refused before any call'],
+  ['p660 drill records a reverted send', 'ops/drill.mjs', "  if (Number(rc.status) !== 1) throw new Error(`the transaction ${rc.transactionHash} reverted`)\n", '', 'ops/drill.test.mjs', 'recorded only when it succeeded'],
+  ['p660 superseded record written to', 'ops/guard-chain.mjs', 'rec.pre_audit === true || rec.superseded', 'rec.pre_audit === true', 'ops/drill.test.mjs', 'nothing is sent to an old guard'],
+  ['p660 examples over the old guard', D, '  refuseOldGuard(rec) // examples over the previous guard would pin the code being replaced\n', '', 'guard.test.mjs', 'refuses the previous guard'],
+])
+
+function forge () {
+  const exe = process.platform === 'win32' ? 'forge.exe' : 'forge'
+  const p = [path.join(os.homedir(), '.foundry', 'bin', exe), ...String(process.env.PATH || '').split(path.delimiter).map((d) => path.join(d, exe))].find((f) => fs.existsSync(f))
+  if (!p) throw new Error('forge is not installed')
+  return p
+}
+
+export function apply (text, from, to) {
+  const n = text.split(from).length - 1
+  if (n !== 1) return null
+  return text.replace(from, to)
+}
+
+/** One run: exit status, the named failures, and whether it failed to compile. */
+function runOnce (test) {
+  if (test) {
+    const r = spawnSync(process.execPath, [test], { cwd: here, encoding: 'utf8', timeout: 900_000 })
+    const out = (r.stdout || '') + (r.stderr || '')
+    return { status: r.status, failing: (out.match(/^\s*FAIL\s+.*$/gm) || []).map((l) => l.trim().replace(/^FAIL\s+/, '')), broken: false }
+  }
+  const r = spawnSync(forge(), ['test', '--offline', '--json'], { cwd: here, encoding: 'utf8', timeout: 900_000, maxBuffer: 256 * 1024 * 1024 })
+  const out = r.stdout || ''
+  let suites = null
+  try { suites = JSON.parse(out.slice(out.indexOf('{'))) } catch { suites = null }
+  if (!suites) return { status: r.status, failing: [], broken: /Compiler run failed|Error \(\d+\)/.test(out + (r.stderr || '')) || r.status !== 0 }
+  const failing = []
+  for (const [suite, v] of Object.entries(suites)) {
+    for (const [name, t] of Object.entries(v.test_results || {})) if (t.status !== 'Success' && t.status !== 'Skipped') failing.push(suite.split(':').pop() + '.' + name)
+  }
+  return { status: r.status, failing, broken: false }
+}
+
+/** killed, SURVIVED, BROKEN (no compile), UNCLEAR (red without a named failure), WRONG KILL (not the expected test). */
+export function verdict ({ status, failing, broken }, expect) {
+  if (broken) return 'BROKEN'
+  if (!failing.length) return status === 0 ? 'SURVIVED' : 'UNCLEAR'
+  if (expect && !failing.some((n) => n.includes(expect))) return 'WRONG KILL'
+  return 'killed'
+}
+
+function main (argv) {
+  if (argv.includes('--list')) { for (const [id, f] of MUTANTS) console.log(`${id}  (${f})`); return 0 }
+  const originals = new Map()
+  const restore = () => { for (const [f, t] of originals) fs.writeFileSync(path.join(here, f), t) }
+  process.on('SIGINT', () => { restore(); process.exit(130) })
+  let bad = 0
+  const only = argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : null
+  const chosen = MUTANTS.filter(([id]) => !only || id.includes(only))
+  // The baseline: every runner the chosen mutants use, on the unmutated source, must be green.
+  for (const test of new Set(chosen.map((m) => m[4] || null))) {
+    const b = runOnce(test)
+    if (b.broken || b.status !== 0 || b.failing.length) {
+      console.log(`  BASELINE RED  ${test || 'forge test --offline'}: ${b.broken ? 'does not compile' : b.failing.slice(0, 3).join(', ') || 'exit ' + b.status}`)
+      return 2
+    }
+    console.log(`  baseline green  ${test || 'forge test --offline'}`)
+  }
+  try {
+    for (const [id, file, from, to, test, expect] of chosen) {
+      const p = path.join(here, file)
+      if (!originals.has(file)) originals.set(file, fs.readFileSync(p, 'utf8'))
+      const mutated = apply(originals.get(file), from, to)
+      if (mutated == null) { console.log(`  NOT APPLIED  ${id}: the text is not in ${file} exactly once`); bad++; continue }
+      fs.writeFileSync(p, mutated)
+      const r = runOnce(test)
+      fs.writeFileSync(p, originals.get(file))
+      const v = verdict(r, expect)
+      if (v !== 'killed') bad++
+      const by = r.failing.length ? '  by ' + r.failing.slice(0, 3).join(', ') : ''
+      console.log(`  ${v === 'killed' ? 'killed  ' : v}  ${id}${by}${v === 'WRONG KILL' ? '  (expected ' + expect + ')' : ''}`)
+    }
+  } finally { restore() }
+  console.log(`\n${chosen.length - bad} of ${chosen.length} mutants killed`)
+  return bad ? 1 : 0
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) process.exitCode = main(process.argv.slice(2))

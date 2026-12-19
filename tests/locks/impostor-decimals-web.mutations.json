@@ -8,20 +8,20 @@
   "mutations": [
     {
       "name": "the filler's file is not read",
-      "find": "new Map([...(impostorDecimalsBook.get(chain) || new Map()), ...caseDecimals(chain),",
-      "replace": "new Map([...caseDecimals(chain),",
+      "find": " ?? impostorDecimalsBook.get(chain)?.decimals.get(a)",
+      "replace": "",
       "expect": "FAIL /tokenlist-impostors.json: the look-alike of the last"
     },
     {
       "name": "the case's text_evidence decimals are not read",
-      "find": "new Map([...(impostorDecimalsBook.get(chain) || new Map()), ...caseDecimals(chain),",
-      "replace": "new Map([...(impostorDecimalsBook.get(chain) || new Map()),",
+      "find": " ?? caseDecimals(chain).get(a)",
+      "replace": "",
       "expect": "FAIL ...its decimals from the chain"
     },
     {
       "name": "the hub says the impostor list is served while it is not",
-      "find": "impostors: Boolean(impostorTokenList().body)",
-      "replace": "impostors: true",
+      "find": "impostor_state: impostorListState(), denylist: denylistServed() } }",
+      "replace": "impostor_state: 'served', denylist: denylistServed() } }",
       "expect": "FAIL /history: the same"
     }
   ]

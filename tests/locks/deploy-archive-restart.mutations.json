@@ -26,9 +26,33 @@
     },
     {
       "name": "the private copy is left behind on an abort",
-      "find": "  PRIV=\"\"; trap '[ -z \"$PRIV\" ] || rm -rf \"$PRIV\"' EXIT\n",
-      "replace": "  PRIV=\"\"\n",
+      "find": "  PRIV=\"\"; trap '[ -z \"$PRIV\" ] || rm -rf \"$PRIV\"; unmark' EXIT\n",
+      "replace": "  PRIV=\"\"; trap 'unmark' EXIT\n",
       "expect": "FAIL ...and the private copy is removed however the script ends"
+    },
+    {
+      "name": "a marker is written in place, readable half-written",
+      "find": "> \"$BASE/.$1.tmp\" && chmod 0644 \"$BASE/.$1.tmp\" && mv -f \"$BASE/.$1.tmp\" \"$BASE/.$1\"",
+      "replace": "> \"$BASE/.$1\"",
+      "expect": "FAIL the markers are written whole"
+    },
+    {
+      "name": "a marker that cannot be written fails the deploy",
+      "find": " 2>/dev/null || echo \"note: the $1 marker could not be written\"; }",
+      "replace": " ; }",
+      "expect": "FAIL ...and one that cannot be written is said"
+    },
+    {
+      "name": "the deploying marker outlives the deploy",
+      "find": "mark deploying\ntrap 'unmark' EXIT\n",
+      "replace": "mark deploying\n",
+      "expect": "FAIL \"deploying\" is set once the deploy starts"
+    },
+    {
+      "name": "a rollback does not say it switched",
+      "find": "      mark last-switch\n",
+      "replace": "",
+      "expect": "FAIL \"last-switch\" is written each time current moves"
     }
   ]
 }

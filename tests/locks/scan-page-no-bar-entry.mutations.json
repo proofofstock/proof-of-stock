@@ -1,0 +1,23 @@
+{
+  "_finding": "Owner, 19.12 (an iPhone screenshot): on /scan the bar's \"Scan a wallet\" repeated the page's own Scan. On /scan the bar has no scan entry; every other page keeps it.",
+  "target": "apps/stocks-nav.mjs",
+  "runner": [
+    "node",
+    "apps/site-bar-phone-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "the entry back on /scan",
+      "find": "  if (current === SCAN.id) return ''\n",
+      "replace": "",
+      "expect": "FAIL 375 px, /stocks/scan: no \"Scan a wallet\" in the bar"
+    },
+    {
+      "name": "the entry gone from every page",
+      "find": "  if (current === SCAN.id) return ''\n",
+      "replace": "  return ''\n",
+      "expect": "FAIL 375 px, /stocks/now: the bar has its scan entry"
+    }
+  ]
+}

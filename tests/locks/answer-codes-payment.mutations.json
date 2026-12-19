@@ -26,8 +26,8 @@
     },
     {
       "name": "a paid route settles around the one path",
-      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions }, 'pass')\n",
-      "replace": "    const r = await x402.purchase(pay.header, key, { resource: resourceOf(req), extensions })\n",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions: null } : { resource: resourceOf(req), extensions }, named || 'pass')\n",
+      "replace": "    const r = await x402.purchase(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions: null } : { resource: resourceOf(req), extensions })\n",
       "expect": "FAIL the payment module's purchase is reached at one place in all route files"
     },
     {

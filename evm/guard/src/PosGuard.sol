@@ -9,16 +9,25 @@ import {IRHFactory, IRHBeacon, IPausable, IB20Factory, IB20Token, IB20PolicyRegi
 ///
 /// IDENTITY. Read live from the issuer's own contract, pinned by address at deployment; there is no setter.
 ///   Robinhood Chain  RH_FACTORY.tokenAddress(id) == token, the id anchored once by anyone (checked on chain).
-///   Base, Coinbase   B20_FACTORY.isB20(token) and B20_FACTORY.getB20Address(ASSET, CB_FACTORY, salt) == token,
-///                    the salt anchored once by anyone (checked on chain). Only CB_FACTORY can create at its own
-///                    derived addresses, so this proves Coinbase's factory created the token.
+///   Base, Coinbase   B20_FACTORY.isB20Initialized(token) and B20_FACTORY.getB20Address(ASSET, CB_FACTORY, salt)
+///                    == token, the salt anchored once by anyone (checked on chain). Only CB_FACTORY can create at its
+///                    own derived addresses, and isB20Initialized is true only once createB20 ran there (isB20 alone
+///                    is an address-prefix check), so this proves Coinbase's factory created the token. That it is
+///                    Coinbase's stock is an ASSUMPTION about the factory: it holds while the factory creates only for
+///                    Coinbase (read 18.12: deployToken requires TOKEN_DEPLOYER_ROLE, test/fork/BaseFork.t.sol), and
+///                    the factory is upgradeable by Coinbase, which can change that.
 ///   Base, Dinari     DSHARE_FACTORY.isTokenDShare(token), live, no anchor.
 ///   Anything else is NOT_LISTED. A copycat factory, a proxy on the issuer's beacon, an event with the same
 ///   signature: none of them is the pinned factory's answer.
 ///
 /// RESTRICT-ONLY KEYS. HALTER keys write leases that only extend, at most MAX_LEASE ahead, and only time lifts them.
 ///   The BEATER key moves one global lastBeat to block.timestamp. No call of ours makes a token ok except a beat
-///   clearing STALE. The GUARDIAN (a cold Safe) grants roles after GRANT_DELAY and revokes at once; it writes nothing.
+///   clearing STALE. The GUARDIAN (a cold Safe on mainnet) proposes roles; a proposal is executable after its delay
+///   (GRANT_DELAY for HALTER, BEATER_GRANT_DELAY for BEATER) and lapses GRANT_GRACE after that; a new proposal for a
+///   role supersedes every pending one for it. Revocation is immediate. The guardian writes nothing else.
+///
+/// PINS. Every non-zero pin is probed in the constructor with one read of each function the guard will call on it,
+///   so a mistyped address or a chain without the B20 precompile cannot be deployed: it would read NOT_LISTED forever.
 ///
 /// IMMUTABLE. No proxy, no owner, no selfdestruct. A new version is a new address.
 contract PosGuard is IPosGuard {
@@ -40,6 +49,10 @@ contract PosGuard is IPosGuard {
     uint32 public constant MAX_LEASE = 6 hours;
     uint32 public constant MAX_STALENESS = 30 minutes;
     uint64 public constant GRANT_DELAY = 48 hours;
+    /// A beater can only clear STALE, so a lost or renounced one is replaced sooner (audit 18.12, item 7).
+    uint64 public constant BEATER_GRANT_DELAY = 6 hours;
+    /// A proposal not executed within this long after its delay lapses (audit 18.12, item 2).
+    uint64 public constant GRANT_GRACE = 7 days;
     uint64 public constant CODE_COOLDOWN = 24 hours;
 
     bytes32 public constant HALTER = keccak256("HALTER");
@@ -106,6 +119,11 @@ contract PosGuard is IPosGuard {
     mapping(bytes32 => mapping(address => bool)) public hasRole;
     mapping(bytes32 => mapping(address => uint64)) public roleEta;
     mapping(bytes32 => mapping(address => uint64)) public roleEpoch;
+    /// Each proposeRole(s) call opens a new round for its role; only the latest round's proposals can execute.
+    mapping(bytes32 => uint64) public roleRound;
+    mapping(bytes32 => mapping(address => uint64)) public roleRoundOf;
+    /// The accounts of each role's latest round, so the proposals a new round or a new guardian ends can be reported.
+    mapping(bytes32 => address[]) private _roundAccounts;
 
     // ---------------------------------------------------------------- construction
     constructor(Pins memory pins, address guardian_) {
@@ -114,7 +132,8 @@ contract PosGuard is IPosGuard {
         if ((pins.rhFactory == address(0)) != (pins.rhBeacon == address(0))) revert BadPins();
         // Coinbase: the B20 factory (a precompile: no EVM code) and Coinbase's factory together.
         if ((pins.b20Factory == address(0)) != (pins.cbFactory == address(0))) revert BadPins();
-        if (pins.b20PolicyRegistry != address(0) && pins.b20Factory == address(0)) revert BadPins();
+        // The registry comes with Coinbase and only with it: without it the receiver rule could never be read.
+        if ((pins.b20PolicyRegistry == address(0)) != (pins.cbFactory == address(0))) revert BadPins();
         if (pins.rhFactory != address(0)) {
             if (pins.rhFactory.code.length == 0 || pins.rhBeacon.code.length == 0) revert BadPins();
         }
@@ -132,6 +151,7 @@ contract PosGuard is IPosGuard {
         DSHARE_FACTORY = pins.dshareFactory;
         guardian = guardian_;
 
+        _probePins(pins);
         if (pins.rhBeacon != address(0)) {
             (bool ok, address impl) = _readAddress(pins.rhBeacon, abi.encodeCall(IRHBeacon.implementation, ()));
             if (!ok || impl == address(0)) revert BadPins();
@@ -139,6 +159,41 @@ contract PosGuard is IPosGuard {
             emit CodeAccepted(impl);
         }
         emit GuardianChanged(address(0), guardian_);
+    }
+
+    /// One read of every function the guard calls on each pin, each answering exactly one word of the right kind
+    /// (audit 18.12, item 1). A STATICCALL to an empty account succeeds with no data, so a missing precompile fails here.
+    function _probePins(Pins memory pins) private view {
+        bool ok;
+        address a;
+        if (pins.rhFactory != address(0)) {
+            (ok,) = _readAddress(pins.rhFactory, abi.encodeCall(IRHFactory.tokenAddress, (bytes32(0))));
+            if (!ok) revert BadPins();
+            (ok,) = _readBool(pins.rhBeacon, abi.encodeCall(IRHBeacon.paused, ()));
+            if (!ok) revert BadPins();
+            (ok,) = _readBool(pins.rhBeacon, abi.encodeCall(IRHBeacon.isBlocked, (address(this))));
+            if (!ok) revert BadPins();
+        }
+        if (pins.b20Factory != address(0)) {
+            (ok,) = _readBool(pins.b20Factory, abi.encodeCall(IB20Factory.isB20Initialized, (address(this))));
+            if (!ok) revert BadPins();
+            (ok, a) = _readAddress(
+                pins.b20Factory, abi.encodeCall(IB20Factory.getB20Address, (uint8(0), address(this), bytes32(0)))
+            );
+            if (!ok || a == address(0)) revert BadPins();
+            (ok,) = _readBool(pins.b20PolicyRegistry, abi.encodeCall(IB20PolicyRegistry.policyExists, (uint64(0))));
+            if (!ok) revert BadPins();
+            // recipientAllowed calls isAuthorized too: a registry that answers one and not the other reads every
+            // non-zero receiver policy as unknown, forever (second review of #649, item 1).
+            (ok,) = _readBool(
+                pins.b20PolicyRegistry, abi.encodeCall(IB20PolicyRegistry.isAuthorized, (uint64(0), address(this)))
+            );
+            if (!ok) revert BadPins();
+        }
+        if (pins.dshareFactory != address(0)) {
+            (ok,) = _readBool(pins.dshareFactory, abi.encodeCall(IDShareFactory.isTokenDShare, (address(this))));
+            if (!ok) revert BadPins();
+        }
     }
 
     // ================================================================ identity
@@ -203,12 +258,13 @@ contract PosGuard is IPosGuard {
         if (a == ISSUER_COINBASE) return _coinbaseProves(token, anchorKey[token]);
     }
 
-    /// A B20 now, at the address Coinbase's factory derives for this salt. `failed`: a read failed.
+    /// A created B20 now, at the address Coinbase's factory derives for this salt. `failed`: a read failed.
+    /// isB20Initialized, not isB20: the latter is true for any address in the B20 range, created or not.
     function _coinbaseProves(address token, bytes32 salt) private view returns (bool proves, bool failed) {
         if (B20_FACTORY == address(0)) return (false, false);
-        (bool ok1, bool isB20) = _readBool(B20_FACTORY, abi.encodeCall(IB20Factory.isB20, (token)));
+        (bool ok1, bool created) = _readBool(B20_FACTORY, abi.encodeCall(IB20Factory.isB20Initialized, (token)));
         if (!ok1) return (false, true);
-        if (!isB20) return (false, false);
+        if (!created) return (false, false);
         (bool ok2, address derived) =
             _readAddress(B20_FACTORY, abi.encodeCall(IB20Factory.getB20Address, (uint8(0), CB_FACTORY, salt)));
         return (ok2 && derived == token, !ok2);
@@ -281,8 +337,8 @@ contract PosGuard is IPosGuard {
         _onlyRole(HALTER);
         for (uint256 k; k < tokens.length; ++k) {
             Lease storage l = tokenLease[tokens[k]];
-            _extend(l, reason, duration);
-            emit TokenHalted(tokens[k], l.reason, l.until, msg.sender);
+            bool moved = _extend(l, reason, duration);
+            emit TokenHalted(tokens[k], l.reason, l.until, msg.sender, moved);
         }
     }
 
@@ -290,16 +346,17 @@ contract PosGuard is IPosGuard {
         _onlyRole(HALTER);
         if (issuer < ISSUER_ROBINHOOD || issuer > ISSUER_DINARI) revert BadIssuer(issuer);
         Lease storage l = issuerLease[issuer];
-        _extend(l, reason, duration);
-        emit IssuerHalted(issuer, l.reason, l.until, msg.sender);
+        bool moved = _extend(l, reason, duration);
+        emit IssuerHalted(issuer, l.reason, l.until, msg.sender, moved);
     }
 
     function haltAll(uint16 reason, uint32 duration) external {
         _onlyRole(HALTER);
         uint64 u = _leaseEnd(reason, duration);
         Global storage g = global;
-        if (u > g.allUntil) (g.allUntil, g.allReason) = (u, reason);
-        emit AllHalted(g.allReason, g.allUntil, msg.sender);
+        bool moved = u > g.allUntil;
+        if (moved) (g.allUntil, g.allReason) = (u, reason);
+        emit AllHalted(g.allReason, g.allUntil, msg.sender, moved);
     }
 
     function beat() external {
@@ -316,9 +373,10 @@ contract PosGuard is IPosGuard {
     }
 
     /// Extends, never shortens; the reason follows the later end. Events name the lease in force afterwards.
-    function _extend(Lease storage l, uint16 reason, uint32 duration) private {
+    function _extend(Lease storage l, uint16 reason, uint32 duration) private returns (bool moved) {
         uint64 u = _leaseEnd(reason, duration);
-        if (u > l.until) (l.until, l.reason) = (u, reason);
+        moved = u > l.until;
+        if (moved) (l.until, l.reason) = (u, reason);
     }
 
     // ================================================================ Robinhood code watch
@@ -329,7 +387,10 @@ contract PosGuard is IPosGuard {
         (bool ok, address live) = _readAddress(RH_BEACON, abi.encodeCall(IRHBeacon.implementation, ()));
         if (!ok || live == address(0)) return;
         if (live == acceptedImpl) {
-            if (pendingImpl != address(0)) (pendingImpl, pendingSince) = (address(0), 0);
+            if (pendingImpl != address(0)) {
+                emit CodeChangeCleared(pendingImpl);
+                (pendingImpl, pendingSince) = (address(0), 0);
+            }
             return;
         }
         if (live != pendingImpl) {
@@ -355,42 +416,86 @@ contract PosGuard is IPosGuard {
 
     function _checkGrantable(bytes32 role, address account) private view {
         if (role != HALTER && role != BEATER) revert BadRole(role);
-        if (account == address(0) || account == guardian || account == pendingGuardian || account == address(this)) {
+        if (
+            account == address(0) || account == guardian || (account == pendingGuardian && _guardianPending())
+                || account == address(this)
+        ) {
             revert BadAccount(account);
         }
-        // No hot key holds both roles.
+        // No hot key holds both roles, granted or live-proposed.
         bytes32 other = role == HALTER ? BEATER : HALTER;
-        if (hasRole[other][account] || roleEta[other][account] != 0) revert RoleConflict(account);
+        if (hasRole[other][account] || isPending(other, account)) revert RoleConflict(account);
+    }
+
+    /// A proposal that can still be executed (now or after its delay): of the current guardian, of the role's latest
+    /// round, not lapsed. A dead proposal blocks nothing (audit 18.12, NIT 11).
+    function isPending(bytes32 role, address account) public view returns (bool) {
+        uint64 eta = roleEta[role][account];
+        return eta != 0 && roleEpoch[role][account] == guardianEpoch && roleRoundOf[role][account] == roleRound[role]
+            && block.timestamp <= uint256(eta) + GRANT_GRACE;
     }
 
     function proposeRole(bytes32 role, address account) external onlyGuardian {
-        _checkGrantable(role, account);
-        uint64 eta = uint64(block.timestamp) + GRANT_DELAY;
-        roleEta[role][account] = eta;
-        roleEpoch[role][account] = guardianEpoch;
-        emit RoleProposed(role, account, eta);
+        address[] memory one = new address[](1);
+        one[0] = account;
+        _propose(role, one);
+    }
+
+    /// One round: every account named here, and nothing pending from an earlier round of this role.
+    function proposeRoles(bytes32 role, address[] calldata accounts) external onlyGuardian {
+        _propose(role, accounts);
+    }
+
+    /// A new round ends every live proposal of the round before it, and says so for each (second review of #649,
+    /// item 5): RoleProposalCancelled is emitted for exactly the proposals that were live and are not any more.
+    function _propose(bytes32 role, address[] memory accounts) private {
+        if (accounts.length == 0) revert BadAccount(address(0));
+        _reportEnded(role);
+        delete _roundAccounts[role];
+        address[] storage previous = _roundAccounts[role];
+        uint64 round = ++roleRound[role];
+        uint64 eta = uint64(block.timestamp) + (role == BEATER ? BEATER_GRANT_DELAY : GRANT_DELAY);
+        for (uint256 k; k < accounts.length; ++k) {
+            address account = accounts[k];
+            _checkGrantable(role, account);
+            // Once per round: a duplicate would be reported twice when the round ends (review of #660, N2). The round
+            // is new, so only an earlier entry of this very call carries it.
+            if (roleRoundOf[role][account] == round) revert BadAccount(account);
+            (roleEta[role][account], roleEpoch[role][account], roleRoundOf[role][account]) = (eta, guardianEpoch, round);
+            previous.push(account);
+            emit RoleProposed(role, account, eta);
+        }
     }
 
     /// Anyone may execute a proposal once its delay has passed: the guardian already decided, in public.
     function executeRole(bytes32 role, address account) external {
         uint64 eta = roleEta[role][account];
-        if (eta == 0 || roleEpoch[role][account] != guardianEpoch) revert NoProposal();
+        if (eta == 0 || roleEpoch[role][account] != guardianEpoch || roleRoundOf[role][account] != roleRound[role]) {
+            revert NoProposal();
+        }
         if (block.timestamp < eta) revert NotYet(eta);
+        if (block.timestamp > uint256(eta) + GRANT_GRACE) revert ProposalExpired(eta);
         delete roleEta[role][account];
         _checkGrantable(role, account);
         hasRole[role][account] = true;
         emit RoleGranted(role, account);
     }
 
+    /// Only a live proposal can be cancelled: a lapsed or superseded one, or one of a previous guardian, is dead already.
     function cancelRole(bytes32 role, address account) external onlyGuardian {
-        if (roleEta[role][account] == 0) revert NoProposal();
+        if (!isPending(role, account)) revert NoProposal();
         delete roleEta[role][account];
         emit RoleProposalCancelled(role, account);
     }
 
     /// Immediate: a stolen key is cut off in the block the guardian acts.
+    /// A dead proposal is cleared without an event: RoleProposalCancelled means a live one was cancelled.
     function revokeRole(bytes32 role, address account) external onlyGuardian {
-        delete roleEta[role][account];
+        if (roleEta[role][account] != 0) {
+            bool live = isPending(role, account);
+            delete roleEta[role][account];
+            if (live) emit RoleProposalCancelled(role, account);
+        }
         if (hasRole[role][account]) {
             hasRole[role][account] = false;
             emit RoleRevoked(role, account, msg.sender);
@@ -406,25 +511,54 @@ contract PosGuard is IPosGuard {
 
     function proposeGuardian(address next) external onlyGuardian {
         if (
-            next == address(0) || next == address(this) || hasRole[HALTER][next] || hasRole[BEATER][next]
-                || roleEta[HALTER][next] != 0 || roleEta[BEATER][next] != 0
+            next == address(0) || next == address(this) || next == guardian || hasRole[HALTER][next]
+                || hasRole[BEATER][next] || isPending(HALTER, next) || isPending(BEATER, next)
         ) revert BadAccount(next);
+        _endGuardianProposal(next); // displaced, not silently
         pendingGuardian = next;
         pendingGuardianEta = uint64(block.timestamp) + GRANT_DELAY;
         emit GuardianProposed(next, pendingGuardianEta);
     }
 
+    /// Clears the seat. A live proposal is reported cancelled, a lapsed one cleared (GuardianProposalCleared).
     function cancelGuardian() external onlyGuardian {
         if (pendingGuardian == address(0)) revert NoProposal();
+        _endGuardianProposal(address(0));
         (pendingGuardian, pendingGuardianEta) = (address(0), 0);
-        emit GuardianProposed(address(0), 0);
+    }
+
+    /// Reports the end of the seat's proposal: Cancelled for a live one, Cleared for a lapsed one, nothing when the
+    /// seat is empty or `next` re-proposes the same successor (a new eta, not a displacement; review of #660, N1).
+    function _endGuardianProposal(address next) private {
+        address p = pendingGuardian;
+        if (p == address(0) || p == next) return;
+        if (_guardianPending()) emit GuardianProposalCancelled(p);
+        else emit GuardianProposalCleared(p);
+    }
+
+    /// RoleProposalCancelled for every live proposal of the role's latest round, before something ends them all.
+    function _reportEnded(bytes32 role) private {
+        address[] storage accounts = _roundAccounts[role];
+        for (uint256 k; k < accounts.length; ++k) {
+            if (isPending(role, accounts[k])) emit RoleProposalCancelled(role, accounts[k]);
+        }
+    }
+
+    /// A successor proposed and not yet lapsed (it may still be waiting for its delay).
+    function _guardianPending() private view returns (bool) {
+        return pendingGuardian != address(0) && block.timestamp <= uint256(pendingGuardianEta) + GRANT_GRACE;
     }
 
     function acceptGuardian() external {
         if (pendingGuardian == address(0) || msg.sender != pendingGuardian) revert NoProposal();
         if (block.timestamp < pendingGuardianEta) revert NotYet(pendingGuardianEta);
+        // A successor unused for GRANT_GRACE past its eta lapses, as a role proposal does: a retired or leaked key
+        // cannot take the guardian months later without a fresh proposal and a fresh delay.
+        if (block.timestamp > uint256(pendingGuardianEta) + GRANT_GRACE) revert ProposalExpired(pendingGuardianEta);
         if (hasRole[HALTER][msg.sender] || hasRole[BEATER][msg.sender]) revert BadAccount(msg.sender);
         emit GuardianChanged(guardian, msg.sender);
+        _reportEnded(HALTER);
+        _reportEnded(BEATER);
         (guardian, pendingGuardian, pendingGuardianEta) = (msg.sender, address(0), 0);
         ++guardianEpoch; // proposals of the previous guardian die here
     }

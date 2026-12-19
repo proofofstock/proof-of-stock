@@ -38,9 +38,63 @@
     },
     {
       "name": "a page's words go into the state file uncapped",
-      "find": "detail: plain(r.detail, 200)",
-      "replace": "detail: String(r.detail ?? '')",
+      "find": "url: plain(r.url, 120), detail: plain(r.detail, 200) }))\n",
+      "replace": "url: plain(r.url, 120), detail: String(r.detail ?? '') }))\n",
       "expect": "FAIL ...a page's words are capped in the state file itself"
+    },
+    {
+      "name": "a failure near a deploy is not asked again",
+      "find": "  if (near) {\n",
+      "replace": "  if (false) {\n",
+      "expect": "FAIL a failure on a deploy's switch that passes when asked again 90 s later is suppressed"
+    },
+    {
+      "name": "a suppressed failure is dropped silently",
+      "find": "  for (const r of said) log(",
+      "replace": "  for (const r of []) log(",
+      "expect": "FAIL ...never silently"
+    },
+    {
+      "name": "near a deploy, everything is suppressed",
+      "find": "    suppressed = still.filter((r) => passedLater.has(key(r)))\n    final = final.map((r) => (r.ok || !passedLater.has(key(r)) ? r : { ...r, ok: true }))",
+      "replace": "    suppressed = still\n    final = final.map((r) => ({ ...r, ok: true }))",
+      "expect": "FAIL a failure after a deploy that still fails when asked again alerts"
+    },
+    {
+      "name": "any switch ever explains a failure",
+      "find": "Math.abs(t - w) <= DEPLOY_NEAR_MS",
+      "replace": "Math.abs(t - w) >= 0",
+      "expect": "FAIL a failure with no deploy near alerts at once"
+    },
+    {
+      "name": "a stale deploying marker suppresses",
+      "find": "now - d < DEPLOYING_STALE_MS) return 'deploying'",
+      "replace": "true) return 'deploying'",
+      "expect": "FAIL a \"deploying\" marker older than 20 minutes (a deploy that died) never suppresses"
+    },
+    {
+      "name": "a deploying marker from the future suppresses",
+      "find": "now - d >= -60e3 && ",
+      "replace": "",
+      "expect": "FAIL ...nor one from the future"
+    },
+    {
+      "name": "two runs in a row suppressed stay quiet",
+      "find": "  if (runs >= 2) {",
+      "replace": "  if (runs >= 99) {",
+      "expect": "FAIL a second run in a row suppressed by a deploy alerts anyway"
+    },
+    {
+      "name": "the run count never starts over",
+      "find": "  let runs = suppressed.length ? prevRuns + 1 : 0",
+      "replace": "  let runs = prevRuns + (suppressed.length ? 1 : 0)",
+      "expect": "FAIL ...a clean run starts the count over"
+    },
+    {
+      "name": "a marker is read loosely",
+      "find": "/^(\\d{9,11}) (?:[0-9a-f]{7}|none)\\n?$/",
+      "replace": "/^(\\d{9,11})/",
+      "expect": "FAIL a marker that is not one is no deploy"
     }
   ]
 }

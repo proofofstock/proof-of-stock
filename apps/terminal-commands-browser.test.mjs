@@ -60,6 +60,7 @@ const SNIPPET = unesc((widgetHtml.match(/<pre id="wg-ex-1"><code>([\s\S]*?)<\/co
 // Three wallets, one answer each from the stubbed route.
 const W_LOOK = '0x' + 'a1'.repeat(20), W_BUSY = '0x' + 'b2'.repeat(20), W_LIMIT = '0x' + 'c3'.repeat(20)
 const W_HALF = '0x' + 'e5'.repeat(20), W_UNREAD = '0x' + 'f6'.repeat(20), W_CUT = '0x' + 'a7'.repeat(20), W_NOCOUNT = '0x' + 'b8'.repeat(20), W_EMPTY = '0x' + 'c9'.repeat(20), W_CLEAN = '0x' + 'da'.repeat(20)
+const W_NOUNREAD = '0x' + 'e7'.repeat(20), W_ZEROCHAIN = '0x' + 'f8'.repeat(20), W_READZERO = '0x' + 'a9'.repeat(20), W_TOTALZERO = '0x' + 'b0'.repeat(20)
 const T_REAL = '0x' + '11'.repeat(20), T_FAKE = '0x' + '22'.repeat(20)
 const SCANS = {
   [W_LOOK]: { status: 200, lines: [
@@ -89,12 +90,25 @@ const SCANS = {
     { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [] },
   ] },
   [W_NOCOUNT]: { status: 200, lines: [ // a summary missing a count
-    { t: 'done', original: 0, lookalike: 0, unlisted: 0, read: 3, unread: 0, chains: { base: { read: 3, held: 0, unread: 0 } } },
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, read: 3, unread: 0, chains: { base: { read: 3, held: 0, unread: 0 } } },
   ] },
   [W_EMPTY]: { status: 200, lines: [ // read in full, nothing held
-    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, chains: { base: { read: 3, held: 0, unread: 0 } } },
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, chains: { base: { read: 3, held: 0, unread: 0 } } },
+  ] },
+  [W_NOUNREAD]: { status: 200, lines: [ // a summary with no unread count (an older server)
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, chains: { base: { read: 3, held: 0, unread: 0 } } },
+  ] },
+  [W_ZEROCHAIN]: { status: 200, lines: [ // Robinhood Chain sent no error but read none of its contracts
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'chain', chain: 'robinhood', targets: 4 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, chains: { base: { read: 3, held: 0, unread: 0 }, robinhood: { read: 0, held: 0, unread: 0 } } },
+  ] },
+  [W_READZERO]: { status: 200, lines: [ // a complete summary that read nothing on either chain
+    { t: 'chain', chain: 'base', targets: 0 }, { t: 'chain', chain: 'robinhood', targets: 0 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: { base: { read: 0, held: 0, unread: 0 }, robinhood: { read: 0, held: 0, unread: 0 } } },
+  ] },
+  [W_TOTALZERO]: { status: 200, lines: [ // the chain says it read its three, the summary's total says none: not an answer
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: { base: { read: 3, held: 0, unread: 0 } } },
   ] },
   [W_CLEAN]: { status: 200, lines: [ // read in full, one original held
+    { t: 'chain', chain: 'base', targets: 3 }, 
     { t: 'holding', chain: 'base', address: T_REAL, state: 'original', symbol: 'NVDAc', name: 'NVIDIA', issuer: 'Coinbase', passport: `./?chain=base&address=${T_REAL}` },
     { t: 'done', original: 1, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, chains: { base: { read: 3, held: 1, unread: 0 } } },
   ] },
@@ -215,9 +229,18 @@ try {
   const unread = await lastText(), unreadV = await verdictOf()
   check('tokens that did not answer: not the whole answer, and the line says a flagged look-alike may be among them', /Not the whole answer/.test(unreadV) && !/No tokenized stocks here/.test(unread) && /2 tokens did not answer the chain read/.test(unread) && /A look-alike we flagged is among them/.test(unread), unreadV + ' | ' + unread)
   await type('scan ' + W_CUT); await settle()
-  check('a stream that ends before its summary: we could not scan, nothing is called clean', /We could not scan right now/.test(await verdictOf()) && !/No tokenized stocks here|Everything here is original/.test(await lastText()), await lastText())
+  check('a stream that ends before its summary: we could not scan, nothing is called clean', /We could not scan right now\. Nothing was read/.test(await verdictOf()) && !/No tokenized stocks here|Everything here is original/.test(await lastText()), await lastText())
   await type('scan ' + W_NOCOUNT); await settle()
   check('a summary missing a count: we could not scan, not "no tokenized stocks here"', /We could not scan right now/.test(await verdictOf()) && !/No tokenized stocks here/.test(await lastText()), await lastText())
+  await type('scan ' + W_NOUNREAD); await settle()
+  check('a summary with no unread count: we could not scan, never called clean', /We could not scan right now/.test(await verdictOf()) && !/No tokenized stocks here/.test(await lastText()), await lastText())
+  await type('scan ' + W_ZEROCHAIN); await settle()
+  const zc = await lastText(), zcV = await verdictOf()
+  check('a chain that read none of its contracts is not named as scanned: not the whole answer', /Not the whole answer/.test(zcV) && !/No tokenized stocks here/.test(zc) && /Read 3 contracts on Base at one block/.test(zc) && !/on Base and Robinhood Chain/.test(zc), zcV + ' | ' + zc)
+  await type('scan ' + W_READZERO); await settle()
+  check('a complete summary that read nothing: we could not scan, not "none of the 0"', /We could not scan right now\. Nothing was read/.test(await verdictOf()) && !/none of the 0/.test(await lastText()), await lastText())
+  await type('scan ' + W_TOTALZERO); await settle()
+  check('a summary whose total read is none: we could not scan, whatever a chain says', /We could not scan right now/.test(await verdictOf()) && !/No tokenized stocks here/.test(await lastText()), await lastText())
   await type('scan ' + W_EMPTY); await settle()
   check('read in full with nothing held: no tokenized stocks here, with what was read', /^No tokenized stocks here: none of the 3 stock tokens and look-alikes we know on Base\./.test(await verdictOf()), await verdictOf())
   await type('scan ' + W_CLEAN); await settle()
@@ -240,7 +263,7 @@ try {
   const carries = (r) => { const t = (decodeURIComponent(r.url) + ' ' + r.body).toLowerCase(); return wallets.some((w) => t.includes(w)) }
   const hits = seen.filter((r) => /\/api\/hit\?/.test(r.url))
   const acts = hits.map((r) => new URL(r.url).searchParams).filter((q) => q.get('k') === 'act').map((q) => q.get('x') + ':' + q.get('v'))
-  check('the counter is told the kinds scan, widget and guides, and nothing more about a scan', acts.filter((a) => a === 'command:scan').length === 13 && acts.includes('command:widget') && acts.includes('command:guides') && !acts.some((a) => a.startsWith('scan:')), JSON.stringify(acts))
+  check('the counter is told the kinds scan, widget and guides, and nothing more about a scan', acts.filter((a) => a === 'command:scan').length === 17 && acts.includes('command:widget') && acts.includes('command:guides') && !acts.some((a) => a.startsWith('scan:')), JSON.stringify(acts))
   check('no beacon carries a wallet', hits.length > 0 && !hits.some(carries), JSON.stringify(hits.filter(carries).map((r) => r.url)))
   check('...nor any request but the scan\'s own POST body', !seen.filter((r) => !(r.method === 'POST' && /\/api\/scan$/.test(new URL(r.url).pathname))).some(carries) && seen.filter((r) => r.method === 'POST' && /\/api\/scan$/.test(new URL(r.url).pathname)).every((r) => !wallets.some((w) => r.url.toLowerCase().includes(w))), JSON.stringify(seen.filter(carries).map((r) => r.method + ' ' + r.url)))
   const href = String(await js('location.href')).toLowerCase()

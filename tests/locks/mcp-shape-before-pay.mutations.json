@@ -33,8 +33,8 @@
     },
     {
       "name": "a header that is no payment is held as one",
-      "find": "  return payLater && paymentFormOk(pay.header) ? buy : buy()",
-      "replace": "  return payLater ? buy : buy()",
+      "find": "    if (payLater && paymentFormOk(pay.header)) {",
+      "replace": "    if (payLater) {",
       "expect": "FAIL /mcp: past the minute, a payment header that is no payment is refused before the body is read"
     },
     {

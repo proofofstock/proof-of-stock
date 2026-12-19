@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the hub links the impostor list while it fills",
-      "find": "impostorListPhrase({ impostors: false, denylist: lists.denylist })",
-      "replace": "`<a href=\"${IMPOSTOR_LIST_PATH.slice(1)}\">${IMPOSTOR_LIST_PATH}</a> has no entry it can serve right now`",
+      "find": "` : impostorListPhrase({ state: lists.impostor_state, denylist: lists.denylist })",
+      "replace": "` : `<a href=\"${IMPOSTOR_LIST_PATH.slice(1)}\">${IMPOSTOR_LIST_PATH}</a> has no entry it can serve right now`",
       "expect": "FAIL /record never links to a path that does not answer 200"
     },
     {
@@ -26,7 +26,7 @@
     },
     {
       "name": "/history links the impostor list unconditionally",
-      "find": "  if (impostors) return `<a href",
+      "find": "  if (state === 'served') return `<a href",
       "replace": "  if (true) return `<a href",
       "expect": "FAIL /history: the same"
     },

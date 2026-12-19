@@ -1,0 +1,94 @@
+{
+  "_finding": "The Buy button must never lose a signed payment (coordinator audit, 18.12): once signed, only a definite answer (the key, already shown, or a refusal that says nothing was taken) ends it; a 5xx, a page that is not JSON or a dropped connection is asked again with the same header and claim, and a reload resumes it from this tab's sessionStorage, never a second signature. The script's key form is the one the server mints.",
+  "target": "apps/stocks-web/buy-key.js",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a 5xx or a dropped connection after signing counts as a refusal",
+      "find": "      var refused = r && (r.status === 400 ||",
+      "replace": "      var refused = !r || r.status >= 500 || r && (r.status === 400 ||",
+      "expect": "FAIL a 502, a dropped connection, pending and not-written are all \"ask again\""
+    },
+    {
+      "name": "a page that is not JSON counts as a refusal",
+      "find": "      if (refused) {\n",
+      "replace": "      if (refused || !j) {\n",
+      "expect": "FAIL a 502, a dropped connection, pending and not-written are all \"ask again\""
+    },
+    {
+      "name": "the signed payment is not kept across a reload",
+      "find": "      keep(p)\n    } catch (e) {",
+      "replace": "    } catch (e) {",
+      "expect": "FAIL signed and not settled: the header and the claim are kept in this tab"
+    },
+    {
+      "name": "a reload does not pick the payment up",
+      "find": "  var resumed = kept()\n",
+      "replace": "  var resumed = null\n",
+      "expect": "FAIL ...reloaded, with no wallet at all"
+    },
+    {
+      "name": "the claim is not sent with the payment",
+      "find": "      var h = { 'payment-signature': p.header, 'x-pos-claim': p.claim }\n",
+      "replace": "      var h = { 'payment-signature': p.header }\n",
+      "expect": "FAIL a 502, a dropped connection, pending and not-written are all \"ask again\""
+    },
+    {
+      "name": "the offer's USDC contract is not checked",
+      "find": "String(a.asset).toLowerCase() !== wantAsset || ",
+      "replace": "",
+      "expect": "FAIL an offer whose asset is not the page's USDC contract"
+    },
+    {
+      "name": "the script's key form drifts from the minted one",
+      "find": "var KEY = /^pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/",
+      "replace": "var KEY = /^pos_pk_[0-9a-f]{8}_[A-Za-z0-9]{43}$/",
+      "expect": "FAIL every key newKey mints passes the Buy script's form"
+    },
+    {
+      "name": "the payment is dropped as soon as the key shows",
+      "find": "  function showKey (j, p) {\n",
+      "replace": "  function showKey (j, p) {\n    drop()\n",
+      "expect": "FAIL the key shown, its receipt not noted: the payment is still kept"
+    },
+    {
+      "name": "the key is never sent back",
+      "find": "    received(p, j.key)\n",
+      "replace": "    drop()\n",
+      "expect": "FAIL ...the key is sent back once received"
+    },
+    {
+      "name": "a 429 after signing counts as a refusal",
+      "find": "      var refused = r && (r.status === 400 || r.status === 402 || r.status === 403) &&",
+      "replace": "      var refused = r && (r.status === 400 || r.status === 402 || r.status === 403 || r.status === 429) &&",
+      "expect": "FAIL a 429 after signing: the payment is kept and asked again"
+    },
+    {
+      "name": "an issued key not received is re-issued without asking",
+      "find": "        wantReissue = true\n        go.textContent = 'Get a new key'\n        go.hidden = false\n        go.disabled = false\n        return\n",
+      "replace": "        reissue = true\n        continue\n",
+      "expect": "FAIL ...reloaded: \"issued, not received\""
+    },
+    {
+      "name": "the new key is asked for without X-POS-Reissue",
+      "find": "      if (reissue) h['x-pos-reissue'] = '1'\n",
+      "replace": "",
+      "expect": "FAIL ...the buyer asks: the same payment and claim with X-POS-Reissue: 1"
+    },
+    {
+      "name": "the offer's amount is not checked",
+      "find": "String(a.amount) !== wantAtomic || ",
+      "replace": "",
+      "expect": "FAIL an offer with an amount of 49.99 USDC: nothing signed"
+    },
+    {
+      "name": "the offer's payee is not checked",
+      "find": " || String(a.payTo).toLowerCase() !== payTo)",
+      "replace": ")",
+      "expect": "FAIL an offer with another payee: nothing signed"
+    }
+  ]
+}

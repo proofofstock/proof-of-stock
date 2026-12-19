@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review of #656, 18.12: /denylist.json is named as the fallback only while it answers; the page's \"filling\"/\"stalled\" and the stp-health alert come from one predicate (decimalsGap); the filler keeps a concurrent writer's reads. Each mutation below breaks one of those and its test must turn red.",
+  "target": "scripts/stocks/impostor-decimals.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-decimals.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "given up counted as waiting",
+      "find": "if (failed[a] && failed[a].tries >= RETRY_TRIES) givenUp++; else waiting++",
+      "replace": "waiting++",
+      "expect": "FAIL known is not lacking"
+    },
+    {
+      "name": "a concurrent writer's reads dropped",
+      "find": "  for (const [a, d] of Object.entries(now2.decimals)) if (!asked.has(a) && onList.has(a) && !Object.hasOwn(file.decimals, a)) { file.decimals[a] = d; delete file.failed[a] }\n",
+      "replace": "",
+      "expect": "FAIL the later rename keeps the other writer"
+    },
+    {
+      "name": "dead tmp files kept",
+      "find": "if (now - fs.statSync(t).mtimeMs > 3600e3) fs.rmSync(t, { force: true })",
+      "replace": "if (false) fs.rmSync(t, { force: true })",
+      "expect": "FAIL a tmp file an hour old or more"
+    }
+  ]
+}

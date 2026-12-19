@@ -1,0 +1,22 @@
+{
+  "_finding": "PR 651 audit (18.12): the zero-drop proof must hold the real entry point's signal path, SIGTERM -> app.stop() -> exit, not a test server's.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/graceful-restart.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the entry point exits at once on SIGTERM",
+      "find": "  stopOnSignals(app)\n",
+      "replace": "  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => process.exit(0))\n",
+      "expect": "FAIL the entry point ends on a signal through stopOnSignals(app), and through nothing else"
+    },
+    {
+      "name": "the entry point adds an exit timer of its own beside the stop",
+      "find": "  stopOnSignals(app)\n",
+      "replace": "  stopOnSignals(app)\n  process.on('SIGTERM', () => setTimeout(() => process.exit(0), 5000).unref())\n",
+      "expect": "FAIL the entry point ends on a signal through stopOnSignals(app), and through nothing else"
+    }
+  ]
+}

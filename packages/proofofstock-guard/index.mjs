@@ -44,7 +44,7 @@
 //
 // No dependencies; Node 20.19+ (ESM, also loadable with require()) or any runtime with fetch and WebCrypto.
 
-export const VERSION = '0.7.0'
+export const VERSION = '0.7.2'
 export const DEFAULT_ENDPOINT = 'https://proofofstock.com'
 export const MAX_BATCH = 50
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
@@ -99,6 +99,8 @@ export const SEQUENCER_FEED = '0xbcf85224fc0756b9fa45aa7892530b47e10b6433'
 export const SEQUENCER_GRACE_S = 3600
 /** A latest block older than this: the head has stopped (the sequencer, or the RPC), and the chain says nothing current. */
 export const HEAD_STALE_S = 120
+/** How many times a batch is asked when the node says it has not seen the block a call names yet (the first ask included). */
+export const RPC_NOT_SEEN_ATTEMPTS = 3
 /** Robinhood Chain's public RPC, the default for the guard's own read of paused() there, and its chain id (4663). */
 export const ROBINHOOD_RPC = 'https://rpc.mainnet.chain.robinhood.com'
 const ROBINHOOD_CHAIN_HEX = '0x1237'
@@ -925,13 +927,21 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
   }
 
   // ── The chain itself, on Base (0.5.0): the token's pause and the sequencer, at one block ──────────────────────────
+  // A node that has not seen the block a call names yet: a public RPC is many nodes behind one address, and the head can
+  // come from one a block ahead of the node the next request lands on (17.12: "block not found" on 1 in 20 reads from a
+  // home line, more from a datacenter). Asked again after a pause, it answers; anything else the node says is its answer.
+  // Never when the message is a revert's: a contract's revert string is the contract's to write, and must not steer this.
+  const notSeenYet = (e) => !!e && typeof e === 'object' && !/execution reverted/i.test(String(e.message || '')) && (e.code === -32001 || /\b(?:block|header) not found\b|unknown block/i.test(String(e.message || '')))
   async function rpcBatch (calls, url = rpcUrl) {
-    const r = await fetchImpl(url, { ...FETCH_FRESH, method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(calls.map((c, i) => ({ jsonrpc: '2.0', id: i + 1, ...c }))) })
-    if (!r || !r.ok) throw new Error(`the RPC answered HTTP ${r ? r.status : 'nothing'}`)
-    const j = await readJsonCapped(r)
-    if (!Array.isArray(j) || j.length !== calls.length) throw new Error('the RPC did not answer every call')
-    // A call the node answered with an error (a revert) is null: each caller reads null as "could not say".
-    return calls.map((_, i) => { const x = j.find((y) => y && y.id === i + 1); if (!x) throw new Error('the RPC did not answer every call'); return x.error || x.result == null ? null : x.result })
+    for (let attempt = 1; ; attempt++) {
+      const r = await fetchImpl(url, { ...FETCH_FRESH, method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(calls.map((c, i) => ({ jsonrpc: '2.0', id: i + 1, ...c }))) })
+      if (!r || !r.ok) throw new Error(`the RPC answered HTTP ${r ? r.status : 'nothing'}`)
+      const j = await readJsonCapped(r)
+      if (!Array.isArray(j) || j.length !== calls.length) throw new Error('the RPC did not answer every call')
+      if (attempt < RPC_NOT_SEEN_ATTEMPTS && j.some((y) => y && notSeenYet(y.error))) { await sleep(Math.max(retryDelayMs, 0)); continue }
+      // A call the node answered with an error (a revert) is null: each caller reads null as "could not say".
+      return calls.map((_, i) => { const x = j.find((y) => y && y.id === i + 1); if (!x) throw new Error('the RPC did not answer every call'); return x.error || x.result == null ? null : x.result })
+    }
   }
   const WORD = /^0x[0-9a-fA-F]{64}$/
   /**

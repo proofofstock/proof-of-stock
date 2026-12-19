@@ -44,6 +44,8 @@ export const MAX_PER_RUN = 20
 export const DEFAULT_STATE = '/var/lib/stp-alerts/paid-sent.json'
 
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
+/** The named offers the payment module settles beside the pass (owner, 17.12 and 18.12), as the message names them. */
+export const PAID_OFFER = Object.freeze({ key30: 'a 30-day key', case: 'a case context call' })
 
 /** The event as it may be written and sent: these fields only, each checked, or null. */
 export function paidEvent (e) {
@@ -53,6 +55,8 @@ export function paidEvent (e) {
   const passMinutes = Number(e.passMinutes), passRate = Number(e.passRate)
   if (!REF_RE.test(ref) || (atomic !== null && (!/^[0-9]{1,30}$/.test(atomic) || BigInt(atomic) <= 0n))) return null
   if (!Object.hasOwn(PAID_VIA, via) || !ISO_RE.test(at) || !Number.isFinite(Date.parse(at))) return null
+  // A named offer carries its name and no pass terms; a pass carries its terms and no name, exactly as before.
+  if (e.offer !== undefined) return Object.hasOwn(PAID_OFFER, e.offer) && e.passMinutes === undefined && e.passRate === undefined ? { ref, atomic, offer: e.offer, via, at } : null
   if (!Number.isSafeInteger(passMinutes) || passMinutes <= 0 || !Number.isSafeInteger(passRate) || passRate <= 0) return null
   return { ref, atomic, passMinutes, passRate, via, at }
 }
@@ -70,7 +74,9 @@ export const paidKey = (e) => `x402:paid:${e.ref}`
 /** The message: the amount, what was bought, how it was settled, the ref. Nothing else. */
 export function paidText (e) {
   const coin = emojiOf(paidKey(e))
-  return `${coin}${coin}${coin} Payment received: ${e.atomic === null ? 'amount unknown (not read from the chain)' : formatUsdc(e.atomic) + ' USDC'}, a ${e.passMinutes}-minute pass (${e.passRate} units a minute), ${PAID_VIA[e.via]}, ref ${e.ref}`
+  const amount = `${e.atomic === null ? 'amount unknown (not read from the chain)' : formatUsdc(e.atomic) + ' USDC'}`
+  if (e.offer) return `${coin}${coin}${coin} Payment received: ${amount}, ${PAID_OFFER[e.offer]}, ${PAID_VIA[e.via]}, ref ${e.ref}`
+  return `${coin}${coin}${coin} Payment received: ${amount}, a ${e.passMinutes}-minute pass (${e.passRate} units a minute), ${PAID_VIA[e.via]}, ref ${e.ref}`
 }
 
 /** stp-web's side: one line to the outbox. Never throws; false when it could not be written (said by the caller). */

@@ -465,7 +465,6 @@ a.btn { text-decoration: none; display: inline-block; }
   box-shadow: 0 0 0 0 rgba(79, 209, 139, 0), 0 4px 18px rgba(77, 139, 255, .16); transition: box-shadow .2s, transform .15s; }
 .site-scan:hover { box-shadow: 0 0 0 3px rgba(79, 209, 139, .14), 0 6px 24px rgba(77, 139, 255, .24); transform: translateY(-1px); }
 .site-scan:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
-.site-scan[aria-current="page"] { background: linear-gradient(color-mix(in srgb, var(--ok) 10%, var(--glass)), color-mix(in srgb, var(--ok) 10%, var(--glass))) padding-box, linear-gradient(110deg, var(--accent-hi), var(--ok)) border-box; }
 /* The radar: a ring with a sweep that turns, and a blip. Still under reduced motion. */
 .site-scan-radar { position: relative; width: 18px; height: 18px; flex: none; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--ok) 70%, transparent);
   background: radial-gradient(circle, var(--ok) 0 1.6px, transparent 2.2px), conic-gradient(from 0deg, transparent 0 270deg, color-mix(in srgb, var(--ok) 55%, transparent) 360deg); animation: site-scan-turn 2.4s linear infinite; }
@@ -495,14 +494,24 @@ a.btn { text-decoration: none; display: inline-block; }
   .site-cta { height: 36px; padding: 0 12px; }
 }
 /* The scan beside the tabs and the call: "Scan" alone where the row is tight (measured in a browser, 17.12). On a phone
-   the brand and the call fill the first row, so the scan takes a row of its own under the tabs, the whole width. */
+   the brand and the call fill the first row, so the scan joins the tabs' row as one more item, in their type and colour
+   with its small radar, after them: no pill, no rim, no row of its own (owner, 19.12: the full-width pill was too loud). */
 @media (max-width: 1240px) and (min-width: 901px) { .site-scan-long { display: none; } .site-scan-short { display: inline; } .site-scan { padding: 0 14px 0 10px; } }
 @media (max-width: 560px) {
-  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "brand cta" "tabs tabs" "scan scan" "extra extra"; }
-  .site-scan { justify-content: center; height: 40px; }
+  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand cta cta" "tabs tabs scan" "extra extra extra"; column-gap: 0; }
+  .site-bar .site-tabs { justify-content: flex-start; }
+  .site-tab { padding: 8px 7px; }
+  .site-scan-long { display: none; } .site-scan-short { display: inline; }
+  .site-scan { height: auto; gap: 5px; padding: 8px 7px; border: 0; border-radius: 8px; background: none; box-shadow: none; color: var(--dim); font: 500 var(--fs-md)/1 var(--sans); }
+  .site-scan:hover { box-shadow: none; transform: none; color: var(--text); background: var(--glass-2); }
+  .site-scan-radar { width: 13px; height: 13px; border-width: 1.25px; }
+  .site-scan-radar::after { top: 1px; right: 1px; width: 2.5px; height: 2.5px; }
 }
 /* The narrowest phones: the logo alone says home (its link keeps the name for a screen reader). */
-@media (max-width: 360px) { .site-name { display: none; } .site-tab { padding: 8px 7px; font-size: var(--fs-sm); } }
+/* At 364px and under the tabs and "Scan" do not fit one row (measured from 320px, 19.12): the scan keeps its radar
+   alone, and its link keeps the name. */
+@media (max-width: 364px) { .site-scan-short { display: none; } }
+@media (max-width: 360px) { .site-name { display: none; } .site-tab, .site-scan { padding: 8px 7px; font-size: var(--fs-sm); } }
 /* The footer on every page (apps/stocks-nav.mjs siteFoot, owner 09.12): four columns of links (Product, Developers,
    Trust, Company) and one bottom line, quiet and a step below the body text. Four columns on a desktop, two on a
    tablet, one on a phone. The landing's footer (class foot as well) keeps its own width, lead and icons around them. */

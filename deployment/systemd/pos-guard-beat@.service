@@ -1,0 +1,62 @@
+# deployment/systemd/pos-guard-beat@.service: the PosGuard heartbeat on Base Sepolia, one instance per beater key
+# (pos-guard-beat@1, pos-guard-beat@2). TESTNET ONLY (Spec A §5).
+# One run reconciles every intended halt against the chain at the safe head and then sends one beat(), or sends
+# nothing and fails (evm/guard/ops/beat.mjs). Without beats every token reads STALE within 30 minutes and acquiring
+# stops while exits stay open: a missed beat fails closed, and the failure is an alert.
+#
+# TWO KEYS (audit 18.12, item 7). Two beaters from launch, each with its own key and its own timer, 2.5 minutes apart
+# (pos-guard-beat-1.timer, pos-guard-beat-2.timer): either one alone keeps the guard fresh, so one lost, revoked or
+# empty key is an alert and not an outage. They are independent keys, not independent hosts: both run here.
+#
+# THE KEY. A third credential in these files, let in by name (deployment/layout.test.mjs). Each holds the BEATER role
+# on the testnet guard and nothing else: it cannot halt, lift a halt, grant a role, or move anything. The owner makes it on
+# this host (deployment/GUARD-OPS.md); systemd reads it as root through LoadCredential before the sandbox exists.
+# It runs as its own user, posguard, not pos: the key is not in the same account as the site's data.
+[Unit]
+OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
+Description=PosGuard (Base Sepolia testnet), beater %i: reconcile intended halts, then beat
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=posguard
+Group=posguard
+WorkingDirectory=/opt/stp/current
+LoadCredential=posguard-beater:/etc/pos/posguard-beater-%i.key
+# The intended halts (written by the halters' runs or by hand) and the status of the last beat. Nothing of the site.
+StateDirectory=posguard
+StateDirectoryMode=0750
+Environment=POSGUARD_INTENDED=/var/lib/posguard/intended-halts.json
+Environment=POSGUARD_STATUS=/var/lib/posguard/beat-status-%i.json
+ExecStart=/usr/bin/node evm/guard/ops/beat.mjs
+Nice=5
+# Under the 5 minutes of the timer: a run that hangs does not overlap the next one.
+TimeoutStartSec=4min
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+InaccessiblePaths=-/etc/pos -/etc/stp
+InaccessiblePaths=-/var/lib/pos -/var/lib/stp -/var/lib/stp-impostor-buyers -/var/lib/stp-x402 -/var/lib/stp-paid -/var/lib/stp-alerts
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0077

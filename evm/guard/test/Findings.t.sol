@@ -264,6 +264,31 @@ contract VaultFindingsTest is Fixture {
         s.approve(address(v), type(uint256).max);
     }
 
+    /// Audit of #649, S1: the first-depositor donation. An attacker deposits 1 wei, donates as much as the victim will
+    /// deposit, and the victim deposits. With a virtual offset of 1 the victim's shares round to 1 of 2 and half the
+    /// deposit is stranded; with an offset of 1e18 the victim gets back what was put in (to rounding), and the donation
+    /// is the attacker's loss.
+    function test_s1_firstDepositorDonationStrandsNothing() public {
+        (GuardedVault v, MockERC20 s) = _rhVault();
+        uint256 a = 10e18;
+        vm.prank(ALICE);
+        v.deposit(1, ALICE); // the attacker, first
+        vm.prank(ALICE);
+        s.transfer(address(v), a); // the donation
+        s.mint(BOB, a);
+        vm.prank(BOB);
+        s.approve(address(v), type(uint256).max);
+        vm.prank(BOB);
+        uint256 shares = v.deposit(a, BOB);
+        vm.prank(BOB);
+        uint256 back = v.redeem(shares, BOB, BOB);
+        assertTrue(back >= a - a / 1e6, "the victim gets the deposit back, to rounding");
+        uint256 attackerShares = v.balanceOf(ALICE);
+        vm.prank(ALICE);
+        uint256 attacker = v.redeem(attackerShares, ALICE, ALICE);
+        assertTrue(attacker < a, "the attacker loses on the donation");
+    }
+
     /// A deposit that would mint zero shares is refused and moves nothing.
     function test_zeroShareDeposit_refused() public {
         (GuardedVault v, MockERC20 s) = _rhVault();
@@ -274,10 +299,11 @@ contract VaultFindingsTest is Fixture {
         s.mint(BOB, 1e18);
         vm.prank(BOB);
         s.approve(address(v), type(uint256).max);
-        assertEq(v.previewDeposit(1e18), 0, "quotes zero shares");
+        // With 10^18 virtual shares only a deposit far below one share's worth mints zero: one wei here.
+        assertEq(v.previewDeposit(1), 0, "quotes zero shares");
         vm.prank(BOB);
         vm.expectRevert();
-        v.deposit(1e18, BOB);
+        v.deposit(1, BOB);
         assertEq(s.balanceOf(BOB), 1e18, "nothing pulled");
     }
 
@@ -302,8 +328,8 @@ contract VaultFindingsTest is Fixture {
         (GuardedVault v,) = _rhVault();
         vm.prank(ALICE);
         v.deposit(2 ** 90, ALICE);
-        assertEq(v.convertToShares(2 ** 180), 2 ** 180, "1:1");
-        assertEq(v.convertToAssets(2 ** 180), 2 ** 180, "1:1");
+        assertEq(v.convertToShares(2 ** 180), 2 ** 180 * 1e18, "1 : 10^18 (the virtual offset)");
+        assertEq(v.convertToAssets(2 ** 180 * 1e18), 2 ** 180, "and back");
     }
 
     /// Entry refuses a receiver the issuer blocks; exits stay open to the same account.

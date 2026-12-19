@@ -245,9 +245,9 @@ async function runCase (s) {
   const args = { chain: s.chain, token, usd: s.usd, ...(s.wallet !== 'none' ? { wallet: W } : {}), ...(s.slippage !== 'default' ? { slippage_bps: s.slippage } : {}), ...(s.maxPremium !== 'default' ? { max_premium: s.maxPremium } : {}) }
   const p = parseInput(args)
   if (p.error) return { threw: new Error('the soak built bad arguments: ' + p.error), args }
-  // The parts' deadline as it was before 18.12 (20 s): a 3 s slow aggregator on every leg of a wallet's answer passes 8 s,
-  // and what is held here is the retry rule, not the deadline (apps/stocks-simulate.test.mjs holds the deadline).
-  const sim = createSimulator({ data, fetchImpl: wd.fetchImpl, env: {}, now, log: () => {}, aggregatorPerS: s.kyberswap === 'busy_cap' ? 4 : null, budgetMs: 20_000 })
+  // The deadline production runs (ANSWER_BUDGET_MS, then HARD_GRACE_MS): no budget is passed, so the soak holds what an
+  // agent gets. A 3 s slow aggregator on every leg of a wallet's answer passes it; L.deadline says what that may cost.
+  const sim = createSimulator({ data, fetchImpl: wd.fetchImpl, env: {}, now, log: () => {}, aggregatorPerS: s.kyberswap === 'busy_cap' ? 4 : null })
   try {
     const r = await sim.run(p.input, { client: 'soak' })
     return { r, outside: wd.requests.length, args }
@@ -267,10 +267,19 @@ const L = Object.freeze({
   refused: 'a refused answer has no quote, no sell-back and no dry run, and cost no outside call',
   busy: 'Robinhood Chain: a buy quote refused for the cap is a 503 busy, never a 200 that carries it',
   words: 'no lead carries a banned word or the wallet',
-  retried: 'one failed read is retried, never the answer: one Aerodrome RPC failure or displaced block, one missing header, an aggregator 3 s slow',
+  retried: 'one failed read is retried, never the answer: one Aerodrome RPC failure or displaced block, one missing header; an aggregator 3 s slow never times out the quote or the sell-back',
+  deadline: 'at the production deadline an aggregator 3 s slow on every call is still answered: never a 503, never a half verdict; only the wallet\'s dry run may be cut, as unknown / timed_out',
   det: 'the same seed gives the same answer, from scratch',
 })
 const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b))
+
+/** Where an answer says `timed_out`, as dotted paths (".simulation.reason", ".legs.2.error"). */
+function timedOutAt (o, at = '', out = []) {
+  if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (v === 'timed_out') out.push(at + '.' + k); else timedOutAt(v, at + '.' + k, out) }
+  return out
+}
+/** Answers whose dry run the deadline cut: the soak must reach the deadline to hold anything about it. */
+let dryRunsCut = 0
 
 /** The invariants one answer breaks: [label, detail]. */
 function violations (s, res) {
@@ -281,6 +290,7 @@ function violations (s, res) {
   if (r.status !== 200) {
     const named = r.status === 503 && ((r.busy === true && s.chain === 'robinhood') || s.issuer === 'registry_unavailable')
     if (!named) bad('status', `status ${r.status}: ${JSON.stringify(r.body).slice(0, 200)}`)
+    if (s.kyberswap === 'slow' && s.issuer !== 'registry_unavailable') bad('deadline', `status ${r.status}: ${JSON.stringify(r.body).slice(0, 200)}`)
     return out
   }
   const b = r.body
@@ -325,7 +335,14 @@ function violations (s, res) {
     const aero = q.source === 'aerodrome' ? q : b.venues && b.venues.aerodrome
     if (['rpc_once', 'displaced_once'].includes(s.aerodrome) && aero && aero.reason === 'rpc_unavailable') bad('retried', `Aerodrome ${s.aerodrome} answered rpc_unavailable`)
     if (s.wallet === 'header_gone_once' && sim && sim.reason === 'block_unavailable') bad('retried', 'one missing header answered block_unavailable')
-    if (s.kyberswap === 'slow' && JSON.stringify(b).includes('"timed_out"')) bad('retried', 'an aggregator 3 s slow answered timed_out')
+    if (s.kyberswap === 'slow' && [q, sb].some((x) => x && JSON.stringify(x).includes('"timed_out"'))) bad('retried', 'an aggregator 3 s slow timed out the quote or the sell-back')
+  }
+  if (s.kyberswap === 'slow') {
+    const cut = timedOutAt(b)
+    const onlyDryRun = cut.every((at) => at === '.simulation.reason' || /^\.legs\.\d+\.error$/.test(at))
+    if (!onlyDryRun) bad('deadline', 'timed out at ' + cut.join(', '))
+    if (cut.length && (!sim || sim.result !== 'unknown')) bad('deadline', `a dry run cut by the deadline answered ${sim && sim.result}`)
+    if (cut.length) dryRunsCut++
   }
   if (s.chain === 'robinhood' && q && q.reason === 'aggregator_busy') bad('busy', 'a 200 whose quote is aggregator_busy')
   const lead = String(b.summary || '')
@@ -375,8 +392,9 @@ if (CASES >= 1000) {
   const mustSee = ['base quote unknown no_fit_quote', 'base quote unknown rpc_unavailable', 'base quote ok', 'robinhood quote ok', 'base quote unknown decimals_unavailable', 'base quote unknown venue_not_allowed_by_issuer']
   const notSeen = mustSee.filter((k) => !reasons.get(k))
   say(notSeen.length === 0, 'the faults that matter were reached: no_fit_quote, rpc_unavailable, decimals_unavailable, a refused venue', notSeen.join(', '))
+  say(dryRunsCut > 0, 'the production deadline was reached: an aggregator 3 s slow cut a wallet\'s dry run', String(dryRunsCut))
 }
 console.log('  outcomes: ' + [...outcomes].sort().map(([k, v]) => `${k} ${v}`).join(', '))
 console.log('  quotes:   ' + [...reasons].sort().map(([k, v]) => `${k} ${v}`).join('; '))
-console.log(`\n${Object.keys(L).length + (CASES >= 1000 ? 3 : 0) - failed} passed, ${failed} failed (${((Date.now() - t0) / 1000).toFixed(1)} s)`)
+console.log(`\n${Object.keys(L).length + (CASES >= 1000 ? 4 : 0) - failed} passed, ${failed} failed (${((Date.now() - t0) / 1000).toFixed(1)} s)`)
 process.exit(failed ? 1 : 0)

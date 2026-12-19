@@ -4,11 +4,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { hostCanary, writeState, groupsOf } from './host-canary.mjs'
+import { hostCanary, writeState, groupsOf, readDeployMarks, deployNear, DEPLOY_NEAR_MS, DEPLOY_RECHECK_MS, DEPLOYING_STALE_MS } from './host-canary.mjs'
 import { EXPECTED } from '../canary-browser.mjs'
 import { hostCanaryChecks, readHostCanary, HOST_CANARY_MAX_AGE_MS } from './health-check.mjs'
 import { levelOf } from '../lib/severity.mjs'
 
+// Never the host's own markers: the deploy gate runs this suite while its .deploying is in /opt/stp.
+process.env.STP_DEPLOY_BASE = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-no-deploy-'))
+process.on('exit', () => { try { fs.rmSync(process.env.STP_DEPLOY_BASE, { recursive: true, force: true }) } catch (_) {} })
 let passed = 0, failed = 0
 const failures = []
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l) } }
@@ -48,6 +51,66 @@ console.log('a pass: every check, a failed one asked once more a minute later')
   const late = await hostCanary({ names: ['now'], wait: async () => {}, run: async () => (++n4 === 1 ? [] : EXPECTED.now.map((name) => ({ name, url: 'u', ok: true }))) })
   check('...while a group silent once and whole a minute later passes (it was asked again)', late.ok && late.checks === EXPECTED.now.length, JSON.stringify(late))
   check('groups are the failed checks\' own', groupsOf([{ group: 'a', ok: true }, { group: 'b', ok: false }, { group: 'b', ok: false }]).join() === 'b')
+}
+
+console.log('a deploy does not page the owner; an outage still does (owner, 17.12)')
+{
+  const T0 = Date.parse('2026-12-17T19:07:41Z')
+  // A clock that moves on with every wait, and a Demo Agent that fails its first n askings, then passes.
+  const world = (failFirst) => {
+    let t = T0, asked = 0
+    const waits = [], logs = []
+    return { waits, logs, asked: () => asked,
+      opts: { names: ['demo', 'exam'], expected: {}, now: () => t, wait: async (ms) => { waits.push(ms); t += ms }, log: (l) => logs.push(l),
+        run: async ({ names }) => { if (names[0] !== 'demo') return [{ name: 'exam', url: 'u', ok: true }]; asked++; t += 25e3; return [{ name: 'the Demo Agent finds NVIDIA\'s original', url: 'https://proofofstock.com/demo', ok: asked > failFirst, detail: 'Could not check' }] } } }
+  }
+  const secs = (ms) => Math.floor(ms / 1000)
+  // The 17.12 run: the switch a minute into it, the Demo Agent failing on it and on its retry, passing 90 s later.
+  let w = world(2)
+  let st = await hostCanary({ ...w.opts, deployMarks: () => ({ deployingAt: null, switchAt: T0 + 62e3 }) })
+  check('a failure on a deploy\'s switch that passes when asked again 90 s later is suppressed: no alert', st.ok && st.failed.length === 0 && w.waits.join() === `60000,${DEPLOY_RECHECK_MS}` && DEPLOY_RECHECK_MS === 90e3 && w.asked() === 3, JSON.stringify(st) + w.waits.join())
+  check('...never silently: logged, kept in the state with why, and counted', st.suppressed.length === 1 && st.suppressed[0].near === 'switch' && /Demo Agent/.test(st.suppressed[0].name) && st.deploy_suppressed_runs === 1 && st.deploy_suppressed_total === 1 && w.logs.some((l) => /^ {2}SUPPRESSED \(switch\) the Demo Agent finds NVIDIA's original \(https:\/\/proofofstock\.com\/demo\): passed when asked again 90 s later$/.test(l)), JSON.stringify(st) + w.logs.join(' | '))
+  w = world(2)
+  st = await hostCanary({ ...w.opts, deployMarks: () => ({ deployingAt: T0 - 5 * 60e3, switchAt: null }) })
+  check('...and so is one while a deploy runs (its gate), before any switch', st.ok && st.suppressed.length === 1 && st.suppressed[0].near === 'deploying', JSON.stringify(st))
+  w = world(9)
+  st = await hostCanary({ ...w.opts, deployMarks: () => ({ deployingAt: null, switchAt: T0 + 62e3 }) })
+  check('a failure after a deploy that still fails when asked again alerts', !st.ok && st.failed.length === 1 && /Demo Agent/.test(st.failed[0].name) && st.suppressed.length === 0 && w.asked() === 3 && st.deploy_suppressed_runs === 0, JSON.stringify(st))
+  w = world(2)
+  st = await hostCanary({ ...w.opts, deployMarks: () => ({ deployingAt: null, switchAt: T0 - 2 * 3600e3 }) })
+  check('a failure with no deploy near alerts at once: no third asking, no wait beyond the minute', !st.ok && st.failed.length === 1 && w.waits.join() === '60000' && w.asked() === 2 && st.suppressed.length === 0, JSON.stringify(st) + w.waits.join())
+  w = world(2)
+  st = await hostCanary({ ...w.opts, deployMarks: () => ({ deployingAt: T0 - DEPLOYING_STALE_MS - 60e3, switchAt: null }) })
+  check('a "deploying" marker older than 20 minutes (a deploy that died) never suppresses', DEPLOYING_STALE_MS === 20 * 60e3 && !st.ok && st.failed.length === 1 && w.asked() === 2, JSON.stringify(st))
+  w = world(2)
+  st = await hostCanary({ ...w.opts, deployMarks: () => ({ deployingAt: T0 + 3600e3, switchAt: null }) })
+  check('...nor one from the future, which would suppress for as long as the clock is behind it', !st.ok && w.asked() === 2, JSON.stringify(st))
+  // A switch more than DEPLOY_NEAR_MS from every failed check is no explanation.
+  w = world(2)
+  st = await hostCanary({ ...w.opts, deployMarks: () => ({ deployingAt: null, switchAt: T0 + 25e3 + DEPLOY_NEAR_MS + 61e3 + 60e3 }) })
+  check('a switch more than 3 minutes from every failed check is no deploy near', DEPLOY_NEAR_MS === 3 * 60e3 && !st.ok && w.asked() === 2, JSON.stringify(st))
+  check('...the window measured both ways around the failed check', deployNear({ marks: { switchAt: 1e12 }, failedAt: [1e12 - DEPLOY_NEAR_MS], now: 1e12 }) === 'switch' && deployNear({ marks: { switchAt: 1e12 }, failedAt: [1e12 + DEPLOY_NEAR_MS + 1], now: 2e12 }) === null && deployNear({ marks: {}, failedAt: [1e12], now: 1e12 }) === null)
+  // Two runs in a row, each explained by a deploy: the second alerts anyway, and the count starts over.
+  w = world(2)
+  st = await hostCanary({ ...w.opts, previous: { deploy_suppressed_runs: 1, deploy_suppressed_total: 4 }, deployMarks: () => ({ deployingAt: null, switchAt: T0 + 62e3 }) })
+  check('a second run in a row suppressed by a deploy alerts anyway, saying so', !st.ok && st.failed.length === 1 && /second run in a row/.test(st.failed[0].detail) && st.deploy_suppressed_runs === 0 && st.deploy_suppressed_total === 5, JSON.stringify(st))
+  w = world(0)
+  st = await hostCanary({ ...w.opts, previous: { deploy_suppressed_runs: 1, deploy_suppressed_total: 4 }, deployMarks: () => ({ deployingAt: T0, switchAt: T0 }) })
+  check('...a clean run starts the count over and keeps the total; with nothing failed the markers are not even read', st.ok && st.deploy_suppressed_runs === 0 && st.deploy_suppressed_total === 4 && w.waits.length === 0)
+  w = world(2)
+  st = await hostCanary({ ...w.opts, previous: { deploy_suppressed_runs: 'x', deploy_suppressed_total: -3 }, deployMarks: () => ({ deployingAt: null, switchAt: T0 + 62e3 }) })
+  check('...and a previous state with nonsense counts is a first run', st.ok && st.deploy_suppressed_runs === 1 && st.deploy_suppressed_total === 1, JSON.stringify(st))
+  // The markers on disk, as deploy.sh writes them.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-deploy-marks-'))
+  check('no markers: no deploy', JSON.stringify(readDeployMarks(dir)) === '{"deployingAt":null,"switchAt":null}')
+  fs.writeFileSync(path.join(dir, '.deploying'), '1766000000 a1b2c3d\n'); fs.writeFileSync(path.join(dir, '.last-switch'), '1766000100 none\n')
+  check('markers read as written: "<unix seconds> <sha7>", in ms', JSON.stringify(readDeployMarks(dir)) === '{"deployingAt":1766000000000,"switchAt":1766000100000}')
+  for (const bad of ['', 'soon', '1766000000', '1766000000 a1b2c3d extra', '1766000000 A1B2C3D', '1766000000 a1b2c3d\n' + 'x'.repeat(80)]) {
+    fs.writeFileSync(path.join(dir, '.deploying'), bad)
+    check(`a marker that is not one is no deploy (${JSON.stringify(bad.slice(0, 24))})`, readDeployMarks(dir).deployingAt === null)
+  }
+  check('the service reads them where deploy.sh writes them, with no setting of its own', fs.readFileSync(new URL('./host-canary.mjs', import.meta.url), 'utf8').includes("export const DEPLOY_BASE = '/opt/stp'") && /^BASE=\$\{STP_BASE:-\/opt\/stp\}$/m.test(fs.readFileSync(new URL('../deploy.sh', import.meta.url), 'utf8')))
+  fs.rmSync(dir, { recursive: true, force: true })
 }
 
 console.log('its file, and what stp-health tells of it')

@@ -143,6 +143,28 @@ contract RobinhoodForkTest is Base {
         assertEq(flags, guard.NOT_LISTED(), "not listed");
     }
 
+    /// Audit 18.12, item 4: the pause and the blocklist are read on the beacon itself, which answers both (it is not a
+    /// plain ERC-1967 beacon). An address the beacon blocked (its own Blocked(address) event, still blocked) reads
+    /// (known, not allowed); an ordinary one (known, allowed). A listed token carries PAUSED exactly when Robinhood's
+    /// own reads say paused, never because a read failed. The guard in setUp was built with the constructor's probes,
+    /// so these pins already answered every function the guard calls on them.
+    address internal constant BLOCKED = 0x19Aa5Fe80D33a56D56c78e82eA5E50E5d80b4Dff;
+
+    function test_fork_beaconAnswersPauseAndBlocklist() public onlyLive {
+        assertTrue(IRHBeacon(RH_BEACON).isBlocked(BLOCKED), "blocked by Robinhood, read directly");
+        for (uint256 i; i < 3; ++i) {
+            guard.anchorRobinhood(ids[i]);
+            (bool known, bool allowed) = guard.recipientAllowed(tokens[i], BLOCKED);
+            assertTrue(known && !allowed, "a blocked receiver: known, not allowed");
+            (known, allowed) = guard.recipientAllowed(tokens[i], address(0xdEaD));
+            assertTrue(known && allowed, "an ordinary receiver: known, allowed");
+            bool paused = IPausable(tokens[i]).paused() || IRHBeacon(RH_BEACON).paused();
+            (, uint256 flags,,) = guard.check(tokens[i], 0);
+            assertEq(flags & guard.PAUSED(), paused ? guard.PAUSED() : 0, "PAUSED only from a real pause");
+            assertEq(flags & ~guard.PAUSED(), 0, "nothing else on a fresh beat");
+        }
+    }
+
     /// Gas a consumer pays for one call to the guard, from a contract, in a fresh transaction (run with --isolate so
     /// every top-level call starts cold). Written to the run's log, not to git.
     function test_fork_gas() public onlyLive {

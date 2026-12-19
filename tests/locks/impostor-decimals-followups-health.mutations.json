@@ -1,0 +1,22 @@
+{
+  "_finding": "outside review of #652, 18.12: say \"filling\" only when the impostor list is filling; the decimals filler's failure reaches stp-health; the list's cache key is its content; llms.txt, the 404 body and /api/history send an agent to /denylist.json while the list is not served. Each mutation below breaks one of those and its test must turn red.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no alert on a stuck filler",
+      "find": "put(`impostor-decimals:${c}`, gaveUp || stuck,",
+      "replace": "put(`impostor-decimals:${c}`, false,",
+      "expect": "FAIL stp-health alerts when look-alikes wait for decimals"
+    },
+    {
+      "name": "an alert while nothing waits",
+      "find": "Number.isInteger(dec.waiting) && dec.waiting > 0 && ",
+      "replace": "",
+      "expect": "FAIL ...and not when nothing waits"
+    }
+  ]
+}

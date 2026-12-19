@@ -16,6 +16,8 @@ contract BaseSepoliaLiveTest is Base {
     address internal dshare;
     address internal guardian;
     bool internal live;
+    /// The kept record is the guard before the fixes of 18.12 (pre_audit: true), to be replaced by a redeploy.
+    bool internal preAudit;
 
     function setUp() public {
         if (!vm.envOr("POS_FORK", false)) return;
@@ -32,6 +34,7 @@ contract BaseSepoliaLiveTest is Base {
         guard = PosGuard(vm.parseJsonAddress(rec, ".contracts.PosGuard.address"));
         dshare = vm.parseJsonAddress(rec, ".test_tokens.dinari_standin.address");
         guardian = vm.parseJsonAddress(rec, ".roles.guardian");
+        preAudit = vm.keyExistsJson(rec, ".pre_audit") && vm.parseJsonBool(rec, ".pre_audit");
     }
 
     modifier onlyLive() {
@@ -50,6 +53,19 @@ contract BaseSepoliaLiveTest is Base {
         assertEq(guard.MAX_LEASE(), 6 hours, "max lease");
         assertEq(guard.MAX_STALENESS(), 30 minutes, "max staleness");
         assertEq(guard.GRANT_DELAY(), 48 hours, "grant delay");
+    }
+
+    /// The deployed guard is the code under audit: the getters only the fixed code has. Skipped while the record says
+    /// it is the previous version; mandatory once a redeploy writes a fresh record.
+    function test_live_theAuditFixesAreWhatIsDeployed() public onlyLive {
+        if (preAudit) {
+            vm.skip(true);
+            return;
+        }
+        assertEq(guard.BEATER_GRANT_DELAY(), 6 hours, "beater grant delay");
+        assertEq(guard.GRANT_GRACE(), 7 days, "grant grace");
+        guard.roleRound(guard.HALTER()); // the proposal rounds exist (reverts on the earlier code)
+        assertFalse(guard.isPending(guard.HALTER(), address(0xdead)), "isPending exists and says no");
     }
 
     function test_live_dinariStandInListed_strangersNot() public onlyLive {

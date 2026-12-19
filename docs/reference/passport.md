@@ -802,12 +802,13 @@ address prefix) or `isB20Initialized` alone is true for any B20 token anyone cre
 
 | Field | Type | Meaning |
 |---|---|---|
-| `state` | string | `agree`: the precompile gives this address for Coinbase's factory and its salt. `sources_disagree`: Coinbase's list names it, but the precompile does not give it for that factory and salt (or no B20 token is there); the record is held, never listed. `salt_unknown`: no salt is pinned for it yet, which says nothing against it. `unavailable`: not read, or not readable (see `reason`); the verdict is what it would be without this source. `not_checked`: not on Coinbase's list, or on another issuer's |
+| `state` | string | `agree`: the precompile gives this address for Coinbase's factory and its salt. `sources_disagree`: Coinbase's list names it, but the precompile does not give it for that factory and salt (or no B20 token is there); the record is held, never listed. `salt_unknown`: salt not found, so creation by the factory cannot be proven here yet; it says nothing against the token and holds nothing (with `reason` `event_salt_not_derived` when the salt its creation event names does not give this address: only a pinned salt can contradict a listing). `unavailable`: not read, or not readable (see `reason`); the verdict is what it would be without this source. `not_checked`: not on Coinbase's list, or on another issuer's |
 | `created_by_issuer_factory` | boolean or null | `true` with `agree`, `false` with `sources_disagree`, else `null` |
 | `b20_initialized` | boolean or null | `isB20Initialized(address)` at `block` |
 | `salt` | integer or null | the salt recomputed with |
+| `salt_from` | string | only with `agree` on a token the pinned table does not have yet: `creation_event`, the salt the factory's creation event names (the mirror reads it) |
 | `block`, `block_hash`, `read_at` | | the block both RPCs read, and its time |
-| `reason` | string or null | with `unavailable`: `not_read_yet`, `read_failed`, `single_source`, `rpc_disagree`, `stale`, `bad_answer`; with `not_checked`: `not_on_issuer_list`, `listed_by_other_issuer` |
+| `reason` | string or null | with `unavailable`: `not_read_yet`, `read_failed`, `single_source`, `rpc_disagree`, `stale`, `bad_answer`; with `not_checked`: `not_on_issuer_list`, `listed_by_other_issuer`; with `salt_unknown`: `event_salt_not_derived` or `null` |
 | `says` | string | always, one sentence, e.g. "Created by Coinbase's factory at 0x4ba3…534d: Base's B20 precompile gives this address for that factory and salt 82, at block N." |
 | `source`, `precompile`, `factory`, `variant` | | what was read: the precompile, Coinbase's factory (`0x4ba3e29e254f25e94e61c4c9d67b37027331534d`), `ASSET` |
 | `last_read` | object | only on a standing `sources_disagree` the latest read could not check again: `{ state, reason, block }` of that read |

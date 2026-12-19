@@ -361,6 +361,8 @@ console.log('connecting from Claude and ChatGPT')
   const tools = (left.match(/<details class="agent-tools"(?: open)?>\s*<summary>(\d+) tools<\/summary>([\s\S]*?)<\/details>/) || [])
   const named = [...(tools[2] || '').matchAll(/<code>([a-z_]+)<\/code>/g)].map((m) => m[1])
   check('...the tool names are folded under a summary that counts them', tools.length > 0 && Number(tools[1]) === named.length && named.length >= 10, String(tools[1]) + ' vs ' + named.length)
+  // Owner, 19.12: the list opens on a click, never on its own; the page loads with it folded.
+  check('...and folded when the page loads: no open attribute', /<details class="agent-tools">/.test(left) && !/<details class="agent-tools"[^>]*\bopen\b/.test(html))
   // The names are the server's own, in its order: a rename on the server (verb_noun, #412) cannot leave the page behind.
   check('...and they are the names the server lists, in its order', JSON.stringify(named) === JSON.stringify(toolsFor(24).map((t) => t.name)), named.join(','))
   // The site links to the server's Glama listing: the remote MCP servers list takes an entry only when the provider's own

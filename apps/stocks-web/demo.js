@@ -355,7 +355,7 @@ function verdict (e, handed) {
   const next = handed && !d.allow && d.use_instead ? ` The issuer's real one is ${short(d.use_instead)}. Checking that instead.` : ''
   return card({ who: 'Guard', tone,
     plain: h('p', {}, plain + next),
-    trader: kv([['Verdict', `${d.allow ? 'ALLOW' : 'REFUSE'} · ${d.decision}`, tone], ['Contract', e.address, 'mono'], imp.imitates_symbol ? ['Imitates', imp.imitates_symbol] : null, d.use_instead ? ['Issuer-listed', d.use_instead, 'mono'] : null, (v.registries_checked || []).length ? ['Registry', v.registries_checked.join(', ')] : null, v.registry_age_s != null ? ['List read', `${age(v.registry_age_s)} ago`] : null]),
+    trader: kv([['Verdict', `${d.allow ? 'ALLOW' : 'REFUSE'} · ${d.decision}`, tone], ['Contract', e.address, 'mono'], !d.allow && /^[a-z][a-z0-9_]{1,40}$/.test(String(d.reason_code || '')) ? ['Reason', d.reason_code] : null, imp.imitates_symbol ? ['Imitates', imp.imitates_symbol] : null, d.use_instead ? ['Issuer-listed', d.use_instead, 'mono'] : null, (v.registries_checked || []).length ? ['Registry', v.registries_checked.join(', ')] : null, v.registry_age_s != null ? ['List read', `${age(v.registry_age_s)} ago`] : null]),
     dev: devBlock({ code: `await guard.beforeBuy({ chain: 'base', tokenAddress: '${short(e.address)}', claimedSymbol: '${(ctx.ask ? ctx.ask.ticker : ctx.ticker)}' })\n// → ${JSON.stringify({ allow: d.allow, decision: d.decision, ...(d.use_instead ? { use_instead: d.use_instead } : {}) })}`, calls: e.wire, mcp: `verify_stock_tokens({ chain: "base", addresses: ["${short(e.address)}"] })` }) })
 }
 

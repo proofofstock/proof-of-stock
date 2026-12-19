@@ -1,0 +1,111 @@
+# PosGuard testnet operations (Base Sepolia)
+
+**TESTNET ONLY.** This page runs the PosGuard deployed on Base Sepolia (`evm/guard/deployments/base-sepolia.json`,
+[docs/guard-registry.md](../docs/guard-registry.md#posguard-on-base-sepolia-testnet)) through the 14 days of beats and
+the four drills that Spec A §5 asks for before any mainnet step. Nothing here touches a mainnet key, a mainnet chain or
+the site's data.
+
+## Who holds what
+
+| Role | Where the key lives | Made by | Used by |
+|---|---|---|---|
+| GUARDIAN | the owner's browser wallet | the owner | the Blockscout write tab (or `cast`): grants, revokes |
+| BEATER 1 | the site host (`$STP_HOST`), `/etc/pos/posguard-beater-1.key` (root, 0600) | the owner, on the host | `pos-guard-beat@1.service` (timer `pos-guard-beat-1`), by `LoadCredential`, as user `posguard` |
+| BEATER 2 | the site host (`$STP_HOST`), `/etc/pos/posguard-beater-2.key` (root, 0600) | the owner, on the host | `pos-guard-beat@2.service` (timer `pos-guard-beat-2`, 2.5 minutes after beater 1), the same way |
+| HALTER 1 | the other host (`$POS_OTHER_HOST`), `/etc/pos/posguard-halter-1.key` (root, 0600) | the owner, on the host | standby second halter on a second host; no job sends with it yet |
+| HALTER 2 | the owner's laptop, an encrypted Foundry keystore `posguard-halter-2` | the owner | the drills (`cast send --account`, the owner types the password) |
+
+Two beaters and two halters from launch (audit 18.12): either beater alone keeps the guard fresh, so one key lost,
+revoked or out of test ETH is an alert, not an outage. The two beaters are independent keys on one host, not two hosts.
+
+Every key holds one role. The guard refuses a second role on the same address (`RoleConflict`), and Spec A §1 keeps
+the beat key on another host than the halt keys. No key is ever printed, pasted, sent to a model or written to git: each
+command that makes one prints only the address.
+
+## 1. Make the keys (the owner)
+
+The two beaters, on the site host, after a deploy that carries this page:
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin posguard
+cd /opt/stp/current && sudo node scripts/ops/anchor-keygen.mjs --file=/etc/pos/posguard-beater-1.key
+cd /opt/stp/current && sudo node scripts/ops/anchor-keygen.mjs --file=/etc/pos/posguard-beater-2.key
+```
+
+Halter 1, on the other host. The host has no release of this repository, so a copy of the key maker and its two libraries goes
+there first (from a checkout on the laptop):
+
+```sh
+tar czf posguard-keygen.tgz scripts/ops/anchor-keygen.mjs evm/core/stocks/evm-tx.mjs node_modules/@noble
+scp posguard-keygen.tgz "$POS_OTHER_HOST":/tmp/ && rm posguard-keygen.tgz
+ssh "$POS_OTHER_HOST" 'sudo mkdir -p /opt/posguard-keygen && sudo tar xzf /tmp/posguard-keygen.tgz -C /opt/posguard-keygen && rm /tmp/posguard-keygen.tgz'
+ssh -t "$POS_OTHER_HOST" 'sudo node /opt/posguard-keygen/scripts/ops/anchor-keygen.mjs --file=/etc/pos/posguard-halter-1.key'
+```
+
+Halter 2, on the laptop (cast asks for a new password twice; it prints the keystore path and the address only):
+
+```sh
+cast wallet new posguard-halter-2 --eoa
+```
+
+The four addresses go into `roles` of the deployment record as `halters_intended` (halter 1, halter 2) and
+`beaters_intended` (beater 1, beater 2).
+
+## 2. Grant the roles (the guardian)
+
+**On the redeployed guard only.** The guard now in the record (`pre_audit: true`) runs the previous code, which has no
+`proposeRoles` and a 48-hour BEATER grant: nothing here is sent to it. The tools hold to that: the beat job, the
+drills' `send` and `tx`, the examples deploy and `b20-token` refuse a `pre_audit` or superseded record. The steps below start after
+`node evm/guard/scripts/deploy-testnet.mjs deploy --account <deployer> --supersede` has written the new record.
+
+One `proposeRoles(role, accounts)` per role from the guardian wallet, both addresses of the role in one call, where
+`role` is `keccak256("HALTER")` (`cast keccak HALTER` prints it) or `keccak256("BEATER")`:
+
+- Blockscout: `https://base-sepolia.blockscout.com/address/<PosGuard>?tab=write_contract`, connect the guardian
+  wallet, `proposeRoles`, paste the role id and the two addresses.
+- or `cast send <PosGuard> "proposeRoles(bytes32,address[])" $(cast keccak HALTER) "[<halter 1>,<halter 2>]" --account <guardian keystore> --rpc-url https://sepolia.base.org`
+
+A BEATER proposal is executable 6 hours later, a HALTER one 48 hours later; anyone may then send
+`executeRole(role, account)` (the deployer, for instance), once per address. A proposal not executed within 7 days of
+that time lapses, and a new `proposeRoles` for the same role replaces every proposal of it still pending: both of the
+role's addresses go in one call. Check with
+`cast call <PosGuard> "hasRole(bytes32,address)(bool)" $(cast keccak BEATER) <beater> --rpc-url https://sepolia.base.org`.
+Then the record's `roles` gets `halters` and `beaters` (the granted addresses): from that moment stp-health watches the
+beat (`posguard:beat`, `posguard:balance` for each beater, deployment/ALERTS.md).
+
+## 3. Start the beat (on the site host)
+
+```sh
+cd /opt/stp/current
+sudo cp deployment/systemd/pos-guard-beat@.service deployment/systemd/pos-guard-beat-1.timer deployment/systemd/pos-guard-beat-2.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start pos-guard-beat@1.service && journalctl -u pos-guard-beat@1 -n 5 --no-pager
+sudo systemctl start pos-guard-beat@2.service && journalctl -u pos-guard-beat@2 -n 5 --no-pager
+sudo systemctl enable --now pos-guard-beat-1.timer pos-guard-beat-2.timer
+```
+
+The first run of each must print `[beat] ok <tx>`. A run that prints `no beat` names why (fewer than two nodes, the role not
+granted yet, an intended halt missing, gas, balance) and alerts; nothing else happens, and the guard goes STALE in 30
+minutes, which is the safe side.
+
+**What a beat checks first.** `evm/guard/ops/beat.mjs` reads every intended halt in
+`/var/lib/posguard/intended-halts.json` at the safe head on two public nodes of two operators (sepolia.base.org,
+publicnode; drpc stands in if one fails) and beats only when every answering node shows each one in force until at
+least its intended end. The file is written by whoever decides a halt (the operator now, the recorder later), in the
+shape `{ "v": 1, "halts": [{ "scope": "token", "token": "0x…", "reason": 5, "until": <unix s> }] }`; `scope` may also
+be `issuer` (with `issuer` 1, 2 or 3) or `all`. The beater cannot halt; a missing halt is sent by a halter, and the beats
+resume by themselves.
+
+## 4. The drills
+
+`node evm/guard/ops/drill.mjs plan <drill>` prints each drill's steps with the exact commands; each step is recorded
+with its transaction hash or the block of its reads in `evm/guard/deployments/base-sepolia-drills.json`, and
+`node evm/guard/ops/drill.mjs page` writes the public page [docs/guard-drills.md](../docs/guard-drills.md) from it.
+The four: `stolen-halter`, `stolen-beater`, `dead-recorder`, `reorg-resend`. The dead-recorder drill uses the
+GuardedVault example (`node evm/guard/scripts/deploy-testnet.mjs examples --account <deployer>`), so it runs after the
+examples are deployed.
+
+## 5. Stop
+
+`sudo systemctl disable --now pos-guard-beat-1.timer pos-guard-beat-2.timer` stops the beats; the guard reads STALE 30 minutes later and stays
+that way. The keys stay in `/etc/pos` until the owner deletes them.

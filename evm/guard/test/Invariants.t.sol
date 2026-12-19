@@ -160,7 +160,7 @@ contract GuardHandler is Base {
         bool had = g.hasRole(role, account);
         vm.prank(_actor(a));
         try g.executeRole(role, account) {
-            if (!had && block.timestamp < proposedAt[role][account] + g.GRANT_DELAY()) grantedEarly++;
+            if (!had && block.timestamp < proposedAt[role][account] + (role == g.BEATER() ? g.BEATER_GRANT_DELAY() : g.GRANT_DELAY())) grantedEarly++;
         } catch {}
         _noneWidened(before);
     }
@@ -380,7 +380,7 @@ contract GuardInvariants is Fixture {
             if (a == 1) {
                 truth = !rhFactory.broken() && rhFactory.tokenAddress(guard.anchorKey(t)) == t;
             } else if (a == 2) {
-                truth = b20.isB20(t) && !b20.deriveBroken() && b20.getB20Address(0, cbFactory, guard.anchorKey(t)) == t;
+                truth = b20.isB20Initialized(t) && !b20.deriveBroken() && b20.getB20Address(0, cbFactory, guard.anchorKey(t)) == t;
             }
             truth = truth || (!dshares.broken() && dshares.dshare(t));
             assertEq(listed ? 1 : 0, truth ? 1 : 0, "identity differs from the issuer's answer");
@@ -388,7 +388,7 @@ contract GuardInvariants is Fixture {
             if (!listed) {
                 bool failed = dshares.broken();
                 if (a == 1) failed = failed || rhFactory.broken();
-                if (a == 2) failed = failed || (b20.isB20(t) && b20.deriveBroken());
+                if (a == 2) failed = failed || (b20.isB20Initialized(t) && b20.deriveBroken());
                 (, uint256 flags,,) = guard.check(t, 0);
                 assertEq(flags & guard.IDENTITY_UNREADABLE(), failed ? guard.IDENTITY_UNREADABLE() : 0, "unreadable vs definite no");
                 assertEq(flags & ~(guard.NOT_LISTED() | guard.IDENTITY_UNREADABLE()), 0, "not listed carries no other flag");

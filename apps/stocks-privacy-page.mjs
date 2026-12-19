@@ -56,7 +56,7 @@ export function privacyPage ({ version, assets }) {
       <p class="ap-lede">Proof of Stock answers questions about tokenized stocks. It needs nothing about you to do that. This page says what it keeps anyway, in short; <a href="docs/legal.md">Legal</a> says it in full.</p>
     </section>
 ${sec('browser', 'In your browser', [
-  p('No cookies, set or read. Nothing in local storage. The home page keeps one flag in the tab\'s session storage so its opening animation plays once per visit.'),
+  p('No cookies, set or read. Nothing in local storage. The home page keeps one flag in the tab\'s session storage so its opening animation plays once per visit. When you buy the 30-day key, the Buy button keeps the payment you signed and a random number of its own in that tab\'s session storage until the key is in your hands, so a reload cannot lose it; then it removes them. It never keeps the key.'),
   p('A service worker keeps the site\'s own files (styles, scripts, fonts, icons) so the app opens quickly, and a page to show when you are offline. It never keeps an answer.'),
   p(`Every page is served with a Content-Security-Policy that lets it load scripts, fonts and images only from this site. So there are no ad trackers, no third-party scripts and no third-party fonts. Every page also connects only to this site, but one: the <a href="demo">Demo Agent</a>, which works as an agent would, so your browser asks ${DEMO_HOSTS.map((h) => `<code>${esc(new URL(h).host)}</code>`).join(', ').replace(/, ([^,]*)$/, ' and $1')} directly, and they see your IP address.`),
 ].join('\n      '))}

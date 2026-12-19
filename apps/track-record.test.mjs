@@ -12,9 +12,9 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   caseRecord, anchorOfEvent, listFreshnessOf, siteRecordOf, accuracyOf, nextVersion, createListVersions, buildImpostorList, impostorListProblems, weekOf,
-  RECORD_GAP_S, ACCURACY_LAB, IMPOSTOR_TAG, IMPOSTOR_LIST_PATH, RECORD_PATH, recordBlocks, historyRecordPart,
+  RECORD_GAP_S, ACCURACY_LAB, IMPOSTOR_TAG, IMPOSTOR_LIST_PATH, RECORD_PATH, recordBlocks, historyRecordPart, IMPOSTOR_LIST_STATES,
 } from './stocks-record.mjs'
-import { THRESHOLDS } from '../scripts/stocks/health-check.mjs'
+import { THRESHOLDS, evaluate } from '../scripts/stocks/health-check.mjs'
 import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 import { FOOT_COLUMNS, siteBar } from './stocks-nav.mjs'
 import { LIVE_PAGES } from './stocks-seo.mjs'
@@ -79,6 +79,8 @@ check('the site\'s days: from its own day files, from the first one kept', site.
 // ── accuracy ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 console.log('accuracy: measuring, then the lab\'s result as counted')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'record-'))
+// Removed however the run ends (a check that throws included): the runner fails a suite that leaves files behind.
+process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }))
 check('no result file: measuring since the lab began, result after it is opened', JSON.stringify(accuracyOf(null)) === JSON.stringify({ state: 'measuring', since: ACCURACY_LAB.started, window_end: ACCURACY_LAB.window_end, result_after: ACCURACY_LAB.result_after }) && ACCURACY_LAB.started < ACCURACY_LAB.window_end && ACCURACY_LAB.window_end < ACCURACY_LAB.result_after)
 const accFile = path.join(tmp, 'accuracy.json')
 const res = { method: 'Synthetic method sentence.', window_from: '2026-12-15T00:00:00Z', window_to: '2026-12-22T23:59:00Z', opened_at: '2026-12-24T06:00:00Z', sample: 40, false_alarms: 3, misses: 2, unknown: 5 }
@@ -122,8 +124,13 @@ check('the genuine token it imitates rides along as extensions.impostorOf (token
 // ── the routes ────────────────────────────────────────────────────────────────────────────────────────────────────────
 console.log('links only to lists that answer')
 {
-  const none = recordBlocks({ cases: {}, freshness: {}, accuracy: { state: 'measuring', since: '2026-12-15', result_after: '2026-12-24' }, lists: { tokenlist: null, impostors: null, denylist: false }, anchors: { days: 0, newest: null } }).find((b) => b.id === 'lists')
+  const none = recordBlocks({ cases: {}, freshness: {}, accuracy: { state: 'measuring', since: '2026-12-15', result_after: '2026-12-24' }, lists: { tokenlist: null, impostors: null, impostor_state: 'filling', denylist: false }, anchors: { days: 0, newest: null } }).find((b) => b.id === 'lists')
   check('no list answers: the hub links none, its heading goes to /history\'s record', none.href === 'history#track-record' && !/href=/.test(none.text) && none.text.includes('Impostor token list: filling'), JSON.stringify(none))
+  // Each state said as what it is: "filling" only while decimals are being read (outside review of #652).
+  const say = (state) => recordBlocks({ cases: {}, freshness: {}, accuracy: { state: 'measuring', since: '2026-12-15', result_after: '2026-12-24' }, lists: { tokenlist: null, impostors: null, impostor_state: state, denylist: true }, anchors: { days: 0, newest: null } }).find((b) => b.id === 'lists').text
+  const hsay = (state) => historyRecordPart({ record: { weeks: [], opened: 0, closed_listed: 0, backfilled: 0 }, chain: 'base', lists: { impostor_state: state, denylist: true } }).block
+  check('"filling" is said only in the filling state, on both pages; no other state links the list', IMPOSTOR_LIST_STATES.every((st) => [say(st), hsay(st)].every((t) => t.includes('filling') === (st === 'filling') && t.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) === (st === 'served'))), JSON.stringify(IMPOSTOR_LIST_STATES.map((st) => say(st))))
+  check('...an unreadable flag list, an empty window and a withheld list each say so', say('unreadable').includes('could not be checked') && say('empty').includes('has no entry') && say('withheld').includes('withheld') && hsay('unreadable').includes('could not be checked'))
   const part = historyRecordPart({ record: { weeks: [], opened: 0, closed_listed: 0, backfilled: 0 }, chain: 'base', lists: {} }).block
   check('...nor /history\'s block, when nothing is said served', !part.includes('href="tokenlist.json"') && !part.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) && !part.includes('href="denylist.json"'))
 }
@@ -170,23 +177,30 @@ const get = (p, o) => fetch(`http://127.0.0.1:${port}/stocks${p}`, o)
 // Every same-site link inside <main> of a page, each fetched: what does not answer 200.
 const hrefsOf = (html, from) => { const m = html.slice(html.indexOf('<main'), html.indexOf('</main>') > 0 ? html.indexOf('</main>') : undefined); return [...new Set([...m.matchAll(/href="([^"]+)"/g)].map((x) => x[1]).filter((h) => !/^(https?:|mailto:|#|\/\/)/.test(h)))].map((h) => ({ h, url: new URL(h.replace(/&amp;/g, '&'), `http://x/stocks${from}`) })) }
 const deadLinks = async (html, from) => { const bad = []; for (const { h, url } of hrefsOf(html, from)) { const r = await fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`); if (r.status !== 200) bad.push(`${h} ${r.status}`) } return bad }
-const SITE_EV = addr('96')
+const SITE_EV = addr('96'), SITE_LATE = addr('94')
 try {
   // While no look-alike's decimals are read, the list has nothing to serve (404), and nothing links it.
   const ilEmpty = await get(IMPOSTOR_LIST_PATH)
-  check('/tokenlist-impostors.json: 404 while no look-alike\'s decimals are known (none in the pool book)', ilEmpty.status === 404, String(ilEmpty.status))
+  const ilEmptyJ = await ilEmpty.json()
+  check('/tokenlist-impostors.json: 404 while no look-alike\'s decimals are known (none in the pool book), saying "filling" and where to go instead', ilEmpty.status === 404 && ilEmptyJ.state === 'filling' && /\/denylist\.json$/.test(ilEmptyJ.instead), JSON.stringify(ilEmptyJ))
+  const hi0 = await (await get('/api/history')).json()
+  check('/api/history says the list\'s state, and what to read while it is not served', hi0.track_record.impostor_token_list.state === 'filling' && /^https?:\/\/[^/]+.*\/denylist\.json$/.test(hi0.track_record.impostor_token_list.instead_while_not_served))
+  // The lists block alone: a /denylist.json link elsewhere on the page must not stand in for it.
+  const listsBlock = (html) => { const i = html.indexOf('id="lists"'); return i < 0 ? '' : html.slice(i, html.indexOf('</section>', i)) }
   const deny = await get('/denylist.json')
   const r0 = await (await get(RECORD_PATH)).text()
   check('/record never links to a path that does not answer 200, the impostor list while it fills included', (await deadLinks(r0, RECORD_PATH)).length === 0 && hrefsOf(r0, RECORD_PATH).length >= 5, JSON.stringify(await deadLinks(r0, RECORD_PATH)))
-  check('...it says the list is filling, no link to it, and links /denylist.json instead', deny.status === 200 && r0.includes('Impostor token list: filling') && !r0.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) && r0.includes('href="denylist.json"'), String(deny.status))
+  check('...it says the list is filling, no link to it, and links /denylist.json instead', deny.status === 200 && r0.includes('Impostor token list: filling') && !r0.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) && listsBlock(r0).includes('href="denylist.json"'), String(deny.status))
   const h0 = await (await get('/history?chain=base')).text()
-  check('/history: the same, its track record block links no list that does not answer', (await deadLinks(h0, '/history')).length === 0 && h0.includes('Impostor token list: filling') && !h0.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) && h0.includes('href="denylist.json"'), JSON.stringify(await deadLinks(h0, '/history')))
+  check('/history: the same, its track record block links no list that does not answer', (await deadLinks(h0, '/history')).length === 0 && h0.includes('Impostor token list: filling') && !h0.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) && (() => { const i = h0.indexOf('id="track-record"'); return h0.slice(i, h0.indexOf('</section>', i)).includes('href="denylist.json"') })(), JSON.stringify(await deadLinks(h0, '/history')))
   // The chain answers: the hourly filler's file for the older case, and a new case's own text_evidence for a new one.
-  fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostor-decimals.json'), JSON.stringify({ generated_at: iso(H), chain: 'base', decimals: { [SITE_IMP]: 18, [SITE_OLD]: 18, nope: 3, [addr('95')]: 'x' }, failed: {} }))
+  fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostor-decimals.json'), JSON.stringify({ generated_at: iso(H), chain: 'base', ok_at: iso(H - 4 * 3600e3), error: 'rpc 429', waiting: 1, decimals: { [SITE_IMP]: 18, [SITE_OLD]: 18, nope: 3, [addr('95')]: 'x' }, failed: {} }))
   const evE = ev('opened', SITE_EV, H - DAY, { registry_address: A, text_evidence: { block_number: 7, symbol_return: '0x', name_return: '0x', decimals: 6 } })
   fs.appendFileSync(path.join(roots.base, 'stock-peg', 'history', `cases-${evE.at.slice(0, 10)}.jsonl`), JSON.stringify(evE) + '\n')
   const impF = path.join(roots.base, 'stock-peg', 'impostors.json')
   const impJ = JSON.parse(fs.readFileSync(impF, 'utf8'))
+  // SITE_LATE: in the window, its decimals not read yet (the filler reads it later, below).
+  impJ.items.push({ address: SITE_LATE, symbol: 'NVDAc', name: 'NVIDIA late', kind: 'registry_symbol', registry_symbol: 'NVDAc', registry_address: A, first_seen_at: iso(H - DAY) })
   impJ.items.push({ address: SITE_EV, symbol: 'NVDAc', name: 'NVIDIA new', kind: 'registry_symbol', registry_symbol: 'NVDAc', registry_address: A, first_seen_at: iso(H - DAY) })
   fs.writeFileSync(impF, JSON.stringify(impJ))
   now += 60e3
@@ -224,6 +238,15 @@ try {
   check('...the same content later keeps the same version and timestamp, and /api/history shows that one version', JSON.stringify(ilj2.version) === JSON.stringify(ilj.version) && ilj2.timestamp === ilj.timestamp && (await (await get('/api/history')).json()).track_record.impostor_token_list.versions.length === 1)
   const llms = await (await get('/llms.txt')).text()
   check('llms.txt names the hub, the impostor list and where each part of the record is', llms.includes('/record)') && llms.includes(IMPOSTOR_LIST_PATH) && llms.includes('/history#track-record') && llms.includes('/status#freshness'))
+  const llmsLine = llms.split('\n').find((l) => l.includes(`${IMPOSTOR_LIST_PATH})`)) || ''
+  check('llms.txt: the impostor list line says when it does not answer and sends the agent to /denylist.json', /404/.test(llmsLine) && /503/.test(llmsLine) && /filling/.test(llmsLine) && /\/denylist\.json has the same look-alikes/.test(llmsLine) && /null when nothing does/.test(llmsLine) && !/503[^.;]*then use/.test(llmsLine), llmsLine)
+  // The filler's own failure reaches stp-health through /api/status (outside review of #652: it only logged a warning).
+  const sd = (await (await get('/api/status')).json()).base.impostor_decimals
+  check('/api/status: the filler\'s last good run, that its last run failed (the node\'s own text never published), and what waits by the page\'s predicate', sd && sd.ok_age_s === Math.round((now - (H - 4 * 3600e3)) / 1000) && sd.error === 'the last run could not read the chain' && sd.given_up === 0 && sd.waiting === 1, JSON.stringify(sd))
+  const alerts = evaluate({ status: { base: { impostors_age_s: 60, impostor_decimals: sd }, robinhood: { impostors_age_s: 60 } }, now })
+  const alert = alerts.find((a) => a.key === 'impostor-decimals:base')
+  check('stp-health alerts when look-alikes wait for decimals and no run reached the chain past its limit, with the error', alert && alert.bad && alert.text.includes('could not read the chain') && !alert.text.includes('rpc 429') && sd.ok_age_s > THRESHOLDS.impostor_decimals_age_s, JSON.stringify(alert))
+  check('...and not when nothing waits, nor when a run reached the chain lately', !evaluate({ status: { base: { impostors_age_s: 60, impostor_decimals: { ...sd, waiting: 0 } } }, now }).find((a) => a.key === 'impostor-decimals:base').bad && !evaluate({ status: { base: { impostors_age_s: 60, impostor_decimals: { ...sd, ok_age_s: 60 } } }, now }).find((a) => a.key === 'impostor-decimals:base').bad)
   // The hub: no data of its own; each block's figure is its source's, read here from that source's own answer.
   const hub = await get(RECORD_PATH)
   const hh = await hub.text()
@@ -242,12 +265,72 @@ try {
   check('...its anchors line is the anchor directory\'s manifests', hh.includes(`1 daily manifests anchored`) && hh.includes(`the newest for ${caseDay}`))
   check('...accuracy: measuring, with the date of the first result', hh.includes('Measuring since 15 December 2026') && hh.includes('after 24 December 2026'))
   check('...no wallet, no "checker", no script from elsewhere', !hh.includes(DEPLOYER.slice(2)) && !hh.includes(BUYER.slice(2)) && !/checker/i.test(hh) && [...hh.matchAll(/<script[^>]*src="([^"]+)"/g)].every((m) => !/^(https?:)?\/\//.test(m[1])))
+  // The filler prunes one address and reads another: the same number of decimals, a different list (outside review of #652:
+  // a cache key by size kept the old list).
+  fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostor-decimals.json'), JSON.stringify({ generated_at: iso(now), chain: 'base', ok_at: iso(now), decimals: { [SITE_IMP]: 18, [SITE_LATE]: 8 }, failed: {} }))
+  await app.refreshAll()
+  const late = await (await get(IMPOSTOR_LIST_PATH)).json()
+  check('/tokenlist-impostors.json: a look-alike read in place of a pruned one is in the list at once (the cache key is the content)', late.tokens.some((t) => t.address.toLowerCase() === SITE_LATE && t.decimals === 8), JSON.stringify(late.tokens.map((t) => t.address.slice(0, 6))))
+  // A look-alike's entry corrected with its address and decimals unchanged: the list shows the correction at once.
+  const impF2 = path.join(roots.base, 'stock-peg', 'impostors.json')
+  const impJ2 = JSON.parse(fs.readFileSync(impF2, 'utf8'))
+  impJ2.items.find((i) => i.address === SITE_LATE).name = 'NVIDIA corrected'
+  fs.writeFileSync(impF2, JSON.stringify({ ...impJ2, generated_at: iso(now - 60e3) }))
+  now += 60e3
+  await app.refreshAll()
+  const corr = await (await get(IMPOSTOR_LIST_PATH)).json()
+  check('a corrected look-alike (same address, same decimals) is corrected in the list at once', corr.tokens.find((t) => t.address.toLowerCase() === SITE_LATE)?.name.includes('corrected'), JSON.stringify(corr.tokens.find((t) => t.address.toLowerCase() === SITE_LATE)))
   const smi = await (await get('/sitemap.xml')).text()
   const sm = smi.includes('<sitemapindex') ? (await Promise.all([...smi.matchAll(/<loc>[^<]*?(\/sitemap-\d+\.xml)<\/loc>/g)].map(async (m) => (await get(m[1])).text()))).join('') : smi
   check('the sitemap lists /record, with the build day', LIVE_PAGES.includes(RECORD_PATH) && sm.includes('/record</loc>'))
 } finally {
   await app.stop()
-  fs.rmSync(tmp, { recursive: true, force: true })
+}
+// A flag list that cannot be read (Robinhood's impostors.json never written): the list is 503, and the pages say that,
+// never "filling", and link neither it nor /denylist.json, which is 503 too (outside review of #652).
+{
+  fs.rmSync(path.join(roots.robinhood, 'stock-peg', 'impostors.json'))
+  const app2 = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl, now: () => now, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
+  const { port: p2 } = await app2.start(0, '127.0.0.1')
+  const get2 = (p) => fetch(`http://127.0.0.1:${p2}/stocks${p}`)
+  try {
+    const st = (await (await get2('/api/history')).json()).track_record.impostor_token_list.state
+    const r = await (await get2(RECORD_PATH)).text()
+    const h = await (await get2('/history?chain=base')).text()
+    check('a flag list that cannot be read: the list\'s state is unreadable, and the 404 or 503 of the list and /denylist.json agree', st === 'unreadable' && (await get2(IMPOSTOR_LIST_PATH)).status === 503 && (await get2('/denylist.json')).status === 503, st)
+    const b503 = await (await get2(IMPOSTOR_LIST_PATH)).json()
+    check('...the 503 names nowhere to go instead, since /denylist.json is down too; so does /api/history (outside review of #656)', b503.state === 'unreadable' && b503.instead === null && (await (await get2('/api/history')).json()).track_record.impostor_token_list.instead_while_not_served === null, JSON.stringify(b503))
+    check('.../record and /history say a flag list could not be checked, not "filling", and link neither list', [r, h].every((x) => x.includes('could not be checked') && !x.includes('filling') && !x.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) && !x.includes('href="denylist.json"')))
+  } finally {
+    await app2.stop()
+  }
+}
+// Look-alikes whose decimals the filler gave up on, and nothing else lacking: "stalled", never "filling", and the same
+// predicate raises the alert (outside review of #656). Then an empty window: "empty", no alert.
+{
+  const X = addr('93')
+  fs.writeFileSync(path.join(roots.robinhood, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: iso(now - 600e3), items: [] }))
+  fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: iso(now - 600e3), items: [{ address: X, symbol: 'NVDAc', name: 'NVIDIA x', kind: 'registry_symbol', registry_symbol: 'NVDAc', registry_address: A, first_seen_at: iso(now - DAY) }] }))
+  fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostor-decimals.json'), JSON.stringify({ generated_at: iso(now), chain: 'base', ok_at: iso(now - 60e3), error: null, waiting: 0, decimals: {}, failed: { [X]: { tries: 3, at: now - 3600e3 } } }))
+  const app3 = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl, now: () => now, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false } })
+  const { port: p3 } = await app3.start(0, '127.0.0.1')
+  const get3 = (p) => fetch(`http://127.0.0.1:${p3}/stocks${p}`)
+  try {
+    const l = await get3(IMPOSTOR_LIST_PATH), lj = await l.json()
+    const st = (await (await get3('/api/status')).json()).base
+    const r = await (await get3(RECORD_PATH)).text()
+    check('only look-alikes given up on: 404 "stalled", never "filling", /denylist.json named instead', l.status === 404 && lj.state === 'stalled' && /\/denylist\.json$/.test(lj.instead) && r.includes('could not be read from the chain') && !r.includes('filling'), JSON.stringify(lj))
+    const al = evaluate({ status: { base: { impostors_age_s: 60, impostor_decimals: st.impostor_decimals } }, now }).find((a) => a.key === 'impostor-decimals:base')
+    check('...and stp-health alerts on it by the same predicate, though a run reached the chain a minute ago', st.impostor_decimals.given_up === 1 && st.impostor_decimals.waiting === 0 && al.bad && al.text.includes('after every try'), JSON.stringify([st.impostor_decimals, al]))
+    fs.writeFileSync(path.join(roots.base, 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: iso(now - 600e3), items: [] }))
+    now += 60e3
+    await app3.refreshAll()
+    const e = await (await get3(IMPOSTOR_LIST_PATH)).json()
+    const st2 = (await (await get3('/api/status')).json()).base.impostor_decimals
+    check('an empty window: 404 "empty", and no alert', e.state === 'empty' && !evaluate({ status: { base: { impostors_age_s: 60, impostor_decimals: st2 } }, now }).find((a) => a.key === 'impostor-decimals:base').bad, JSON.stringify([e, st2]))
+  } finally {
+    await app3.stop()
+  }
 }
 check('the footer links the hub under Trust', FOOT_COLUMNS.find((c) => c.label === 'Trust').links.some((l) => l.href === 'record' && l.label === 'Track record'))
 check('no top-nav item for it', !/href="[^"]*record"/.test(siteBar({ current: null })))

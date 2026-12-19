@@ -1,0 +1,70 @@
+{
+  "_finding": "PR 651 audit (18.12): a client that leaves mid-settlement closes the response, and the stop must still wait for the settlement itself, up to the payment's cap. The site holds its one settlement point by the drain. PR 657 audit (18.12): a payment step is held from its first moment (before the route's own awaits) to after its bookkeeping, and a stop that is over refuses a purchase that would start under it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/graceful-stop-settle.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the site settles outside the drain",
+      "find": "const result = await drain.settle(() => x402.purchase(header, key, opts))",
+      "replace": "const result = await x402.purchase(header, key, opts)",
+      "expect": "FAIL the one x402.purchase( call is inside drain.settle("
+    },
+    {
+      "name": "the paid MCP call is held only from its purchase",
+      "find": "    const release = drain.hold()\n    let started = false\n",
+      "replace": "    const release = () => {}\n    let started = false\n",
+      "expect": "FAIL the payment is held from its first moment"
+    },
+    {
+      "name": "a held payment never taken holds the stop",
+      "find": "      if (res.writableEnded || res.destroyed || res.closed) over(); else res.once('close', over)\n",
+      "replace": "\n",
+      "expect": "FAIL a held payment the route refuses (415) is never taken"
+    },
+    {
+      "name": "the pass is held only from its purchase",
+      "find": "    const release = drain.hold()\n    try {\n      // The route and its Bazaar",
+      "replace": "    const release = () => {}\n    try {\n      // The route and its Bazaar",
+      "expect": "FAIL the client has gone and the settlement it reached runs on"
+    },
+    {
+      "name": "a stop that is over lets a purchase start",
+      "find": "    if (drain.stopped()) {\n",
+      "replace": "    if (false) {\n",
+      "expect": "FAIL ...and a stop that is over refuses it before it starts"
+    },
+    {
+      "name": "a second settlement path outside the drain",
+      "find": "      const result = await drain.settle(() => x402.purchase(header, key, opts))\n",
+      "replace": "      const result = header === 'never' ? await x402.purchase(header, key, opts) : await drain.settle(() => x402.purchase(header, key, opts))\n",
+      "expect": "FAIL the one x402.purchase( call is inside drain.settle("
+    },
+    {
+      "name": "a paid MCP call lets its step go when its client leaves mid-purchase",
+      "find": "      const over = () => { if (!started) release() }\n",
+      "replace": "      const over = () => { release() }\n",
+      "expect": "FAIL the client has gone mid-purchase: the step is still held"
+    },
+    {
+      "name": "a payment after the stop is refused as a payment refusal (402)",
+      "find": "return { ok: false, restarting: true, status: 503,",
+      "replace": "return { ok: false, restarting: true, status: 402,",
+      "expect": "FAIL /api/pass: a 503 with Retry-After 5"
+    },
+    {
+      "name": "a refusal after the stop counts against the client on /api/pass",
+      "find": "        if (!r.pending && !r.restarting) failNoted(key)\n",
+      "replace": "        if (!r.pending) failNoted(key)\n",
+      "expect": "FAIL ...twelve refusals are not failed payments"
+    },
+    {
+      "name": "a refusal after the stop counts against the client on a paid MCP call",
+      "find": "\n      if (!r.pending && !r.restarting) failNoted(key)\n",
+      "replace": "\n      if (!r.pending) failNoted(key)\n",
+      "expect": "FAIL ...twelve refusals are not failed payments"
+    }
+  ]
+}

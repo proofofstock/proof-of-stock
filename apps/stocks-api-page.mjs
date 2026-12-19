@@ -11,6 +11,8 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simulate.mjs'
 import { SCAN_UNITS } from './stocks-wallet-scan.mjs'
+import { KEY30_PATH } from './stocks-key-sale.mjs'
+import { KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
 import { SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_SINCE } from './stocks-series.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -238,6 +240,12 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
         <p class="ap-params"><span>params</span> <code>chain</code> <code>token</code> <code>from</code> <code>to</code> <code>interval</code></p>
         ${codeBlock(`curl -i '${origin}/api/history/series?chain=base&token=${EXAMPLE_ADDRESS}&from=2026-11-10&to=2026-11-16'`)}
         <a class="ap-doc" href="docs/reference/http-api.md#route-series">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
+      </article>
+      <article class="ap-route ap-paid" id="r-key30">
+        <div class="ap-route-head"><span class="ap-m">GET</span><code class="ap-path">${esc(KEY30_PATH)}</code><span class="ap-cost paid">${esc(String(KEY_PRICE_USDC))} USDC</span></div>
+        <p class="ap-ask">The 30-day key: one x402 payment of exactly ${esc(String(KEY_PRICE_USDC))} USDC, no renewal, no account. The paid answer carries a partner key for the X-POS-Key header, valid 30 days, shown once: the look-alike lists and the case archive back 30 days, and the signal feed without its delay. The same payment again gets 409 and no key. A 404 where the key is not on sale yet.</p>
+        ${codeBlock(`curl -i '${origin}${KEY30_PATH}'`)}
+        <a class="ap-doc" href="docs/reference/http-api.md#route-key30">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
       </article>
       <article class="ap-route ap-paid ap-wide" id="r-any">
         <div class="ap-route-head"><span class="ap-m any">ANY</span><code class="ap-path">every route above, and /mcp</code><span class="ap-cost paid">over the free minute</span></div>

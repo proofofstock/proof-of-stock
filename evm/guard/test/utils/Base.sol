@@ -34,6 +34,8 @@ interface Vm {
     function chainId(uint256) external;
     function readFile(string calldata) external view returns (string memory);
     function parseJsonAddress(string calldata, string calldata) external pure returns (address);
+    function keyExistsJson(string calldata, string calldata) external view returns (bool);
+    function parseJsonBool(string calldata, string calldata) external pure returns (bool);
     function envOr(string calldata, address) external view returns (address);
     function getRecordedLogs() external returns (VmLog[] memory);
 }

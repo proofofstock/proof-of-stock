@@ -32,6 +32,15 @@ struct ModifyLiquidityParams {
 ///         GATE_EXITS = true also refuses sales: then LPs carry the price risk of a frozen exit, for as long as a
 ///         halt is renewed (each lease at most the guard's MAX_LEASE past its last write) and without limit while the
 ///         recorder is silent. Off by default.
+///         The hook gates only pools that name it: anyone may open another pool of the same pair without it.
+///         BEARER CLAIMS ARE NOT GATED. Removing liquidity is never refused, and an LP position is a transferable
+///         claim on the stock (v4-periphery's position NFT), as is an ERC-6909 balance in the PoolManager (anyone may
+///         mint one against stock they settle). During a halt a buyer can take such a claim over the counter and
+///         redeem it for stock with no hook consulted. The hook keeps a halted stock from being bought through the
+///         pool; it does not keep claims on stock already in the pool from changing hands, as GuardedVault does not
+///         for its shares. Gating removals (not done here) would close the first and freeze every LP's exit.
+///         EXITS STILL NEED THE ISSUER: the PoolManager holds and sends the stock, so an issuer rule that stops the
+///         PoolManager (a B20 sender or executor policy) stops sales and removals too; PosGuard cannot lift that.
 ///         The hook sees the router, not who finally receives the stock (v4 settles to a recipient the hook never
 ///         sees), so it cannot apply the issuer's recipient rule (PosGuard.recipientAllowed); the issuer's own token
 ///         transfer still does.
@@ -53,7 +62,7 @@ contract PosGuardHook {
 
     constructor(IPosGuard guard, address poolManager, address quoteA, address quoteB, bool gateExits) {
         if (uint160(address(this)) & ALL_HOOK_MASK != FLAGS) revert WrongHookAddress();
-        if (address(guard) == address(0) || poolManager == address(0) || quoteA == address(0)) {
+        if (address(guard) == address(0) || poolManager == address(0) || quoteA == address(0) || quoteA == quoteB) {
             revert NoQuoteSide(quoteA, quoteB);
         }
         GUARD = guard;
@@ -88,12 +97,15 @@ contract PosGuardHook {
         return this.beforeInitialize.selector;
     }
 
-    function beforeAddLiquidity(address, PoolKey calldata key, ModifyLiquidityParams calldata, bytes calldata)
+    /// v4 calls this only for liquidityDelta > 0 (Hooks.sol, v4.0.0 and main); the explicit check keeps a removal
+    /// ungated even if a pool manager ever calls it for one.
+    function beforeAddLiquidity(address, PoolKey calldata key, ModifyLiquidityParams calldata params, bytes calldata)
         external
         view
         onlyPoolManager
         returns (bytes4)
     {
+        if (params.liquidityDelta <= 0) return this.beforeAddLiquidity.selector;
         GUARD.requireAcquirable(_stock(key));
         return this.beforeAddLiquidity.selector;
     }

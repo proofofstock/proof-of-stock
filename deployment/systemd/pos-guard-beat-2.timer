@@ -1,0 +1,11 @@
+[Unit]
+Description=PosGuard (Base Sepolia testnet): beater 2, a beat every 5 minutes, 2.5 minutes after beater 1, well under MAX_STALENESS (30 min)
+
+[Timer]
+OnCalendar=*:2/5:30
+AccuracySec=10s
+Persistent=false
+Unit=pos-guard-beat@2.service
+
+[Install]
+WantedBy=timers.target

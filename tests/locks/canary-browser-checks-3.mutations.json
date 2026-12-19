@@ -10,7 +10,7 @@
       "name": "the buy is read from its words",
       "find": "ok: has('Quote', 'ok') && has('Swap', 'sim') && !stopped,",
       "replace": "ok: /simulated buy|simulate_buy/i.test(log),",
-      "expect": "FAIL ...\"The simulated buy could not be made\""
+      "expect": "FAIL ...the guard unable to check, \"The simulated buy could not be made\", then a stop"
     },
     {
       "name": "the typed lookup is read from the whole page",
@@ -29,6 +29,12 @@
       "find": "  terminal: [N.termLink, N.termTyped, N.console('the terminal')],\n",
       "replace": "  terminal: [N.termLink, N.termTyped],\n",
       "expect": "FAIL ...and every name a passing group gives is one it owes"
+    },
+    {
+      "name": "the reason's value on its own line is dropped",
+      "find": "/^reason$/i.test(l) && lines[k + 1] ?",
+      "replace": "false ?",
+      "expect": "FAIL ...the guard unable to check, \"The simulated buy could not be made\", then a stop"
     }
   ],
   "timeoutMs": 420000

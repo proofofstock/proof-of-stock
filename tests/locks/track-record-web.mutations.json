@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the impostor list leaves the public window",
-      "find": "[c, publicWindow(pub[c].items, { now: now() })]))\n    const decimals",
-      "replace": "[c, pub[c].items]))\n    const decimals",
+      "find": "[c, publicWindow(pub[c].items, { now: now() })]))\n    // Only the window",
+      "replace": "[c, pub[c].items]))\n    // Only the window",
       "expect": "FAIL /tokenlist-impostors.json: the look-alike of the last"
     },
     {

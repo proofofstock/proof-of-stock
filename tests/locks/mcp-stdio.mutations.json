@@ -67,10 +67,10 @@
       "expect": "FAIL a paid tool gives the 402 information"
     },
     {
-      "name": "the 402 does not say where a pass is bought",
-      "find": "    ? ` This local server sends no payment. A pass bought over x402 at ${PASS_URL} from this machine's IP address covers its calls; a partner key goes in POS_KEY.`\n",
-      "replace": "    ? ''\n",
-      "expect": "FAIL ...saying this server pays nothing and where a pass is bought"
+      "name": "the 402 does not say this server cannot pay, nor where to pay",
+      "find": "      ? ` This local server cannot pay this offer: it sends no payment. To pay, repeat this call at ${payAt} yourself with an x402 client and the payment: on the site, that payment buys a pass (the same one ${PASS_URL} sells up front), not this call alone, for the paying machine's IP address, so made from this machine it then covers this server's calls too.`\n",
+      "replace": "      ? ''\n",
+      "expect": "FAIL ...saying this server cannot pay it"
     },
     {
       "name": "the partner key is never sent",
@@ -91,10 +91,10 @@
       "expect": "FAIL ...its time the site's (the Date header)"
     },
     {
-      "name": "the freshness is aged on this machine's clock",
-      "find": "return freshnessOf(r.body, siteNow(r) ?? now())",
-      "replace": "return freshnessOf(r.body, now())",
-      "expect": "FAIL the stdio answer equals the site's own /mcp answer: get_data_freshness"
+      "name": "the freshness is aged on this machine's clock when the site gave no time",
+      "find": "if (at == null) throw siteTimeMissing()\n        return freshnessOf(r.body, at)",
+      "replace": "return freshnessOf(r.body, at ?? Date.now())",
+      "expect": "FAIL an answer without the site's time"
     },
     {
       "name": "a cache's Age is not counted",
@@ -137,6 +137,54 @@
       "find": "return { status: 200, body: rest, lead: summary }",
       "replace": "return { status: 200, body: rest, lead: null }",
       "expect": "FAIL a scan's"
+    },
+    {
+      "name": "a search with no site time is dated on this machine's clock",
+      "find": "if (at == null) throw siteTimeMissing()\n        return { ...b, generated_at: new Date(at)",
+      "replace": "return { ...b, generated_at: new Date(at ?? Date.now())",
+      "expect": "FAIL ...and find_stock_token, never dated"
+    },
+    {
+      "name": "any address an offer names is repeated as where to pay",
+      "find": "offered && offered.startsWith(ORIGIN + '/') ? offered : PASS_URL",
+      "replace": "offered || PASS_URL",
+      "expect": "FAIL ...an offer naming an address off the site"
+    },
+    {
+      "name": "a 429 without Retry-After gets a made-up wait",
+      "find": "if (Number.isFinite(ra) && ra > 0) sc.retry_after_s = ra",
+      "replace": "sc.retry_after_s = Number.isFinite(ra) && ra > 0 ? ra : 60",
+      "expect": "FAIL ...a wait the site did not give"
+    },
+    {
+      "name": "batch rows are matched in one letter case only",
+      "find": "x.address.toLowerCase() === String(args.addresses[k]).toLowerCase()",
+      "replace": "x.address === String(args.addresses[k])",
+      "expect": "FAIL ...and rows that match, in any letter case"
+    },
+    {
+      "name": "an index day with no manifest is taken as the newest anchored day",
+      "find": " && d.manifest != null)",
+      "replace": ")",
+      "expect": "FAIL ...a day the index names with no manifest"
+    },
+    {
+      "name": "a refused partner key does not name POS_KEY",
+      "find": "' The partner key in POS_KEY was refused: fix it, or unset POS_KEY to use the free limit.'",
+      "replace": "''",
+      "expect": "FAIL a partner key, when given, goes in X-POS-Key"
+    },
+    {
+      "name": "a manifest the index names otherwise is read as the day's",
+      "find": "if (entry.manifest !== own) {",
+      "replace": "if (false) {",
+      "expect": "FAIL ...a day whose manifest the index names otherwise"
+    },
+    {
+      "name": "an offer off the site is described as the site's",
+      "find": "? (payAt === offered",
+      "replace": "? (true",
+      "expect": "FAIL ...an offer naming an address off the site"
     }
   ]
 }

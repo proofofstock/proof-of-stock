@@ -18,18 +18,23 @@ interface IPosGuard {
     // IDENTITY_UNREADABLE with NOT_LISTED: an issuer read that could prove it failed; unknown, not a definite no
 
     event Anchored(uint8 indexed issuer, address indexed token, bytes32 key);
-    event TokenHalted(address indexed token, uint16 reason, uint64 until, address indexed by);
-    event IssuerHalted(uint8 indexed issuer, uint16 reason, uint64 until, address indexed by);
-    event AllHalted(uint16 reason, uint64 until, address indexed by);
+    /// `reason`/`until` name the lease in force afterwards; `extended` says whether this call moved it.
+    event TokenHalted(address indexed token, uint16 reason, uint64 until, address indexed by, bool extended);
+    event IssuerHalted(uint8 indexed issuer, uint16 reason, uint64 until, address indexed by, bool extended);
+    event AllHalted(uint16 reason, uint64 until, address indexed by, bool extended);
     event Beat(uint64 at, address indexed by);
     event RoleProposed(bytes32 indexed role, address indexed account, uint64 eta);
     event RoleProposalCancelled(bytes32 indexed role, address indexed account);
     event RoleGranted(bytes32 indexed role, address indexed account);
     event RoleRevoked(bytes32 indexed role, address indexed account, address indexed by);
     event GuardianProposed(address indexed next, uint64 eta);
+    event GuardianProposalCancelled(address indexed next);
+    /// A lapsed successor's seat was cleared (by cancelGuardian or a new proposal): it was not live any more.
+    event GuardianProposalCleared(address indexed next);
     event GuardianChanged(address indexed previous, address indexed next);
     event CodeChangeSeen(address indexed implementation, uint64 at);
     event CodeAccepted(address indexed implementation);
+    event CodeChangeCleared(address indexed implementation);
 
     error NotOnThisChain();
     error UnknownAnchor(bytes32 key);
@@ -41,6 +46,7 @@ interface IPosGuard {
     error RoleConflict(address account);
     error NotYet(uint64 eta);
     error NoProposal();
+    error ProposalExpired(uint64 eta);
     error ZeroReason();
     error BadDuration(uint32 duration);
     error BadIssuer(uint8 issuer);
@@ -69,4 +75,27 @@ interface IPosGuard {
 
     // ------------------------------------------------------------------ code watch (Robinhood), permissionless
     function noteImplementation() external;
+
+    // ------------------------------------------------------------------ roles (the guardian proposes, time grants)
+    function proposeRole(bytes32 role, address account) external;
+    function proposeRoles(bytes32 role, address[] calldata accounts) external;
+    function executeRole(bytes32 role, address account) external;
+    function cancelRole(bytes32 role, address account) external;
+    function revokeRole(bytes32 role, address account) external;
+    function renounceRole(bytes32 role) external;
+    function proposeGuardian(address next) external;
+    function cancelGuardian() external;
+    function acceptGuardian() external;
+    function isPending(bytes32 role, address account) external view returns (bool);
+    function hasRole(bytes32 role, address account) external view returns (bool);
+    function guardian() external view returns (address);
+
+    // ------------------------------------------------------------------ constants and pins
+    function HALTER() external view returns (bytes32);
+    function BEATER() external view returns (bytes32);
+    function MAX_LEASE() external view returns (uint32);
+    function MAX_STALENESS() external view returns (uint32);
+    function GRANT_DELAY() external view returns (uint64);
+    function BEATER_GRANT_DELAY() external view returns (uint64);
+    function GRANT_GRACE() external view returns (uint64);
 }

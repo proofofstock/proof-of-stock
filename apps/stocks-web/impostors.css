@@ -206,3 +206,14 @@
   .ir-kind { display: none; }
   .ir-side dl > div { grid-template-columns: 7em minmax(0, 1fr); }
 }
+/* The 30-day key's Buy button (apps/stocks-web/buy-key.js) */
+.ir-buy { margin: 10px 0 4px; }
+.ir-buy-go { padding: 8px 16px; border: 1px solid var(--accent-hi); border-radius: 6px; background: var(--accent); color: #fff; font: 600 var(--fs-body)/1.2 var(--sans); cursor: pointer; }
+.ir-buy-go:disabled { opacity: .55; cursor: progress; }
+.ir-buy-note { font-size: var(--fs-sm, .9em); }
+.ir-buy-status { color: var(--text); }
+.ir-buy-status.bad { color: var(--bad, #e5484d); }
+.ir-buy-out { margin: 8px 0 0; padding: 10px; border: 1px solid var(--line, #333); border-radius: 6px; }
+.ir-buy-key { display: block; word-break: break-all; color: var(--text); }
+.ir-buy-copy { margin: 8px 0 0; padding: 4px 10px; border: 1px solid var(--line, #444); border-radius: 4px; background: transparent; color: var(--text); cursor: pointer; }
+.ir-testnet { color: var(--warn, #f5a524); font-weight: 600; }

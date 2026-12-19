@@ -141,7 +141,10 @@ export const CHECKS = Object.freeze({
     let why = ''
     if (/STOPPED|Could not check/i.test(log) || cards.some(([w]) => w === 'Stopped' || w === 'Unverified')) {
       await b.js(`document.querySelector('.dm-view[data-view="trader"]')?.click()`); await sleep(300)
-      why = (await b.js(`document.getElementById('dm-log').innerText`)).split('\n').filter((l) => /could not be read|unreadable|HTTP \d{3}|answered|timed? ?out|Reason/i.test(l)).slice(0, 3).join(' / ')
+      // The guard's reason code too (its "reason" field, whose value may sit on the line after the label: 17.12, a node a
+      // block behind showed as sequencer_unknown, and nothing here said so).
+      const lines = (await b.js(`document.getElementById('dm-log').innerText`)).split('\n').map((l) => l.trim()).filter(Boolean)
+      why = lines.flatMap((l, k) => (/^reason$/i.test(l) && lines[k + 1] ? ['reason ' + lines[k + 1]] : /could not be read|unreadable|HTTP \d{3}|answered|timed? ?out|Reason/i.test(l) ? [l] : [])).slice(0, 3).join(' / ')
     }
     const more = [b.refused() && 'requests refused: ' + b.refused(), why && 'reason: ' + why].filter(Boolean).join(' · ')
     const has = (who, tone) => cards.some(([w, c]) => w === who && (!tone || c.split(/\s+/).includes(tone)))
@@ -192,12 +195,26 @@ export const CHECKS = Object.freeze({
     return out
   },
   // The exam chip on the landing: there, filled and shown (hidden means the page had no fresh exam result).
+  // ⚠ The chip hides when api/exam is refused: it is a metered call, and the checks before this one (the site's reads,
+  // the Demo Agent, the terminal, the overflow pages) spend the runner's free minute, so a run that came here straight
+  // after them got HTTP 402 and a hidden chip while the exam was fresh (found 19.12: red on every run since 17.12, green
+  // alone from a quiet address). A refusal of that kind is waited out once, a minute, and the page opened again; any
+  // other reason for a hidden chip, and a second refusal, stay red, with what was refused in the detail.
   async exam (b, site) {
     const url = site + '/'
-    if (!await b.open(url, `!!document.getElementById('cmd')`)) return [{ name: N.exam, url, ok: false, detail: 'the landing did not come up: ' + await b.js(SCREEN) }]
-    const shown = await b.until(`(() => { const e = document.getElementById('exam-chip'); return !!e && !e.hidden && e.offsetParent !== null && /\\d/.test(e.textContent) })()`, 20000)
-    const text = await b.js(`(() => { const e = document.getElementById('exam-chip'); return e ? (e.hidden ? 'hidden: ' : '') + e.textContent.trim() : 'no #exam-chip' })()`)
-    return [{ name: N.exam, url, ok: shown, detail: text }]
+    const READY = `!!document.getElementById('cmd')`
+    const SHOWN = `(() => { const e = document.getElementById('exam-chip'); return !!e && !e.hidden && e.offsetParent !== null && /\\d/.test(e.textContent) })()`
+    const TEXT = `(() => { const e = document.getElementById('exam-chip'); return e ? (e.hidden ? 'hidden: ' : '') + e.textContent.trim() : 'no #exam-chip' })()`
+    let waited = false
+    for (let attempt = 0; ; attempt++) {
+      if (!await b.open(url, READY)) return [{ name: N.exam, url, ok: false, detail: 'the landing did not come up: ' + await b.js(SCREEN) }]
+      const shown = await b.until(SHOWN, 20000)
+      const text = await b.js(TEXT)
+      const refused = b.refused()
+      if (shown) return [{ name: N.exam, url, ok: true, detail: text + (waited ? ' (shown at the second try: the first was refused with 402, the free minute spent)' : '') }]
+      if (attempt === 0 && /(^|\s)402 /.test(refused)) { waited = true; await sleep(Number(process.env.CANARY_EXAM_RETRY_MS) || 65000); continue }
+      return [{ name: N.exam, url, ok: false, detail: text + (refused ? ' · requests refused: ' + refused : '') + (waited ? ' · refused again after a minute' : '') }]
+    }
   },
   // /now ranks at least one token on every chain it lists.
   async now (b, site) {

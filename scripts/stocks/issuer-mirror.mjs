@@ -4,7 +4,7 @@
 // Each issuer deploys its stock tokens from a factory that logs one event per token. Read with eth_getLogs, from the
 // factory's first block on, those events are the set of tokens the issuer itself created:
 //   Base: Coinbase's factory 0x4ba3e29e...534d (published at api.coinbase.com/v1/tokenized-stocks/chains); topic1 is
-//         the token, the data holds name, symbol and decimals. Logs from a keyless public gateway, 1,000 blocks a call.
+//         the token, the data holds name, symbol and the B20 salt (no decimals). Logs from a keyless public gateway, 1,000 blocks a call.
 //   Robinhood Chain: Robinhood's factory 0x4783c67b...c046, found 12.11 from the tokens themselves (each is a
 //         BeaconProxy on one beacon; every proxy's creation went through this factory). The token is the first word of
 //         the data, then name and symbol. Robinhood's public RPC answers 10,000,000 blocks a call with an address.
@@ -59,6 +59,8 @@ import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { logsRangeOf, logsSpanFor, logsFitting, sameOperator, redactUrls, operatorOf, operatorName } from './rpc-operators.mjs'
 
 const word = (hex, i) => hex.slice(2 + i * 64, 2 + (i + 1) * 64)
+/** A data word as a salt: a non-negative integer that fits a JS number, else null. */
+const saltWord = (w) => { if (!/^[0-9a-f]{64}$/i.test(w)) return null; const v = BigInt('0x' + w); return v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : null }
 const str = (hex, offsetBytes) => {
   if (!Number.isFinite(offsetBytes)) return null
   const at = offsetBytes * 2 + 2
@@ -84,7 +86,13 @@ export const MIRRORS = Object.freeze({
     // A second source for each creation, run by another operator than the logs node (docs/list-locks-tz.md v3, 3):
     // publicnode, which answers receipts and calls at a block hash (checked 09.12). Never the logs node's own operator.
     second: 'https://base-rpc.publicnode.com', secondEnv: 'STP_VERIFY_RPC_BASE',
-    decode: (d, topics) => ({ address: addr(topics[1]), name: str(d, parseInt(word(d, 0), 16)), symbol: str(d, parseInt(word(d, 1), 16)), decimals: parseInt(word(d, 4), 16) }),
+    // The event's data, as Base logs it (a creation recorded 18.12, held whole in the test): four head words, the name's
+    // offset, the symbol's offset, an address, the token's B20 salt; then the name and the symbol. No decimals: the fifth
+    // word is the name's length, which this decoder read as decimals until 19.12. The salt (Base's B20 precompile,
+    // getB20Address(ASSET, factory, salt)) was checked 19.12 against salts found from the precompile, oldest to newest.
+    decode: (d, topics) => ({ address: addr(topics[1]), name: str(d, parseInt(word(d, 0), 16)), symbol: str(d, parseInt(word(d, 1), 16)), decimals: null, salt: saltWord(word(d, 3)) }),
+    // Records written before 19.12 carry the name's length as decimals: readMirror drops it (staleDecimals).
+    staleDecimals: true,
   },
   robinhood: {
     issuer: 'robinhood',
@@ -125,7 +133,7 @@ export function tokenOf (chain, log, range = null) {
   let t
   try { t = cfg.decode(String(log.data || '0x'), log.topics) } catch (_) { return null }
   if (!t || !t.address) return null
-  return { address: t.address, block, block_hash: blockHash, tx, log_index: logIndex, name: t.name ?? null, symbol: t.symbol ?? null, decimals: Number.isFinite(t.decimals) ? t.decimals : null }
+  return { address: t.address, block, block_hash: blockHash, tx, log_index: logIndex, name: t.name ?? null, symbol: t.symbol ?? null, decimals: Number.isFinite(t.decimals) ? t.decimals : null, ...(Number.isSafeInteger(t.salt) && t.salt >= 0 ? { salt: t.salt } : {}) }
 }
 
 /**
@@ -154,7 +162,15 @@ export function validMirror (m, chain, now = Date.now()) {
 export const caughtUp = (m) => Boolean(m && m.last_ok && m.scanned_to !== null && m.scanned_to >= m.last_ok.target_block)
 
 export function readMirror (dir, chain, now = Date.now()) {
-  try { return validMirror(JSON.parse(fs.readFileSync(path.join(dir, 'mirror.json'), 'utf8')), chain, now) } catch (_) { return null }
+  let m
+  try { m = validMirror(JSON.parse(fs.readFileSync(path.join(dir, 'mirror.json'), 'utf8')), chain, now) } catch (_) { return null }
+  return m && MIRRORS[chain].staleDecimals ? withoutDecimals(m) : m
+}
+
+/** A mirror whose records say nothing about decimals: the creation event carries none (MIRRORS.base.decode). Pure. */
+export function withoutDecimals (m) {
+  const clean = (t) => (t && t.decimals != null ? { ...t, decimals: null } : t)
+  return { ...m, tokens: m.tokens.map(clean), ...(Array.isArray(m.revoked) ? { revoked: m.revoked.map(clean) } : {}) }
 }
 
 /** A JSON-RPC caller for one URL. Throws on a transport error, an error answer or a missing result. */

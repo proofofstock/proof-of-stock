@@ -1,0 +1,41 @@
+{
+  "_finding": "Owner, 19.12 (a phone screenshot): on a phone \"Scan a wallet\" was a full-width pill with a gradient rim on a row of its own under the tabs, too loud. It is now one more item in the tabs row, in their type and colour, and the bar is no taller than without it.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/site-bar-phone-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "the scan on a row of its own again",
+      "find": "grid-template-areas: \"brand cta cta\" \"tabs tabs scan\" \"extra extra extra\";",
+      "replace": "grid-template-areas: \"brand cta cta\" \"tabs tabs tabs\" \"scan scan scan\" \"extra extra extra\";",
+      "expect": "FAIL 320 px, /stocks/: the bar is no taller than without the scan entry"
+    },
+    {
+      "name": "the rim back",
+      "find": "gap: 5px; padding: 8px 7px; border: 0; border-radius: 8px;",
+      "replace": "gap: 5px; padding: 8px 7px; border-radius: 8px;",
+      "expect": "FAIL 320 px, /stocks/: the scan is a quiet item"
+    },
+    {
+      "name": "the gradient back",
+      "find": "border-radius: 8px; background: none; box-shadow: none;",
+      "replace": "border-radius: 8px; box-shadow: none;",
+      "expect": "FAIL 320 px, /stocks/: the scan is a quiet item"
+    },
+    {
+      "name": "the tabs too wide to share the row",
+      "find": "  .site-tab { padding: 8px 7px; }\n  .site-scan-long",
+      "replace": "  .site-tab { padding: 8px 10px; }\n  .site-scan-long",
+      "expect": "FAIL 375 px, /stocks/: nothing wraps, spills or overlaps"
+    },
+    {
+      "name": "the word kept where it does not fit",
+      "find": "@media (max-width: 364px) { .site-scan-short { display: none; } }",
+      "replace": "@media (max-width: 364px) { .site-scan-short { display: inline; } }",
+      "expect": "FAIL 320 px, /stocks/: nothing wraps, spills or overlaps"
+    }
+  ]
+}

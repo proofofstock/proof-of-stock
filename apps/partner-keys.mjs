@@ -9,8 +9,9 @@
 //   (Not `Authorization`: nginx clears that header before the app, on every location.)
 // ⚠ A WRONG KEY IS AN ERROR, NOT THE FREE TIER. A client that sends a key it believes in is told it is unknown,
 //   revoked or expired (401), so a partner never runs on the free minute without knowing.
-// ⚠ THE FILE IS THE OWNER'S. The site only reads it (again within RELOAD_MS of a change, so a revoke takes effect
-//   without a restart); the CLI writes it.
+// ⚠ THE FILE IS THE OWNER'S. The site reads it (again within RELOAD_MS of a change, so a revoke takes effect without a
+//   restart); the CLI writes it, and so does one place in the site: the 30-day key sale (apps/stocks-key-sale.mjs), which
+//   adds one key for each confirmed payment, under the same lock as the CLI, and never changes or removes a key.
 
 import fs from 'node:fs'
 import path from 'node:path'

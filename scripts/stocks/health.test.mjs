@@ -210,6 +210,18 @@ console.log('the chain mirror of the issuer list')
   said.length = 0
   mirrorChecks(put, 'Base', 'base', undefined, now)
   check('...and a chain without a mirror says nothing', said.length === 0)
+  // 19.12: Coinbase listed ten tokens before the block that created them was finalized; one run said "never created".
+  const { LISTING_GRACE_MS } = await import('./health-check.mjs')
+  const at = (ms) => new Date(now - ms).toISOString()
+  const ml = (awaiting, odd) => { said.length = 0; mirrorChecks(put, 'Base', 'base', { updated_at: '2026-11-12T21:50:00Z', awaiting, comparison: { on_list_not_created: odd, created_not_on_list: [] } }, now); return said.find((x) => x.key === 'mirror-list:base') }
+  const fresh = ml({ '0xaa': { since: at(15 * 60e3), looked_at: null, result: null } }, ['0xaa'])
+  check('a new listing the mirror has not seen yet, inside the grace: no alert, and it never says "never created"', fresh.bad === false && /1 new listing\(s\) wait for a finalized block/.test(fresh.text) && !/never created/.test(fresh.text), fresh.text)
+  const late = ml({ '0xaa': { since: at(LISTING_GRACE_MS + 60e3), looked_at: at(60e3), result: 'no_code' } }, ['0xaa'])
+  check('...past the grace: the alert, naming it and what the lookup found', late.bad === true && /0xaa/.test(late.text) && /lookup: no_code/.test(late.text) && /not been seen created by its factory for over 60 min/.test(late.text) && !/never created/.test(late.text), late.text)
+  const els = ml({ '0xaa': { since: at(40 * 60e3), looked_at: at(60e3), result: 'created_elsewhere' }, '0xbb': { since: at(10 * 60e3) } }, ['0xaa', '0xbb'])
+  check('...code its factory did not create: the alert at once, inside the grace too', els.bad === true && /have code on chain that its factory did not create \(first 0xaa\)/.test(els.text), els.text)
+  const none = ml({}, [])
+  check('...and all seen: resolved', none.bad === false && /every token on the issuer list was seen created/.test(none.text))
 }
 
 console.log('the sitemap dating')

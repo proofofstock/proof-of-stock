@@ -122,6 +122,10 @@ Every deploy restarts `stp-web` (`scripts/deploy.sh`), several times a day. Noth
   (each answered with `Connection: close`), and exits. A request still running after `STP_DRAIN_MS` (10 s unset) is cut,
   so one hung request cannot hold the restart, and the queue behind it, past nginx's 25 s; a request that carries an
   x402 payment may run on to 140 s, under the unit's `TimeoutStopSec=150`, so a settlement is never cut halfway.
+  The stop waits on the payment step itself, not on its connection: from the moment the payment header is accepted
+  (before the route reads its body) to after the purchase and what is recorded with it. A client that leaves meanwhile
+  (nginx's 25 s) does not let the process exit under it, and a payment that would start once the stop is over is
+  refused with a 503, nothing taken (`apps/graceful-stop-settle.test.mjs`).
 - **Nothing is sent twice**: nginx never retries a POST (no `non_idempotent`, one app address, no upstream group;
   `deployment/nginx/nginx-conf.test.mjs`), so a payment is settled by the process that took it or not at all.
 - **Proof**: `apps/graceful-restart.test.mjs` fires steady GETs and in-flight GETs, POSTs and a payment through a

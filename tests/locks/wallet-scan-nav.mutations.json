@@ -1,11 +1,14 @@
 {
   "_finding": "Owner, 17.12: a funnel in the empty right side of the top bar, on every page: \"Scan a wallet\", an action between the tabs and \"Connect your agent\", to /scan. Never the word checker.",
   "target": "apps/stocks-nav.mjs",
-  "runner": ["node", "apps/site-tabs.test.mjs"],
+  "runner": [
+    "node",
+    "apps/site-tabs.test.mjs"
+  ],
   "mutations": [
     {
       "name": "the bar has no scan entry",
-      "find": "    ${siteScan({ current, root })}\n",
+      "find": "    ${siteScan({ current, root }) || '<!-- no scan entry: this page is the scan -->'}\n",
       "replace": "",
       "expect": "FAIL /stocks/now: the \"Scan a wallet\" entry, between the tabs and the button, to /scan"
     },

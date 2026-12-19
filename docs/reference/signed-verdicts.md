@@ -240,8 +240,15 @@ statement has expired within 300 s anyway). A **retired** key's statements are v
 [`evm/guard/src/examples/VerdictVerifier.sol`](https://github.com/proofofstock/proof-of-stock/blob/main/evm/guard/src/examples/VerdictVerifier.sol)
 is an example library, **not audited and not deployed**: it rebuilds the digest from the typed fields, refuses a high-s
 signature and any v but 27 or 28, recovers the signer with `ecrecover`, and `allowsBuy` checks the key the caller trusts
-(never the zero address), the token, the notice, a listed verdict with definite coverage, `buy_ok` and at least one list
-read, none stale, and the time window. Its tests sign a statement that breaks each of these with the published test key
+(never the zero address), the token, the request nonce the caller expects (never zero), the notice, a listed verdict
+with definite coverage, `buy_ok` and at least one list read, none stale, and the time window.
+
+**One statement, one request.** The EIP-712 domain has no `verifyingContract`: one signer serves every consumer on a
+chain. What binds a statement to one consumer is the nonce: the consumer asks for the statement with
+`consumerNonce(address(this), buyer, counter)` as the request's `nonce` and passes the same value as `expectedNonce`,
+so a statement made for another contract, another buyer or another request is refused. Within its 300 s window a
+statement stays valid; a consumer that acts once per statement marks its digest spent and moves its counter on.
+`blockNumber` and `blockHash` are what the signer read and are not checked against the chain by the library. Its tests sign a statement that breaks each of these with the published test key
 and see it refused. Its test recovers the
 same signer from the same digest as the JavaScript signer, on the committed golden vectors.
 

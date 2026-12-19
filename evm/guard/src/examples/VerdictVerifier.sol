@@ -95,13 +95,32 @@ library VerdictVerifier {
         return ecrecover(d, v, r, s);
     }
 
-    /// Whether a statement lets `token` be bought now on this chain, signed by `key`: the signature over this chain's
-    /// domain, the signer the key the caller trusts (never the zero address, which a failed ecrecover returns), keyId
-    /// equal to it, the notice, a listed verdict with definite coverage, buy_ok and at least one list read, none stale,
-    /// the token expected, and the time window. A contract that uses this still makes its own live
-    /// checks: a signed verdict is a record of an off-chain answer and never replaces the live read.
-    function allowsBuy(Verdict memory v, bytes memory sig, address key, address token) internal view returns (bool) {
+    /// The nonce a consumer asks the statement for (the `nonce` of the request): bound to the consumer contract, the
+    /// buyer and the consumer's own request counter, so a statement made for one request of one consumer is refused by
+    /// every other (audit 18.12, item 8). The domain has no verifyingContract on purpose: one signer serves every
+    /// consumer on a chain, and this nonce is what binds a statement to one of them.
+    function consumerNonce(address consumer, address buyer, uint256 counter) internal pure returns (bytes32) {
+        return keccak256(abi.encode("Proof of Stock verdict request", consumer, buyer, counter));
+    }
+
+    /// Whether a statement lets `token` be bought now on this chain, signed by `key`, for the request `expectedNonce`:
+    /// the signature over this chain's domain, the signer the key the caller trusts (never the zero address, which a
+    /// failed ecrecover returns), keyId equal to it, requestNonce equal to the expected one and never zero, the notice,
+    /// a listed verdict with definite coverage, buy_ok and at least one list read, none stale, the token expected, and
+    /// the time window.
+    /// REPLAY: within its window the same (statement, signature) stays valid. A consumer that acts once per statement
+    /// marks digest(v, block.chainid) spent and refuses it the second time, and moves its request counter on.
+    /// blockNumber and blockHash are what the signer read; they are not checked against this chain here (an old block
+    /// is past blockhash's 256-block reach, and the time window already bounds the statement's age).
+    /// A contract that uses this still makes its own live checks: a signed verdict is a record of an off-chain answer
+    /// and never replaces the live read.
+    function allowsBuy(Verdict memory v, bytes memory sig, address key, address token, bytes32 expectedNonce)
+        internal
+        view
+        returns (bool)
+    {
         if (key == address(0) || v.keyId != key || v.token != token) return false;
+        if (expectedNonce == bytes32(0) || v.requestNonce != expectedNonce) return false;
         if (recover(digest(v, block.chainid), sig) != key) return false;
         if (keccak256(bytes(v.notice)) != keccak256(bytes(NOTICE))) return false;
         if (v.verdict != LISTED || v.action != BUY_OK || v.coverageVerdict != DEFINITE || v.listStale) return false;
