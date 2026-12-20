@@ -1,9 +1,9 @@
 {
  "version": 1,
- "day": "2026-12-19",
+ "day": "2026-12-20",
  "site": "https://proofofstock.com",
- "started_at": "2026-12-19T12:42:54.587Z",
- "finished_at": "2026-12-19T12:45:00.869Z",
+ "started_at": "2026-12-20T12:48:19.772Z",
+ "finished_at": "2026-12-20T12:50:27.964Z",
  "set": {
   "counts": {
    "A": 755,
@@ -11,7 +11,7 @@
    "C": 26,
    "D": 20
   },
-  "sha256": "8248dd2f2dbddd36b2cb4e6612ab8e5e1382ae2a13e32152845142f6597c79ae",
+  "sha256": "5cca9c0b5966519aa375b8a5cce08b7ed62fc1a76874cbce19a7977c5c0bbde5",
   "issuer_list_sha256": {
    "base": "2087c21fd97d37d093e415145b8a971b553105b791923edc1b00c1277404dae6",
    "robinhood": "d5e7c7e27d6ce550d96c8e6275f2d3ff71c47bf7b8ef5a23f751ede44e0be8af"
@@ -50,8 +50,8 @@
    "none": 0
   },
   "verify_ms": {
-   "p50": 208,
-   "p95": 828,
+   "p50": 247,
+   "p95": 911,
    "batches": 18
   }
  },
