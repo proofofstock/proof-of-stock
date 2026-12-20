@@ -2759,7 +2759,8 @@ export function createStocksWeb ({
   let demoHtml = null
   let widgetHtml = null
   let privacyHtml = null
-  let pricingHtml = null
+  // One page while the key is on sale, one while it is not: the sale's state changes without a restart.
+  const pricingHtml = { on: null, off: null }
   let termsHtml = null
   // The widget script names this site as the one its frames come from (apps/stocks-widget.mjs): built once.
   const widgetJs = widgetScript(site)
@@ -3620,12 +3621,14 @@ export function createStocksWeb ({
     // the 402 answers share their x402 configuration with; the free limits from the limiter's own constants.
     if (sub === '/pricing') {
       analytics.load(clientIp(req), req.headers, '/pricing', req.url)
-      pricingHtml ??= withPageHead('/pricing', pricingPage({ version: appVersion,
+      const sale = keySale()
+      const state = sale ? 'on' : 'off'
+      pricingHtml[state] ??= withPageHead('/pricing', pricingPage({ version: appVersion, keySale: sale && { usd: sale.usd, path: sale.path },
         pass: x402.enabled ? { passMinutes: x402.passMinutes, passRate: x402.passRate, priceUsd: x402.priceUsd } : null,
         paid: paidRoutesOf(openApi),
         limits: { freePerMinute: FREE_PER_MINUTE, passportUnits: PASSPORT_UNITS, simulateUnits: SIMULATE_UNITS, simulateWalletUnits: SIMULATE_WALLET_UNITS, scanUnits: SCAN_UNITS, maxBatch: MAX_VERIFY_BATCH, paidBatch: PAID_VERIFY_BATCH },
         assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }))
-      return send(res, 200, pricingHtml, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
+      return send(res, 200, pricingHtml[state], 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // The terms (apps/stocks-terms-page.mjs): docs/legal.md as it is, under its own address. /legal moves there.
     if (sub === '/legal') { res.writeHead(301, { location: publicPath + '/terms', 'cache-control': 'public, max-age=3600' }); return res.end() }

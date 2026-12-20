@@ -37,7 +37,7 @@ export function paidRoutesOf (openApi) {
  * `paid`: paidRoutesOf(openApi). `limits`: the rate limiter's figures, { freePerMinute, passportUnits, simulateUnits,
  * simulateWalletUnits, scanUnits, maxBatch, paidBatch }.
  */
-export function pricingPage ({ version, assets, pass = null, paid = [], limits }) {
+export function pricingPage ({ version, assets, pass = null, paid = [], limits, keySale = null }) {
   const L = limits
   const sec = (id, title, body) => `
     <section class="ap-sec" id="${id}" aria-labelledby="${id}-title">
@@ -89,9 +89,10 @@ ${sec('pay', 'How to pay', [
   p('Any x402 client pays by itself: it reads the 402, signs a USDC transfer on Base for the price shown, and sends the call again with the payment. Nothing to sign up for; the payment is the receipt. Buy a pass up front with <code>GET /api/pass</code>, or let the first refused call buy it.'),
   p('Step by step, with an example client: <a href="docs/how-to/pay-per-call.md">Pay per call</a>.'),
 ].join('\n      '))}
-${sec('key', '30-day key: planned, not on sale yet', [
+${sec('key', keySale ? `30-day key: on sale, ${esc(String(keySale.usd))} USDC once` : '30-day key: planned, not on sale yet', [
   p(`For impostor case history older than the free window. ${esc(KEY_TERMS)}`),
-  p(`Price when it goes on sale: ${esc(KEY_PRICE_USDC)} USDC, once. Not sold today.`),
+  keySale ? p(`Buy it on the <a href="impostors#key30">Impostor Report</a> with a wallet, or over x402 at <code>${esc(keySale.path)}</code>. One payment, no renewal, no account.`)
+    : p(`Price when it goes on sale: ${esc(KEY_PRICE_USDC)} USDC, once. Not sold today.`),
 ].join('\n      '))}
 
     <p class="st-note">v${esc(version)} · <a href="terms">Terms</a> · <a href="privacy">Privacy</a> · prices in USDC on Base; facts with their time and source, not investment advice.</p>

@@ -72,10 +72,10 @@ console.log('the cutover knows every unit')
 
 console.log('every unit')
 {
-  check('the units are all here', ['stp-web.service', 'stp-peg.service', 'stp-impostors.service', 'stp-mirror.service', 'stp-anchor.service', 'stp-anchor-mirror.service', 'stp-health.service', 'stp-alert@.service', 'pos-backup.service'].every((u) => units[u]), Object.keys(units).join())
+  check('the units are all here', ['stp-web.service', 'stp-peg.service', 'stp-impostors.service', 'stp-mirror.service', 'stp-anchor.service', 'stp-anchor-mirror.service', 'stp-health.service', 'stp-alert@.service', 'pos-backup.service', 'stp-signer.service'].every((u) => units[u]), Object.keys(units).join())
   for (const [name, text] of Object.entries(units)) {
     const user = values(text, 'User')
-    check(`${name}: runs as a dedicated user, never root`, user.length === 1 && (name === 'stp-canary.service' ? user[0] === 'stp-canary' : name === 'pos-guard-beat@.service' ? user[0] === 'posguard' : ['pos', 'pos-backup'].includes(user[0])) && values(text, 'Group')[0] === user[0], user.join())
+    check(`${name}: runs as a dedicated user, never root`, user.length === 1 && (name === 'stp-canary.service' ? user[0] === 'stp-canary' : name === 'pos-guard-beat@.service' ? user[0] === 'posguard' : name === 'stp-signer.service' ? user[0] === 'stp-signer' : ['pos', 'pos-backup'].includes(user[0])) && values(text, 'Group')[0] === user[0], user.join())
     check(`${name}: the file system is read-only to it except what it names`, values(text, 'ProtectSystem').join() === 'strict' && values(text, 'NoNewPrivileges').join() === 'true')
     const writes = [...words(text, 'ReadWritePaths'), ...words(text, 'StateDirectory').map((d) => '/var/lib/' + d), ...words(text, 'CacheDirectory').map((d) => '/var/cache/' + d)]
     check(`${name}: writes nothing under /var/lib/stp or /root`, writes.every((p) => !OLD.test(p)), writes.join(' '))
@@ -178,10 +178,16 @@ console.log('the units that write our data')
   // chat bot, it signs nothing and moves nothing, so it goes by the same LoadCredential path rather than the environment.
   // The two alert units take their token as a credential too (security audit, 08.12), but through a host-only drop-in
   // (deployment/ALERTS.md), not from these files: see below. Any other unit still fails here.
-  // The PosGuard beat (18.12, testnet) is the third, let in by name: its key holds BEATER on the Base Sepolia guard and
+  // The Stamp signer (17.12) is let in by name: its key signs nothing but Stamp digests, holds no funds, and the unit has
+  // no network (checked below).
+  // The PosGuard beat (18.12, testnet) is the fourth, let in by name: its key holds BEATER on the Base Sepolia guard and
   // nothing else (it cannot halt, lift a halt or grant a role), and it runs as its own user, posguard, away from pos.
   // One template, one instance per beater key (two from launch, audit 18.12): each instance its own key file.
-  check('exactly three units are given a credential: the anchor mirror, the Telegram bot and the PosGuard testnet beat', credentialed.sort().join() === 'pos-guard-beat@.service,stp-anchor-mirror.service,stp-tg-bot.service', credentialed.join())
+  check('exactly four units are given a credential: the anchor mirror and the Stamp signer (keys), the Telegram bot (a chat token) and the PosGuard testnet beat', credentialed.sort().join() === 'pos-guard-beat@.service,stp-anchor-mirror.service,stp-signer.service,stp-tg-bot.service', credentialed.join())
+  const signer = units['stp-signer.service']
+  check('stp-signer: its own user, the key from the owner file by name, and no network at all', values(signer, 'User').join() === 'stp-signer' && values(signer, 'LoadCredential').join() === 'stamp-key:/etc/pos/stamp.key' && values(signer, 'RestrictAddressFamilies').join() === 'AF_UNIX' && values(signer, 'PrivateNetwork').join() === 'true' && values(signer, 'IPAddressDeny').join() === 'any')
+  check('...it cannot see /etc/pos or the buyers ledger, and writes only its own log', words(signer, 'InaccessiblePaths').includes('-/etc/pos') && words(signer, 'InaccessiblePaths').includes('-/var/lib/stp-impostor-buyers') && words(signer, 'ReadWritePaths').join() === '/var/lib/stp-signer' && words(signer, 'StateDirectory').join() === 'stp-signer')
+  check('...and no other unit names the Stamp key', Object.entries(units).filter(([n, t]) => n !== 'stp-signer.service' && /stamp\.key|stamp-key/.test(t.replace(/^#.*$/gm, ''))).length === 0)
   {
     const beat = units['pos-guard-beat@.service']
     const beatTimers = ['1', '2'].map((i) => fs.readFileSync(path.join(UNITS_DIR, `pos-guard-beat-${i}.timer`), 'utf8'))

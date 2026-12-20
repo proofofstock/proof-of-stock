@@ -17,7 +17,8 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { decodePng, encodePng, resize, sanitiseLogo, chunkTypes, crc32, loadLogos, logoOf, LOGO_DIR, SIZE, SOURCE_MAX_BYTES, LOGO_MAX_BYTES } from './stocks-logos.mjs'
 import { holdingOf, scanAnswer } from './stocks-wallet-scan.mjs'
-import { pickLogos, imageUrlOk, get } from '../scripts/stocks/fetch-logos.mjs'
+import { pickLogos, imageUrlOk, get, fetchLogos } from '../scripts/stocks/fetch-logos.mjs'
+import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ONDO_ADDRESSES_URL } from '../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -179,6 +180,42 @@ console.log('the fetcher: the issuers\' own images, from their own hosts')
   check('...and more than two redirects are refused', /redirected off/.test(looped), looped)
   const big = await get(fake({ [CB + 'f.png']: () => new Response(Buffer.alloc(SOURCE_MAX_BYTES + 1), { status: 200 }) }), CB + 'f.png', 'image/png', SOURCE_MAX_BYTES, 'coinbase').then(() => 'fetched', (e) => e.message)
   check('a body past the cap is refused', /cap/.test(big), big)
+}
+
+console.log('a run never loses a good logo to a bad fetch (outside review of #681)')
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-logos-run-'))
+  try {
+    const A = 'US0000000001', B = 'US0000000002', C = 'US0000000003', D = 'US0000000004', E = 'US0000000005'
+    const old = (rgb) => sanitiseLogo(solid(64, 64, [...rgb, 255]))
+    const prev = { [A]: old([1, 1, 1]), [B]: old([2, 2, 2]), [D]: old([4, 4, 4]) }
+    for (const [k, b] of Object.entries(prev)) fs.writeFileSync(path.join(dir, k + '.png'), b)
+    fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ size: SIZE, logos: Object.fromEntries(Object.keys(prev).map((k) => [k, { file: k + '.png', source: 'coinbase', sha256: 'old' }])) }))
+    const CB = 'https://api.coinbase.com/v1/tokenized-stocks/images/'
+    const listed = [A, B, C, E] // D left every list
+    let images = { [A]: () => new Response('busy', { status: 429 }), [B]: () => new Response(solid(10, 10, [20, 20, 20, 255])), [C]: () => new Response(solid(10, 10, [30, 30, 30, 255])), [E]: () => new Response('none', { status: 404 }) }
+    const fake = async (url) => {
+      const u = String(url)
+      // An image path begins with the list's own URL: images are answered first.
+      if (u.startsWith(CB)) { const i = u.slice(CB.length, -4); return images[i] ? images[i]() : new Response('no', { status: 404 }) }
+      if (u.startsWith(COINBASE_URL)) return new Response(JSON.stringify({ tokens: listed.map((i) => ({ isin: i, icon_url: CB + i + '.png' })) }))
+      if (u.startsWith(ROBINHOOD_ASSETS_URL)) return new Response(JSON.stringify({ assets: [] }))
+      if (u.startsWith(ONDO_ADDRESSES_URL)) return new Response('[list](https://www.dropbox.com/scl/fi/x/ondo.csv?rlkey=k&dl=0)')
+      if (u.startsWith('https://www.dropbox.com/')) return new Response('Name,ISIN,Link to image (png),Robinhood Chain Deployed Address\n')
+      return new Response('no', { status: 404 })
+    }
+    const r1 = await fetchLogos({ fetchImpl: fake, dir, log: () => {} })
+    const man = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).logos
+    check('an image that fails this time (a 429) keeps the file it had, unchanged, and stays in the manifest', fs.readFileSync(path.join(dir, A + '.png')).equals(prev[A]) && man[A]?.file === A + '.png' && r1.kept.join() === A, JSON.stringify({ kept: r1.kept, man: Object.keys(man) }))
+    check('an image that is fetched replaces the old file; a new one is added', !fs.readFileSync(path.join(dir, B + '.png')).equals(prev[B]) && fs.existsSync(path.join(dir, C + '.png')) && man[B] && man[C])
+    check('only an ISIN on no list any more loses its file', !fs.existsSync(path.join(dir, D + '.png')) && !man[D])
+    check('an issuer\'s 404 is no logo, and no stray file', !fs.existsSync(path.join(dir, E + '.png')) && !man[E])
+    check('the run says a failure that is not a 404 happened: the command exits 1 on it', r1.transient === 1 && r1.failed.sort().join() === [A, E].join(), JSON.stringify(r1.failed))
+    check('...and what it kept still loads: every manifest entry passes the loader', loadLogos(dir).size === Object.keys(man).length && Object.keys(man).length === 3)
+    images = { ...images, [A]: () => new Response(solid(10, 10, [9, 9, 9, 255])) }
+    const r2 = await fetchLogos({ fetchImpl: fake, dir, log: () => {} })
+    check('a run whose only failure is the issuer\'s 404 is whole: nothing kept, nothing transient', r2.transient === 0 && r2.kept.length === 0 && r2.failed.join() === E)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
 console.log('the logos in this tree')

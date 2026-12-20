@@ -35,6 +35,30 @@
       "find": "    if (cb.has(isin)) out[isin] = { source: 'coinbase', url: cb.get(isin) }\n    else if (on.has(isin))",
       "replace": "    if (on.has(isin)) out[isin] = { source: 'ondo', url: on.get(isin) }\n    else if (cb.has(isin))",
       "expect": "FAIL Coinbase's own image first"
+    },
+    {
+      "name": "a failed fetch drops the logo the folder had",
+      "find": "if (sound.has(isin) && before[isin]) {",
+      "replace": "if (false) {",
+      "expect": "FAIL an image that fails this time (a 429) keeps the file it had, unchanged, and stays in the manifest"
+    },
+    {
+      "name": "an issuer 404 counts as a failure to retry",
+      "find": "if (e.status !== 404) transient++",
+      "replace": "transient++",
+      "expect": "FAIL a run whose only failure is the issuer's 404 is whole: nothing kept, nothing transient"
+    },
+    {
+      "name": "a 429 is not counted",
+      "find": "if (e.status !== 404) transient++",
+      "replace": "",
+      "expect": "FAIL the run says a failure that is not a 404 happened: the command exits 1 on it"
+    },
+    {
+      "name": "the streamed body has no cap",
+      "find": "      if (n > max) { try { await reader.cancel() } catch (_) {} throw new Error('body larger than the cap') }\n",
+      "replace": "",
+      "expect": "FAIL a body past the cap is refused"
     }
   ]
 }

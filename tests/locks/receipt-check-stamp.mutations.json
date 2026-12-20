@@ -1,0 +1,64 @@
+{
+  "_finding": "The verify CLI is what a buyer trusts a Stamp through: the receipt inside must be the one the statement signs and about the same token, the key set only from where the reader chose, and a list that could not be reached is 'could not check', never 'invalid' or 'valid' (TZ §0.5, the signed-verdict standard §2.1).",
+  "target": "scripts/receipt-check.mjs",
+  "runner": [
+    "node",
+    "scripts/receipt-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the receipt beside the statement is not tied to it",
+      "find": "    if (!hashOk) return done(1)\n",
+      "replace": "",
+      "expect": "FAIL the receipt inside edited"
+    },
+    {
+      "name": "the receipt checked against itself only, never against the statement",
+      "find": " && receiptHash(r) === r.sha256 && '0x' + r.sha256 === st.message.receiptSha256",
+      "replace": " && receiptHash(r) === r.sha256",
+      "expect": "FAIL a receipt that hashes to itself, about the same token, but not the one the statement signs"
+    },
+    {
+      "name": "the receipt checked against the statement only, never against itself",
+      "find": " && receiptHash(r) === r.sha256 && '0x' + r.sha256 === st.message.receiptSha256",
+      "replace": " && '0x' + r.sha256 === st.message.receiptSha256",
+      "expect": "FAIL the receipt inside edited"
+    },
+    {
+      "name": "a receipt about another token passes",
+      "find": "    if (!sameToken) return done(1)\n",
+      "replace": "",
+      "expect": "FAIL a statement and a receipt about different tokens"
+    },
+    {
+      "name": "an unreachable list reads as invalid",
+      "find": "      if (!res.ok) return done(receiptStatus(res))",
+      "replace": "      if (!res.ok) return done(1)",
+      "expect": "FAIL the frozen list unreachable"
+    },
+    {
+      "name": "the key set from anywhere",
+      "find": "    return keySetShapeOk(ks) ? ks : null",
+      "replace": "    return ks",
+      "expect": "FAIL a key set of the wrong shape is no key set"
+    },
+    {
+      "name": "an unreachable list on a receipt alone reads as invalid",
+      "find": "return bad.length && bad.every((c) => c.unreachable === true) ? 4 : 1",
+      "replace": "return 1",
+      "expect": "FAIL a receipt alone: an unreachable list is 4"
+    },
+    {
+      "name": "expired skips the receipt binding",
+      "find": "if (v.status !== 0 && v.status !== 2) return",
+      "replace": "if (v.status !== 0) return",
+      "expect": "FAIL expired, and the receipt inside swapped"
+    },
+    {
+      "name": "a chain name looked up through the prototype",
+      "find": "if (!Object.prototype.hasOwnProperty.call(CHAIN_IDS, v))",
+      "replace": "if (!(v in CHAIN_IDS))",
+      "expect": "FAIL usage errors throw"
+    }
+  ]
+}

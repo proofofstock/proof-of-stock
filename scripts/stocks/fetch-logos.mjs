@@ -16,14 +16,15 @@
 // ⚠ NO THIRD-PARTY URL IS KEPT. manifest.json names, per ISIN, the file, the source issuer and the file's hash: never the
 //   URL it came from, so nothing in the page or the folder points at another host.
 // ⚠ A FAILED LIST IS NO RUN. A list that does not read stops the run before anything is written: a short run would
-//   silently drop logos that were fine.
+//   silently drop logos that were fine. A failed IMAGE keeps the file it had, and the run exits 1 unless every failure
+//   was the issuer's own 404 (fetchLogos below).
 
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ONDO_ADDRESSES_URL, ondoCsvUrlOf, parseCsv } from '../../evm/core/stocks/registries.mjs'
-import { LOGO_DIR, SIZE, SOURCE_MAX_BYTES, ISIN_RE, sanitiseLogo } from '../../apps/stocks-logos.mjs'
+import { LOGO_DIR, SIZE, SOURCE_MAX_BYTES, ISIN_RE, sanitiseLogo, loadLogos } from '../../apps/stocks-logos.mjs'
 
 export const IMAGE_HOSTS = Object.freeze({ coinbase: ['api.coinbase.com', 'metadata.coinbase.com'], ondo: ['cdn.ondo.finance'] })
 const TIMEOUT_MS = 20_000
@@ -68,9 +69,22 @@ export async function get (fetchImpl, url, accept, max, source = null) {
     if (hop >= 2 || !next || !imageUrlOk(source, next)) throw new Error(`${new URL(url).host} redirected off the issuer's hosts`)
     url = next
   }
-  if (r.status !== 200) throw new Error(`${new URL(url).host} answered ${r.status}`)
+  if (r.status !== 200) throw Object.assign(new Error(`${new URL(url).host} answered ${r.status}`), { status: r.status })
   const declared = Number(r.headers.get('content-length'))
   if (Number.isFinite(declared) && declared > max) throw new Error('body larger than the cap')
+  // Read with a running count and cancelled past the cap, never held whole first (outside review of #681).
+  if (r.body && typeof r.body.getReader === 'function') {
+    const reader = r.body.getReader(), parts = []
+    let n = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      n += value.length
+      if (n > max) { try { await reader.cancel() } catch (_) {} throw new Error('body larger than the cap') }
+      parts.push(value)
+    }
+    return Buffer.concat(parts.map((p) => Buffer.from(p)))
+  }
   const b = Buffer.from(await r.arrayBuffer())
   if (b.length > max) throw new Error('body larger than the cap')
   return b
@@ -103,29 +117,51 @@ async function readLists (fetchImpl) {
   return { coinbase, robinhood: rh.assets, ondo }
 }
 
+/**
+ * Fetch every picked image and write the folder. A run never loses a good logo to a bad fetch (outside review of #681):
+ * - an ISIN whose image fails this time keeps the file it has, if that file still passes the loader's checks;
+ * - a file is removed only when its ISIN is on no list any more;
+ * - `transient` counts the failures that are not the issuer's own 404 (a 429, a 5xx, a timeout, an image refused): the
+ *   command exits 1 on any, so a run cut short by a busy host is seen, not committed as if whole. A 404 is the issuer
+ *   saying it has no image for that share; it is counted, and the card keeps its plain look.
+ * @returns {{ logos: object, failed: string[], kept: string[], transient: number }}
+ */
 export async function fetchLogos ({ fetchImpl = fetch, dir = LOGO_DIR, dry = false, log = console.log } = {}) {
   const lists = await readLists(fetchImpl)
   const { picked, wanted } = pickLogos(lists)
-  const logos = {}, failed = []
+  const logos = {}, failed = [], kept = []
   const by = { coinbase: 0, ondo: 0 }, why = {}
+  let transient = 0
+  // What the folder holds now, by the loader's own checks: only a file that still loads is carried forward.
+  const sound = loadLogos(dir, { log: () => {} })
+  let before = {}
+  try { before = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).logos || {} } catch (_) {}
   for (const [isin, p] of Object.entries(picked)) {
     try {
       const png = sanitiseLogo(await get(fetchImpl, p.url, 'image/png', SOURCE_MAX_BYTES, p.source), SIZE)
       logos[isin] = { file: isin + '.png', source: p.source, sha256: crypto.createHash('sha256').update(png).digest('hex'), png }
       by[p.source]++
-    } catch (e) { failed.push(isin); const k = p.source + ': ' + e.message; why[k] = (why[k] || 0) + 1 }
+    } catch (e) {
+      failed.push(isin)
+      if (e.status !== 404) transient++
+      const k = p.source + ': ' + e.message; why[k] = (why[k] || 0) + 1
+      if (sound.has(isin) && before[isin]) { logos[isin] = { file: before[isin].file, source: before[isin].source, sha256: before[isin].sha256, png: null }; kept.push(isin) }
+    }
   }
-  log(`logos: ${wanted} ISINs on the lists, ${Object.keys(logos).length} with a logo (coinbase ${by.coinbase}, ondo ${by.ondo}), ${failed.length} images refused or failed`)
+  log(`logos: ${wanted} ISINs on the lists, ${Object.keys(logos).length} with a logo (fetched: coinbase ${by.coinbase}, ondo ${by.ondo}; kept from the last run: ${kept.length}); ${failed.length} images failed, ${transient} of them not a 404`)
   if (failed.length) log('why: ' + JSON.stringify(why))
-  if (dry) return { logos, failed }
+  if (dry) return { logos, failed, kept, transient }
   fs.mkdirSync(dir, { recursive: true })
-  for (const f of fs.readdirSync(dir)) if (/\.png$/.test(f) && !logos[f.slice(0, -4)]) fs.rmSync(path.join(dir, f))
-  for (const e of Object.values(logos)) fs.writeFileSync(path.join(dir, e.file), e.png)
+  // Only an ISIN on no list any more loses its file; a failed fetch of a listed one keeps it (above).
+  for (const f of fs.readdirSync(dir)) if (/\.png$/.test(f) && !picked[f.slice(0, -4)] && !logos[f.slice(0, -4)]) fs.rmSync(path.join(dir, f))
+  for (const e of Object.values(logos)) if (e.png) fs.writeFileSync(path.join(dir, e.file), e.png)
   const manifest = { size: SIZE, note: 'Company logos for /scan ORIGINAL cards, from the issuer\'s own list (source), matched by ISIN. Written by scripts/stocks/fetch-logos.mjs. The marks belong to their owners.', logos: Object.fromEntries(Object.entries(logos).map(([k, e]) => [k, { file: e.file, source: e.source, sha256: e.sha256 }])) }
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 1) + '\n')
-  return { logos, failed }
+  return { logos, failed, kept, transient }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  fetchLogos({ dry: process.argv.includes('--dry') }).catch((e) => { console.error('fetch-logos: ' + e.message); process.exit(1) })
+  fetchLogos({ dry: process.argv.includes('--dry') }).then((r) => {
+    if (r.transient) { console.error(`fetch-logos: ${r.transient} images failed for a reason other than a 404; existing logos were kept. Run again before committing.`); process.exit(1) }
+  }, (e) => { console.error('fetch-logos: ' + e.message); process.exit(1) })
 }

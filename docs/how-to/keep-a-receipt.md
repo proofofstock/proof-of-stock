@@ -44,3 +44,21 @@ claiming to have derived it again.
 
 Our daily [anchors](verify-an-anchor.md) put the archive's files in Bitcoin's timeline, so the frozen lists can also be
 shown to have existed on their day. A receipt carries no signature: what makes it checkable is the hashes.
+
+## A Stamp: the signed receipt
+
+A Stamp is the paid, signed form: the same free receipt, plus an EIP-712 statement Proof of Stock signs about the token
+at that moment (the format is in [signed enums](../reference/signed-enums.md)). The same script checks it:
+
+```bash
+node scripts/receipt-check.mjs stamp.json --expect-token 0x… --expect-chain base
+```
+
+- `--current` (the default) asks "can I act on this now?": a Stamp expires five minutes after it is issued.
+- `--record` asks "did Proof of Stock say this, then?": it never expires.
+- The key set is read from `https://proofofstock.com/.well-known/pos-verdict-keys.json`, never from a URL in the file.
+  `--keys <file>` uses one you chose; `--offline` uses the copy in the repository and skips fetching the frozen list.
+
+Exit codes, the same for a receipt and a Stamp: **0** valid, **1** invalid, **2** expired (`--current` only, everything
+else valid), **3** not signed by a key we publish (another key, or changed after signing), **4** could not check (a usage error, or a key set or list that
+could not be reached). A signature proves we said it, not that it is true.

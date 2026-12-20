@@ -256,7 +256,11 @@ export const BUY_USE_LINE = 'The key works only with a signature from the wallet
 function keyBuyBox (sale, pageUrl) {
   const net = sale.testnet ? 'Base Sepolia' : 'Base'
   const atomic = String(Math.round(sale.usd * 1e6))
-  return `${KEY_BOX_HEAD}
+  // Folded until asked for (owner, 20.12: "on request, not for everyone"). The link #key30 (the QR's) and a payment
+  // already signed in this tab open it (buy-key.js); without JavaScript the summary still opens it.
+  return `<details class="ir-key-offer" id="key30" data-key-offer>
+    <summary class="ir-key-offer-open">Older look-alikes: get a 30-day key, ${esc(String(sale.usd))} USDC</summary>
+    ${KEY_BOX_HEAD.replace(' id="key30"', '')}
       <p>Names and cases older than ${PUBLIC_WINDOW_DAYS} days, for 30 days</p>
       ${sale.testnet ? '<p class="ir-testnet">Test network: Base Sepolia, test USDC only. Nothing here costs real money.</p>' : ''}
       <div class="ir-order-checkout">
@@ -268,13 +272,14 @@ function keyBuyBox (sale, pageUrl) {
             <div><dt>Account</dt><dd>None</dd></div>
           </dl>
           <ol class="ir-order-steps">
-            <li>Connect a plain wallet <span>(MetaMask, Rabby, Coinbase Wallet)</span></li>
+            <li>Connect a plain wallet <span>(MetaMask, Rabby, Coinbase Wallet). The key works only with signatures from the wallet that paid: a smart (contract) wallet can't use it.</span></li>
             <li>Sign the ${esc(String(sale.usd))} USDC payment</li>
             <li>Copy your key <span>(shown once)</span></li>
           </ol>
         </div>
         <div class="ir-buy" data-buy-key="${esc(sale.path.replace(/^\//, ''))}" data-pay-to="${esc(sale.payTo)}" data-atomic="${esc(atomic)}" data-chain="${esc(String(sale.chainId))}" data-asset="${esc(String(sale.usdc || '').toLowerCase())}">
           <button type="button" class="ir-buy-go" data-buy>Buy for ${esc(String(sale.usd))} USDC</button>
+          <p class="ir-buy-payee">Pays to <code>${esc(sale.payTo)}</code> on ${net}</p>
           <p class="ir-buy-status" data-buy-status role="status" aria-live="polite" hidden></p>
           <div class="ir-buy-out" data-buy-out hidden>
             <code class="ir-buy-key" data-key></code>
@@ -296,13 +301,12 @@ function keyBuyBox (sale, pageUrl) {
       </div>
       <details class="ir-order-details">
         <summary>Details</summary>
-        <p>Payee <code>${esc(sale.payTo)}</code></p>
-        <p>The key works only with signatures from the wallet that paid. Smart (contract) wallets can't use it.</p>
         <p>Agents buy the same key over x402 at <code>${esc(sale.path)}</code>.</p>
         <p>Help: <a href="mailto:${esc(KEY_CONTACT)}?subject=${encodeURIComponent('Impostor Report 30-day key')}">${esc(KEY_CONTACT)}</a>.</p>
         <p>Any contract is checked free on the <a href="./">home page</a>, up to 50 at once with <code>/api/verify?addresses=</code>.</p>
       </details>
-    </section>`
+    </section>
+    </details>`
 }
 
 /** Where "Show all" was: what a 30-day key opens, and whom to write to (owner, 17.12). */

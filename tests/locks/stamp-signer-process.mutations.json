@@ -1,0 +1,22 @@
+{
+  "_finding": "A Stamp the transparency log does not hold must never be handed out: the log is what shows a false statement afterwards if the host is taken (the signed-verdict standard, L3).",
+  "target": "scripts/stocks/stamp-signer.mjs",
+  "runner": [
+    "node",
+    "apps/stamp-signer.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the answer goes out when the log fails",
+      "find": "        return reply({ ok: false, reason: 'unavailable' })\n",
+      "replace": "",
+      "expect": "FAIL no log, no statement: unavailable"
+    },
+    {
+      "name": "no size limit on a request",
+      "find": "      if (Buffer.byteLength(buf) > MAX_REQUEST_BYTES) return reply({ ok: false, reason: 'too_large' })\n",
+      "replace": "",
+      "expect": "FAIL a request past the size limit"
+    }
+  ]
+}

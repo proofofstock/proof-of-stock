@@ -478,14 +478,15 @@ console.log('the Buy script: once signed, the payment is asked until a definite 
   const MINTED = newKey({ name: 't', now: NOW }).key
   /** One page load of buy-key.js against scripted answers. `answers`: what each paid request gets, in order (an object
    *  { status, body } or { status, text } or 'throw'); past the last, a paid request never answers (the tab closed). */
-  const page = ({ answers, storage, offer = OFFER, wallet = true }) => {
+  const page = ({ answers, storage, offer = OFFER, wallet = true, hash = '', fold = { open: false } }) => {
     const el = (attrs = {}, kids = {}) => ({ hidden: true, disabled: false, textContent: '', bad: false, attrs, kids, listeners: {},
       classList: { toggle (c, v) { if (c === 'bad') this.owner.bad = Boolean(v) } },
       addEventListener (t, f) { this.listeners[t] = f }, getAttribute (n) { return this.attrs[n] ?? null }, querySelector (q) { return this.kids[q] ?? null } })
     const go = el(), status = el(), out = el(), keyEl = el(), copy = el()
     status.classList.owner = status
     const box = el({ 'data-buy-key': 'api/key30', 'data-pay-to': PAY_TO, 'data-atomic': '50000000', 'data-chain': '8453', 'data-asset': USDC }, { '[data-buy]': go, '[data-buy-status]': status, '[data-buy-out]': out, '[data-key]': keyEl, '[data-copy-key]': copy })
-    const st = { signs: 0, paid: [], offers: 0, go, status, keyEl, out }
+    box.closest = (q) => (q === 'details[data-key-offer]' ? fold : null)
+    const st = { signs: 0, paid: [], offers: 0, go, status, keyEl, out, fold }
     const queue = [...answers]
     const fetchFake = async (url, init) => {
       const h = (init && init.headers) || {}
@@ -504,7 +505,7 @@ console.log('the Buy script: once signed, the payment is asked until a definite 
       throw new Error('unexpected ' + method)
     } }
     const sessionStorage = { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) }
-    const ctx = vm.createContext({ document: { querySelector: (q) => (q === '[data-buy-key]' ? box : null) }, window: { ethereum: wallet ? ethereum : undefined, sessionStorage }, fetch: fetchFake, crypto: globalThis.crypto, TextEncoder, btoa, navigator: {}, setTimeout: (f) => setImmediate(f), Promise, Date, JSON, Math, Number, String, Uint8Array, Error })
+    const ctx = vm.createContext({ document: { querySelector: (q) => (q === '[data-buy-key]' ? box : null) }, window: { ethereum: wallet ? ethereum : undefined, sessionStorage, location: { hash }, addEventListener: () => {} }, fetch: fetchFake, crypto: globalThis.crypto, TextEncoder, btoa, navigator: {}, setTimeout: (f) => setImmediate(f), Promise, Date, JSON, Math, Number, String, Uint8Array, Error })
     vm.runInContext(BUY_JS, ctx)
     return st
   }
@@ -515,6 +516,20 @@ console.log('the Buy script: once signed, the payment is asked until a definite 
   const GOT = { status: 200, body: { received: true, ref: REF, key_status: 'received' } }
   const asks = (st) => st.paid.filter((p) => !p.received)
 
+  // The folded card (owner, 20.12): opened by the #key30 link, by a payment kept in this tab, and by anything the
+  // purchase says or shows; the load-time "no wallet" line alone leaves it folded.
+  {
+    const open = (o) => page({ answers: [], storage: new Map(), ...o }).fold.open
+    const kept = new Map([['pos-key30-payment', JSON.stringify({ route: 'api/key30', header: 'h', claim: 'a'.repeat(64) })]])
+    check('the folded card: the #key30 link opens it, a plain visit with no wallet leaves it folded, a payment kept in this tab opens it',
+      open({ hash: '#key30', wallet: false }) === true && open({ wallet: false }) === false && open({ storage: kept, wallet: false }) === true)
+    // The paid request never answers: only the status is shown, no key yet.
+    const st = page({ storage: new Map(), answers: [] })
+    const before = st.fold.open
+    st.go.listeners.click().catch(() => {})
+    await settled(st, () => st.paid.length >= 1)
+    check('...a purchase started in a folded card opens it at its first status, so nothing it says is hidden', before === false && st.fold.open === true && st.status.hidden === false && st.out.hidden === true)
+  }
   // A 502 page, a dropped connection, a pending answer, a key not written yet, then the key.
   {
     const storage = new Map()
@@ -620,12 +635,13 @@ console.log('the page: the price and the payee before any wallet opens, the Buy 
 {
   await serve(fakeX402().mod, path.join(tmp, 'keys-page'), async (o) => {
     const page = await (await fetch(`${o}/impostors`)).text()
-    const box = (page.match(/<section class="ir-key" id="key30"[\s\S]*?<\/section>/) || [''])[0]
+    const box = (page.match(/<section class="ir-key"[^>]*>[\s\S]*?<\/section>/) || [''])[0]
+    check('the key card is folded until asked for: a closed details carries the #key30 anchor, its summary names the price', /<details class="ir-key-offer" id="key30" data-key-offer>\s*<summary class="ir-key-offer-open">Older look-alikes: get a 30-day key, 50 USDC<\/summary>\s*<section class="ir-key" aria-labelledby/.test(page) && (page.match(/id="key30"/g) || []).length === 1)
     check('the order summary names the price and network, with no renewal or account', ['Price</dt><dd>50 USDC', 'Network</dt><dd>Base', 'Renewal</dt><dd>None', 'Account</dt><dd>None'].every((item) => box.includes(item)))
-    check('the order card explains the three steps and puts status just after Buy', /<ol class="ir-order-steps">\s*<li>Connect a plain wallet <span>\(MetaMask, Rabby, Coinbase Wallet\)<\/span><\/li>\s*<li>Sign the 50 USDC payment<\/li>\s*<li>Copy your key <span>\(shown once\)<\/span><\/li>/.test(box) && /data-buy>Buy for 50 USDC<\/button>\s*<p [^>]+data-buy-status role="status"/.test(box))
+    check('the order card explains the three steps, says before payment that a smart wallet cannot use the key, and puts the payee then status just after Buy', /<ol class="ir-order-steps">\s*<li>Connect a plain wallet <span>\(MetaMask, Rabby, Coinbase Wallet\)\. The key works only with signatures from the wallet that paid: a smart \(contract\) wallet can't use it\.<\/span><\/li>\s*<li>Sign the 50 USDC payment<\/li>\s*<li>Copy your key <span>\(shown once\)<\/span><\/li>/.test(box) && /data-buy>Buy for 50 USDC<\/button>\s*<p class="ir-buy-payee">Pays to <code>0x[0-9a-fA-F]{40}<\/code> on Base<\/p>\s*<p [^>]+data-buy-status role="status"/.test(box))
     const details = (box.match(/<details class="ir-order-details">\s*<summary>Details<\/summary>([\s\S]*?)<\/details>/) || [])[1] || ''
-    check('the Buy button names the price; Details shows the full payee before the wallet', /<button type="button" class="ir-buy-go" data-buy>Buy for 50 USDC<\/button>/.test(box) && details.includes(`<code>${PAY_TO}</code>`) && box.includes(`data-pay-to="${PAY_TO}"`) && /data-atomic="50000000"/.test(box) && /data-chain="8453"/.test(box))
-    check('the use line beside the key, and Details lists wallet requirements, x402, help and free checks', box.includes(KEY30_USE_LINE) && /Help: <a href="mailto:hello@proofofstock\.com/.test(details) && /Smart \(contract\) wallets can't use it/.test(details) && details.includes('Agents buy the same key over x402 at <code>/api/key30</code>') && details.includes('/api/verify?addresses='))
+    check('the Buy button names the price; the full payee sits right under it, before the wallet', /<button type="button" class="ir-buy-go" data-buy>Buy for 50 USDC<\/button>/.test(box) && box.includes(`Pays to <code>${PAY_TO}</code>`) && box.includes(`data-pay-to="${PAY_TO}"`) && /data-atomic="50000000"/.test(box) && /data-chain="8453"/.test(box))
+    check('the use line beside the key, and Details lists x402, help and free checks', box.includes(KEY30_USE_LINE) && /Help: <a href="mailto:hello@proofofstock\.com/.test(details) && details.includes('Agents buy the same key over x402 at <code>/api/key30</code>') && details.includes('/api/verify?addresses='))
     check('mainnet says no test network', !/Base Sepolia|ir-testnet/.test(box))
     check('the page\'s own last line says what the wallet is asked for, instead of "never asks for a wallet"', /asks a wallet only to sign: the 30-day key(&#39;|')s payment when you press Buy, then messages that move no funds \(personal_sign\) to start or renew a session of that key or to replace a key that did not reach you\./.test(page) && !/for one thing only/.test(page), (page.match(/class="st-note">[^<]*/) || [''])[0])
     const src = page.match(/<script src="(buy-key\.js\?v=[0-9a-f]+)" defer><\/script>/)

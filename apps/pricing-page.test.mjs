@@ -12,7 +12,7 @@ import { MAX_VERIFY_BATCH } from './stocks-mcp-http.mjs'
 import { SCAN_UNITS } from './stocks-wallet-scan.mjs'
 import { KEY_TERMS, KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
-import { paidRoutesOf } from './stocks-pricing-page.mjs'
+import { paidRoutesOf, pricingPage } from './stocks-pricing-page.mjs'
 import { FOOT_COLUMNS, siteFoot } from './stocks-nav.mjs'
 import { RELEASE_PAGES } from './stocks-seo.mjs'
 
@@ -51,6 +51,11 @@ try {
       words.includes(`${SCAN_UNITS} units`) && words.includes(`up to ${MAX_VERIFY_BATCH} addresses`) && words.includes(`up to ${PAID_VERIFY_BATCH} addresses`))
     check('how to pay: x402 on Base, and the how-to linked', /x402/.test(words) && /on Base/.test(words) && page.includes('href="docs/how-to/pay-per-call.md"'))
     check('the 30-day key: planned, not on sale, in KEY_TERMS\' own words', words.includes('30-day key: planned, not on sale yet') && words.includes(KEY_TERMS) && words.includes(`${KEY_PRICE_USDC} USDC, once. Not sold today`))
+    {
+      const on = pricingPage({ version: '0', assets: { css: 'a', docsCss: 'b', beacon: 'c' }, limits: { freePerMinute: 1, passportUnits: 1, simulateUnits: 1, simulateWalletUnits: 1, scanUnits: 1, maxBatch: 1, paidBatch: 1 }, keySale: { usd: KEY_PRICE_USDC, path: '/api/key30' } })
+      check('the 30-day key on sale: the page says so, its price once, and where to buy it (the Impostor Report, x402 at /api/key30), never "not sold"',
+        on.includes(`30-day key: on sale, ${KEY_PRICE_USDC} USDC once`) && on.includes('href="impostors#key30"') && on.includes('<code>/api/key30</code>') && !/not on sale|Not sold today/.test(on))
+    }
     const prices = [...words.matchAll(/(\d+(?:\.\d+)?) USDC/g)].map((m) => Number(m[1]))
     check('no other USDC figure on the page: only the configured price and the key\'s planned one', prices.every((x) => x === fake().priceUsd || x === KEY_PRICE_USDC || KEY_TERMS.includes(`${x} USDC`)), JSON.stringify(prices))
     const links = [...new Set([...page.matchAll(/href="((?:docs\/|terms|privacy|openapi)[^"#]*)/g)].map((m) => m[1]))]

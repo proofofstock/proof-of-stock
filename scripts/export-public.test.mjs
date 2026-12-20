@@ -67,6 +67,8 @@ try {
   fs.copyFileSync(path.join(ROOT, 'scripts/export-public.sh'), path.join(repo, 'scripts/export-public.sh'))
   const realDeny = HAS_DENY ? fs.readFileSync(path.join(repo, DENY), 'utf8') : '# the public copy: the synthetic pattern only\n'
   write(DENY, realDeny.replace(/\n?$/, '\n') + MARKER + '\n')
+  // The public copy has no logos folder: plant one, so the check that the export drops it means something there too.
+  if (!fs.existsSync(path.join(repo, LOGOS))) write(LOGOS + '/synthetic.txt', 'a planted logo\n')
   const base = commit('test: base with a synthetic deny pattern')
 
   console.log('the tree as it is')
@@ -132,7 +134,7 @@ try {
     const all = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter(Boolean)
     const tree = all.filter((f) => f !== DENY && !f.startsWith(LOGOS + '/'))
     check('the private tree carries the logos the export drops, and the public commit none of them',
-      (!HAS_DENY || all.some((f) => f.startsWith(LOGOS + '/'))) && ![...committed].some((f) => f.startsWith(LOGOS + '/')))
+      all.some((f) => f.startsWith(LOGOS + '/')) && ![...committed].some((f) => f.startsWith(LOGOS + '/')))
     const lost = tree.filter((f) => !committed.has(f))
     check('every file of the tree is in the public commit, the denylist decisions log among them',
       tree.length > 100 && lost.length === 0 && committed.has('denylist/decisions.jsonl'), lost.slice(0, 10).join(', '))

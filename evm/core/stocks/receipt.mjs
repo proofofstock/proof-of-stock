@@ -104,7 +104,7 @@ export async function checkReceipt (r, { fetchImpl = fetch, origins = LIST_ORIGI
     // The chain our archive says this list is from: a Robinhood list cannot stand behind a Base verdict.
     const listChain = res.headers && typeof res.headers.get === 'function' ? res.headers.get(LIST_CHAIN_HEADER) : null
     add('list chain', listChain === r.chain, listChain === r.chain ? `the archive serves this list as ${r.chain}'s` : `the archive serves this list as ${String(listChain).slice(0, 20)}'s, not ${r.chain}'s`)
-  } catch (e) { add('frozen list', false, 'could not fetch ' + r.list.addresses_url + ': ' + String(e && e.message || e).slice(0, 80)) }
+  } catch (e) { add('frozen list', false, 'could not fetch ' + r.list.addresses_url + ': ' + String(e && e.message || e).slice(0, 80)); checks[checks.length - 1].unreachable = true }
   if (text != null) {
     const got = sha256(text)
     add('frozen list hash', got === r.list.addresses_sha256, got === r.list.addresses_sha256 ? `the list fetched is the one named (${got.slice(0, 12)}...)` : `the list fetched hashes to ${got.slice(0, 12)}..., not ${String(r.list.addresses_sha256).slice(0, 12)}...`)

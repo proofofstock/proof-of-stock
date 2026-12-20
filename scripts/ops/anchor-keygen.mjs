@@ -1,8 +1,12 @@
-// scripts/ops/anchor-keygen.mjs: make one of this project's two keys, on the host, and print only its address.
+// scripts/ops/anchor-keygen.mjs: make one of this project's keys, on the host, and print only its address.
 //
 //   sudo node scripts/ops/anchor-keygen.mjs --file=/etc/pos/anchor.key      make it (refuses to overwrite)
 //   sudo node scripts/ops/anchor-keygen.mjs --file=/etc/pos/anchor.key --address   print the address again
 //   sudo node scripts/ops/anchor-keygen.mjs --file=/etc/pos/x402.key        the settlement key for paid passes
+//   sudo node scripts/ops/anchor-keygen.mjs --file=/etc/pos/stamp.key       the Stamp signing key (no funds)
+//
+// The Stamp key (deployment/STAMP-SIGNER.md) signs nothing but EIP-712 Stamp digests and holds no funds; its address
+// is published in evm/core/stocks/pos-verdict-keys.json, which is how a buyer checks a Stamp.
 //
 // The settlement key (deployment/PUBLISHING.md "Paid passes") is made the same way and is the same kind of thing: a
 // file of 32 bytes of hex, root-only, holding only gas. What it signs is described there and in the threat model; the
@@ -54,5 +58,10 @@ console.log(`Key written to ${file} (0600). It is never printed, here or anywher
 console.log('')
 console.log(`  address: ${address}`)
 console.log('')
-console.log('Send it a little native token on each chain you mirror to (Base, Robinhood Chain). A day of writing costs')
-console.log('a fraction of a cent, so a dollar or two is years. The unit alerts when under a month is left.')
+if (/(^|[\\/])stamp\.key$/.test(file)) {
+  console.log('This key holds no funds and needs none: do not send it anything. It signs Stamps only.')
+  console.log('Its address goes into evm/core/stocks/pos-verdict-keys.json (deployment/STAMP-SIGNER.md, step 2).')
+} else {
+  console.log('Send it a little native token on each chain you mirror to (Base, Robinhood Chain). A day of writing costs')
+  console.log('a fraction of a cent, so a dollar or two is years. The unit alerts when under a month is left.')
+}

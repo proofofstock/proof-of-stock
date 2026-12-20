@@ -303,5 +303,26 @@ export function verifyStatement (st, opts) {
 /** The digest of a statement, as hex: what the transparency log and the stamp's link are keyed by. @param {Statement} st */
 export const statementDigestHex = (st) => toHex(stampDigest(st.domain.chainId, st.message))
 
+/**
+ * Whether a published key set has its exact shape: version 1, an ISO issue time, and keys each with a lower-case address,
+ * a closed status, an ISO notBefore, notAfter null or ISO, revokedAt set exactly when revoked, each address once.
+ * @param {unknown} ks
+ * @returns {ks is KeySet}
+ */
+export function keySetShapeOk (ks) {
+  const isoOk = (/** @type {unknown} */ v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(v) && Number.isFinite(Date.parse(v))
+  if (!exactKeys(ks, ['version', 'issuedAt', 'keys']) || ks.version !== 1 || !isoOk(ks.issuedAt) || !Array.isArray(ks.keys)) return false
+  const seen = new Set()
+  for (const k of ks.keys) {
+    if (!exactKeys(k, ['keyId', 'status', 'notBefore', 'notAfter', 'revokedAt'])) return false
+    if (typeof k.keyId !== 'string' || !H20.test(k.keyId) || k.keyId === ZERO20 || seen.has(k.keyId)) return false
+    seen.add(k.keyId)
+    if (!['active', 'retired', 'revoked'].includes(/** @type {string} */ (k.status)) || !isoOk(k.notBefore)) return false
+    if (!(k.notAfter === null || isoOk(k.notAfter)) || (k.status === 'retired') !== (k.notAfter !== null)) return false
+    if ((k.status === 'revoked') !== (k.revokedAt !== null) || !(k.revokedAt === null || isoOk(k.revokedAt))) return false
+  }
+  return true
+}
+
 /** For tests and tools: bytes of a hex private key. @param {string} h */
 export const keyBytes = (h) => fromHex(h)

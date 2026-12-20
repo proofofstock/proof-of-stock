@@ -1,0 +1,8 @@
+{
+  "_finding": "20.12: /pricing still said the 30-day key was not on sale after it went on sale. The page follows the sale's state.",
+  "target": "apps/stocks-pricing-page.mjs",
+  "runner": ["node", "apps/pricing-page.test.mjs"],
+  "mutations": [
+    { "name": "always not on sale", "find": "keySale ? `30-day key: on sale", "replace": "false ? `30-day key: on sale", "expect": "FAIL the 30-day key on sale" }
+  ]
+}

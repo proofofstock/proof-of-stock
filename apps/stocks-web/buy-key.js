@@ -41,7 +41,14 @@
   var MAX_TRIES = 40 // about half an hour of asking in one go; the payment stays kept after that
   if (!go || !status || !out || !keyEl || !ADDRESS.test(payTo) || !ADDRESS.test(wantAsset) || !/^[0-9]+$/.test(wantAtomic) || !wantChain) return
 
-  function say (text, bad) {
+  // The card is folded until asked for (owner, 20.12): the link #key30 (the phone QR's), a payment already signed here,
+  // and anything the purchase says or shows open it, so a status or a key is never hidden in a folded card.
+  var fold = typeof box.closest === 'function' ? box.closest('details[data-key-offer]') : null
+  function unfold () { if (fold && !fold.open) fold.open = true }
+  function asked () { return /^#key(30)?$/.test((window.location && window.location.hash) || '') }
+
+  function say (text, bad, quiet) {
+    if (!quiet) unfold()
     status.hidden = false
     status.textContent = text
     status.classList.toggle('bad', Boolean(bad))
@@ -93,6 +100,7 @@
 
   function showKey (j, p) {
     keyEl.textContent = j.key
+    unfold()
     out.hidden = false
     say('Paid. Here is your key, shown once: copy it now.' + (j.reissued ? ' It replaces a key for this payment that never reached this tab; that one does not work.' : '') + (j.ref ? ' Payment ref ' + j.ref + '.' : ''))
     go.hidden = true
@@ -307,13 +315,15 @@
   }
 
   // A payment signed in this tab before a reload: picked up at once, with no wallet needed.
+  if (asked()) unfold()
+  if (typeof window.addEventListener === 'function') window.addEventListener('hashchange', function () { if (asked()) unfold() })
   var resumed = kept()
   if (resumed) {
     go.disabled = true
     say('Picking up the payment you signed in this tab…')
     settle(resumed)
   } else if (!wallet()) {
-    say('No wallet found in this browser yet. Open this page in a browser with a wallet (MetaMask, Rabby, Coinbase Wallet), or buy the key over x402 at /api/key30.')
+    say('No wallet found in this browser yet. Open this page in a browser with a wallet (MetaMask, Rabby, Coinbase Wallet), or buy the key over x402 at /api/key30.', false, true)
   }
 
   var phone = document.querySelector('[data-key-qr]')

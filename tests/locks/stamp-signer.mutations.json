@@ -1,0 +1,40 @@
+{
+  "_finding": "Whoever reaches the signer's socket (a taken web process included) must only be able to ask for a statement that obeys every rule, issued now, under a cap: never a signature over bytes of its choosing (TZ §0.4, the signed-verdict standard's L3).",
+  "target": "evm/core/stocks/signer-core.mjs",
+  "runner": [
+    "node",
+    "apps/stamp-signer.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any request shape accepted",
+      "find": "if (keys !== 'chainId,kind,message,v' || r.v !== 1 || r.kind !== 'stamp' || !Number.isSafeInteger(r.chainId) || !CHAIN_IDS.includes(/** @type {number} */ (r.chainId))) return { ok: false, reason: 'shape' }",
+      "replace": "if (r.kind !== 'stamp') return { ok: false, reason: 'shape' }",
+      "expect": "FAIL another kind, another version, a field more, a chain as text: shape"
+    },
+    {
+      "name": "the clock check dropped",
+      "find": "    if (Math.abs(issuedAt - Math.floor(t / 1000)) > MAX_SKEW_S) return { ok: false, reason: 'clock' }\n",
+      "replace": "",
+      "expect": "FAIL a statement not issued now is refused"
+    },
+    {
+      "name": "the cap dropped",
+      "find": "    if (recent.length >= perMin) return { ok: false, reason: 'rate_limited' }\n",
+      "replace": "",
+      "expect": "FAIL the cap"
+    },
+    {
+      "name": "a refusal counts against the cap",
+      "find": "    recent.push(t)\n    const digest",
+      "replace": "    const digest",
+      "expect": "FAIL the cap"
+    },
+    {
+      "name": "any number taken as a chain id",
+      "find": "|| !Number.isSafeInteger(r.chainId) || !CHAIN_IDS.includes(/** @type {number} */ (r.chainId))) return",
+      "replace": "|| typeof r.chainId !== 'number') return",
+      "expect": "FAIL a chain id that is no chain we sign for"
+    }
+  ]
+}

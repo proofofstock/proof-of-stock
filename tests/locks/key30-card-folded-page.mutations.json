@@ -1,0 +1,9 @@
+{
+  "_finding": "Owner, 20.12: the 30-day key card shows on request, not to everyone. It is folded behind a summary that names the price; the #key30 anchor stays on it.",
+  "target": "apps/stocks-impostors-page.mjs",
+  "runner": ["node", "apps/key-sale.test.mjs"],
+  "mutations": [
+    { "name": "the card is open for everyone", "find": "<details class=\"ir-key-offer\" id=\"key30\" data-key-offer>", "replace": "<details class=\"ir-key-offer\" id=\"key30\" data-key-offer open>", "expect": "FAIL the key card is folded until asked for" },
+    { "name": "the anchor moves back onto the section too", "find": "${KEY_BOX_HEAD.replace(' id=\"key30\"', '')}", "replace": "${KEY_BOX_HEAD}", "expect": "FAIL the key card is folded until asked for" }
+  ]
+}

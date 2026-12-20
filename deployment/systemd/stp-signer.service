@@ -1,0 +1,65 @@
+# deployment/systemd/stp-signer.service: the one process that holds the Stamp key (scripts/stocks/stamp-signer.mjs).
+# It signs a Stamp only when asked with a structured request that obeys every rule, issued now, under a cap
+# (evm/core/stocks/signer-core.mjs), and it appends each signature's digest to the day's transparency log before it
+# answers. The owner's steps, the key included, are in deployment/STAMP-SIGNER.md.
+#
+# THE SECOND KEY IN THIS REPOSITORY'S UNITS, AFTER THE ANCHOR MIRROR'S. It holds no funds and signs nothing but EIP-712
+# Stamp digests, whose 0x1901 prefix makes them useless as transactions. It arrives through LoadCredential, which
+# systemd reads as root before the sandbox exists; /etc/pos stays inaccessible to the process itself.
+#
+# NO NETWORK. It talks over one Unix socket and nothing else: no address family but AF_UNIX, and a private network
+# namespace on top. Only its own user and the members of its group (the site's user pos, added by the owner) can reach
+# the socket.
+[Unit]
+OnFailure=stp-alert@%n.service
+Description=Proof of Stock: the Stamp signer (holds the Stamp key, signs structured requests only)
+
+[Service]
+Type=simple
+# Its own user, made by the owner (deployment/STAMP-SIGNER.md), never root and never pos: the site cannot read the key.
+User=stp-signer
+Group=stp-signer
+WorkingDirectory=/opt/stp/current
+Environment=STP_SIGNER_SOCKET=/run/stp-signer/signer.sock
+Environment=STP_SIGNER_LOG_DIR=/var/lib/stp-signer/log
+# The key file is the owner's, root-owned and 0600 (scripts/ops/anchor-keygen.mjs --file=/etc/pos/stamp.key). systemd
+# hands this unit a copy at $CREDENTIALS_DIRECTORY/stamp-key. A missing file fails the unit, which alerts.
+LoadCredential=stamp-key:/etc/pos/stamp.key
+ExecStart=/usr/bin/node scripts/stocks/stamp-signer.mjs
+Restart=on-failure
+RestartSec=5
+# The socket lives here: the directory is the signer's, its group may enter, nobody else.
+RuntimeDirectory=stp-signer
+RuntimeDirectoryMode=0750
+# The transparency log: one file a day of four-field lines.
+StateDirectory=stp-signer
+StateDirectoryMode=0750
+NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/stp-signer
+InaccessiblePaths=-/etc/pos -/etc/stp
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+IPAddressDeny=any
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+ProtectProc=invisible
+ProcSubset=pid
+UMask=0007

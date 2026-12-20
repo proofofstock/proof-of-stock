@@ -1,0 +1,10 @@
+{
+  "_finding": "Owner, 20.12: the folded 30-day key card opens for the #key30 link (the phone QR's), for a payment already signed in this tab, and for anything the purchase says or shows, so a status or a key is never hidden.",
+  "target": "apps/stocks-web/buy-key.js",
+  "runner": ["node", "apps/key-sale.test.mjs"],
+  "mutations": [
+    { "name": "the #key30 link stays folded", "find": "  if (asked()) unfold()\n", "replace": "\n", "expect": "FAIL the folded card: the #key30 link opens it" },
+    { "name": "a status in a folded card stays hidden", "find": "    if (!quiet) unfold()\n", "replace": "\n", "expect": "FAIL ...a purchase started in a folded card opens it at its first status" },
+    { "name": "the no-wallet line opens the card for everyone", "find": "/api/key30.', false, true)", "replace": "/api/key30.')", "expect": "FAIL the folded card: the #key30 link opens it" }
+  ]
+}

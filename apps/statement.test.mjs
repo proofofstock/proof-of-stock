@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { typedDataDigest, toHex, signTypedData, recoverSigner, addressOfKey, keccak256, encodeType, fromHex, hashStruct } from '../evm/core/stocks/stamp-eip712.mjs'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
 import {
-  NOTICE, MAX_TTL_S, MAX_SKEW_S, MAX_LIST_AGE_S, REASONS, NO_READING, signStamp, verifyStatement, stampDigest, statementDigestHex, TYPES,
+  NOTICE, MAX_TTL_S, MAX_SKEW_S, MAX_LIST_AGE_S, REASONS, NO_READING, signStamp, verifyStatement, stampDigest, statementDigestHex, TYPES, keySetShapeOk,
 } from '../evm/core/stocks/statement.mjs'
 import * as EIP712 from '../evm/core/stocks/stamp-eip712.mjs'
 import { VERDICT_NUM, SIGNED_ACTION_NUM, CODE_NUM, pairAllowed } from '../evm/core/stocks/signed-enums.mjs'
@@ -279,6 +279,23 @@ console.log('record mode (S1, S2)')
   check('S2: not anchored before it: revoked_unanchored', verifyStatement(good, { keys, now: later, mode: 'record', anchoredBefore: () => false }).reason === 'revoked_unanchored' && verifyStatement(good, { keys, now: later, mode: 'record' }).reason === 'revoked_unanchored')
   const after = { ...keys, keys: [{ ...keys.keys[0], revokedAt: iso(T0 - 1) }] }
   check('...and a statement issued after the revocation is never good, anchored or not', verifyStatement(good, { keys: after, now: later, mode: 'record', anchoredBefore: () => true }).reason === 'revoked_unanchored')
+}
+
+console.log('the published key set')
+{
+  const kept = JSON.parse(fs.readFileSync(new URL('../evm/core/stocks/pos-verdict-keys.json', import.meta.url), 'utf8'))
+  check('the committed key set has its exact shape', keySetShapeOk(kept), kept)
+  check('...and never holds the public test key', !kept.keys.some((k) => k.keyId === KEY))
+  check('the test key set used here has the same shape', keySetShapeOk(KEYS))
+  const bad = [
+    { ...KEYS, extra: 1 },
+    { ...KEYS, keys: [{ ...KEYS.keys[0], keyId: KEY.toUpperCase().replace('0X', '0x') }] },
+    { ...KEYS, keys: [{ ...KEYS.keys[0], status: 'paused' }] },
+    { ...KEYS, keys: [{ ...KEYS.keys[0], status: 'revoked' }] },
+    { ...KEYS, keys: [{ ...KEYS.keys[0], status: 'retired' }] },
+    { ...KEYS, keys: [KEYS.keys[0], KEYS.keys[0]] },
+  ]
+  check('an extra field, an upper-case address, an unknown status, revoked without a time, retired without an end, a key twice: refused', bad.every((b) => !keySetShapeOk(b)))
 }
 
 console.log('typed')

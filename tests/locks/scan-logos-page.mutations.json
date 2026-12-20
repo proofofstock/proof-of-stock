@@ -30,6 +30,12 @@
       "find": "    img.alt = h.name || tickerOf(h.symbol) || ''",
       "replace": "",
       "expect": "FAIL an original card with a logo shows it: 32 px, width and height set, alt the company's name, lazy, decoded from its data: URI"
+    },
+    {
+      "name": "no ticker fallback for the alt",
+      "find": "    img.alt = h.name || tickerOf(h.symbol) || ''",
+      "replace": "    img.alt = h.name || ''",
+      "expect": "FAIL an original card whose list gave no company name: the logo drawn, its alt the ticker"
     }
   ]
 }

@@ -96,13 +96,15 @@ const SCANS = {
 const LOGO = 'data:image/png;base64,' + sanitiseLogo(encodePng({ width: 4, height: 4, rgba: Buffer.alloc(64, 180) })).toString('base64')
 const T = (b) => '0x' + b.repeat(20)
 SCANS[W('e1')] = { status: 200, type: 'application/x-ndjson', body: [
-  { t: 'chain', chain: 'base', targets: 5 }, { t: 'read', chain: 'base', done: 5, of: 5, hits: [0, 1, 2, 3, 4] },
+  { t: 'chain', chain: 'base', targets: 6 }, { t: 'read', chain: 'base', done: 6, of: 6, hits: [0, 1, 2, 3, 4, 5] },
   { t: 'holding', chain: 'base', address: T('31'), state: 'original', symbol: 'NVDAc', name: 'NVIDIA Corporation', issuer: 'Coinbase', passport: './p1', logo: LOGO },
   { t: 'holding', chain: 'base', address: T('32'), state: 'original', symbol: 'TSLAc', name: 'Tesla Inc.', issuer: 'Coinbase', passport: './p2' },
   { t: 'holding', chain: 'base', address: T('33'), state: 'original', symbol: 'MSTRc', name: 'Strategy Inc.', issuer: 'Coinbase', passport: './p3', logo: 'https://logos.example/mstr.png' },
   { t: 'holding', chain: 'base', address: T('34'), state: 'lookalike', imitates: 'NVDAc', original: T('31'), original_passport: './p1', report: './r', passport: './p4', logo: LOGO },
   { t: 'holding', chain: 'base', address: T('35'), state: 'unlisted', passport: './p5', logo: LOGO },
-  { t: 'done', original: 3, lookalike: 1, unlisted: 1, unknown: 0, read: 5, unread: 0, unread_lookalikes: 0, chains: { base: { targets: 5, read: 5, held: 5, unread: 0 } } },
+  // The issuer's list gave no name (the server sends name: null): the logo's alt falls back to the ticker.
+  { t: 'holding', chain: 'base', address: T('36'), state: 'original', symbol: 'CRCLc', name: null, issuer: 'Coinbase', passport: './p6', logo: LOGO },
+  { t: 'done', original: 4, lookalike: 1, unlisted: 1, unknown: 0, read: 6, unread: 0, unread_lookalikes: 0, chains: { base: { targets: 6, read: 6, held: 6, unread: 0 } } },
 ].map((l) => JSON.stringify(l)).join('\n') + '\n' }
 function bigScan () {
   const out = [], of = { base: BIG.base, robinhood: BIG.robinhood }, held = { base: [7, 1500, 2030], robinhood: [12, 4000] }
@@ -228,6 +230,8 @@ try {
     const card = (t) => r.find((x) => x.tick === t) || { imgs: [] }
     const nv = card('NVDA').imgs
     check('an original card with a logo shows it: 32 px, width and height set, alt the company\'s name, lazy, decoded from its data: URI', nv.length === 1 && nv[0].cls === 'sc-logo' && nv[0].alt === 'NVIDIA Corporation' && nv[0].w === '32' && nv[0].h === '32' && nv[0].lazy === 'lazy' && nv[0].ok && nv[0].data && nv[0].box === '32x32', JSON.stringify(nv))
+    const cr = card('CRCL').imgs
+    check('an original card whose list gave no company name: the logo drawn, its alt the ticker', cr.length === 1 && cr[0].alt === 'CRCL' && cr[0].ok, JSON.stringify(cr))
     check('an original card with no logo keeps its plain look: no image at all', card('TSLA').imgs.length === 0, JSON.stringify(card('TSLA')))
     check('a logo given as a URL is never drawn: the page takes only an inline PNG', card('MSTR').imgs.length === 0, JSON.stringify(card('MSTR')))
     const look = r.find((x) => /is-lookalike/.test(x.cls)), unl = r.find((x) => /is-unlisted/.test(x.cls))
