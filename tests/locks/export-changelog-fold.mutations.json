@@ -1,0 +1,36 @@
+{
+  "_finding": "Owner, 20.12: the public CHANGELOG.md sat weeks behind, because only Monday's release folded changelog.d/ into it. Every export now folds the fragments into [Unreleased] with the exported revision's own release script and leaves the fragments out, so the public changelog is current after each deploy and no entry is published twice. A fragment the release cannot read refuses the export, naming the file, never printing its text.",
+  "target": "scripts/export-public.sh",
+  "_timeout": "The suite runs the export a dozen times over the whole tree: a few minutes on a loaded Windows machine.",
+  "timeoutMs": 480000,
+  "runner": [
+    "node",
+    "scripts/export-public.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the export does not fold the changelog",
+      "find": "FOLD_OUT=$(cd \"$DEST\" && node scripts/release.mjs --fold-unreleased 2>&1) || FOLD_OK=0",
+      "replace": "FOLD_OUT=''",
+      "expect": "FAIL the public CHANGELOG.md is the fold of the tree's CHANGELOG.md and its fragments"
+    },
+    {
+      "name": "the folded fragments stay in the public tree",
+      "find": "find \"$DEST/changelog.d\" -maxdepth 1 -type f -name '*.md' ! -name 'README.md' -delete 2>/dev/null || true",
+      "replace": "true",
+      "expect": "FAIL no changelog fragment is in the public commit"
+    },
+    {
+      "name": "a fold that failed is not a refusal",
+      "find": "if [ \"$FOLD_OK\" != 1 ]; then",
+      "replace": "if false; then",
+      "expect": "FAIL refuses, as Monday's release would"
+    },
+    {
+      "name": "the fold's refusal prints the line it could not read",
+      "find": "sed -E 's/^refused: //; s/:.*$//'",
+      "replace": "sed -E 's/^refused: //'",
+      "expect": "FAIL names the fragment and never prints its contents"
+    }
+  ]
+}

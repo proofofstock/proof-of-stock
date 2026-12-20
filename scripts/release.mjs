@@ -14,6 +14,11 @@
 //       12.12: every guard release states what it does not protect against; "none new" is a statement). --guard too.
 //   node scripts/release.mjs --notes 0.11.0
 //       prints that version's CHANGELOG section, for the GitHub release's notes.
+//   node scripts/release.mjs --fold-unreleased [--dry-run]
+//       CHANGELOG.md with every fragment merged into [Unreleased], by the release's own rules; no version, no fragment
+//       deleted, no other file. scripts/export-public.sh runs it in the exported tree, so the public changelog is
+//       current after every deploy, and the next release's section is what [Unreleased] showed (owner, 20.12).
+//       Idempotent: an entry [Unreleased] already holds word for word is not added again, here or by the release.
 //   node scripts/release.mjs --guard-check
 //       exit 1 when the files npm ships for the guard differ from what packages/proofofstock-guard/shipped.json
 //       recorded for its version (the same check as packages/proofofstock-guard/shipped.test.mjs).
@@ -147,24 +152,60 @@ export function notesOf (changelog, version) {
  * Throws when [Unreleased] is missing, when there is nothing to release, or on a fragment that cannot be read.
  */
 export function cutChangelog (text, version, date, fragments = []) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n')
-  const at = lines.findIndex((l) => /^## \[Unreleased\]\s*$/.test(l))
-  if (at < 0) throw new Error('CHANGELOG.md has no ## [Unreleased] section')
-  let end = lines.findIndex((l, i) => i > at && /^## \[/.test(l))
-  if (end < 0) end = lines.length
+  const { lines, at, end, own } = unreleasedOf(text)
   if (lines.some((l) => l.startsWith(`## [${version}]`))) throw new Error(`CHANGELOG.md already has a section for ${version}`)
-  const own = lines.slice(at + 1, end)
   if (!fragments.length) {
     if (!own.some((l) => /^- /.test(l))) throw new Error('[Unreleased] and changelog.d/ hold no entries: there is nothing to release')
     return [...lines.slice(0, at + 1), '', `## [${version}] - ${date}`, ...lines.slice(at + 1)].join('\n')
   }
+  return [...lines.slice(0, at + 1), '', `## [${version}] - ${date}`, '', ...mergedBody(own, fragments), ...lines.slice(end)].join('\n')
+}
+
+/** The changelog's lines, where [Unreleased] starts and ends, and its body; throws when it has none. */
+function unreleasedOf (text) {
+  const lines = String(text).replace(/\r\n/g, '\n').split('\n')
+  const at = lines.findIndex((l) => /^## \[Unreleased\]\s*$/.test(l))
+  if (at < 0) throw new Error('CHANGELOG.md has no ## [Unreleased] section')
+  let end = lines.findIndex((l, i) => i > at && /^## \[/.test(l))
+  if (end < 0) end = lines.length
+  return { lines, at, end, own: lines.slice(at + 1, end) }
+}
+
+/**
+ * [Unreleased]'s entries and every fragment's, merged by section in SECTIONS order: [Unreleased]'s first, then each
+ * fragment's in the order given. The lines a release prints under its version heading, and the fold under [Unreleased].
+ * A fragment's entry that [Unreleased] already holds word for word, in the same section, is not added again (outside
+ * review of the fold, 20.12): a fold run in a tree that keeps its fragments, then a second fold or Monday's release,
+ * would otherwise print every waiting entry twice. Folding is idempotent, and a release after a fold prints each once.
+ */
+function mergedBody (own, fragments) {
   const parts = [parseEntries(own.join('\n'), '[Unreleased]', { empty: true }), ...fragments.map((f) => parseEntries(f.text, `${FRAGMENTS}/${f.name}`))]
   const body = []
   for (const sec of SECTIONS) {
-    const entries = parts.flatMap((p) => p[sec] || [])
+    const held = new Set(parts[0][sec] || [])
+    const entries = [...(parts[0][sec] || []), ...parts.slice(1).flatMap((p) => (p[sec] || []).filter((e) => !held.has(e)))]
     if (entries.length) body.push(`### ${sec}`, ...entries, '')
   }
-  return [...lines.slice(0, at + 1), '', `## [${version}] - ${date}`, '', ...body, ...lines.slice(end)].join('\n')
+  return body
+}
+
+/**
+ * The changelog as the public reads it between releases (owner, 20.12: "update it on every deploy"): every fragment
+ * merged into [Unreleased] by the same rules a release uses, so the next release's section is exactly what [Unreleased]
+ * showed. It cuts no version, deletes no fragment and touches no other file. With no fragment the text is returned as
+ * it is (line ends made \n). Throws, naming the file, on a fragment the release could not collect.
+ */
+export function foldUnreleased (text, fragments = []) {
+  const { lines, at, end, own } = unreleasedOf(text)
+  if (!fragments.length) return lines.join('\n')
+  return [...lines.slice(0, at + 1), '', ...mergedBody(own, fragments), ...lines.slice(end)].join('\n')
+}
+
+/** CHANGELOG.md of a tree with that tree's fragments folded into [Unreleased], and the fragment names it read. */
+export function foldPlan (root = ROOT) {
+  const read = (p) => fs.readFileSync(path.join(root, p), 'utf8')
+  const frags = fragmentFiles(root)
+  return { changelog: foldUnreleased(read('CHANGELOG.md'), frags.map((name) => ({ name, text: read(`${FRAGMENTS}/${name}`) }))), fragments: frags }
 }
 
 /** A JSON file's text with `set` applied, refusing a file that would not round-trip unchanged (hand formatting). */
@@ -278,6 +319,15 @@ export function run (argv, { root = ROOT, print = (s) => console.log(s), today =
     try { files = guardPlan(String(args[1] ?? ''), root) } catch (e) { print('refused: ' + e.message); return 2 }
     if (!args.includes('--dry-run')) for (const [p, t] of Object.entries(files)) fs.writeFileSync(path.join(root, p), t)
     print(`${args.includes('--dry-run') ? '(dry run) would change' : 'changed'}: ${Object.keys(files).join(', ')}. Add an entry in ${FRAGMENTS}/ (its README.md); after the merge and export, step 6 of deployment/RELEASING.md publishes it.`)
+    return 0
+  }
+  if (args[0] === '--fold-unreleased') {
+    // The public export runs this in the exported tree, so the public CHANGELOG.md is current after every deploy.
+    let f
+    try { f = foldPlan(root) } catch (e) { print('refused: ' + e.message); return 2 }
+    const dryFold = args.includes('--dry-run')
+    if (!dryFold) fs.writeFileSync(path.join(root, 'CHANGELOG.md'), f.changelog)
+    print(`${dryFold ? '(dry run) would fold' : 'folded'} ${f.fragments.length} fragment(s) of ${FRAGMENTS}/ into CHANGELOG.md's [Unreleased]; no version cut, no fragment deleted`)
     return 0
   }
   if (args[0] === '--notes') {

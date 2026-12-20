@@ -1,7 +1,8 @@
 // scripts/stocks/fetch-logos.mjs: the company logos /scan shows on ORIGINAL cards, fetched from the issuers' own lists
 // into apps/stocks-web/logos/ (apps/stocks-logos.mjs says how they are used and why only there).
 //
-// Run by hand when the lists grow: node scripts/stocks/fetch-logos.mjs [--dry]
+// Run by hand when the lists grow: node scripts/stocks/fetch-logos.mjs [--dry] [--dir <folder>]
+// It exits 1 when an image failed for any reason but the issuer's own 404: run it again before committing.
 // Then commit the folder. It never reaches the public repository (scripts/export-public.sh drops it).
 //
 // For every ISIN on Coinbase's list on Base, Robinhood's list and Ondo's list for Robinhood Chain, the image is, in order:
@@ -59,14 +60,23 @@ export function pickLogos ({ coinbase = [], robinhood = [], ondo = [] }) {
   return { picked: out, wanted: want.size }
 }
 
-/** A body, capped. With a source, an image: each redirect (two at most) is followed only to that issuer's own hosts. */
+/** Ondo's CSV: its link is on www.dropbox.com (ondoCsvUrlOf), which redirects to the file on a dropboxusercontent.com
+ *  host. Any other hop is refused (outside review of #686). Pure. */
+export function csvUrlOk (url) {
+  try { const u = new URL(url); return u.protocol === 'https:' && !u.username && !u.password && (u.hostname === 'www.dropbox.com' || u.hostname.endsWith('.dl.dropboxusercontent.com')) } catch (_) { return false }
+}
+
+/** A body, capped. With a source (an issuer's name, or a check of a URL), each redirect (two at most) is followed only
+ *  to a URL that source allows: an image only to its issuer's own hosts, Ondo's CSV only to Dropbox's. */
 export async function get (fetchImpl, url, accept, max, source = null) {
+  const allowed = typeof source === 'function' ? source : (u) => imageUrlOk(source, u)
+  if (source && !allowed(url)) throw new Error(`${new URL(url).host} is not a host this list may be read from`)
   let r
   for (let hop = 0; ; hop++) {
     r = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept }, redirect: 'manual' })
     if (!source || ![301, 302, 303, 307, 308].includes(r.status)) break
     const next = r.headers.get('location') ? new URL(r.headers.get('location'), url).toString() : null
-    if (hop >= 2 || !next || !imageUrlOk(source, next)) throw new Error(`${new URL(url).host} redirected off the issuer's hosts`)
+    if (hop >= 2 || !next || !allowed(next)) throw new Error(`${new URL(url).host} redirected off the issuer's hosts`)
     url = next
   }
   if (r.status !== 200) throw Object.assign(new Error(`${new URL(url).host} answered ${r.status}`), { status: r.status })
@@ -105,11 +115,9 @@ async function readLists (fetchImpl) {
   const md = String(await get(fetchImpl, ONDO_ADDRESSES_URL, 'text/markdown, text/plain', JSON_MAX))
   const csvUrl = ondoCsvUrlOf(md)
   if (!csvUrl) throw new Error('ondo: no CSV link')
-  // The CSV link redirects once to the file host (Dropbox): followed here, for the list only, never for an image.
-  const r = await fetchImpl(csvUrl, { signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'follow' })
-  if (!r.ok) throw new Error('ondo: the CSV answered ' + r.status)
-  const csv = await r.text()
-  if (csv.length > JSON_MAX || /^\s*</.test(csv)) throw new Error('ondo: the CSV is not a CSV')
+  // The CSV link redirects once to the file host: followed only to Dropbox's own hosts, the body capped as it streams.
+  const csv = String(await get(fetchImpl, csvUrl, 'text/csv, application/octet-stream', JSON_MAX, csvUrlOk))
+  if (/^\s*</.test(csv)) throw new Error('ondo: the CSV is not a CSV')
   const rows = parseCsv(csv)
   const head = rows[0] || []
   for (const col of ['ISIN', 'Link to image (png)', 'Robinhood Chain Deployed Address']) if (!head.includes(col)) throw new Error('ondo: no column ' + col)
@@ -160,8 +168,23 @@ export async function fetchLogos ({ fetchImpl = fetch, dir = LOGO_DIR, dry = fal
   return { logos, failed, kept, transient }
 }
 
+/**
+ * The command: node scripts/stocks/fetch-logos.mjs [--dry] [--dir <folder>]. Its exit code is the contract an operator
+ * commits by (outside review of #686): 0 when the run is whole (every failure, if any, an issuer's own 404), 1 when an
+ * image failed for any other reason (existing logos kept: run again before committing) or a list did not read.
+ * @returns {Promise<number>} the exit code
+ */
+export async function main (argv = process.argv.slice(2), { fetchImpl = fetch, log = console.log, err = console.error } = {}) {
+  const at = argv.indexOf('--dir')
+  const dir = at >= 0 ? argv[at + 1] : LOGO_DIR
+  if (at >= 0 && !dir) { err('fetch-logos: --dir needs a folder'); return 1 }
+  try {
+    const r = await fetchLogos({ fetchImpl, dir, dry: argv.includes('--dry'), log })
+    if (r.transient) { err(`fetch-logos: ${r.transient} images failed for a reason other than a 404; existing logos were kept. Run again before committing.`); return 1 }
+    return 0
+  } catch (e) { err('fetch-logos: ' + e.message); return 1 }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  fetchLogos({ dry: process.argv.includes('--dry') }).then((r) => {
-    if (r.transient) { console.error(`fetch-logos: ${r.transient} images failed for a reason other than a 404; existing logos were kept. Run again before committing.`); process.exit(1) }
-  }, (e) => { console.error('fetch-logos: ' + e.message); process.exit(1) })
+  main().then((code) => { process.exitCode = code })
 }

@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { below, textHash, guardFiles, guardCheck, notesOf, cutChangelog, addReleaseRow, setGuardVersion, setVersionText, plan, run, after, fragmentFiles, parseEntries, guardLimitsLine, SHIPPED, GUARD_DIR, ROOT, FRAGMENTS, SECTIONS } from './release.mjs'
+import { below, textHash, guardFiles, guardCheck, notesOf, cutChangelog, addReleaseRow, setGuardVersion, setVersionText, plan, run, after, fragmentFiles, parseEntries, guardLimitsLine, foldUnreleased, foldPlan, SHIPPED, GUARD_DIR, ROOT, FRAGMENTS, SECTIONS } from './release.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -82,6 +82,7 @@ function repo (name, { unreleased = '- one\n', guardReadme = 'guard readme\n' } 
   return r
 }
 const readIn = (r, p) => fs.readFileSync(path.join(r, p), 'utf8')
+const fileOfRoot = (p) => readIn(ROOT, p)
 
 console.log('a release, the guard untouched')
 {
@@ -187,6 +188,54 @@ console.log('fragments: one file per PR in changelog.d/, collected by the releas
   fs.mkdirSync(path.join(broken, FRAGMENTS)); fs.writeFileSync(path.join(broken, FRAGMENTS, 'x.md'), '- no heading\n')
   const bo = []
   check('a broken fragment refuses the whole release and writes nothing', run(['1.1.0', '--summary', 's'], { root: broken, print: (s) => bo.push(s) }) === 2 && /changelog\.d\/x\.md/.test(bo[0]) && JSON.parse(readIn(broken, 'package.json')).version === '1.0.0' && fs.existsSync(path.join(broken, FRAGMENTS, 'x.md')))
+}
+
+// Owner, 20.12: the public CHANGELOG.md was weeks behind, because only Monday's release folded the fragments. The export
+// now folds them into [Unreleased] on every deploy, and the release must then print exactly what [Unreleased] showed.
+console.log('the fold: every fragment in [Unreleased], what the next release will print')
+{
+  const cl = '# Changelog\n\n## [Unreleased]\n\n### Fixed\n- own fix\n\n## [1.0.0] - 2026-11-01\n\n- old\n'
+  const frags = [{ name: 'a.md', text: '### Added\n- a added\n### Fixed\n- a fixed\n' }, { name: 'b.md', text: '### Fixed\n- b fixed\n  more\n### Security\n- b sec\n' }]
+  const fold = foldUnreleased(cl, frags)
+  const want = '# Changelog\n\n## [Unreleased]\n\n### Added\n- a added\n\n### Fixed\n- own fix\n- a fixed\n- b fixed\n  more\n\n### Security\n- b sec\n\n## [1.0.0] - 2026-11-01\n\n- old\n'
+  check('the fold merges every fragment into [Unreleased] by section, [Unreleased]\'s own first, no version cut, older releases untouched', fold === want, JSON.stringify(fold))
+  check('with no fragment the fold is the changelog as it is, an empty [Unreleased] too (no error: an export after a release)', (() => { try { return foldUnreleased(cl) === cl && foldUnreleased('## [Unreleased]\n\n## [1.0.0] - d\n', []) === '## [Unreleased]\n\n## [1.0.0] - d\n' && foldUnreleased(cl.replace(/\n/g, '\r\n')) === cl } catch (_) { return false } })())
+  check('the fold refuses what the release refuses: no [Unreleased], a fragment it cannot read (by name)', throws(() => foldUnreleased('## [1.0.0] - d\n', frags), /no ## \[Unreleased\]/) && throws(() => foldUnreleased(cl, [{ name: 'bad.md', text: 'no heading\n' }]), /changelog\.d\/bad\.md/))
+  // Outside review of the fold, 20.12: a fold in a tree that keeps its fragments (the private checkout, by hand) must
+  // not make a second fold or Monday's release print every waiting entry twice.
+  check('folding twice is folding once: an entry [Unreleased] already holds is not added again', foldUnreleased(fold, frags) === fold, JSON.stringify(foldUnreleased(fold, frags)))
+  check('a release cut after a fold prints each entry once, the same section as without the fold', notesOf(cutChangelog(fold, '1.1.0', 'd', frags), '1.1.0') === notesOf(cutChangelog(cl, '1.1.0', 'd', frags), '1.1.0') && cutChangelog(fold, '1.1.0', 'd', frags).split('- a fixed').length === 2)
+  check('...while an entry new to [Unreleased] is still added, and a near copy (other words, other section) is not taken for it', (() => { const f2 = foldUnreleased(fold, [...frags, { name: 'c.md', text: '### Fixed\n- c new\n- a fixed, again\n### Added\n- a fixed\n' }]); return /- b sec\n/.test(f2) && notesOf(f2, 'Unreleased') === '### Added\n- a added\n- a fixed\n\n### Fixed\n- own fix\n- a fixed\n- b fixed\n  more\n- c new\n- a fixed, again\n\n### Security\n- b sec' })())
+  // The equality the owner relies on: the release's section is the fold's [Unreleased], word for word, and the release
+  // is the fold with the version heading put under [Unreleased]. Checked on synthetic cases and on this repository.
+  const same = (text, fs_) => {
+    const c = cutChangelog(text, '99.0.0', '2026-12-21', fs_), f = foldUnreleased(text, fs_)
+    return notesOf(c, '99.0.0') === notesOf(f, 'Unreleased') && c === f.replace(/^## \[Unreleased\]$/m, '## [Unreleased]\n\n## [99.0.0] - 2026-12-21')
+  }
+  check('the release\'s section equals the fold\'s [Unreleased], with fragments, with fragments alone, and with [Unreleased] alone', same(cl, frags) && same('## [Unreleased]\n\n## [1.0.0] - 2026-11-01\n', [frags[0]]) && same(cl, []) && same('# C\n\n## [Unreleased]\n\n### Added\n- x\n', frags))
+  const fp = foldPlan()
+  const real = fileOfRoot('CHANGELOG.md')
+  check('...and on this repository\'s own CHANGELOG.md and changelog.d/, as the next release would cut them', (() => { try { return same(real, fp.fragments.map((name) => ({ name, text: fileOfRoot(FRAGMENTS + '/' + name) }))) } catch (e) { return false } })())
+  check('...every fragment\'s entries in the folded [Unreleased]', fp.fragments.every((name) => Object.values(parseEntries(fileOfRoot(FRAGMENTS + '/' + name), name)).flat().every((e) => notesOf(fp.changelog, 'Unreleased').includes(e))))
+  check('...and folding this repository a second time changes nothing', (() => { try { return foldUnreleased(fp.changelog, fp.fragments.map((name) => ({ name, text: fileOfRoot(FRAGMENTS + '/' + name) }))) === fp.changelog } catch (e) { return false } })())
+
+  const r = repo('fold')
+  fs.mkdirSync(path.join(r, FRAGMENTS))
+  fs.writeFileSync(path.join(r, FRAGMENTS, 'b.md'), '### Fixed\n- b\n')
+  fs.writeFileSync(path.join(r, FRAGMENTS, 'a.md'), '### Fixed\n- a\n')
+  fs.writeFileSync(path.join(r, FRAGMENTS, 'README.md'), '- not an entry\n')
+  const before = { pkg: readIn(r, 'package.json'), cl: readIn(r, 'CHANGELOG.md') }
+  const dry = []
+  check('--fold-unreleased --dry-run writes nothing', run(['--fold-unreleased', '--dry-run'], { root: r, print: (s) => dry.push(s) }) === 0 && readIn(r, 'CHANGELOG.md') === before.cl && /would fold 2 fragment/.test(dry[0]), dry[0])
+  const out = []
+  check('--fold-unreleased writes CHANGELOG.md alone: the fragments in [Unreleased] in name order, every fragment kept, no version anywhere', run(['--fold-unreleased'], { root: r, print: (s) => out.push(s) }) === 0 && notesOf(readIn(r, 'CHANGELOG.md'), 'Unreleased') === '### Added\n- one\n\n### Fixed\n- a\n- b' && fragmentFiles(r).join() === 'a.md,b.md' && fs.existsSync(path.join(r, FRAGMENTS, 'README.md')) && readIn(r, 'package.json') === before.pkg && !/## \[1\.1\.0\]/.test(readIn(r, 'CHANGELOG.md')), out.join(' | ') + ' ' + JSON.stringify(readIn(r, 'CHANGELOG.md')))
+  const once = readIn(r, 'CHANGELOG.md')
+  check('--fold-unreleased run a second time in a tree that keeps its fragments changes nothing', run(['--fold-unreleased'], { root: r, print: () => {} }) === 0 && readIn(r, 'CHANGELOG.md') === once && notesOf(once, 'Unreleased').split('- a\n').length === 2)
+  const r2 = repo('fold-broken')
+  const cl2 = readIn(r2, 'CHANGELOG.md')
+  fs.mkdirSync(path.join(r2, FRAGMENTS)); fs.writeFileSync(path.join(r2, FRAGMENTS, 'x.md'), '- no heading\n')
+  const bo = []
+  check('a fragment it cannot read refuses the fold, naming it, and writes nothing', run(['--fold-unreleased'], { root: r2, print: (s) => bo.push(s) }) === 2 && /^refused: changelog\.d\/x\.md:/.test(bo[0]) && readIn(r2, 'CHANGELOG.md') === cl2, bo[0])
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

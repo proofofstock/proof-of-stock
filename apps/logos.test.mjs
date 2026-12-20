@@ -12,12 +12,14 @@
 //
 // Run: node apps/logos.test.mjs
 import fs from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { decodePng, encodePng, resize, sanitiseLogo, chunkTypes, crc32, loadLogos, logoOf, LOGO_DIR, SIZE, SOURCE_MAX_BYTES, LOGO_MAX_BYTES } from './stocks-logos.mjs'
 import { holdingOf, scanAnswer } from './stocks-wallet-scan.mjs'
-import { pickLogos, imageUrlOk, get, fetchLogos } from '../scripts/stocks/fetch-logos.mjs'
+import { pickLogos, imageUrlOk, csvUrlOk, get, fetchLogos } from '../scripts/stocks/fetch-logos.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ONDO_ADDRESSES_URL } from '../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
@@ -210,12 +212,63 @@ console.log('a run never loses a good logo to a bad fetch (outside review of #68
     check('an image that is fetched replaces the old file; a new one is added', !fs.readFileSync(path.join(dir, B + '.png')).equals(prev[B]) && fs.existsSync(path.join(dir, C + '.png')) && man[B] && man[C])
     check('only an ISIN on no list any more loses its file', !fs.existsSync(path.join(dir, D + '.png')) && !man[D])
     check('an issuer\'s 404 is no logo, and no stray file', !fs.existsSync(path.join(dir, E + '.png')) && !man[E])
-    check('the run says a failure that is not a 404 happened: the command exits 1 on it', r1.transient === 1 && r1.failed.sort().join() === [A, E].join(), JSON.stringify(r1.failed))
+    check('the run counts a failure that is not a 404 (the command\'s exit code is held below)', r1.transient === 1 && r1.failed.sort().join() === [A, E].join(), JSON.stringify(r1.failed))
     check('...and what it kept still loads: every manifest entry passes the loader', loadLogos(dir).size === Object.keys(man).length && Object.keys(man).length === 3)
     images = { ...images, [A]: () => new Response(solid(10, 10, [9, 9, 9, 255])) }
     const r2 = await fetchLogos({ fetchImpl: fake, dir, log: () => {} })
     check('a run whose only failure is the issuer\'s 404 is whole: nothing kept, nothing transient', r2.transient === 0 && r2.kept.length === 0 && r2.failed.join() === E)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+console.log('the command\'s exit code: what an operator commits by (outside review of #686)')
+{
+  // The real command, in its own process, with fetch replaced before it loads by a fake issuer: one Coinbase share whose
+  // image answers as FAKE_IMAGE says. Nothing leaves this machine; the folder is a temp one (--dir).
+  const tmpd = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-logos-cli-'))
+  try {
+    const stub = path.join(tmpd, 'fake-issuer.mjs')
+    fs.writeFileSync(stub, `
+import { encodePng } from ${JSON.stringify(pathToFileURL(fileURLToPath(new URL('./stocks-logos.mjs', import.meta.url))).href)}
+const CB = 'https://api.coinbase.com/v1/tokenized-stocks'
+const png = encodePng({ width: 2, height: 2, rgba: Buffer.alloc(16, 90) })
+globalThis.fetch = async (url) => {
+  const u = String(url)
+  if (u.startsWith(CB + '/images/')) return process.env.FAKE_IMAGE === 'ok' ? new Response(png) : new Response('x', { status: Number(process.env.FAKE_IMAGE) })
+  if (u.startsWith(CB)) return new Response(JSON.stringify({ tokens: [{ isin: 'US0000000001', icon_url: CB + '/images/a.png' }] }))
+  if (u.startsWith('https://api.robinhood.com/')) return new Response(JSON.stringify({ assets: [] }))
+  if (u.startsWith('https://docs.ondo.finance/')) return new Response('[list](https://www.dropbox.com/scl/fi/x/ondo.csv?rlkey=k&dl=0)')
+  // As the real link does: one redirect to Dropbox's file host, which serves the CSV.
+  if (u.startsWith('https://www.dropbox.com/')) return new Response(null, { status: 302, headers: { location: 'https://uc1.dl.dropboxusercontent.com/f' } })
+  if (u.startsWith('https://uc1.dl.dropboxusercontent.com/')) return new Response('Name,ISIN,Link to image (png),Robinhood Chain Deployed Address\\n')
+  throw new Error('the fake issuer was asked for ' + u)
+}`)
+    const script = fileURLToPath(new URL('../scripts/stocks/fetch-logos.mjs', import.meta.url))
+    const run = (image, dir = path.join(tmpd, 'out-' + image)) => spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, script, '--dir', dir], { env: { ...process.env, FAKE_IMAGE: image }, encoding: 'utf8', timeout: 60e3 })
+    const busy = run('429')
+    check('an image that answers 429: the command exits 1 and says to run again before committing', busy.status === 1 && /Run again before committing/.test(busy.stderr), `status ${busy.status} ${busy.stderr.slice(-200)}`)
+    const gone = run('404')
+    check('an image the issuer answers 404 for: the command exits 0, the card keeps its plain look', gone.status === 0, `status ${gone.status} ${gone.stderr.slice(-200)}`)
+    const fine = run('ok')
+    check('every image fetched: exit 0, and the logo is in the folder named by --dir', fine.status === 0 && fs.existsSync(path.join(tmpd, 'out-ok', 'US0000000001.png')), `status ${fine.status} ${fine.stderr.slice(-200)}`)
+    const noDir = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, script, '--dir'], { env: { ...process.env, FAKE_IMAGE: 'ok' }, encoding: 'utf8', timeout: 60e3 })
+    check('--dir with no folder: exit 1, nothing written to the site\'s own folder', noDir.status === 1 && /--dir needs a folder/.test(noDir.stderr))
+  } finally { fs.rmSync(tmpd, { recursive: true, force: true }) }
+}
+
+console.log('Ondo\'s CSV is read from Dropbox only (outside review of #686)')
+{
+  check('the CSV link and its file host pass', csvUrlOk('https://www.dropbox.com/scl/fi/x/ondo.csv?rlkey=k&dl=1') && csvUrlOk('https://uc1234abcd.dl.dropboxusercontent.com/cd/0/get/x'))
+  check('...a loopback, a link-local address, another host, http or a look-alike host do not',
+    !csvUrlOk('https://127.0.0.1/x.csv') && !csvUrlOk('http://169.254.169.254/latest/meta-data') && !csvUrlOk('https://tracker.example/x.csv') &&
+    !csvUrlOk('http://www.dropbox.com/x.csv') && !csvUrlOk('https://dl.dropboxusercontent.com.example/x') && !csvUrlOk('https://www.dropbox.com.example/x.csv'))
+  const DB = 'https://www.dropbox.com/scl/fi/x/ondo.csv?rlkey=k&dl=1'
+  const hop = (to) => async (u) => (String(u) === DB ? new Response(null, { status: 302, headers: { location: to } }) : new Response('Name,ISIN\n'))
+  const off = await get(hop('http://169.254.169.254/latest/meta-data'), DB, 'text/csv', 1 << 20, csvUrlOk).then(() => 'fetched', (e) => e.message)
+  check('a redirect from the CSV link to anywhere but Dropbox is refused, never fetched', /redirected off/.test(off), off)
+  const on = await get(hop('https://uc1.dl.dropboxusercontent.com/f'), DB, 'text/csv', 1 << 20, csvUrlOk).then((b) => String(b), (e) => e.message)
+  check('...and the redirect to Dropbox\'s file host is followed', on === 'Name,ISIN\n', on)
+  const first = await get(async () => new Response('x'), 'https://127.0.0.1/x.csv', 'text/csv', 1 << 20, csvUrlOk).then(() => 'fetched', (e) => e.message)
+  check('...and a first URL off those hosts is refused before it is asked', /not a host this list may be read from/.test(first), first)
 }
 
 console.log('the logos in this tree')

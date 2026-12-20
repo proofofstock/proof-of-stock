@@ -29,3 +29,10 @@ they never conflict on the changelog.
   does not protect against, or "none new". `node scripts/release.mjs --guard-bump` and `--guard` refuse without it.
 
 `scripts/release.test.mjs` reads every file here and fails the PR whose fragment the release could not collect.
+
+**Between releases:** the public copy of this repository carries no fragments. Each export after a deploy merges them
+into `CHANGELOG.md`'s `[Unreleased]` by the rules above (`node scripts/release.mjs --fold-unreleased`), so the public
+changelog is current, and Monday's release prints the same entries under the new version. A pull request to the public
+copy adds its entry as a file here as usual; it reaches `CHANGELOG.md` once the change is taken in and exported again,
+since each export rebuilds the public tree. Folding twice adds nothing: an entry `[Unreleased]`
+already holds word for word is not added again, so a fold run by hand cannot make the release print it twice.

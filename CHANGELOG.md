@@ -14,6 +14,752 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 
 ### Added
 - **Every not-listed answer says what it covers.** `checked_issuers` (the issuers of the lists that answer read, beside `registries_checked`) and, when the token is not listed, `coverage_note`: "Not on the issuer lists we check for Base (Coinbase, Dinari). A token from another issuer is not covered; this alone does not mean it is fake." On `/verify` (single, batch, receipt), `/api/passport` (schema v0.7.0, optional fields), `/api/find`, the verdict inside `simulate_buy` and `check_before_buy` (its evidence), and the words of the MCP tools. The list is built from the registries read, so a co-issuer list not read lately is left out and named. A look-alike keeps its own sentence ("looks like X, not X"). `listed` and `decision` do not change. The landing's FAQ answer says the same.
+- **How many of the counted programs ran a check** (owner, 11.12). Most MCP traffic only connects and lists the tools, so the "AI, bots" count says more than use. `GET /api/status/agents` now also gives `count_called_check`: of those programs, the ones that called a check tool over MCP (`verify_stock_tokens`, `get_stock_passport`, `check_before_buy`, `simulate_buy`) or a check route (`/verify`, `/api/passport`, `/api/check_before_buy`, `/api/simulate`), with `called_check_since`, `called_check_days`, `called_check_at_least` and `called_check_definition`; `null` with `called_check_reason` ("counting since <date>") until its first day is over. Same buckets, key, window and exclusions as the agents count, one more file a day (`docs/legal.md` says so). The front card's agents tile shows it only in its title and the hidden line a screen reader reads; the number on screen is unchanged. New fields: a minor change. Mutation locks: `tests/locks/agents-called-check`, `agents-called-check-counter`, `trust-strip-called-check`.
+- **The host notices when simulate_buy stops working** (owner, 05.12: it broke several times in a week, a crash on `chain=constructor` among them, and only the analytics, read by hand, showed it). Three watches, each told through the host's bot:
+  - `stp-health` asks simulate_buy (one deep token per chain) and one check_before_buy every 15 minutes, paced, with a partner key of its own from an EnvironmentFile, and holds each answer to its documented shape: `quoted` with tokens out and a sell-back read, or `checked` with an `unknown` whose reason is in the enum, or a decision made of its rules. A 5xx, a body that is not JSON, a timeout or a value outside the enums is a failure; two runs in a row are an alert, cleared by the first run that passes. It also records whether each quote source's line (aerodrome, kyberswap) answered, and a line silent for an outage two runs in a row is an alert of its own, as is the deep token left unquoted while its lines answer. Its requests follow no redirect, and a state file it cannot write is an alert too. Its messages and journal line carry call names and reason codes only (`scripts/stocks/simulate-probe.mjs`).
+  - The site counts every uncaught exception and 5xx that `/api/simulate`, `/api/check_before_buy`, their MCP tools and the `/mcp` endpoint serve (`GET /api/status/faults`, counts only); `stp-health` tells the first one at once and clears after an hour without one. The two 503s the site gives on purpose, with `Retry-After`, are counted apart and not alerted.
+  - `live-invariants.mjs` runs daily on the host (`stp-invariants.timer`) against the site itself, with `--alert`: a broken invariant, or more than a fifth of a chain's tokens without an answer, is told and cleared by the next clean run. The key may now also come from `STP_PROBE_KEY`, and is sent only over https or to the host itself. Each request has 30 s and the run 100 minutes; tokens it did not reach count as unanswered. The chain's nodes failing often (`nodes_failing_often`) is told too, on `invariants:<chain>:nodes`.
+- **The live invariants count what could not be said** (05.12). `scripts/stocks/live-invariants.mjs` counts unknown
+  answers by part and reason (`quote:rpc_unavailable`, `simulation:estimate_disagrees`), aggregates only, and a chain
+  whose nodes failed often (`rpc_unavailable`, `estimate_disagrees`, `block_unavailable` on at least 3 tokens and a tenth
+  of those answered) carries the alert `nodes_failing_often` and exits 3.
+- **/stats: the network each caller came from** (owner, 08.12: "who are the unnamed ones?"). Under each name in "Who called a tool", "(no name)" included, the owners of the networks its agents called from: the ASN and its name ("AS64500 EXAMPLE-CLOUD"), counted in agents. Looked up from the address in memory, from a local public-domain table (`apps/stocks-asn.mjs`, put on the host with `scripts/stocks/asn-db.mjs`); an MCP row now keeps that label as `net`, and never the address. When the day shown is today, each caller's addresses are listed too (owner: "the panel is only for me"), from the server's memory only: held for the UTC day, gone at midnight and on restart, never written to a file, log or backup. `docs/legal.md` says what is kept and what is only held.
+- **Look-alikes named with the stock's ticker in both fields, and found from the chain's own pools** (owner, 08.12). Another public checker catalogued NVDA copies on Robinhood Chain that we left unflagged. One was named `NVDA` with the symbol `NVDA`: the rule graded that a borrowed ticker, which is never published. A new strong kind, `name_and_symbol`, makes a token an impostor when both its name and its symbol are the same listed stock's ticker or company name (letters and digits only, the corporate ending dropped, a Cyrillic or Greek letter drawn like a Latin one read as that letter). The name must be three characters or more, and one field alone stays a borrowed ticker. A name that is only the ticker counts only for a distinctive ticker, four characters or more and not an ordinary word, so `Coin`/`COIN`, `Hood`/`HOOD`, `Meta`/`META` and `GME`/`GME` stay unpublished (pre-merge audit). The other copy, `NVIDIA` with `NVDA`, already matched `registry_name`, but no source of ours had seen it: it launched through a Uniswap v4 hook with one small pool, had no DexScreener pair, and sat beyond every GeckoTerminal search page we read. A pool sweep (`scripts/stocks/pool-sweep.mjs`) now reads every pool-creation event of the chain's v4 PoolManager and pool factories with `eth_getLogs`, reads each new token's symbol and name on the chain, and hands the ones that resemble a listed token to the same rule. It runs every hour on Robinhood Chain from a cursor per pool contract, with a budget per run. On Base the public node refuses `eth_getLogs`, so the sweep runs there only with a node that serves logs (`POS_POOL_SWEEP_BASE=1`, `STP_RPC_BASE`). A co-issuer's own token is still never published as a copy, whatever kind its flag carries; its case goes through the one publication gate for a look-alike claim, like every other case. A pool sweep that cannot start, or a pool contract that fails without moving its cursor, is an ALARM line in the journal; a token whose text breaks a read is read around and counted, never blocking its window. The case archive's rule version is `impostor-strong-v4`. A test holds every surface (the list, the denylist, /verify, the report, the page, the Bankr skill, the schema) to one list of the strong kinds. Mutation locks: `tests/locks/impostor-name-and-symbol`, `pool-sweep`, `pool-sweep-list`, `co-issuer-never-impostor`.
+- **/stats: "Product, per week"** (owner, 08.12: stop judging by visits). Four numbers at the top of the private dashboard, each for the last 7 full UTC days against the 7 before, with an eight-week line: calling apps (distinct apps that called the API or an MCP tool; browsers, crawlers, our own checks and checkers by name are not apps), the warning share of the answers they got from verify, passport, check_before_buy and simulate_buy (DENY or not listed, UNKNOWN, impostor, held or paused, stale list, premium over the limit), sites that embedded the badge (hosts, not views: the CDN caches it for hours), and wallets that paid the x402 payee at least the pass price in USDC on Base, read from the chain's Transfer logs only where passes are sold, less our own (`STP_STATS_OWN_WALLETS`). An app label is written only for a known client or one sent by two visitors that day, else "other", so a label cannot tie one caller's days together; a page at a bare IP address is no embedding site. Lists below: the top ten apps, warnings by class, the embedding hosts and the paying wallets, shortened. For this the counter's `mcp` and `api` rows carry an `app` label and the `verdicts` of their answers, and a new `embed` row keeps the host of a page that loaded the badge, once a day (`docs/legal.md` "What we count", `deployment/STATS.md` "Product, per week"). `/api/check_before_buy` and `/api/simulate` now leave an `api` row like the other data routes.
+- **Who bought the fake** (owner, 08.12). For each look-alike on the list that trades in a DEX pool, how many distinct wallets bought it and how many dollars they paid, read from the chain every hour by a companion step of the impostor run (`scripts/stocks/impostor-buyers.mjs`): the look-alikes' own Transfer logs, then the receipt of each transaction where a pool (a contract whose `token0()`/`token1()` name the look-alike and that one of the chain's known factories names for the pair, or the Uniswap v4 PoolManager in a transaction with exactly one v4 swap) sent it out and was paid in the same transaction. The buyer is the wallet that ends the transaction holding it, so a router or aggregator is never counted; the deployer's own buys are left out, while bots, wash trades and MEV count (the page says so); a sell, a transfer, a mint and a liquidity withdrawal are not buys. Dollars: stables at $1, WETH and native ETH at the run's ETH price. Incremental, with a cursor per look-alike, a budget per run that the first runs spend on the backfill, every node of the chain tried in turn, and a window committed whole or not at all, so a failed node keeps the last good numbers. `/api/impostors` gains `buyers`, `buys`, `usd_spent`, `first_buy_at`, `last_buy_at` and `buys_complete` per item and a `bought` total per chain, summed by the server over the look-alikes it publishes (with `buyers_distinct`); `/impostors` shows a "Bought by" column, the totals of the chains read under the title, a "Most bought" order (`?sort=money`) and the sentence "N wallets bought this fake for $X" in the case file and on the case's preview picture. No buyer, pool or deployer address is published anywhere: buyers are told apart by a keyed hash kept only in the collector's private state, `/var/lib/stp-impostor-buyers/<chain>` (0700), which `stp-web` and the Telegram bot cannot see. Each run reads the issuer's list and the chain's co-issuer lists first and skips, and forgets, any token they name, so a token listed since the look-alike list was built is never read; with a list unreadable, nothing is read (docs/legal.md, What we count).
+- **Server tab on /stats** (owner, 08.12, "the site feels sluggish"). The server now times itself: per route group per day the count, p50/p95/p99/max and answers over one second; outside calls by host to the first byte, with HTTP errors, timeouts and network errors; each background refresh job; event-loop lag, CPU of the service's cgroup and its throttling, memory; hits and misses of the page caches. Kept in memory and written once every five minutes to one small file per day (`server-YYYY-MM-DD.json` next to the analytics files, thirty days), with no address, user agent or query string. HTML and JSON answers carry a `Server-Timing` header with the time spent in the app (`apps/stocks-server-timings.mjs`, `docs/legal.md`, `deployment/STATS.md`).
+- **Front page: the terminal is short until it is used** (owner, 08.12). It is served with its title bar and chain tabs, one line and the prompt; a focus, a press, the first command or a chip opens it to its full height, once, and it stays open. The page follows the growth while the window's top is clear of the site bar, so the prompt or the chip that opened it stays under the pointer; a reader who asked for less motion gets the open window at once. The running strip now stands above the terminal and has no label of its own: the strip is named "On-chain price vs the issuer's" for a pointer and a screen reader, and every item says its token and its chain in full. The "try" chips moved from the hero to right under the terminal. Held by `apps/landing-terminal.test.mjs` and three mutation locks.
+- **One page per share: `/token/<TICKER>`** (owner, 08.12, for answer engines). `/token/NVDA` gathers every version of the share an issuer lists, on every chain we read (Coinbase on Base, Robinhood and Ondo on Robinhood Chain, matched by ticker and widened by ISIN): its symbol, issuer, chain, full contract, our verdict (issuer-listed, paused by the issuer, or held while the chain does not back the listing), the issuer's price with its age, the chain's price and the gap from a current reading only, and a link to its passport. Then the look-alikes we flagged for that share (by contract and what it copies, never their own names, never a deployer) and how to check a token before buying it. Server-rendered and readable with no script; the first paragraph answers "which tokens are real and what are their contracts" in one sentence per version, and the JSON-LD carries a FAQPage of the same questions and answers the page shows, a breadcrumb and `dateModified`. Any case or an issuer's symbol (`/token/nvdac`) moves to the ticker in capitals; a ticker no issuer lists is a 404 that points to the search and the nearest listed ticker; with no issuer list read lately it is a 503, never a 404. Built from memory and cached like /now. The sitemap lists one such page per listed share beside the passports, the passport card, an exact search and an Impostor Report case link to it, an unknown word keeps its suggestions for 30 s in a bounded map, and `llms.txt` gains "Example questions": eight questions with the URL or MCP call that answers each, and no live value in the file.
+- **The Impostor Report: `/impostors`** (owner, 08.12). The look-alike list as one page to open, share and cite: a masthead with its date, four figures (on the list, flagged in the last 7 days, stocks imitated, the most copied), a ranked table that fits one screen (newest, or by reach: the most copied stocks first), Base and Robinhood Chain tabs, the methodology in numbered notes and a line to cite it by. `?token=0x…` opens one case: the look-alike beside the issuer's own token, its contract, what it copies, how many others its deployer made (a count; the deployer is not published) and when it was first seen. Post on X (with cashtags of the stocks copied), Telegram, copy link and the device's own share sheet. Each page and each case has its own link preview, a 1200 by 630 picture the server draws from the same rows (`apps/stocks-impostor-card.mjs`, `apps/stocks-png.mjs`: a background and a glyph atlas in the site's own typefaces, made once by `scripts/og/impostor-assets.mjs`; no image library). A look-alike's own symbol and name are shown only as marked data in the table and the case, never in a title, a description, a share text or a picture. Linked from the landing's footer and look-alike board, llms.txt and the sitemap. Only what `/api/impostors` already publishes; no new collector.
+- **The Telegram bot counts its own use** (owner, 08.12). Per UTC day: messages answered by kind (address, ticker or search, `/check`, `/start`, help, unreadable, paced) and distinct chats, plus distinct chats over 30 days. A chat is stored only as a 16-hex HMAC-SHA256 of its id under a per-install salt (0600, in the bot's state directory); never the id, the text or a name. Hashes are dropped after 30 days, counts after 400. The owner sees them on `/stats` (checks today, 7 and 30 days; distinct chats a day and over 30 days; the split by kind; "counting since <date>" until there is data), from a counts-only summary the bot writes to its own directory; stp-web cannot see the bot's state directory with the hashes. The same numbers on the host: `sudo -u pos node scripts/stocks/tg-bot-usage.mjs`. [What we count](docs/legal.md#what-we-count) says so.
+- **A deploy restarts the long-running units, not only the site** (owner, 08.12). Once stp-web is healthy, `scripts/long-running.sh` restarts every Type=simple unit with no timer that runs from `/opt/stp/current` (today stp-tg-bot, which had kept a pruned release for five days). A unit not installed or not enabled is skipped with a line; one that does not start is reported with `!!!` and the deploy exits 5, without rolling the site back. `--status` shows the release each unit's process runs from and marks a stale one.
+- **Front page: "How it works"** (owner, 08.12). A picture of sample requests going from who asks (an AI agent, a trading bot, a wallet app), along a rail through our four checks, to allow, deny or unknown, with Passport, Guard and Buy cards below. The drawing is static markup; `flow.js` adds moving dots on transform and opacity only, never with `prefers-reduced-motion`, a hidden tab or the picture off screen. Every sample reason is a real code of `check_before_buy` at the check that gives it. Labelled a sample; no figure in it.
+- **Front page: "What a real dry run means"** (owner, 08.12). One positioning line right under the headline, the same words in the page description and at the top of llms.txt: "Others tell you what a token is. We dry-run the trade before you sign it.", with what stands behind it in one sentence. Then four points on what `simulate_buy` does and does not do, a table of an estimate from a formula against a run on chain, and "Proof in every answer": the block, its hash and the command that reads the issuer's list again. Below them, a side-by-side of one question, 100 USD of NVDAc on Base: what an identity check typically returns (listed, issuer, sometimes a reference price; no service is named) against our own live answer, asked by the server about every 10 minutes under its own client key, never by the visitor's browser and never per page view; a pool too thin for the size is shown as that, an answer that could not be given shows its reason, and an example older than 30 minutes or failed is left out, not replaced by a stale one: a plain list of the answer's fields stands in its place. `STP_LANDING_EXAMPLE=0` turns the example off. `/compare-card` is the same side-by-side alone on a 1200×675 page, not indexed, and `scripts/og/render-card.sh` photographs it to a file outside the repository. Each sentence on the page is held to the code by `apps/landing-dry-run.test.mjs`.
+- **One-click install of the MCP server** (owner, 08.12): Add to Cursor, Add to VS Code (and Insiders) and Add to LM Studio in the front page's connect card, README, docs/README and the connect tutorial, in each vendor's documented link format, under the name `proofofstock`. The site fills them from the same public URL as the rest of the card, so another host hands out its own address. Claude and ChatGPT document no such link and keep their copy steps.
+- **The registry entry is named where people look** (08.12): the connect card, llms.txt, docs/README and README say the server is listed in the official MCP registry, with the search that finds it.
+- **What an agent finds on its own** (owner, 08.12): `/.well-known/mcp.json` (the endpoint, transport, tools, the registry entry by its own address, Glama, OpenAPI and status; our own file, which says no spec defines it) and `/server.json` as published to the registry. llms.txt opens with who it is for, then the MCP endpoint, our registry entry by its own address (one GET returns it; the search is kept beside it), the discovery file, OpenAPI, live status, the paid pass and the proofs. `apps/agent-eye.test.mjs` starts at the front page with GET only, follows only links we publish, and must reach the registry entry, the MCP endpoint, OpenAPI and status with no broken link on the way; a lock holds it. No `/.well-known/x402`: the x402 specification defines no well-known path (discovery there is the Bazaar extension through a facilitator), and x402scan, which documents one as a fallback, reads `/openapi.json` first.
+- **How many AI agents used it in the last 30 days**, on the front page under "Ask it from your agent" and at `GET /api/status/agents` (owner, 08.12). An agent is a program that called the MCP server or the API (not a browser), counted once per address and user agent over the window; catalogues and checkers count, our own monitors and tests do not (the counter's own-traffic rules, now naming every program of ours). The number and its time come from the live server (`apps/stocks-agent-count.mjs`): only a 20-bit bucket of a keyed hash, with a key made on the host, one file a day, kept 30 days, so without that key the files name no caller (the key-holder can test one given address, and `docs/legal.md` says so); the count is estimated from the buckets filled. An IPv6 address counts by its /48, whatever its spelling (a zone id, a dotted tail); a mapped or NAT64 address counts as the IPv4 address it carries. With no store, a dash and the reason. `/api/status` itself stays per chain.
+- **Aerodrome's line quotes Slipstream V3** (15.12). The recorder's second Base factory (`aero`, `0x9cb2…7a76`), where
+  the stock tokens' deepest Aerodrome pools now sit, is Aerodrome's own Slipstream V3, not a fork as the 28.11 note
+  said. Its quoter is a Metaquoter that quotes by pool. It is pinned with its SwapRouter (both exact matches on
+  Sourcify). The pairing is proved per pool at the quote's block: the Router's `factory()`, the factory's `getPool` and
+  the pool's own `factory()` must agree, or that pool, or for the Router the whole deployment, quotes nothing
+  (`quoter_mismatch`). Aerodrome's line now answers the better of the two deployments. A V3 route is named
+  `aerodrome-v3-cl-<spacing>`, and its buy, sell-back, dry run and sell leg all go through V3's own router.
+  `pool_not_drained_24h` judges that pool by its own life.
+- `quote.gas.basis` gains `not_estimated`: the Metaquoter gives no gas estimate, and none is made up (`units` and `usd` null).
+- **Our own visit counter tells AI-assistant traffic apart** (owner, 18.12). A page load now keeps two labels, each
+  from a closed list and the same for everyone who sends it: `src`, the link's `utm_source` as a short label
+  (`chatgpt`, `perplexity`, `claude`, `gemini`, `bing`...; `other` for any value off the list), and for a bot, `bot`,
+  its crawler's name from the tokens its vendor publishes (`gptbot`, `claudebot`, `perplexitybot`, `googlebot`...;
+  `other` otherwise). Never the rest of the query, never the user agent, no new per-visitor field. An assistant's own
+  site as the Referer host is named with the same labels when the counts are read. The owner's `/stats` gains
+  "AI assistants, per week": AI referrals and AI crawlers, each with its eight-week line. `docs/legal.md` "What we
+  count" says so.
+- **Answer codes.** Every answer that decides about a token, and every error, carries a machine-readable `code` and the `action` it asks of the agent (`buy_ok`, `do_not_buy`, `ask_again_later`, `do_not_pay_again`, `buy_pass`, `fix_arguments`, one per code), from closed lists (`issuer_listed`, `list_stale`, `imitates`, `not_listed`, `cannot_tell`, `bad_arguments`, `not_found`, `refused`, `rate_limited`, `unavailable`, `payment_unknown`, `pass_no_credits`): `code` in the HTTP body and on each `/verify` batch result, `structuredContent.code` on an MCP tool result (an error result too), `error.data.code` on a JSON-RPC error. The list is in docs/reference/tools.md (Answer codes) and the passport schema. An MCP error's sentence is chosen from its code, not from the service's words.
+- A payment of unknown outcome answers `code: "payment_unknown"` with a `request_id` of ours, and says: do not pay again; send the same request after 30 s or check `GET /api/pass`; if it stays unknown, write to hello@proofofstock.com with the request id. It no longer asks for an authorization nonce.
+- **Every verdict expires and names the code it was about** (self-audit, 10.12: an agent got ALLOW and bought minutes
+  later, while in between the proxy could be upgraded or the issuer could delist). `/verify` (one address, a batch and
+  its receipt), `/api/passport`, `verify_stock_tokens`, `get_stock_passport`, `simulate_buy`'s `verdict` and
+  `check_before_buy` gain `valid_until`, `checked_block`, `code_fingerprint` and `code_fingerprint_status`. `valid_until` is the earliest of five
+  minutes ahead, the end of the issuer list's freshness and the end of the code reading's; in `check_before_buy` it is
+  also cut to the quote's life, and a batch carries the earliest of its results. `code_fingerprint` is keccak256 of the
+  token's runtime code and, for a proxy, the slot that names its target (EIP-1967, its beacon, EIP-1822 or the legacy
+  OpenZeppelin slot), the implementation and keccak256 of that code, read at `checked_block`; code that can delegate
+  through no slot followed here is `proxy: "unknown"`, and its fingerprint covers the proxy only. `null` for a token on
+  no list or with no fresh reading; `code_fingerprint_status` (`read`, `unavailable`, `off`) says which, and
+  `check_before_buy`'s `code_fingerprint_note` tells the agent to read `eth_getCode` itself or check again right before
+  signing. A receipt carries them inside its hash.
+  The MCP tool descriptions and [Re-check before you sign](docs/how-to/re-check-before-signing.md) give the one-call
+  check an agent makes before signing. Nothing else in an answer changes.
+  - The reads (`apps/code-reader.mjs`): every refresh, per chain, one head and one JSON-RPC batch of the four proxy
+    slots of each listed token that can delegate and every known beacon's `implementation()`, at one block, from the node `simulate_buy` asks, taking one of its node answers
+    (`STP_NODE_ANSWERS_PER_MIN`); code is read once per chain and address; a call that answers an error, or a head that goes back, fails the cycle and keeps the last reading. `STP_CODE_FINGERPRINT=off` turns it off.
+- **The issuer's pause of every feature, read from Base** (owner, 08.12). The B20 reader now reads `isPaused(feature)` for each of B20's `PausableFeature` values (TRANSFER 0, MINT 1, BURN 2, SEIZE 3, in the enum order of docs.base.org, checked on chain), on both RPCs at the agreed block. The passport's `transfers.pause` gains `features`, `issuer_paused`, `features_block` and `features_source`, and the note `issuer_paused`. `simulate_buy` refuses a token whose issuer has paused MINT or BURN on chain with its own reason, `issuer_paused`; `check_before_buy` denies it. TRANSFER stays `transfers_paused`; SEIZE is shown and refuses nothing. A feature that was not read leaves the token `unknown` (undecodable), never open; a MINT pause is an alert of its own (`feature_paused`).
+- **Chainlink's Coinbase stock feeds on the passport** (owner, 08.12). For a Base token the passport gains `oracles`: each Chainlink feed of its stock, read by the same reader at the same block and agreed by both RPCs, with its kind in words (`nav`: Coinbase's own NAV price; `ref_price`: Chainlink's reference price; `smoothed_24_7`: a smoothed price that runs around the clock), what its price is per (the token, or unsettled), its price, age and round. A feed is priced only when its description, decimals and round check out, else it says why. A NAV feed is compared only with a NAV reference, as it is: nothing is multiplied by the token's `multiplier`, and the comparison says so (`multiplier_applied: false`); the other kinds are compared with nothing. No verdict reads a feed. A feed whose own round is older than its kind allows (four days for `nav` and `ref_price`, a day and an hour for `smoothed_24_7`) or is dated ahead of the clock is `feed_stale`: no price and no comparison, its age still shown (pre-merge audit, 09.12).
+- **No price while Base's sequencer is not up** (owner, 08.12). The reader also reads Chainlink's L2 sequencer uptime feed on Base. While the sequencer is down, within an hour after it came back up, or its state was not read, `simulate_buy` compares no price with the limit (`premium_check.within_refused: "sequencer_not_up"`, `context.sequencer` says the state), `check_before_buy` turns `max_premium`, `max_reference_age` and `max_price_impact` that held into `unknown` with that reason (one that failed still fails), and the passport adds the note `sequencer_not_up`. On Base an answer with no sequencer to read (a server with no reader, or a context without the field) is `unknown` / `not_read`, never up: no comparison in `simulate_buy`, and the price rules that held are unknown in `check_before_buy` (pre-merge audit, 09.12).
+- **The guard reads Base itself, 0.5.0** (owner, 08.12). Before allowing a listed token on Base, `@proofofstock/guard` reads from a Base node (`rpcUrl`, default `https://mainnet.base.org`) the token's `isPaused` for every feature and the sequencer uptime feed, at the latest block. TRANSFER, MINT or BURN paused is the new decision `paused`, refused whatever `failOpen` says; a sequencer down, back less than an hour ago or not read as a complete round, a latest block more than 120 s old or ahead of the clock, or a node that could not be read or is not Base is `unknown` and refused whatever `failOpen` says (pre-merge audit, 09.12: no current price is not an outage); a pause that could not be read, with the sequencer up, is `unknown`, which `failOpen` decides. Every answer the guard reads is capped at 8 MiB, and an RPC's chain id is repeated only as a hex number. Every allowed decision on Base carries `onchain`. `chainCheck: false` turns it off.
+- **Base's own B20 precompile, cited beside our reading** (owner via the coordinator, 18.12). On Base, `/verify`, MCP
+  verify and check, and the passport carry `base_precompile`: the token's address recomputed on Base's B20 factory
+  precompile (`0xb20f…`) from Coinbase's factory and the token's pinned salt (`getB20Address(ASSET, factory, salt)`),
+  with `isB20Initialized`, read on two RPCs of different operators at one named block, beside the B20 transfer rules.
+  `state: "agree"` says "created by Coinbase's factory at 0x4ba3…534d". It proves who created the contract, never who
+  issues the stock, and it never makes a token listed.
+  - A record on Coinbase's list the precompile does not give for that factory and salt is held: 503 with
+    `reason: "sources_disagree"`, never listed, with the precompile's answer as evidence. stp-health alerts at once
+    (`b20:base:derivation`), and `/api/status` counts it under `base.b20.derivation`.
+  - A contradiction stands until two RPCs agree, at a later block, that the factory created the address: a read that
+    cannot say (one RPC, two that disagree, calls that revert, a restart) never lifts it. `check_before_buy` denies it
+    as a contradicted listing.
+  - For a record never contradicted, the precompile unreachable, stale, or two RPCs that disagree: `state:
+    "unavailable"` with its reason, and the verdict is what it would be without this source. Three such cycles in a
+    row are told (`b20:base:derivation-dark`).
+  - The salts are pinned in `evm/core/stocks/b20-salts.json`, built from the precompile itself by
+    `scripts/stocks/b20-salts.mjs` (`--check` recomputes every one); a listed token with no salt is `salt_unknown`,
+    which holds nothing, and is told in the daily message (`b20:base:salts`).
+  - The methodology names every read we make from Base's B20 precompiles, and what they cannot say: `isB20` checks only
+    the address prefix, and anyone may create a B20 token.
+- **The Buy skill's limit mode gets the user's own rules, an approval above a threshold, and a sandbox** (owner, 08.12).
+  - *A policy:* one object, `{ maxPerBuyUsd, maxPerDayUsd, allowTickers?, denyTickers?, approveAboveUsd? }`, in
+    `~/.buy-stock-token/policy.json` (set on the dashboard's "Rules" card; no flag moves it), with any `policy.json`
+    beside the grant read too, the stricter holding. `spend.mjs` holds every buy to it before
+    anything is sent; the day is a rolling 24 hours counted from the agent's own record of its swaps. `--policy` and
+    `--approve-above` only tighten it. A policy that cannot be read, or has a key it does not know, stops every buy.
+    Under a policy `--state-dir` cannot move the day's record. The limit on chain stays the cap; the policy is a
+    stricter local layer under it, and an agent that can write the user's files can undo it.
+  - *Approval above a threshold:* a buy (or a basket's total) above `approveAboveUsd` stops once its check has passed,
+    with exit 9 and `approval_needed`. The user approves it on the dashboard, where their wallet signs a text naming the
+    stock, the dollars, the wallet, the agent, the grant, the id and the time it ends; `--approval <id>` then buys it
+    once. The signature is checked against the grant's wallet (its key, or ERC-1271 for a smart wallet); no flag of the
+    skill approves, so an agent cannot approve itself. A smart wallet's answer is asked of Base's own RPC, never the
+    run's `--rpc`, and only the whole magic word counts. Each approval is used up before any USDC is taken, and its
+    files copied under another id are no approval.
+  - *A sandbox:* `sandbox.mjs setup` funds a fresh agent and a made-up wallet on a local fork of Base (anvil or
+    Hardhat), and `spend.mjs --sandbox` runs the real path against it: the same check, route, pull, approve and swap,
+    with nothing sent to Base. It refuses any RPC that is not a development fork on this machine, and a sandbox grant
+    is refused without `--sandbox`; `--sandbox` runs only a grant and key from a folder `setup` marked.
+  - **`@proofofstock/guard` 0.6.0:** `createGuard({ policy, approve })`. With a policy every `beforeBuy` needs `usd`, and
+    a buy outside it is refused with `decision: 'policy'` and a named `policy_rule`; above `approveAboveUsd` only the
+    integrator's `approve` function can let it through (there is no per-call flag). `recordBuy`, `normalizePolicy`,
+    `tighterPolicy`, `policyCheck` and `needsApproval` are new exports.
+- **The buy skill's limit mode: the agent buys by itself within a limit the user signs once** (owner, 06.12).
+  `grant.mjs` opens a local page where the user signs a Coinbase spend permission (USDC only, to the agent's own
+  address only, at most $N a day, until a date; enforced by the SpendPermissionManager on Base) or approves a USDC
+  allowance of $N in total (any wallet). `spend.mjs` then takes "buy $5 of NVDA on Base": the same full check as the
+  browser mode, plus what the limit has left, the user's USDC and the agent's gas, all read on chain, before any USDC
+  moves; the swap is built to be sent by the agent and to pay the user's wallet, and its decoded data must say so.
+  Anything that fails after the USDC was taken gives exactly it back. The agent's key is its own (`agent-wallet.mjs`),
+  signs EIP-1559 transactions for Base only under a gas cap, and is never printed. `agent-buy.mjs` gains `onBehalfOf`
+  for this. Mutation locks: spend, grant read, agent key, grant server, grant page, and the shared local page server.
+- **Both buy-skill pages let the user pick a wallet** (owner, 06.12). With several wallet extensions in one browser
+  (MetaMask, Rabby, Coinbase Wallet, Phantom...), each one that announces itself (EIP-6963) is listed by name, and the
+  page asks only the one picked, never whichever holds `window.ethereum`; picking another drops the last one's check
+  or limit. A wallet's name is shown as text, its icon only from a data: image. A wallet that does not announce is
+  still found as `window.ethereum`. Mutation locks for the picker.
+- **A dashboard for the buy skill's limit mode** (`dashboard.mjs`; owner, 06.12). One local page where the user picks
+  and switches wallets, sees the agent's and the wallet's balances on Base and every limit with what is left on chain,
+  gives a new limit (held to the form before the wallet is asked), revokes one, and starts a buy by the agent within a
+  limit or one they sign themselves. A buy runs only for a grant file of the folder by its plain name and a request of
+  the usual form, one at a time. `grant.mjs`'s routes are shared with it (`grantHandler`), and so is the page's check of
+  a limit (`grant-sound.js`). Mutation locks for its server and page.
+- **The dashboard after an outside review** (06.12). A grant or revoke keeps the account it began with for every
+  request and answer, and nothing else that asks the wallet (connect again, change account, another wallet, "I sign it
+  myself") can start while it runs. The wallet card shows what the wallet lets the agent take on Base, listed limit or
+  not, with a Revoke: an approve that was mined without a grant file can be undone too. A transaction's outcome is read
+  on Base by the dashboard, not taken from the wallet, and "Revoked" is said only once Base shows nothing left. Wallet
+  requests time out instead of holding the page; the agent's buy is watched for 15 minutes at most. On the server: one
+  revoke at a time and never beside a buy; each limit asked for keeps its own id and file name; a grant's lock file
+  holds an id of its own and is touched while a buy runs, so a long buy keeps it and an unlock never removes another
+  run's lock; a limit that rounds to less than one USDC unit is refused. The grant and buy pages drop an answer asked
+  for before the wallet's account changed, and a wallet that went away is no longer replaced by the first one listed.
+- **The agent's key file can be sealed by Windows** (`key-store.mjs`; owner, 06.12). `agent-wallet.mjs seal <key>`
+  replaces a plain key file with one encrypted by DPAPI for the current Windows user (with an entropy string of its
+  own), only after the sealed file opens to the same address; on Windows `new` writes it sealed. Every script reads a
+  sealed file and a plain one alike. The key goes to PowerShell on stdin and back on stdout, never on a command line.
+  It stops a copied file (backup, sync folder, a scan that copies files out), not a program running as the same user.
+  Mutation locks for it.
+- **A basket of 2 or 3 stocks, and "check only"** (owner, 06.12). `spend.mjs` and the dashboard take "buy $5 of NVDA,
+  $3 of AAPL and $2 of TSLA on Base": every stock goes through the whole check and its dry run first, with the limit,
+  the wallet's USDC and the agent's gas held to the basket's total, and none is bought unless all pass. Then each is
+  bought in turn, checked again just before its USDC is taken; one that does not end bought stops the rest, and the
+  agent says which were bought (nothing is sold). `--check` (and the dashboard's "Check only") runs the check and the
+  dry run for one stock or a basket and sends nothing. The dashboard's Buy card takes up to three stocks.
+- **Basket fixes after an outside bug hunt** (06.12). A partly bought basket exits 7, never with the failed stock's own
+  code (5 or 1 read as "nothing bought"); a stock whose outcome is not known keeps 6. The word "of" is never read as a
+  stock ("$3 of ON Base", "$5 ofNVDA" are refused; OFG in capitals is read). A request longer than any basket is
+  refused before a regex reads it. `spendBuy` given a basket total that is not a number returns `bad_input` instead of
+  throwing. The bug hunt's cases are kept as `basket-bughunt.test.mjs`; stale mutation locks renewed, new ones for the basket.
+  After an outside review of the basket: the Buy card refuses the ticker OF itself, as the server does, and the exit
+  code legend says that 0 with `--check` means the check passed and nothing was sent.
+- **After a second outside review** (06.12). Sealing overwrites the plain key in place and flushes every write to
+  disk, so a power cut leaves a key file that opens either way; a new key that does not open to its address is not
+  kept; Windows PowerShell is called by its full path. The dashboard checks that the hash a wallet gives is a
+  transaction from the account asked to the contract asked, locks the form while the wallet is asked, says which amount
+  and account a prompt is for and what to do if one times out, and resets fully when the picked wallet goes away. One
+  answer to a limit at a time; a revoke from the command line takes the grant's lock. The connect button says
+  "Connected" while a wallet is.
+- **A buy skill that the user signs in their own wallet** (owner, 05.12). `packages/buy-skill/buy-stock-token` lets an
+  agent take "buy $20 of NVDA on Base" through the full check (the issuer's contract, the quote held to the issuer's
+  reference, a dry run from that wallet) and hand the user a local page (`127.0.0.1`, a random path) where a browser
+  wallet extension signs an approve of exactly the amount and the swap. The agent never signs. The page signs nothing
+  older than a minute, for another account or off Base, and the aggregator's swap data is decoded and held to the check
+  (recipient, token, amount, minimum) before it is shown.
+- **`next` for a strict-only UNKNOWN is `ask_human` alone.** An answer with code `buy_unverified` (on Base by
+  default) no longer suggests `ask_again_later`, since asking again changes nothing. `ask_human` carries no `tool` and
+  no `args`, only a fixed `note`: the human decides, and the weaker check (`policy.strict` false) is theirs to choose,
+  never a ready call. `retry_without_strict` is removed from the closed list of next actions, and no step carries a
+  policy any more, so an agent that runs `next` as given cannot get past strict without its human.
+- **Answer code `buy_unverified`, action `ask_human`.** An `unknown` from `check_before_buy` that rests only on rules
+  with nothing to read is no longer `buy_unknown` / `ask_again_later`, since asking again changes nothing: it is
+  `buy_unverified` / `ask_human`, and the sentence says the choice is the human's, no buy or `strict: false`. Any
+  other unknown stays `buy_unknown`. Both closed lists (docs/reference/tools.md, the passport schema's actions) carry
+  the new values.
+- **Guard README: a known limit written down.** The guard reads no halt and no pending multiplier on any chain; an
+  agent that needs those rules calls `check_before_buy` before the swap as well. No change to the guard's code.
+- **One ticker rule for every tool that takes a token** (owner, 15.12): `check_before_buy`, `simulate_buy`,
+  `get_stock_passport` and `/api/passport` (`ticker` instead of `address`), and `list_recent_signals` and `/api/signals`
+  (`symbols`, joined to `tokens`). A ticker resolves only to the one token on the issuer's own list on that chain with
+  exactly that ticker or ISIN; it never resolves to a look-alike, even where the search names one (a copied ticker names the issuer's token, not the copy); several
+  or none is refused with `bad_arguments`, the closed `reason` and the `candidates`. The answer says what the ticker
+  became (`resolved_from_ticker`, `resolved_symbols`). An exact match on a co-issuer's list of the chain read fresh
+  (Ondo, Dinari) resolves too. A list that could not be read is no answer: the call says to ask again (a 503, `unavailable`),
+  never that no issuer-listed token has the ticker. Something that starts with `0x` is never searched as a ticker.
+- **`check_before_buy` takes a ticker** (owner, 15.12). `token` may be a ticker or ISIN (`TSLA`, `TSLAc`) as well as a
+  contract address. It is resolved by `simulate_buy`'s own search to exactly one issuer-listed token on that chain, and
+  the answer names the contract it resolved to, in `token_address` and in its first sentence, and says the decision is
+  for that contract alone; `resolved_from_ticker` keeps the ticker as asked. A ticker that matches several tokens, or none exactly, is refused with
+  `bad_arguments`, a closed `reason` (`ticker_ambiguous`, `ticker_not_exact`) and the `candidates`: never guessed,
+  nothing quoted or checked.
+- **An MCP prompt, `safe_buy`** (owner, 15.12). `prompts/list` and `prompts/get` on the HTTP server: arguments `chain`,
+  `token`, `usd`, and one message that walks an agent through one `check_before_buy` call and what to do with each
+  answer. Any answer it does not name, or none, is no buy; so is a re-check before signing that is not ALLOW or whose
+  `code_fingerprint` still differs. `initialize` declares `prompts`. Arguments not in their form are refused with `-32602` and not said back.
+- **The visit counter keeps a tool call's answer code** (owner, 15.12): the code from the closed list
+  (`buy_allowed`, `bad_arguments`, …) and nothing else of the answer, never the arguments. The daily report counts
+  them as `tool:code`. `prompts/list` and `prompts/get` are counted by name. [What we count](docs/legal.md#what-we-count)
+  says so.
+- **An audit of what the core answers, token by token** (owner's spec of 09.12, stage 1). `scripts/audit/core-truth.mjs`
+  asks the site's own `simulate_buy` (`GET /api/simulate`, no wallet, quotes only) for every token of every issuer list
+  the site holds, Coinbase and Dinari on Base, Robinhood and Ondo on Robinhood Chain, at $100, $1,000 and $10,000, one
+  call at a time and well below the rate limit. It prints aggregates only, per chain and issuer: listed, minted and
+  quotable; the round-trip loss of the served quote and of the best line read (median, p75, p90); how many would be fit
+  under a 50% and a 10% round-trip rule; answers without a price by reason; the gap between Aerodrome and KyberSwap; the
+  share priced more than 2% from the issuer's reference. It writes the cases worth a look by hand beside its report,
+  outside the repository; its results never enter git. A partner key, when given, is read from a file and only sent in
+  its header.
+- **Use of our data, in the terms and to machines** (owner, 09.12). `docs/legal.md` gains "Use of our data": the code
+  stays under the MIT licence, and the data the service serves (answers, pages, lists, history, buyer figures, anchors)
+  may be used by an agent or app to decide on a token, shown and quoted with its time and source, and read and cited by
+  answer engines, but not used to train, fine-tune or evaluate models, collected in bulk into a dataset, or
+  redistributed. On a breach access may be refused or a key or pass revoked.
+  - Every answer that carries data (not a refusal) now carries `tdm-reservation: 1` and `tdm-policy` pointing to that section, and
+    `/.well-known/tdmrep.json` reserves every path (W3C TDM Reservation Protocol). `robots.txt` is unchanged and no
+    page says `noai`, so answer engines keep reading and citing the pages.
+  - A one-line usage note in `llms.txt`, the MCP server's instructions, `server.json` (registry publisher data), the
+    HTTP API reference and the README.
+- **The outside canary runs the site in a browser** (owner, 16.12: "put up watchmen, so that from now on I know when
+  something does not work"). Headless Chrome on GitHub's runners does what a visitor does on the live site: picks NVIDIA
+  on /demo and must reach the original and the simulated buy with a clean console; opens `/?base=NVDAc` and a typed
+  TSLA in the terminal; looks at / and /impostors at 1280 and 390 px for anything past the window's edge; finds the
+  exam chip filled; and finds a ranked token for every chain on /now. Each check is its own workflow step, and stp-health
+  names the failed steps in its `canary:failed` alert (read from GitHub's public API; the public repository still
+  holds no secret).
+- **The host runs the same browser canary every 30 minutes** (`stp-canary.timer`, `scripts/stocks/host-canary.mjs`):
+  GitHub runs its schedule hours apart, and the owner asked to know within the hour. A check that fails twice, a minute
+  apart, is a `host-canary:failed` alert from stp-health naming the check, its URL and the reason; the canary not
+  finishing a run for 90 minutes is `host-canary:stale`. No token and no secret. GitHub's canary now counts as stale
+  after 12 hours instead of a day.
+- **The canary looks for scripts an edge injected into the page**: Cloudflare's Web Analytics beacon was injected into
+  every page and refused there by the CSP (`script-src 'self'`). The site counts its own visits, so the injection is
+  turned off rather than allowed; the canary fails if it comes back.
+- **Dinari's dShares on Base** (competitor review, owner, 08.12). Dinari is read as a second issuer on Base, beside Coinbase: an address its `DShareFactory` holds is `listed: true` with `issuer: "dinari"` and its own `list_proof`, on `/verify`, the batch, MCP, the passport and the badge, and the look-alike lists leave it out. Dinari publishes no keyless list, so its own record is read on chain, from the factory Dinari's release file names, at one finalized block, dShares and wrapped dShares (`AAPL.dw`, each checked by its own `asset()`), checked against the factory's `isTokenDShare`, and confirmed at that block by a node of a second operator (by registrable domain), labels included. While Dinari's list is not fresh, an answer on Base names it in `co_registries_unavailable` and makes no impostor claim, `check_before_buy` answers `unknown` (`registry_unavailable`) rather than `not_listed` for a token on no list that was read (Ondo's list on Robinhood Chain the same), and the denylist is 503; the passport of such an address names the list in `co_registries_unavailable`, with no resemblance or look-alike listing (the claim gate), and MCP `stock_passport` leads "CANNOT TELL" (Ondo on Robinhood Chain the same). `/api/status` carries each chain's `co_lists`, and stp-health alerts when one is not fresh. `issuer` and `list_proof.issuer` take the new value `dinari` (passport schema). The share page names Dinari, with its wrapped token on the share's page.
+- **An ERC-8004 registration file, for our entry in the agent Identity Registry on Robinhood Chain** (owner, 12.12).
+  `/.well-known/agent-registration.json` serves `apps/agent-registration.json` as committed: the registration-v1 type, what
+  an agent calls us for, the MCP endpoint, the site and the contact, `x402Support` and an empty `registrations` until
+  the owner registers. It is the `agentURI` the on-chain entry will point to, at the path the spec names for proving
+  the endpoint domain is ours, so agent catalogues that read that registry can list us.
+  - `node scripts/erc8004-register-calldata.mjs` prints the contract, the chain, the function and the calldata of
+    `register(string agentURI)` for the owner to send from their own wallet. It encodes only: no network, no key.
+  - nginx passes the path to the app on both hosts, GET only, before the dot-path refusal.
+- **The site's own errors go to Sentry** (owner, 16.12): a request that failed, an error the server logs, and a crash,
+  so a fault is seen before a user reports it. No SDK: one small sender (`apps/error-report.mjs`) posts an envelope to
+  the ingest endpoint, in the background, with its own timeout; a send that fails never touches the request.
+  - On only with `SENTRY_DSN` in a root-only file on the host (`/etc/pos/sentry.env`); without it nothing changes.
+  - A buyer's address is never sent: no request body, query string, header, IP or RPC URL; every long hex in a
+    message becomes `0x…` or `<hex>`, and the request is named by its path template only.
+  - At most 30 events a minute, the same error once per five minutes, at most four posts in flight.
+  - A crash's event is written, already scrubbed, to the unit's own state directory and sent by the next start.
+- **stp-health tells the owner when the exam stops** (`exam:stale`, `exam:failed`): no report from the last 36 hours
+  (the site's own limit, past which it hides the exam), told once and once more when a report lands; and the exam
+  workflow's newest completed run that did not pass, with the run linked. Both are read from the public repository
+  with no token; GitHub not answering is neither an alert nor a clear.
+- **Guard 0.6.7: `npx @proofofstock/guard doctor`, and examples for the Vercel AI SDK, the OpenAI Agents SDK and
+  LangChain.** `doctor` joins the decision journal's `verify-journal` command and prints one plain line per check: the guard
+  installed and npm's latest (a failed npm read is only said), whether `proofofstock.com/api/status` answers and in how
+  many ms, how old each issuer list is there (past 15 minutes is a failure: no verdict is given for that chain), and with
+  `--policy <file>` the spending policy as the guard reads it. Exit 0 when all passed, 1 when one failed; it reads only,
+  and prints nothing an answer says beyond numbers and short codes. Both commands share the package's existing `bin`, and
+  `cli.mjs` and `doctor.mjs` ship. Any other issuer's list on a chain fails
+  too when the service does not call it fresh by its own window, or when its last read failed. `agentkit` gains
+  `buyAction(guardOptions, { swap })`: the guard asked inside the buy about its own contract and dollars, and the host's
+  swap called only on an allow, with exactly those. A check on its own stays advisory, since its `usd` is the model's
+  word and nothing ties a later swap to it. The three examples (`examples/vercel-ai.mjs`, `openai-agents.mjs`,
+  `langchain.mjs`) give the model that buy tool, plus an advisory check made without the policy, in each framework's
+  tool helper (the Agents SDK in strict mode, every field required). They run offline against a made-up issuer list.
+  The tools take chain, tokenAddress, claimedSymbol and usd alone; `usd` must be a number above 0; the policy and
+  `approve` (a callback to a human) are the host's, never the model's.
+  The host's `swap` answers `{ ok: true }` (made), `{ ok: false, sent: false }` (never broadcast: the dollars go back
+  to the day) or anything else, a throw included, which may have been sent: counted as spent, and the model is told
+  OUTCOME UNKNOWN, do not retry (`agentkit.d.ts`, new). `failOpen` never makes a buy. In doctor, a chain whose status gives
+  no `co_lists` fails, and so does another issuer's list with no age.
+- **`verify-journal` reason codes.** Every failure carries a closed code (`JOURNAL_FAILURE_CODES`: `head_missing`,
+  `head_bad`, `unreadable`, `empty`, `bad_line`, `torn_end`, `cut_start`, `chain_broken`, `out_of_order`, `end_cut`),
+  printed at the end of its `FAIL` line and returned by `verifyJournal` as `code` and `codes`; typed in `index.d.ts`
+  and listed in the README. Every one still exits 1.
+- npm-version and npm-provenance badges in the guard README and the repository README.
+- **`@proofofstock/guard` 0.6.6: a local decision journal.** Every `beforeBuy` and `beforeBuyMany` outcome, allowed or
+  refused, is one record: the time, chain, token, ticker, dollars, the decision and a stable code for why, the policy
+  rule and gap reason, whether it was let through only by `failOpen`, the hold, and whether a human was asked and what
+  they said. A ring of 1000 in memory by default (`journal: { size }`, `guard.journal()`), an optional local JSONL file
+  (`journal: { path }`, rotated past `maxBytes` with `keep` older files) and an `onDecision` hook. Nothing goes over the
+  network, no reason text or answer body is kept, and a write or hook that fails never changes a decision.
+- Every decision now carries `reason_code`, a stable word for why (`listed`, `impostor`, `max_per_day`, `max_gap`,
+  `registry_unavailable`, `identity_unreadable`, …), and with an approval asked, `approval` (`yes`, `no`, `error`,
+  `unavailable`). The reason text may be reworded; the code is not.
+- **The codes are a closed list with what to do (owner, 12.12).** `REASON_CODES` is exported and typed, each code with
+  an action (`buy_ok`, `do_not_buy`, `ask_human`, `ask_again_later`), and every decision carries its `action`; a test
+  reads every decision path and fails on a code outside the list. Names are the server's own where the meaning is the
+  same.
+- **A tamper-evident journal file, and `npx @proofofstock/guard verify-journal <path>`.** Each line carries its number
+  and the sha256 of the line before it (across a rotation too), and `<path>.head` says where the chain ends, where it
+  began and where the oldest kept line starts (moved only by retention); the command says in plain lines whether the
+  journal is well formed, in order and one chain from that start to that end, and exits 0 or 1. A start cut off or a
+  rotated file removed fails (outside review). The head is written atomically, and a lost head is rebuilt from the
+  files (marked, and said by the command), never a new chain inside them; one left behind by a stop is moved forward
+  over the lines that chain from it. A deny names the entry that matched.
+- **README: "Threat levels and known limits".** What the guard holds against an outside caller, a hostile token, a
+  compromised upstream and your own agent, and what it does not, each with the test that shows it. The release tool
+  now refuses a guard version whose changelog has no `Known limits` line for it.
+- **`@proofofstock/guard` 0.6.4: a gap limit in the spending policy, `maxGapPct`** (off by default). In percent: a buy
+  whose on-chain price is further than this from the issuer's reference, either way, is refused with
+  `policy_rule: 'max_gap'`. The gap is the passport's `latest.premium`, read with one more request per buy. It fails
+  closed, whatever `failOpen` says, with a `gap_reason`: `over_limit`, `gap_unknown` (no passport or no premium),
+  `gap_stale` (a reading older than 30 minutes, or a held reference) and `reference_frozen` (outside the regular US
+  session, the issuer's price frozen since the close). An allow carries the `gap` it was held to; the gap is held
+  before the human is asked to approve, and read again after the yes, so a late approval never goes out on a
+  reading that has gone stale or crossed the close. `tighterPolicy` keeps the smaller limit. The AgentKit action names the rule
+  and the gap in its line; the limit is the host's policy, never an input of the action.
+- **PosGuard, an on-chain "safe to acquire" check (code and tests only, not deployed)** (Spec A v2, owner 12.12:
+  testnet, then an outside audit, then mainnet). `evm/guard` holds an immutable contract another contract reads before
+  letting anyone acquire a tokenized stock. Identity is read live from the issuer's own contracts: Robinhood's token
+  factory map on Robinhood Chain, the B20 precompile with Coinbase's factory and salt on Base, Dinari's
+  `isTokenDShare`. A copy of an issuer's factory is not asked. Our keys can only restrict: halt leases that time lifts,
+  a liveness beat, roles granted after a delay. Consumers gate acquiring only; two examples (a v4 hook, an ERC-4626
+  vault) show it. Forge unit, consumer and invariant tests, read-only fork tests, and `scripts/live-check.mjs` for
+  the precompile reads a fork cannot run. `docs/guard-registry.md` states what a reader trusts.
+- **Guard reason codes `halted`, `issuer_inactive`, `multiplier_pending` (action `do_not_buy`) and
+  `issuer_status_unread` (action `ask_again_later`)**, in `REASON_CODES` and the types. Allowed Robinhood decisions
+  carry `onchain` (block, age, `paused`) and `issuer` (`symbol`, `status`, `multiplier`, `pending`, `halted`,
+  `on_asset_list`, `errors`). New
+  exports: `ROBINHOOD_RPC`, `ROBINHOOD_ASSETS`, `ROBINHOOD_PRICES`, `ROBINHOOD_ACTIVE`, `ROBINHOOD_LIST_MAX_AGE_S`,
+  `PAUSED`.
+- **Known limits, guard 0.7.0:** on Base the guard still reads no halt and no pending multiplier, since Coinbase
+  publishes neither; the server's `check_before_buy`, strict on Base by default, is the check for those. On Robinhood
+  Chain the guard believes Robinhood's own lists as read over HTTPS: a halt Robinhood does not publish is not seen, and a
+  cache that rewrites a list's HTTP `Date` and `generatedAt` with its own time would serve an old list as new. In a browser the lists cannot
+  be read at all, so Robinhood buys from a page go through the server's `check_before_buy`. Carried from 0.6.9, still
+  true: the listing hold is decided by proofofstock.com; the guard refuses its hold reasons but does not time a new
+  listing itself, so with `crossCheck` off an answer that calls a new listing listed is believed.
+- **The 30-day key on sale: x402 and a Buy button** (owner, 18.12). `GET /api/key30` sells a partner key valid 30 days
+  for one x402 payment of exactly 50 USDC on Base, no renewal, no account. The key is written only after the settlement
+  is confirmed, under the keys lock, one per payment, and shown once in the paid answer; the host keeps its hash and the
+  payment's ref, never the key. On `/impostors` the key box shows the price and the payee, then a Buy button: the
+  person's own wallet signs the payment (EIP-3009, EIP-712 typed data) and the page shows the key once with a Copy
+  button. Until the host's payment module names the offer, the route is a 404 and the page keeps "write to us".
+  A paid key stays redeemable for 31 days: by the buyer's claim (`X-POS-Claim`) from any address, or from the address
+  that paid. With a claim the buyer sends the key back once (`X-POS-Key-Received`) to settle it; until then, and for a
+  key never delivered, the same payment issues a new key in its place only when the buyer asks (`X-POS-Reissue: 1`), at
+  most one every two minutes. After signing, the Buy button treats a 429 as "wait" and asks again. Once signed, the Buy button keeps
+  the payment in the tab and asks again until a definite answer, across reloads, never signing twice.
+- The owner's payment alert names a 30-day key or a case context call beside the pass.
+- **Four counts in the landing's hero** (owner, 09.12). One compact card under the agent wire, in the hero's right
+  column (under the hero's text on a phone): checks answered over 30 days, from the same counter as /status; the AI
+  agents that used Proof of Stock, the general count GET /api/status/agents gives (every program that called MCP or
+  the API, our own monitors left out), with the apps that named themselves as small print in its title; the issuer
+  tokens on the lists of the chains the page shows; and the look-alikes on our list as published now. Each is a number
+  and a short label, with one "How we count" link to /status; the detail is in each number's title. The server writes
+  the numbers into the page when it builds it, the browser fetches nothing for them, and a number counts up once on
+  first view, never under reduced motion or without script.
+  - A window the counts do not cover says the real number of days ("AI agents, 12 d" while the agent store is
+    younger than 30 days). A source that cannot be read gives a dash and "not counted", never a number: no daily
+    summary in the last two days, an agent count with no number or no agent in the last two days, an issuer list not
+    fresh on any chain shown (no partial sum), or a look-alike list that is not published right now.
+- `GET /api/status/agents` also gives `last_day`, the newest day with an agent.
+- **An alert when the rate limit refuses a partner, runs a partner close to its limit, or refuses the free minute at a
+  steady rate** (owner, 09.12). Until now a partner refused with a 429 was seen by nobody until it complained.
+  - The site counts refusals at the limiter, per partner key (by its id and the owner's name for it, never the key),
+    for the free minute as a whole (with the distinct callers refused each UTC day, hashed with a salt drawn for that
+    day and kept in memory only) and per paid pass, and writes the counts every minute to a small file on the host.
+    Memory is bounded: 26 hourly buckets, 200 partners and 500 passes an hour, 100 000 distinct callers a day.
+  - `stp-health` tells, through the usual alert path: `limit:partner:<name>-<id>` for any refusal of a partner key in
+    the last hour, `limit:partner-near:<name>-<id>` for a key at 80% of its units a minute in 5 or more minutes of an
+    hour, `limit:free` past 1000 free-minute refusals an hour, and `limit:state` when the counts stop being written.
+    Each text gives the name, the count, the hour and the step to take; none carries an address or a key.
+  - The daily message gains a line per partner key (calls, peak units a minute, refusals) and one for the free minute
+    (refusals, distinct callers refused) for the day before.
+  - `GET /api/status/limits`: refusals this UTC hour as totals per class (partner, free, pass), with no partner named.
+- **A dispute path for `/denylist.json`.** Every row carries `dispute` (a mailto with its address), the file says who
+  curates it (`curation`), and the maintainers' dated decisions, a file in the repository changed by pull request
+  (`denylist/decisions.jsonl`), are public at `/api/denylist/decisions`: `remove` takes a row out of the denylist and
+  of every look-alike answer, `keep` leaves it and says so on the row. The log is anchored daily with the data. The last
+  line for an address in the file is in force; a `remove` names the flag it was decided on and stops applying when the
+  flag reads otherwise (a rename back to the issuer's name is flagged again); a line that does not check stops the read
+  (the last good copy stays; with none, no look-alike is claimed and `/denylist.json` answers 503). A flag on an address
+  the issuer lists but the hold still holds is never published.
+- **"US market closed" said everywhere, plainly** (owner, 11.12). Outside the regular US session the issuer's price is
+  the last close while the pools keep trading, so a gap then is expected and is not a depeg; it used to read like one.
+  - Every answer with a price or a gap carries `market: { session, reference_frozen_since, note }`: `/verify` (single,
+    batch and receipt, inside its hash), the passport, `/api/overview`, `simulate_buy`, `check_before_buy`, and their MCP
+    tools with `verify_stock_tokens`, `get_stock_passport` and `list_largest_gaps`. Outside the session `note` is the
+    summary's first line. A reference the issuer keeps quoting after the close (Robinhood's weekday hours) is not frozen.
+  - A gap past the limit outside the session, against a frozen reference, is a caution: `premium_check.caution:
+    "reference_frozen"` in `simulate_buy`, and `max_premium` `unknown` (`reference_frozen`) in `check_before_buy`, never
+    a deny on its own, up to max(3 x the limit, 10%): past that it denies (`reference_frozen_gap_too_large`). Look-alikes,
+    delistings and pauses deny at any hour, as before. A session the holiday table does not know is never relaxed: normal
+    rules, alertable, a gap may trip.
+  - Frozen is per token, from its own reference time: an issuer still quoting after the close is measured as live. A
+    batch and the board say the session only; each result and board row carries its own block.
+  - No site-wide market banner (owner, 12.12): the session is said per token. A gap measured against a frozen
+    reference carries an `after-hours`, `pre-market` or `closed` badge on the token page, on `/now` and in the terminal.
+  - Premium signals (`premium_above`, `premium_back`) carry `data.after_hours` and say it in their summary.
+  - Every gap and gap alert says whether it may be an alarm: `alertable` with `not_alertable_reasons` (`after_hours`,
+    `reference_frozen`, `stale_reading`) on the passport's `latest`, `premium_check` and premium signals; the answer
+    says why when it is not.
+  - The NYSE holiday and early-close table is held per year (2026, 2027) by its own test.
+- **The MCP Server Card** (16.12). `/.well-known/mcp/server-card.json` and `/mcp/server-card` answer with the card
+  SEP-2127 defines (schema v1): name, title, description and version from `server.json`, the endpoint
+  (`streamable-http` at `/mcp`) with the protocol versions it speaks, and each tool of `tools/list` in one line under
+  `_meta["com.proofofstock/tools"]`. It is built from `server.json` and the live tool list, so it cannot drift from
+  either. Plain JSON, or `application/mcp-server-card+json` when asked; readable from any origin, cached for an hour,
+  with an ETag. `llms.txt` and `/.well-known/mcp.json` link it.
+- **A local MCP server on stdio with the HTTP server's fourteen tools** (for the Glama listing, 18.12). `node
+  apps/stocks-mcp-stdio.mjs` (or `npm run start:stdio`, or the `proof-of-stock-mcp` bin) starts with no key, no data
+  directory and no environment variable, and writes nothing to disk or to stderr. Its tools/list is the site's own,
+  from `apps/stocks-mcp-http.mjs`, and each answer is worded by that same code on the caller's machine.
+  - the data comes from proofofstock.com's public API under the free limit: the JSON API for eight tools; four
+    (`list_stock_tokens`, `list_largest_gaps`, `compare_venues`, `list_recent_impostors`) are answered by the public
+    `/mcp` route; `verify_anchor` recomputes the manifest's hash here from the published `/anchors/` files and
+    `get_data_freshness` is computed here from `/api/status`.
+  - a refusal of the site's rate gate (401, 402, 429) is passed on unchanged as a JSON-RPC error, a 402 with the site's
+    x402 offer whole in `error.data.x402`. One request per call, a 25-second timeout, never retried.
+  - `scripts/stocks/anchor.mjs` reads a day's anchor from any reader (`anchorFrom`); `anchorFor` reads the disk as before.
+- **`next`: what to do now, in every answer about a token** (owner, 15.12). `check_before_buy`, `simulate_buy`,
+  `verify_stock_tokens`, `find_stock_token` and `get_stock_passport` (and their HTTP routes) carry up to five steps from a
+  closed set:
+  - for ALLOW: buy this address before `until`, re-check before signing, pass a wallet for the dry run;
+  - for DENY or a look-alike: do not buy, and the issuer's own contract;
+  - for UNKNOWN: ask again later, or retry without `strict` when only that refused;
+  - for an ambiguous ticker: call again with one of the candidates;
+  - otherwise: find the address.
+  Steps are built only from our own words and checked addresses. A look-alike is never named as the thing to buy, check
+  or pick.
+- **Errors say how to fix them** (owner, 15.12): a `bad_arguments` or `not_found` error of those tools ends with one
+  line ("To fix: …", also `fix`). So do a schema refusal and an HTTP 400 or 404 of their routes.
+- **The agent tasks** (owner, 15.12): `scripts/stocks/agent-task-check.mjs` runs plain-language tasks ("buy $50 NVDA on
+  Base", "is this TSLA token real?", "what changed for NVDA today?") against the MCP server with a scripted agent, in
+  `npm test`. Each must be reachable from the instructions and descriptions in at most two calls, with only what the
+  task gives. Before a release that changes tools, the same tasks go to a real model (deployment/RELEASING.md).
+- **A frozen pool sets no premium alone** (peg audit follow-up). A pool nobody trades keeps its last price, and its
+  premium then moves only with the issuer's reference.
+  - The recorder keeps, across runs, since when each pool has been at exactly one price (`pool-still.json`,
+    `evm/core/stocks/pool-still.mjs`). A pool is frozen after 6 hours still while the reference moved more than 0.5%;
+    a pool that stands still while the reference does too (a weekend) is not. The threshold was chosen from the audit
+    corpus, and the reasons are in the code.
+  - A frozen deepest pool that no live pool backs within 2% is refused as `pool_frozen`, decided last, its price
+    kept. Each pool in `pools.top` carries `still_since` and `frozen`.
+  - The passport says `pool_frozen`, simulate_buy carries it in `context.notes`, and the signal feed has a
+    `pool_frozen` signal: only the reference moved.
+- **The daily peg audit names new anomaly episodes**: a lone pool, a frozen pool, `pools_disagree` and a reference
+  too old in the regular session. Each is compared with the day before's tokens, and the new ones open the entry.
+- **Executable pool quotes beside the peg readings, for a lab study** (16.12). A separate job, `stp-peg-quotes`
+  (scripts/stocks/peg-quotes.mjs), asks each stock pool's own quoter every 20 minutes what $100 and $1,000 buy and
+  sell for. It covers Uniswap v3 and hookless v4 on both chains, Aerodrome Slipstream on Base, and v2 pairs by their
+  reserves. It reads the newest peg run read-only and writes only `/var/lib/pos/stock-peg-quotes`. Nothing the site,
+  the passport, the desk or the guard reads changes.
+  - Only free public nodes, one Multicall3 per chain per run, at most 500 requests a UTC day; every 20 minutes rather
+    than with the peg readings every 15, so a whole day of runs fits under that cap. A run that fails writes a
+    status line and exits 0.
+  - A pool an aggregator lists is quoted only when its factory names it back: a contract can claim any factory. It is
+    quoted only for the token its own pair holds, and every chunk of one run is asked at the same block.
+  - Sell legs are sized by the token's median pool price, so one pool's last trade cannot choose the size.
+  - Host step once: install the unit and timer (`deployment/systemd/stp-peg-quotes.*`); it is in the cutover procedure.
+- **The passport serves the life of every tracked pool of a token** (`latest.liquidity.pool_lives`): the same fields as
+  `deepest_pool_life` for each pool the recorder tracks, alive and deepest first, at most 20.
+- **A KyberSwap route names the stock's own pools** (`route.stock_pool_ids`): the swaps that take the token in or hand
+  it out, apart from hops between other tokens.
+- **PosGuard on Base Sepolia, testnet only** (Spec A v2 rollout, owner's go for the testnet, 18.12). The on-chain
+  "safe to acquire" check is deployed on Base Sepolia for public testing before an outside audit. It is not on any
+  mainnet and protects nothing yet. It reads Base's real B20 precompile; Coinbase's and Dinari's factories are not on
+  Base Sepolia, so testnet stand-ins (`evm/guard/src/testnet`) are pinned in their place and labelled as such.
+  `evm/guard/script/DeployTestnet.s.sol` deploys it and refuses any other chain; `evm/guard/scripts/deploy-testnet.mjs`
+  runs the dry run, the deploy (the owner's keystore, its password typed by the owner), Sourcify verification and
+  read-only checks, and writes `evm/guard/deployments/base-sepolia.json`. A forked suite reads the live deployment.
+  `docs/guard-registry.md` says what the testnet shows and what it does not; "How we check" links to it.
+- **PosGuard testnet operations on Base Sepolia** (Spec A §5). A beat job (`evm/guard/ops/beat.mjs`,
+  `pos-guard-beat@.service`, two beater keys each every 5 minutes, its own user `posguard`, the key by `LoadCredential` only) that reconciles
+  every intended halt at the safe head on two public nodes and beats only when all are on chain; any failure sends no
+  beat and alerts. stp-health reads the beat and the beater's balance from the chain (`posguard:beat`,
+  `posguard:balance`). The four drills are scripted (`evm/guard/ops/drill.mjs`) and recorded with transaction hashes
+  on a public testnet page (`docs/guard-drills.md`). A deploy script for the example consumers (the v4 hook, mined to
+  its flag bits through the canonical CREATE2 deployer, and the vault). Host steps in `deployment/GUARD-OPS.md`.
+  Testnet only.
+- **/pricing and /terms** (18.12: x402 catalogues check for both, and both answered 404). /pricing lists every paid
+  call with its price, read from /openapi.json's `x-payment-info`, which is built from the same x402 configuration as
+  the 402 answers. It also gives the free minute and what each call costs, from the rate limiter's own constants, says
+  how to pay (x402 on Base, linking the pay-per-call how-to), and lists the 30-day key as planned and not on sale yet.
+  /terms is `docs/legal.md`'s own page, word for word, at its own address, and `/legal` now redirects to it (301). Both
+  are linked from the footer (Company: Pricing, Terms, which replaces Legal) and listed in the sitemap and llms.txt.
+  /openapi.json gains `info.termsOfService`.
+- **A privacy policy at /privacy** (owner, 18.12). One short page: what the site keeps about a visitor and for how
+  long, with the long account still in Legal. Linked from the footer beside Legal, listed in the sitemap and llms.txt.
+  - Every claim on it is tied to its source by `apps/privacy-page.test.mjs`: the log fields to the nginx log format,
+    the days to logrotate, the browser claims to the CSP and the front-end scripts, the counts and the Telegram bot to
+    their modules, partner keys to `apps/partner-keys.mjs`, errors to `apps/error-report.mjs`. A lock per source.
+- **Who the agents are: a read-only audit script** (owner, 09.12). `scripts/audit/real-agents.mjs` reads the visit
+  counter's `mcp` and `api` rows and the 30-day agent store on the host and says, per day, how many callers only
+  scanned (protocol only, or one request), how many asked about a token, and how many asked before a trade
+  (`simulate_buy`, `check_before_buy`, `/simulate`, `/check`). Aggregates only: no pseudonym, address or user agent
+  is printed, and app names only from the known list. Its output is a result and is kept out of git.
+- **Node calls counted by service and method** (node budget, 14.12: the provider bills one key for every service).
+  Every service that asks a chain node counts its JSON-RPC calls where they leave the process
+  (`scripts/lib/rpc-usage.mjs`), one per batch item, by method, under `paid` (a node the host names in its environment)
+  or `free`, never with a URL or a key. Each collector run writes one `[rpc-usage]` line when it exits; stp-web writes
+  one an hour. See [deployment/STATS.md](deployment/STATS.md).
+- **/scan shows the company's logo on an original card** (owner, 20.12). A holding on its issuer's own list now carries
+  the company's mark beside its ticker: the issuer's own image of the share (Coinbase's list first, then Ondo's,
+  matched by ISIN), resized to 64×64 and written again as a plain PNG, so nothing of the source file is kept but its
+  pixels.
+  - Only on an original card. A look-alike, unlisted or unknown token never wears a logo, on the server's line or on
+    the page: a real company's mark on a fake would lend it credibility.
+  - The logo travels inside the scan's own line, as an inline image: the page asks no host for it, not even this one,
+    so no request ever says which stocks a scanned wallet holds.
+  - No logo known: the card keeps its plain look. The API's and MCP's scan answers are unchanged.
+  - The logos are refreshed by `node scripts/stocks/fetch-logos.mjs`, which fetches only from the issuers' own image
+    hosts. The marks belong to their owners and stay out of the public copy of this repository, where every card keeps
+    its plain look.
+- **stp-health: "nginx config behind the release"** (owner, 18.12). It compares the sha256 of the live nginx site file
+  with the release's `deployment/nginx/proofofstock.xyz.conf`, reading both and changing nothing. When they differ it
+  alerts (medium) with the install steps. A file it cannot read is named among the things not checked, never taken
+  for a pass. `deployment/RELEASING.md` now says a release that touches `deployment/nginx/` needs the install step.
+- **Guides** (search work, 17.12): six pages under `/guides/` that answer the questions people type about tokenized
+  stocks: which ones are authorized by their issuer (with the Impostor Report as the public list of tokens that are not),
+  how to tell if one is authorized by its issuer, the issuers compared (Coinbase, Robinhood, Ondo, Dinari, xStocks),
+  what a look-alike token is, where to find a stock token's contract address, and what can be checked about a tokenized
+  stock on Base. Their JSON-LD carries the text the page reads, never markdown. Each opens with a direct answer, links the issuers' own sources, says the day it was checked, and carries
+  its FAQ as FAQPage JSON-LD beside an Article or HowTo node. Linked from the footer (Product → Guides), the docs home and
+  llms.txt.
+- **Numbered closed enums for signed statements** (owner, 12.12 trust rigor; first step of the paid Stamp, 17.12).
+  `evm/core/stocks/signed-enums.mjs` gives every verdict, action, coverage, session, issuer and answer code a number
+  that never changes. It also says which codes may be signed, and with which verdict and action: `allow` only with
+  `listed`, and `unknown` only with `no_verdict` or a deny from a code none of whose denials rests on the issuer lists (none
+  today: `buy_denied` is never signed with `unknown`). `coverageComplete` says whether a statement names every issuer
+  list of its chain, which definite coverage needs; `CHAIN_ISSUERS` is stored in the order a statement names them. A frozen copy in
+  `apps/signed-enums.test.mjs` makes the numbers append-only, and `docs/reference/signed-enums.md` publishes them.
+  Nothing is signed yet.
+- **Signed verdicts, test stage** (owner, 17.12). `/verify`, `/api/check_before_buy` and the MCP tools
+  `verify_stock_tokens` and `check_before_buy` can add a `signed_verdict` when asked (`signed=1`, optional `nonce`):
+  an EIP-712 statement of the answer, signed with a test key whose address is in `/.well-known/pos-verdict-keys.json`.
+  Off unless the server turns it on. Not asked for (or `signed` false / 0 alone), every answer is unchanged; asked for
+  while it is off, a 400 (MCP: -32602) that names `signing_off`, before any payment. Every description of the key says
+  it is test-stage.
+  - closed enums for verdict, code, action and coverage, a fixed notice, a validity window of at most 300 seconds, the
+    block and the hash of every issuer list the answer was decided against
+  - `scripts/verdict-check.mjs` checks one with closed exit codes, 0 only for a valid `buy_ok` and 5 for a valid
+    statement that does not allow a buy; `--expect-buy-ok`, `--expect-nonce` and `--allow-test-keys` (a test-stage
+    key is exit 3 without it), and `VerdictVerifier.sol` shows the same check in a
+    contract
+  - golden vectors in `evm/core/stocks/verdict-vectors.json`, signed by a published test-only key the server refuses
+    to use
+- **Known limits, signed verdicts:** a signature proves we said it, not that it is true; the test key is held by the
+  web process, and the key file is served by the same host; a statement without a nonce can be replayed until it
+  expires; a wrong issuer list is signed as faithfully as a right one; a look-alike is not signed yet (its code is not
+  read, so no block names it); the key file lists the current key only.
+- **`simulate_buy` runs the sale too** (owner, 09.12). With a wallet, the dry run now executes, in one simulated block
+  after the buy, an approve of the router and a sale of the amount the buy actually left in the wallet (a balance
+  delta, never the quote), unsigned, through `eth_simulateV1`. `simulation.sell_leg` reports the venue, router, pools,
+  amounts in and out, gas and the revert reason, and the token's buy, sell and wallet-to-wallet transfer tax measured
+  separately by plain transfers in a second block. A sale that reverts is `would_revert` / `sell_reverted`; one that
+  cannot be simulated is `unknown`, never a pass.
+  - `check_before_buy` denies a wallet's dry run whose sale reverts (`simulated_buy`, reason `sell_reverted`); the
+    guard's example agent stops on it too.
+  - **One block for every leg.** On Base the dry run executes at the block Aerodrome's quote was read at (when the
+    node still has it), with block overrides for the next block's time and the block's own base fee;
+    `simulation.block_basis`, `head_time`, `block_overrides` and `quote_age_s` say which block and how old the quote is.
+  - **`legs`**: four entries (buy and sell, quote and dry run), each with venue, pools (Kyber's `route[][]`), block,
+    amounts, impact, tax, gas, success and error. A leg that was not run says so; it is never silently the verdict.
+  - **`sizes`**: the asked size beside a small reference size, and `max_fit_usd` from a bounded search on the same
+    venues (at most four RPC probes on Aerodrome, at most four aggregator calls with any Kyber leg, through the same
+    per-second permits, after the dry run). `STP_SIZE_SEARCH=off` turns it off.
+- **A `halt_changed` signal** (sourceless-checks audit, 15.12). The signals feed now says when the issuer halts trading
+  in the share behind a token, or ends the halt, once two readings in a row agree. Robinhood Chain only for now: it
+  comes from Robinhood's `isTradingHalt`. Coinbase publishes no halt field, so Base has none until a source exists.
+- **`minted_basis` on verify, passport, simulate_buy and the token lists.** It is `reported` or `not_reported`. Where
+  the issuer publishes no supply (Robinhood, Ondo, Dinari), `minted: null` now says why, and a reader does not have to
+  guess.
+- **What each check rests on, per chain** (`evm/core/stocks/sources.mjs`). Every check_before_buy rule, simulate_buy's
+  chain-only context fields and the issuer fields of verify and the passport each declare `checked`, `not_reported` or
+  `not_applicable`, per chain or per issuer. A source lock in the test suite fails when a rule holds on a basis its
+  chain does not declare, or holds once its source is taken away.
+- **A weekly field sweep** (`scripts/stocks/live-field-sweep.mjs`, a step of the release). It asks the live site as a
+  free client, at most 40 requests, for tokens of every issuer on both chains. It prints per tool and chain the fields
+  that are always null, always empty or always the same. The output stays local.
+- **The signed Stamp's format, its signing and its verifying, as a library** (owner, 17.12: the paid Stamp; the
+  signed-verdict standard of 12.12). `evm/core/stocks/stamp-eip712.mjs` is EIP-712 hashing and low-s secp256k1 signing,
+  checked against the EIP's own example byte for byte. `evm/core/stocks/statement.mjs` is the Stamp:
+  - its types, with no free text signed;
+  - rules R1 to R10, refused by the signer and rejected by the verifier through one function;
+  - a verifier with exit statuses 0 to 3 and a closed list of reasons, in `current` and `record` modes.
+  - nothing signs a bare digest: the module signs typed data only, and every signer refusal is a closed reason;
+  - a verifier called wrongly (no key set, a clock that is not a number, a mode it does not know) answers `bad_call`,
+    never valid.
+  Golden vectors are signed by a public test-only key. Nothing is served or signed with a real key yet.
+- **The Stamp signer, its unit and the owner's steps for the key** (owner, 17.12). `stp-signer.service` runs
+  `scripts/stocks/stamp-signer.mjs` as its own user, with no network (Unix socket only), the key by `LoadCredential`
+  from `/etc/pos/stamp.key`.
+  - It signs only the structured Stamp request, with every rule checked again, issued now, under a cap a minute
+    (`evm/core/stocks/signer-core.mjs`). It never signs a digest it is handed.
+  - Before it answers, it appends each signature to a daily log of four fields and syncs it.
+  - The site's client is `apps/stamp-signer-client.mjs`. It hands out only a Stamp that verifies against the
+    published key set and says exactly what was asked; any other answer is `not_verified`, never passed through.
+  - The published key set is `evm/core/stocks/pos-verdict-keys.json`, empty until the owner's key is added by a
+    reviewed PR.
+  The owner's steps are in `deployment/STAMP-SIGNER.md`: one command makes the key on the host (`root:root 0600`,
+  only the address printed). The layout test now admits a third credentialed unit, by name, with no network.
+- **`scripts/receipt-check.mjs` checks a Stamp** (owner, 17.12; TZ §0.5). It checks the signature, the key against the
+  published key set, every rule, the expectations (`--expect-token`, `--expect-chain`, `--expect-nonce`) and the
+  expiry. It runs `--current` (expires) or `--record` (never expires). It also checks that the free receipt inside is
+  the one the statement signs, about the same token.
+  - The key set comes from the pinned URL, from `--keys <file>`, or from the shipped copy with `--offline`; never from
+    the file being checked.
+  - Exit codes are shared by every format: 0 valid, 1 invalid, 2 expired, 3 unknown key, 4 could not check.
+- **/status shows every part, not only the two registries** (owner, 09.12). Per chain: the co-issuer lists (Dinari on Base, Ondo on Robinhood Chain) with their count, last read, freshness, who confirmed the list and the last read failure in its title; on Base the B20 transfer rules (tokens read, split open, restricted and paused, and whether both RPC operators of the pair answer); and the node operators that answered, by operator name only. A new block, "Lists, feeds and proofs": the issuer tokens, summed by the front card's own function so the two never differ; `/denylist.json` and whether it is given; and the newest daily seal written on Base, its transaction linked, with the same day's Bitcoin state (pending, or confirmed against a block header); and the health checks: when our own health pass last finished (`/api/status/heartbeat`), watched from another host every 5 minutes, running late past one and a half passes and not updating at the age the watchdog alerts. A block whose source cannot be read shows a dash and why, never an old number as fresh.
+- **One agent count on /status.** The usage block leads with the count the front card and `/api/status/agents` give labelled "AI bots, N d": programs that called our API or MCP, AI agents, catalogs and scanners, up to 30 days; the apps that named themselves, the agents that called an MCP tool and the programs that called the API are a labelled breakdown under it, folded, which says why its numbers differ.
+- **/api/status fields for it**, documented in `docs/reference/http-api.md`: `co_lists[]` gains `count`, `read_at`, `confirmed_by`, `last_error`, `last_error_at`; each chain gains `lookalike_feed`; `factory_check` gains `operators`; Base's `b20` gains `last_ok_age_s`, `heads` and `transfers`. A read failure is said as a kind (timed out, rate limited, two nodes disagree), never its raw message.
+- **The front page terminal takes `scan 0x…`, `widget` and `guides`** (owner, 18.12). `scan 0x…` (with `base`,
+  `robinhood` or `both` after it if you like) scans a wallet through the route /scan uses, with the same free budget, and
+  draws the answer as lines with a link to /scan. The wallet goes in the request body only: not in the page's address,
+  not in any other request, and the counter gets the kind `scan` alone. A bad address, a busy chain, a scan past the
+  free minute or a route that refuses each get a clear line. `widget` prints the snippet /widget shows, with its pinned version and SRI hash,
+  from the same source on the server. `guides` lists every guide with its link. `help` names all three. The hidden
+  commands stay hidden.
+- **Each share's page has its own link-preview picture** (owner, 17.12). `/token/NVDA` now names
+  `/token/NVDA/card.png` as its `og:image` and `twitter:image`: the ticker, the verdict on the issuers' lists
+  (listed, partly paused, paused, on hold), the look-alikes flagged and the day that verdict was first drawn.
+  - Drawn once per verdict and kept on disk under the verdict's signature, which the link carries, so a changed verdict
+    is a new link and an unchanged one is never drawn again. The price is left out on purpose, so it never redraws.
+  - At most 20 fresh drawings a minute. Past that, or without the picture's assets, the site's shared picture as before.
+  - No contract address is drawn: a shortened one can be matched by a vanity address, and a screenshot of the card would
+    then vouch for a fake. The address stays on the page, where it can be copied.
+  - "None flagged in the last 14 days" is drawn only when every chain's issuer list and every chain's look-alike list (younger than
+    three hours) was read; otherwise the line says not checked and the badge is never green.
+  - A picture lost from memory or disk is drawn again at most once every ten minutes per share.
+- **A weekly Impostor Report digest, drafted for the owner** (`scripts/outreach/impostor-digest.mjs`): the post in
+  English and Russian, and an X card (1200 × 675) and a square card (1080 × 1080). Every figure is read from the live
+  `/api/impostors` and `/impostors` when it runs, the day is stamped on it, and it writes outside the repository. It
+  never posts.
+  - Each chain's list must be under 48 hours old when the issue is built; an older one, or a chain missing from the
+    answer, is named as not read and left out. Buyers are never summed across chains (one wallet on both would count
+    twice): the largest chain's, as a lower bound. An issue is written whole into its folder or not at all, and one
+    already there is never overwritten without `--replace`.
+- **A track record on the pages that exist** (owner, 18.12), computed live from the files the service already keeps,
+  with nothing typed in by hand:
+  - `/history`: each look-alike case shows when our collector first saw it, when our run flagged it, and the first
+    daily anchor that holds it (the manifest of the day its row was written), so a case cannot be dated earlier after
+    the fact; the cases per week, opened and closed, with the ones an issuer later listed counted as our errors; one
+    short "Track record" block that links the parts. `/api/history` carries the counts per chain (`cases.record`).
+  - `/status`: the issuer lists' freshness over time from the recorder's run log (days run, days read, how often and how
+    long each list was older than 30 minutes), the site's own days answered, and an Accuracy section that says
+    "measuring" until the Ward accuracy lab's result is opened (`STP_ACCURACY_FILE` on the host). `/api/status` carries
+    `freshness_history` per chain.
+- **/record, the track record hub**: one link for a partner. It keeps no data of its own: each block is a line or two
+  computed from its source when the page is loaded (the case counts, the freshness history, the accuracy lab, the two
+  token lists, the daily anchors) and a link to that source. Linked from the footer, the sitemap and llms.txt.
+- **/tokenlist-impostors.json**: the look-alikes of the public window in the token lists format, every entry tagged
+  `impostor` with `extensions.impostorOf` naming the genuine token (tokenlists.org's convention for tokens to avoid),
+  for wallets and risk feeds to import as a blocklist. Its version moves
+  only when its content does; the dated versions are in `/api/history`. `/tokenlist.json` is unchanged.
+- **Scan a wallet** (owner, 17.12): a new page, `/scan`, and an entry to it on the right of the top bar on every page.
+  A visitor pastes a Base or Robinhood Chain wallet address and sees, for each tokenized stock the wallet holds,
+  whether it is the issuer's own token (on the issuer's list) or a look-alike (on our published list), with the
+  wallet's verdict on top: everything original, a look-alike found, something we cannot vouch for, or nothing held.
+  - `POST /api/scan` reads, on the chain, the wallet's balance of every token on the issuers' lists and the look-alike
+    list (Multicall3 at one block, on the node simulate_buy uses), then answers each holding as
+    /verify does. The answer is a stream of JSON lines written as the work is done; the page draws from those lines.
+  - The wallet travels in a JSON body only, never a URL; it is in no answer line, no log line and no visit row, and
+    nothing keeps it. The visit counter records the page view and how a scan ended, as a kind.
+  - Free: a scan costs 15 units of the free minute; past it, a 429 to wait a minute, never a payment.
+  - A chain whose lists or node cannot be read is not scanned and is said so, never called clean. A token we have
+    never seen is not read, and the page says how many contracts were.
+  - Still under `prefers-reduced-motion`; fits a 320 px phone.
+- **Scan a wallet, for agents** (owner, 17.12: open it to agents): `POST /api/scan_wallet` and the MCP tool
+  `scan_wallet` run the same scan and give one JSON answer: `wallet_verdict` (clean, lookalike, mixed, empty) and, per
+  holding, the ticker, the token address, `listed` true or false, the amount and, for a look-alike, the real token's
+  address. Metered like any API route (15 units of the free minute, then a pass where passes are sold, or a partner
+  key); no chain scanned is a 503 and the units go back. The wallet goes in the JSON body only: a GET that carries one is
+  refused with the reason and nothing in the URL is said back. It is not stored, logged or sent to the visit counter,
+  which records only that a scan was asked. Listed in /openapi.json, llms.txt, the /api page, the tools reference and
+  the landing's tool list; the MCP server now offers fourteen tools.
+  - nginx: `/api/scan` and `/api/scan_wallet` get their own exact locations on every host, POST allowed with a 1 KB
+    body, logged without the query and with the error log at emerg, as `/api/check_before_buy` is.
+- **Scan a wallet, never clean about what it did not read** (outside audit of the first version):
+  - A token whose `balanceOf` reverts, or answers anything but one word, is counted as not read; the page marks its
+    cell, the answer names it, and the wallet's verdict is `incomplete`.
+  - A new closed verdict, `incomplete`: a chain asked for was not scanned, or a token on it did not answer. It wins over
+    clean, empty and mixed on the page, in `/api/scan_wallet` and in `scan_wallet`; a look-alike found still says
+    `lookalike`. The answer names the chains not scanned (`not_scanned`).
+  - Every token on a chain's lists is read: no cap cuts the end of a long list. A co-issuer list gone stale, or a
+    look-alike list not published, means the chain is not scanned, never read as empty.
+  - The scans have their own budget of node calls a minute (`STP_SCAN_NODE_CALLS_PER_MIN`, 600 by default, sized from
+    what a scan of both chains costs), apart from simulate_buy's; one client holds at most a quarter of it, though a
+    client holding nothing may always take one scan. A scan reserves every call of every chain asked for in one go before
+    the first, so it is held whole or refused whole and never stops halfway.
+  - stp-health alerts when one scan of a chain costs past an eighth of that budget (its lists grew), well before a
+    client's share, and when a token on the lists has failed `balanceOf` for an hour, now and then or always; one answer
+    between misses does not restart that hour, and a chain nobody scans does not forget it: a token missed an hour or
+    more ago with no answer seen since keeps alerting through a night with no scan. A failure shorter than an hour that
+    then answered does not alert. The log names such a token
+    once an hour, and drops it an hour after its last miss once a scan has seen it answer. /api/status gives both per
+    chain under `wallet_scan`, as they stood when the clock hour began: nothing in it changes between two hours, so it
+    tells at most the hour in which some scan of the chain missed or read a token, never when a wallet was scanned.
+  - An incomplete answer counts everything that was read, the tokens with no verdict included, says when a flagged
+    look-alike did not answer and may be in the wallet, and never says "no look-alike".
+  - The clean and empty answers say they are about the tokens we know, and that each balance is the token's own
+    contract's answer. The page gives up after 45 s and says the scan stopped, never leaves it running, and says so
+    when the answer ends without its last line.
+  - `POST /api/scan` is documented.
+- **A watchdog on the other host, and a timer that stops firing is an alert** (owner, 09.12: shout in Telegram as soon
+  as something breaks). Every alert ran on the production host, so a host that was down or frozen said nothing.
+  - `watchdog-pos` on the second server asks the site from outside every 5 minutes: the home page and
+    `/api/status/heartbeat` must answer 200 (two failed runs in a row: "site down"), and the time `stp-health` last
+    finished a pass must be under 35 minutes old ("<host> silent N min", the host named on the second server). Once an hour while it lasts, RESOLVED once,
+    recorded only once Telegram took it. One file of node built-ins (`scripts/watchdog/watchdog.mjs`).
+  - `/api/status/heartbeat` serves that time and its age, nothing else; `stp-health` writes it as the last thing of a
+    pass.
+  - `stp-health` tells, at once, a `stp-*` or `pos-*` timer that is enabled but not active, or that last fired more than
+    twice its own interval ago (`timer:<name>`), the interval read from systemd itself.
+- **The widget: the issuer's verdict as a card on a partner's own token page** (owner, 17.12). One script tag,
+  `<script src="https://proofofstock.com/widget@1.js" …>`, and a `<div data-pos-widget data-chain="base"
+  data-ticker="NVDA">` (or `data-address="0x…"`) give a compact card: Issuer-listed, Imitates X, Not in the registry,
+  or amber when the issuer list could not be read or was not read lately (never green on old data); the issuer, the
+  time of the check, the full checksummed address with a copy button, and for a ticker the look-alikes first seen in
+  the last 14 days, counted and linked. Dark and light, from 280 px up.
+  - Isolation: each card is a sandboxed iframe of ours (`/widget/frame`), sent with no referrer, under its own CSP
+    (one inline style and one inline script by hash, nothing else loads, `frame-ancestors *`). The script reads only
+    its own `data-*` attributes, adds no global, fetches nothing itself, sets no cookie and touches no storage. A host
+    under a strict CSP allows `script-src` and `frame-src` proofofstock.com.
+  - `/widget.js` is the current version and `/widget@1.js` the pinned one, both sent to any origin; the SRI hash is in
+    `docs/how-to/embed-the-widget.md`, held to the served script by a test. The same verdict as JSON at
+    `GET /api/widget`. Both routes have their own limit per client (240 a minute), outside the API's free minute.
+  - `/widget`: the snippet to copy and live cards. The kill switch blocks `/widget/*` with the other verdict routes
+    (the Cloudflare Worker needs a redeploy to pick that up).
+- **A Telegram message to the owner for every paid pass** (owner, 15.12). Whenever a pass is granted against USDC that
+  reached the payee (our own settlement, Coinbase's facilitator, a payment found on chain, a late settlement
+  reconciled), the owner gets one message within about a minute: "💵💵💵 Payment received: 0.01 USDC, a 10-minute pass
+  (600 units a minute), our own settlement, ref <ref>". Never for a payment refused or not known; never the payer's
+  address or the transaction, only the ref the reconcile record already uses. The paid-pass module is pinned to a new
+  copy that calls an `onPaid` hook once per grant, with the amount from the settled Transfer.
+  - stp-web, which holds no bot token, appends each event to a local outbox (`STP_X402_PAID_OUTBOX`,
+    `/var/lib/stp-paid`); the public status does not carry it, since a payment's time and amount would name its payer
+    on chain. `stp-paid-alert.timer` sends each once through the existing alert bot and keeps what it sent by ref, so a
+    restart, a second line or a re-run never repeats one. Its own kind in the severity table (💵), not an alarm.
+  - Outside audit, 15.12: a ref is recorded before its message goes, so a sent record that cannot be written sends
+    nothing instead of the same payment every minute; Telegram refusing five runs in a row fails the unit; the outbox
+    is trimmed of what was said, and walled off from the Telegram bot like the payment ledger. An async hook's
+    rejection is caught; a grant that names no route reads as unknown; the site writes one line per ref.
+  - Outside audit, 15.12, third pass: an amount not read from the chain is said as "amount unknown", never the price
+    asked; the record of alerts sent is walled off from the Telegram bot as well; each ref is in the journal before
+    its message goes.
+  - Host step once: install the new unit and timer, the changed stp-tg-bot unit, and the token drop-in (deployment/ALERTS.md).
 
 ### Changed
 - **The Telegram bot is in sight, not only the footer's robot icon** (owner, 17.12). "Check a token in Telegram" beside
@@ -42,6 +788,812 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `prefers-reduced-motion` stands still on its last frame. The four cards, the formula-and-chain table and the proof box
   are gone; what they said is in one "How it works" expander, each sentence still held to the code by
   `apps/landing-dry-run.test.mjs`, and the receipt link stays. New lock: `tests/locks/landing-dry-run-anim`.
+- **"Ask it from your agent" fits beside its card** (owner, 09.12: too much text next to the MCP card). The column keeps a heading, one lead line, the two usage counters in one line whose "How we count" links the 30-day agents to the API doc and the apps to /status (the agent definition is the counter's title, with "An agent is a program, not a browser." on screen), three short points, and the tool names under "13 tools", open by default so the column stands beside the card, with the Glama listing and the registry line. The steps for Claude (desktop, web), ChatGPT and npm are rows in the card; Claude has a row of its own with a copy-URL button.
+- **A route we do not check is said as such, not as a passing failure** (outside audit, 07.12). For larger amounts KyberSwap splits the stable across venues, part of it through another token, and joins the paths again. `simulate_buy` refused that route as `quote_mismatch` and said "No quote could be read from the aggregator right now", so an agent asked again for a size that keeps getting the same route. Such a route is now `quote.reason: "route_unverified"`, still never priced, and the summary says the route for this size splits and joins again and that a smaller amount is more likely to get one we check. It is recognised only when its branches join up exactly; a branch that stops in a token no other path takes on, or paths that spend another amount than asked, stay `quote_mismatch`.
+- **Look-alikes: the word list read against the registries, and a pool sweep that finishes in time** (post-deploy audit, 09.12). The word list that keeps a token named just a word-like ticker unpublished was checked against every listed ticker of four characters or more on both chains; listed tickers that are words, names or a stablecoin's (`USDE`, `SATS`, `YETI`, `LULU`, `ONTO`, …) joined it, with words a listing could become (`SPOT`, `GRAB`, `ALLY`, `BARK`) and coin tickers (`LINK`, `USDC`). `node scripts/stocks/ticker-words.mjs` prints the listed tickers the list does not hold; a release reads it. The pool sweep now has one deadline per run, checked inside a read too: the unit's share (`POOL_SWEEP_UNIT_MS`) is split among the chains where the sweep is on, and a test holds the sum over the unit's chains of every step's bound to its `TimeoutStartSec`, so the list after it is built on time and the cursor carries on next hour. A token one read did not answer goes into a retry queue, read first every run and named in an ALARM after a day of tries; before, the cursor passed it for good. The queue turns every run and holds at most `RETRY_MAX`. A kept token's first-seen time is its pool's block time, asked only for a token that resembles a listed one and inside the run's budget; when the node does not give it, the token is kept without a time and a later run fills it. So a backfill no longer shows an old copy as new. The kept-token ceiling stops the cursor and raises an ALARM instead of dropping tokens quietly. /verify, the denylist, the impostor list and the report import the one list of strong kinds instead of keeping copies; the Bankr skill, shipped alone, keeps its copy, held equal by a test. Mutation locks: `tests/locks/pool-sweep`, `impostor-name-and-symbol`, `strong-kinds-one-list`, `ticker-words`.
+- **Who bought the fake: purchase days, not times, and only from 5 wallets on** (post-deploy audit, 08.12). `first_buy_at` and `last_buy_at` in `/api/impostors` and on a case page were block times to the second; with one buyer that is the wallet on the chain in one lookup. They are now the UTC day (`"2026-12-07"`), and `null` for a look-alike fewer than 5 wallets bought. The exact times stay in the collector's private state. The page applies the same rule again to whatever a row carries.
+- **An Impostor Report case page is built once per 30 seconds** (post-deploy audit, 08.12), like the report: kept by every input of the page and the list's version, at most 256 of them and 16 MB in all, the least recently read dropped first; a case with `?show=all` (the whole table) is built each time and never kept (`apps/bounded-page-cache.mjs`). It was built on every request.
+- `docs/legal.md` says what the modes of the private state are: `/var/lib/stp-impostor-buyers` 0755, each chain's directory in it 0700, the file 0600.
+- **The five-minute refresh reads only what changed** (owner, 08.12, "the site feels sluggish"). The readings window (`evm/core/stocks/readings-window.mjs`) used to reread several days of full rows per chain every five minutes on the server's one thread, and every request in those seconds waited; it now reads only the lines appended since the last refresh, drops what aged out, and reads whole again only when a file shrank, was rewritten or gzipped. The case history and the pool events are not reparsed while none of their files changed, and the visit counter's past days are summarised once per process instead of at every `/status` and front-page rebuild. `readings-window.test.mjs` compares the incremental window with a whole read after every kind of change; `apps/refresh-skip.test.mjs` counts the reads.
+- **The front page stops repainting itself while it sits still** (owner, 08.12, "the site feels sluggish"). The seal's ping and the wire's packet now move on transform and opacity only, which the compositor draws (a box-shadow ping and a packet moved by `left` repainted the whole page every frame, forever); the hero shield's idle sway writes its tilt at most every 66 ms, while a pointer is still followed every frame; the two faces the first screen is set in are preloaded with the stylesheet, at the very URLs it names, so a phone no longer swaps them in after the first paint and moves the hero by a line. `apps/landing-motion.test.mjs` refuses any endless animation that touches anything but transform and opacity.
+- **MCP registry key replaced** (owner, 08.12): `deployment/mcp-registry-auth` carries a new public key, made by the owner on his own machine for `scripts/mcp-registry-publish.sh`; the earlier one lived only as a CI secret, which the publish no longer uses. Served the same on proofofstock.com and proofofstock.xyz.
+- **Money rewards for security reports are paused** (owner, 08.12): from 8 December 2026, while the product changes fast. Reports are still welcome, answered, and credited publicly with the reporter's consent; reports received before the pause are paid under the table in force when they arrived. `SECURITY.md`, the threat model, "Check us" and the landing FAQ say the same.
+- **The MCP registry name is `com.proofofstock/proof-of-stock`** (owner, 08.12), proved on proofofstock.com by `scripts/mcp-registry-publish.sh`; its `--deprecate-xyz` mode, run once, marks every version of the earlier `xyz.proofofstock/proof-of-stock` deprecated with a pointer to the new name.
+- **/now: the issuer's tokens against the chain, for people** (owner, 07.12). One table per chain of every issuer-listed token with a current reading: the chain's price over the issuer's, both prices, the issuer price's age (called held when the market is closed), the deepest pool, when each was read and from where, and how many look-alikes of the token are flagged, as a count only. Sortable by gap, depth, ticker or time, in the browser. Every number comes from the same overview() as /api/overview, with no row limit; no word of advice. A Now tab after Home, and /now in the sitemap.
+- **A release protocol** (owner, 05.12): `deployment/RELEASING.md` lists everything we publish outside this repository, what moves each, when, and what tells us it is late, with the steps of a release and what to do for each `stale:` alert. A release is cut every Monday.
+- **One command for a release's files**: `node scripts/release.mjs <x.y.z> --summary "..."` moves `package.json`, `package-lock.json` and `server.json` together, turns `[Unreleased]` into the dated release and adds README's table row; `--notes <x.y.z>` prints the section for the GitHub release, `--guard-bump <x.y.z>` moves the guard alone. It refuses a version not above the current one and an empty `[Unreleased]`, and never commits or publishes.
+- **The guard's shipped files are locked to its version.** `packages/proofofstock-guard/shipped.json` records a hash of every file npm ships for the guard's version (`package.json` and its `files`), and CI fails on a change to one of them under the old version, so a change waiting behind an old number no longer escapes the npm check.
+- **`stale:github-release`**: `stp-health` alerts when the public repository's latest GitHub release stays below the deployed `server.json` for more than 3 days, or there is none.
+- **Open the issuer's token in an exchange** (owner, 07.12). On /now and on the passport card, an issuer-listed token on Base opens in Uniswap (by the link Uniswap documents: USDC in, the issuer's address out, on Base) and in Aerodrome, as before. The links are built only from the issuer's list address, for a minted token, and each is parsed back and must be exactly the exchange's documented form, or none is shown; a look-alike never gets one. Robinhood Chain gets no link until an exchange documents one for it: a button copies the issuer's address, and the page says why. Beside the links: "Coinbase tokenized stocks are available only outside the US; you buy in your own wallet." The site still builds no transaction and connects no wallet.
+- **Search understands ordinary queries** (07.12). "buy space x" and "buy spacex" found nothing, though SpaceX is listed as SPCXc on Base and SPCX on Robinhood Chain: the search matched only a ticker, an ISIN or a word of the legal name. Now, in `/api/find`, `find_stock_token`, the site and the Telegram bot:
+  - **Words of intent are dropped** ("buy", "price", "check", "token", "stock", "shares", "of", "the", "how much", "is", "real", and the Russian for buy, price, share and token, …) when the query as typed finds nothing; `query_cleaned` says what was searched. A query of such words alone is answered as typed, so "of" never becomes a ticker, and a ticker that is such a word (`REAL`) is still found alone.
+  - **Brands that are not the legal name** (SpaceX, Starlink, Google, YouTube, Facebook, Instagram, TSMC, Square, Cash App, …), from our own fixed table, matched with spaces and case aside. A brand finds only the issuer's own record by its ticker, as `match_quality: "brand"` and `match: "fuzzy"`, never `exact`: `simulate_buy` never quotes from a brand.
+  - **"Did you mean"**: with nothing found, `did_you_mean` names up to 3 issuer-listed tokens nearest by spelling ("spacx" → SPCXc, SPCX). The site shows them as buttons, the bot as tickers to send.
+  - A company name written with spaces or without them matches its name ("home depot", "coca cola").
+- **The site installs as an app** (owner, 07.12: a product for ordinary people, read-only). A web app manifest with icons from the mark (192, 512, a maskable 512, a 1024 with no transparency for app lists, and an opaque home-screen icon), linked from every page. A service worker keeps only the site's own files and a "no network" page: it never stores a page or an answer, so `/api/*`, `/verify` and `/mcp` keep their own cache-control. The CSP adds `manifest-src 'self'` and `worker-src 'self'`. A test now pins that no page or script the site serves reaches for a wallet (`window.ethereum`, `eth_requestAccounts`, WalletConnect and the like).
+- **A light theme, and docs that read comfortably** (owner, 07.12). The site follows the device's light or dark setting; dark is unchanged. In light, body, dim and faint text keep at least 4.5:1 on every surface, and the terminal stays a dark window on the light page. The browser's own bar takes the page colour in each theme. The docs column is wider, with the menu and the contents kept: prose is 18px sans-serif with a 1.65 line on a desktop and 16.5px on a phone, and a line stops near 78 characters, while tables and code take the full column and scroll in their own box.
+- **Front page order** (owner, 08.12): the hero with the positioning line, "How it works", the terminal with its ticker, then "What a real dry run means". The terminal stays on the front page. Since it is no longer the first thing under the hero, whatever runs a command from elsewhere on the page (the hero's "try" chips, the ticker, the board) first scrolls the terminal into view and puts the focus on its window, then runs: smoothly, at once under `prefers-reduced-motion`, and at once when the page was opened by a link to a passport, which now starts at the terminal. The focus goes to the window, not the prompt, so a phone does not open its keyboard over the answer.
+- The front page no longer names or links the Bankr skill: its catalog submission is closed (owner, 08.12). The README says the same; the skill stays in `packages/bankr-skill/`.
+- **Money rewards for security reports are paused** (owner, 08.12): from 8 December 2026, while the product changes fast. Reports are still welcome, answered, and credited publicly with the reporter's consent; reports received before the pause are paid under the table in force when they arrived. `SECURITY.md`, the threat model, "Check us" and the landing FAQ say the same.
+- **Every MCP tool name starts with what it does** (owner, 08.12, after an MCP directory's review of the tool set). Six were renamed: `stock_passport` → `get_stock_passport`, `recent_impostors` → `list_recent_impostors`, `recent_signals` → `list_recent_signals`, `largest_gaps` → `list_largest_gaps`, `data_freshness` → `get_data_freshness`, `address_on_date` → `get_address_on_date`. `tools/list` shows only the new names. **The old names keep working**: `tools/call` runs the new tool with the same arguments, schema, rate cost and answer, adding `_meta["com.proofofstock/deprecation"]` with the new name and the earliest day a removal may be considered (the stdio server likewise for `stock_passport`). **An old name is never removed on a date alone** (owner, 08.12): the server counts calls with valid arguments per old name and UTC day, name and day only, shown on the owner's dashboard (/stats) with the rule, and a name may go only when both hold: at least 60 days since the rename and 30 whole days in a row with no call by it. A removal will be a release of its own. The list is in [the tools reference](docs/reference/tools.md#old-names).
+- **The neighbouring tools say which to take, in their first sentence**: `simulate_buy` is the quote and the dry run with no policy and no decision, `check_before_buy` the decision, which runs `simulate_buy` and reads the passport inside; `list_recent_signals` is every kind of change, `list_recent_impostors` the look-alikes alone. `simulate_buy` says what its dry run is: the exact swap run by `eth_call` and `eth_simulateV1` at one pinned block against the live token contract, never signed or sent. `list_recent_signals` now says its order as its answer gives it, newest last.
+- An Aerodrome sell-back is held to the issuer's policy for the router of the deployment its own quote chose, not for
+  every Aerodrome router.
+- No definite verdict without `coverage_verdict: "definite"`: a not-listed answer with the field missing or unknown is CANNOT TELL; `find_stock_token` with near matches but no verdict leads CANNOT TELL; `verify_stock_tokens` says CANNOT TELL for a look-alike under no verdict and gives the start-of-address sentence only on a definite one. `/api/find` gives a near-match answer its `coverage_note` and `coverage_verdict` (it reads "not an exact match", never "listed").
+- **Audit of #546, its notes closed** (outside review, 15.12).
+  - Signals: a pause that changes across snapshots that could not read it is now said, as `pause_changed` with
+    `from: null` and `data.last_read` (the last reading and its time); the same flags on both sides, or no reading
+    ever, claim nothing. The last reading is kept across rows before the window too.
+  - The denylist check has one mode again: `denylistProblems` drops the `parsed` option, which nothing read back, and
+    requires a decisions link (absent, empty or not a link is a problem).
+  - `live-field-sweep`: a 200 whose body is not a JSON object is a failure, never a silent skip. It now sweeps an Ondo
+    token on Robinhood Chain and a Dinari token on Base without flags: read from a find answer's `co_issuer_matches`
+    (it looked in `matches`, which hold the primary issuer only, so it swept neither), searched for on that chain
+    when the first queries reach none; `--ondo` and `--dinari` still pick one.
+  - Tests and locks: the MCP next-step guard has a control proving its bomb fires; look-alike fixtures carry the
+    asked chain, as the search writes them; the sweep's HTML 502 case and every group that answered are checked.
+- **Who bought the fakes: hidden below 3** (owner, 18.12). A chain with 1 or 2 bought look-alikes no longer publishes
+  its totals: `/api/impostors` gives that chain `bought: { "fewer_than": 3, "note", "as_of" }`, and `/impostors` says
+  "fewer than 3" for it. A sum over one or two look-alikes would be their own figures. A chain where none was bought
+  keeps its zeros. The report's sum over all chains stays, except when the chains hidden this way come to 1 or 2
+  together: the sum less the other chains would then be their figure again, so the page points to each chain's tab.
+- **The docs home's "will never" card speaks of the Buy skill** (owner, 08.12). "Trade for you" and "Ask for keys or a
+  wallet" gave way to "Hold your keys or your funds" (our servers never trade for you or touch your money; the Buy skill
+  runs on your machine) and "Buy what you didn't ask for" (only the stock you name; in limit mode, up to the limit you
+  sign, revocable).
+  The README and the legal page now say the site and its tools only read, and the Buy skill runs locally.
+- **The public changelog is current after every deploy, not only after the weekly release** (owner, 20.12). Each
+  export to the public repository merges every waiting `changelog.d/` entry into `CHANGELOG.md`'s `[Unreleased]`, by
+  the release's own section order and rules (`node scripts/release.mjs --fold-unreleased`), and leaves the fragment
+  files out of the public tree so no entry appears twice; `changelog.d/README.md` stays. The weekly release is
+  unchanged: it cuts the version from the same fragments, and its section is exactly what `[Unreleased]` showed. A
+  fragment the release cannot read now refuses the export as well, naming the file. Folding twice adds nothing:
+  an entry `[Unreleased]` already holds word for word is not added again, by the fold or by the release (outside
+  review, 20.12).
+  Locks: `tests/locks/changelog-fold.mutations.json`, `tests/locks/export-changelog-fold.mutations.json`.
+- **A PR writes its changelog entry as its own file, `changelog.d/<slug>.md`** (owner, 09.12). When every PR wrote into
+  `[Unreleased]`, almost every PR conflicted with the one merged before it. The Monday release
+  (`node scripts/release.mjs`) now collects `[Unreleased]` and every fragment into the version's section, by section and
+  then by file name, and deletes the fragments in the same commit; a fragment the release could not read fails its own
+  PR. `stale:release` counts the fragments too. The convention is in `changelog.d/README.md` and
+  `deployment/RELEASING.md`.
+- **`check_before_buy` is strict on Base by default** (owner, 15.12). Coinbase publishes no trading halt and no
+  pending share multiplier, so on Base `trading_not_halted` and `multiplier_not_pending` have nothing to read
+  (`basis: "not_reported"`). Until now they held by default, and an `allow` on Base rested on them unchecked. Now,
+  with no `strict` in the policy, they are `unknown` with `reason: "no_source"` on Base, and the decision is
+  `unknown`: no evidence, no allow, on the MCP tool and on `GET`/`POST /api/check_before_buy` alike. A caller that
+  sends `strict: false` explicitly gets the old, weaker check: the two rules hold, and the allow names them
+  (`allow_basis: "partly_unverified"`). Robinhood Chain is unchanged: every rule there rests on a read, and `strict`
+  stays off by default. **Breaking for Base callers that relied on the default allow.**
+- **`pool_not_drained_24h` is on by default** (sourceless-checks audit, 15.12). Pool life is live, so `check_before_buy` now holds every buy to it
+  unless the caller sends `pool_not_drained_24h: false`. A pool pool life does not track (under its $10,000 floor),
+  reads too old, or has not read at all leaves the rule `unknown`, never held.
+- **A Base allow with no wallet names its quote-only `simulated_buy`.** With no wallet there is no dry run of the buy,
+  so `simulated_buy` held on a fit quote alone: it now carries `basis: "quote_only"`, is in `unverified_rules`, makes
+  `allow_basis` `partly_unverified`, and the sentence says so. `strict` leaves it held: the evidence exists, and a
+  wallet gets it.
+- **Robinhood Chain's prices are held to its head.** It has no sequencer feed, so the head an answer read (the pinned
+  head of the token's `paused()` read, now `context.token_pause.block_time` in `simulate_buy`) is the yardstick: older
+  than 120 s, as far ahead of the clock, or not read, and the price rules and `simulated_buy` that held are `unknown`,
+  `reason: "head_not_current"` (a rule that failed still fails), as Base's are while its sequencer is not up.
+- **`pool_not_drained_24h` with no quote is `unknown` (`quote_unavailable`).** With no quote there is no route, so
+  the pools a buy would go through are not known; the deepest pool alone no longer holds the rule. And `quote_only`
+  is a declared basis in the source table (`evm/core/stocks/sources.mjs`): `simulated_buy` may hold on it, the only
+  rule that may.
+- **The MCP server's first sentence no longer promises a dry run without a wallet** (audit of the opener, 15.12):
+  `check_before_buy` has the issuer-list check and the quote inside, and a dry run when a public wallet is passed. It
+  also says a ticker is taken.
+- **`check_before_buy` leads `tools/list`** (owner, 15.12), before the authenticity checks; its description opens with
+  the one-call form (chain, ticker or address, dollar amount) and is shorter.
+- **`/api/signals?symbols=` searches the issuer lists after the rate limit is charged**, and a refused symbol says to
+  call the route again, not an MCP tool.
+- **`server.json` and `/.well-known/mcp.json` name `check_before_buy`** (owner, 15.12): the registry description says
+  it, and `mcp.json` adds `start_with` and `prompts`. The files in the repository only; nothing is published to a
+  registry by this change.
+- **nginx gives the site's upstream headers 8 KB.** The 30-day key's offer rides in the 402's headers.
+- **The code reader reads proxy slots only when something changed** (node budget, 14.12: reading every proxy slot of
+  every listed token every refresh made it most of the host node's bill). Each refresh now asks the logs, from the
+  block after the last reading, for the proxy upgrade events (EIP-1967's `Upgraded`, `BeaconUpgraded` and
+  `AdminChanged`) of every listed token that can delegate and of every beacon those tokens use; only a token with an
+  event, a token whose beacon has one, and a token with no fingerprint yet is read again. Every other fingerprint is
+  carried to the new block. Every slot is still read at least every six hours, which catches a contract that changes a
+  slot without the event; a gap since the last reading too wide for the logs is read whole too.
+  - **Only the proxies that emit these events are carried.** An EIP-1967 proxy (`eip1967`, `eip1967_beacon`) is
+    carried while no event is seen; an EIP-1822 proxy (its setter emits `CodeUpdated`), a pre-1967 OpenZeppelin proxy
+    and an `unknown` one are read again every refresh, counted in `/api/status` (`code_reader.read_every_cycle`).
+  - **A carried fingerprint says so.** `code_fingerprint` gains `basis` (`read`, or `no_upgrade_event` when carried),
+    `slots_read_block` and `slots_read_at` (when its slots were really read). A fingerprint whose slots were read more
+    than six and a half hours ago is not served, and `valid_until` never runs past that.
+  - **No false freshness.** A logs read that fails, is refused, or comes from a node that does not show, in the same
+    batch, a head at or past the window's end and the window's last block carries nothing: that refresh reads every
+    slot instead, and if that fails too the reading ages out as before and answers say
+    `code_fingerprint_status: "unavailable"`. A refusal of a window as too wide halves it.
+  - **A free node's reading is confirmed.** Slots and code a free node answers are read again at the same block from a
+    second node of another operator, and kept only when both agree, code entries included; a disagreement asks the next
+    free node, then the host's node, whose answer is kept. With no agreed answer nothing is kept. A free node's events
+    answer is confirmed by a second free node over the same window; on a chain with one free node it is taken alone,
+    counted. Each events window starts 64 blocks below the last reading, for a reorg. `/api/status` says how many free
+    nodes a chain has and whether a host's node is set (`free_nodes`, `host_node`): with one free node and none, no
+    reading is confirmed and none is kept.
+  - **Free nodes first.** A refresh asks the free nodes first (on Base the same keyless nodes as the Dinari list
+    reader, on Robinhood Chain its public node; `STP_CODE_RPC_FREE_<CHAIN>` replaces them, `off` for none) and the
+    host's own node (`STP_RPC_<CHAIN>`, any node that is not a free one) only when every free one failed. Only a refresh that reaches the host's node
+    takes one of `simulate_buy`'s node answers (`STP_NODE_ANSWERS_PER_MIN`).
+  - **Counted.** `/api/status` gives each chain's `code_reader`: its last reading and today's calls, to the host's node
+    by method apart from the free nodes'. stp-health alerts (`code-reader-budget:<chain>`) when a chain's calls to the
+    host's node in one UTC day pass its budget.
+  - [Re-check before you sign](docs/how-to/re-check-before-signing.md) and the passport reference say what
+    `checked_block` now means: the last block the reading is known to hold at.
+- A not-listed answer now carries `coverage_verdict` (`none` or `definite`) beside `coverage_note`, and `list_stale: true` when the issuer list could not be read again and the answer is from its last good copy. The MCP tools decide CANNOT TELL from that field, not from the note's words: a no-verdict passport, search or batch check leads with CANNOT TELL, and a listed or look-alike answer from a last good copy says so.
+- **`deepest_pool_only` names how much of the amount goes through the unchecked pools** (outside review of #545,
+  15.12). The KyberSwap route now carries `split_shares` (each split's pools and its share of the amount in), and the
+  pool rule's evidence carries `unchecked_share` (0 to 1, or null when the route gives no shares); the sentence says
+  "carrying N% of the amount" or that the share is not known. Data only: no rule reads it, and the verdict is the same.
+- **Hardening from today's outside reviews, the deferred should-fixes** (outside review, 15.12).
+  - `/mcp` past the free minute: a payment header that is not a payment's form (base64 of one JSON object, within
+    8 KiB) is answered 402 before the body is read; a tool call refused for its arguments or an unknown tool is answered
+    with its error before any payment is settled; the body is parsed once and handed down.
+  - The registry archive names, in a row's `pause_unread`, outside the hashed body, the addresses whose pause the list
+    published in a form that could not be read (stored as `[]` in the body); the signals never read those as "not
+    paused". The passport reads the live pause by the one rule `pausedOf`, never a reading's stored `[]` over it.
+  - Ticker arguments: with no definite verdict, a listed exact row beside a held one is ambiguous, never a pick; a
+    bare ticker that only a co-issuer lists under its own suffix is refused with that token as a candidate.
+  - Next steps and fix lines: every decorator is guarded the same way, the MCP one included; a dropped one is counted
+    and logged by its name and error class, never its message. A passport asked for by ticker names the contract the
+    ticker resolved to.
+  - `denylistProblems(d, { parsed: true })` checks a denylist file read back by its shape.
+  - `scripts/stocks/live-field-sweep.mjs` exits 1 when a request failed and 2 on a refused `--base`; its entry point
+    is tested.
+  - Tests and locks: the rules allowed to rest on nothing to read are pinned per chain; the stale-head bound, when a
+    quote-only basis is produced, the buyer form of the transfer rule on Base and the garbled Date on the price list
+    are locked; locks whose code moved are re-aimed.
+- The lock jobs run in thirteen shards instead of twelve, to make room for the canary's new mutations.
+- **/demo shows five of the tokens found, not all of them** (owner, 17.12). On a phone, a search that finds eighteen
+  look-alikes filled a whole screen with one fake. The list now shows at most five rows: the original first, then up to
+  three fakes (distinct symbols before repeats of one), then one token the issuer doesn't list. A button under them
+  counts the rest by kind ("+13 more: 11 fake, 2 unlisted") and shows the whole list in place. It is a real button,
+  collapsed by default, with `aria-expanded` and `aria-controls`. The card's own count stays the whole list's. This is
+  display only: the agent, the guard's check and the simulated buy see every token as before.
+- **`/denylist.json` is `pos-denylist/2`: partial, and it says so** (audit of the 14-day window; owner, 17.12: the free
+  file and the search stay at 14 days). `complete` is always `false`, and `window_days`, `window_from`, `partial` (the
+  file names only the last 14 days, an address missing from it is NOT cleared, ask `/api/verify` or `check_before_buy`)
+  and each chain's `listed` and `left_out` are required; a file without them is withheld. There is no build of the file
+  without a window. `/api/find` says in every answer (`impostors_searched`) that its look-alike matches are the window's
+  and that no match is not clearance.
+- `/api/impostors` lists the window strongest kind first again, then newest, so a burst of weak flags never pushes a
+  symbol copy out of the first 50.
+- A request with `X-POS-Key` to `/api/history/cases` is answered `private, no-store` inside the free window too, and a
+  free answer says `Vary: X-POS-Key`. A key's request that reaches before its 30 days says `beyond_window: true`.
+- A look-alike's passport page stays indexed at any age, like its `/impostors?token=` page: the fact and the verdict are
+  public; no sitemap names an old one.
+- The public list carries only allowed fields (an allowlist, not a list of hidden ones): a field the collector adds
+  later is never published by default. A broken clock or a first-seen time days ahead never widens the window.
+- `/impostors` says when the list's time cannot be read, instead of showing the page's own date as the list's.
+- The 30-day key's text says what a partner key opens today (`/denylist.json` and the case events, 30 days) and what is
+  planned. The `/api/impostors` example no longer shows a chain with one bought look-alike.
+- **Dependencies** (ported from the public repo's dependency updates): `@noble/hashes` 2.4.0 → 2.5.0 (faster hashing, no
+  API change for `keccak_256`; `@noble/curves` 2.4.0 keeps its own pinned 2.4.0), `marked` 18.3.0 → 18.4.0 (parser
+  fixes only), and `actions/setup-node` v7.1.0 → v7.2.0 by commit sha in every workflow and in the exported public CI.
+- **The weekly Impostor Report digest uses the owner's frame: authorized by the issuer** (owner, 17.12). The token
+  pages use the same word, meaning on the issuer's own published list.
+  - The count line now ends "none authorized".
+  - The call to action is now "Buy what its issuer authorized" instead of "Check the contract, not the name".
+  - The picture's first tile reads "Look-alikes, none authorized".
+  - The post still fits an X post in a long week.
+  - The card's lead reads "not authorized by their issuers", and its footer "Buy what its issuer authorized."
+- **The digest is drafted in English only** (owner, 18.12: no Russian on POS). It no longer reads a words file
+  beside the drafts and writes no `post-ru.md`. The script keeps no code for a second language.
+- **Dinari's list on Base is kept fresh by a cheap change check, and read in full only when it changes** (owner,
+  10.12). Dinari's list is its factory on chain, and a full read costs many node calls. The public nodes rate-limited
+  those reads when they ran every 15 minutes, so the list is no longer read in full every 15 minutes.
+  - Every 15 minutes a change check reads only the lengths of the factory's two arrays (dShares and wrapped dShares)
+    at one finalized block, through one node. If both equal the list's, the list stays in use. That check is recorded
+    as "length-checked at" a time and a block, apart from the full read time.
+  - A full read (one node reads, a node of another operator confirms, as before) runs only when a length changed,
+    when there is no list, or once the last full read is 23 hours old, an hour before it stops being fresh. A failed read or check is tried again after
+    15 minutes, never in a loop.
+  - The list counts as fresh while its last full read is at most 24 hours old, its last good change check is at most
+    an hour old, and no change has been seen since the full read. A changed length takes it out of use until the full
+    read succeeds. Checks that fail for over an hour take it out of use too, as a failed read did before ("cannot
+    tell", `registry_unavailable`). A change check renews a confirmed list. It never makes a list by itself.
+  - So a dShare Dinari adds is noticed within about 15 minutes of its block being finalized, then read. A check from a node whose finalized block is behind the last read or check, or more than 45 minutes old, renews nothing: the next node is asked.
+  - The copy kept on disk (`STP_CO_ISSUERS_DIR`) carries the same fields and obeys the same rule. A restart is not a
+    full read: the kept list is checked when its next check is due.
+  - `/api/status` `co_lists` adds `length_checked_at`, `length_checked_block`, `length_checked_age_s` and
+    `length_changed` for Dinari's list (null for Ondo's). /status judges Dinari's row by its last check and names it.
+  - More free nodes, the paid one last: a read and its confirmation now come from free Base nodes of different
+    operators (publicnode, Pocket Network, 1RPC, Blast, then base.org, each paced). The host's keyed node
+    (`STP_DINARI_RPC_BASE`) is tried only after every free one, as a reserve. It still never confirms, and two nodes of
+    one operator still never confirm each other. Tenderly's gateway stays out.
+  - Ondo, Coinbase and Robinhood are read as before.
+- **The hourly look-alike collector no longer reads any co-issuer list itself.** Its case archive now uses the copy the
+  site keeps, while it is fresh by the rule above, as the buyers have done since 10.12. So the site is the only reader
+  of Dinari's factory, and the cases and the site's answers use the same lists.
+  - With no fresh copy, the behaviour is as before: no case opens or changes kind on that chain, closes still go in,
+    and the run raises an ALARM and fails the unit. The ALARM now reads "co-issuer list not fresh".
+  Deploy note: after this deploys, root adds `STP_DINARI_RPC_BASE` to `/etc/pos/rpc.env`, set to the host's paid Base
+  node, without printing the value or the file, and then restarts `stp-web`. It is only the last reserve: until it is
+  set, the free nodes alone carry the change checks and the full reads.
+- **/stats counts external payers, and shows our own as first-party, labelled** (owner, 17.12: real usage, no wash
+  trading). The paying-wallets tile is now "External payers": payments from our own wallets were already left out of
+  it and are still never added to it. What changed is that they are no longer only a count of transfers left out:
+  they are listed under the external payers as first-party, each with its label. The labelled wallets live in
+  `FIRST_PARTY_PAYERS` (`apps/base-rpc.mjs`): the test wallet, the Bazaar autopay and the Checked Buyer demo agent.
+  Others of ours still go in `STP_STATS_OWN_WALLETS`, shown as "ours". `OUR_PAYERS` now holds all three. Its only
+  consumer is /stats, and this tile is the only payer count there: the payment state for stp-health counts no sales and
+  names no payer (since 12.12), which a test now pins. Our own transfers under the price are said apart in the note. Locks: `product-weeks` (first-party never into the external
+  tile or list, nor externals into first-party, nor own dust), `first-party-payers` (the three wallets, lowercase) and
+  `first-party-wiring` (the server passes the wallets, labels and payments).
+- **A tidier footer** (owner, 12.12). The token list, the look-alike list and the badge are no longer a row of mono chips
+  under the logo on the landing only: they are plain links in the Developers column on every page (the two feeds after
+  API reference, the badge after Connect your agent). The exam is a plain row after Status, with the same live dot and its
+  count small and muted after the name, no pill. The disclaimer under the columns is plain text: the methodology it named
+  is "How we check" in Trust. All four columns share one left edge and one row rhythm, on a wide screen and a phone.
+- **The counter tiles drop their window** (owner, 14.12). Under the numbers in the hero the labels read "checks" and
+  "AI, bots", without "30 d" or the days counted; each tile's title, its screen-reader line and the How we count page
+  still say the window the number covers.
+- **Guard 0.7.0: on Robinhood Chain the guard reads the issuer and the token before it allows a buy**
+  (sourceless-checks audit, owner 15.12). Until 0.6.8 it returned early off Base and read nothing there. Now, for
+  every decision that would allow a buy on Robinhood Chain, it reads Robinhood's own asset list (the asset's `status`,
+  `currentMultiplier`, `pendingMultiplier`), its price list (the share's `isTradingHalt`), and the token's own
+  `paused()` from a Robinhood Chain node at the latest block (new option `robinhoodRpcUrl`, default
+  `https://rpc.mainnet.chain.robinhood.com`; the node must say chain id `0x1237`). Nothing of it is cached: a halt
+  that starts between two buys refuses the second. `chainCheck: false` skips it, as on Base.
+  Each list is read on its own (one that fails never hides what the other said), and the decision runs in this order:
+  - What was read against the buy refuses, whatever `failOpen` says and whatever else could not be read: `paused()`
+    true, any quote for the token saying halted, a token the asset list read now does not have
+    (`not_on_issuer_list`), a status other than `ASSET_STATUS_ACTIVE`, or a pending multiplier that is not the current
+    one (Robinhood writes `""` for none). **Breaking for Robinhood Chain callers** that were allowed such a token.
+  - Then a node that could not be read, whose chain id is not hex or not `0x1237`, or a latest block more than 120 s
+    old or ahead of the clock, is `unknown` and never bought (`chain_unreadable`, `head_stale`, `head_ahead`).
+  - Only then is what was not read `unknown`, which `failOpen` decides: a list down, not the shape, or dated more than
+    300 s from the clock (HTTP `Date`, or the quote's `generatedAt`) or carrying no time at all (none, or one that is not a date), a missing status, not exactly one quote saying
+    not halted, or a pending multiplier that is not a number (`issuer_status_unread`); a `paused()` that reverts or
+    answers neither 0 nor 1 (`pause_unread`).
+  - In a browser Robinhood's lists cannot be read (no CORS), so a Robinhood buy from a page is `unknown`; the README
+    points such callers to the server's `check_before_buy`, not to `failOpen`.
+- **The header: four tabs and one button** (owner, 09.12). Every page now carries the logo (home), Now, Impostors, Demo
+  Agent and Docs, and one primary button on the right, "Connect your agent", which opens the one-click MCP install on
+  the home page (Claude, Cursor, VS Code, LM Studio). The page you are on is marked as before. The Home tab is gone: the
+  logo does that.
+  - Methodology, Proofs and the API reference are reached from Docs: "How we check", "Proofs" and "API reference" in
+    its sidebar and as three cards on its home page.
+  - Status and History moved to the footer; the Impostor Report also links History beside its case archive. No page
+    or address was removed: every old link still opens the same page.
+  - On a phone the bar no longer wraps into rows of chips: the logo and the button share the first row, the four tabs
+    the second, and the button stays visible. The docs sidebar starts below the bar at every width.
+- **One footer on every page** (owner, 09.12). Four columns: Product (Now, Impostors, Demo Agent, Check a token),
+  Developers (Docs, API reference, MCP tools, llms.txt, Connect your agent, Agent test), Trust (How we check, Proofs,
+  Status, History, Security) and
+  Company (Legal, Contact, X, Telegram), and one line at the bottom, "© Proof of Stock · Built on Base". Four columns on
+  a desktop, two on a tablet, one on a phone. The home page keeps its token and look-alike lists, its badge, its note and its
+  icons around the same columns. Contact writes to hello@proofofstock.com, the one public address: the footer had no
+  email since 11.11, and the owner asked for this one.
+  The home page's icon row gains an Email button beside X, Telegram, the bot and GitHub, to the same address.
+- **History named as its own paid product** (owner, 17.12). The series' 402, `/openapi.json` and the catalogue
+  description say what the pass price buys there: a number of token-days of one token's premium and depth, by day or by
+  hour. The series' openapi description states the order of #585: a bare request without a payment gets the offer
+  first, and a payer or pass holder with bad input gets 400, with nothing taken.
+- **The impostor case archive: the last 30 days free, older with a pass** (owner, 09.12). `/api/history/cases` answers `since` back to 30 days without a pass (before, every list was cut to 7 days whatever was asked); events older than that, and the new `until` (walk the archive back 50 events at a time), are served only under a live x402 pass, the same pass that buys the series. Without a pass such a request answers the 402 offer, never a shorter answer; where passes are off, a 404 that says so. Free answers carry `free_window_days`, `free_from` and `older: "pass"`; paid ones `pass: true` and are never cached. The default answer, one address's whole case (`/verify`, the passport), the case pages, `/history`, `/api/history`, every registry snapshot (`/api/history/registry`, any date), `/api/impostors` and `/api/denylist` are unchanged and free. `docs/legal.md`: bulk redistribution, or building a competing list from the data, needs our written permission. Mutation locks: `tests/locks/history-older-pass`, `history-older-floor`.
+- **Who bought a look-alike: two counts, the dollars for the second only** (look-alike measurement, 11.12). The counter
+  counted every wallet a pool paid out to, so round trips (the same wallet buying and selling within the hour), bots and
+  the creator's own wallets made the "bought this fake for $X" figure read like victims and losses. Now each look-alike
+  says how many wallets bought it and, of them, how many are likely real buyers: no buy and sale of it within an hour,
+  no buy and sale in one block or more than 50 trades of it, not the creator's (the sender of its creation transaction or else of its first mint,
+  the dataset's deployer, and wallets they sent it to). Only the likely real buyers' dollars are shown on /impostors,
+  its case pictures and /stats; "Most bought" ranks by them. /api/impostors and the published file keep `buyers`,
+  `buys` and `usd_spent` as they were and add `likely_real_buyers`, `likely_real_buys`, `likely_real_usd`, `left_out`
+  and `rereading`. A state from before is read again from each look-alike's first block for the new count: the first
+  count and the private ledger are not counted or written twice, and the new fields are null until it is done.
+- **v2 pools are read** (11.12). Buys through Uniswap v2 pairs and Aerodrome's volatile and stable pools on Base, and
+  Uniswap v2 pairs on Robinhood Chain, count like any other pool's; the pool sweep reads their creation events too.
+- **The deployer is the chain's creator** (11.12). The buyers step reads the sender of each look-alike's creation
+  transaction once and keeps it privately; the impostor list takes it as the deployer, so `same_deployer_impostors`
+  counts look-alikes found by the symbol and pool sweeps too. The address is never published.
+- **The pool sweep runs on Base** (11.12) whenever the host's own node is set (`POS_POOL_SWEEP_BASE=0` turns it off),
+  starting a week back: a look-alike that gets a pool on Base is read by the next hourly run, as on Robinhood Chain.
+- **The buyers of a look-alike are kept, privately** (owner, 09.12). The collector writes one line per purchase it
+  reads to a ledger beside its state, `/var/lib/stp-impostor-buyers/<chain>/impostor-buyers.ledger.jsonl`, 0600: the
+  chain, the look-alike, the block and its time, the transaction, the buyer's and the sender's address, what was paid
+  and its dollars, and whether the deployer bought it. Written before the window's counts are committed (a failed
+  write commits nothing). A window read again writes none of its lines twice (keyed by chain, transaction and
+  look-alike past the size committed with the last window); nothing is ever cut from the file, and health-check tells
+  when it passes 1 GiB. Every unit but the collector and the backup is run so that the directory does not exist for
+  it; the backup copies it, encrypted. No address is published in any file, page, picture, API answer or log line.
+  `docs/legal.md` says so, with no set end date.
+- **One name and one sentence for the 30-day key** (outside review of the pass-plan change). Every text that names it
+  now says the same: a partner key sent in the `X-POS-Key` header, valid for 30 days and reaching back 30 days,
+  planned at 50 USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records;
+  until it is on sale, a letter to hello@proofofstock.com, and a partner key already held works the same. The
+  OpenAPI description of `/api/history/cases` loses a broken sentence and gains these terms.
+- **No text sells who bought a look-alike with the key.** How many bought a look-alike and its same-deployer count are
+  in no list, with or without a key; a key holder's `/api/impostors` and `/denylist.json` items drop the hidden fields
+  too. The `?token=` notice and the reference say so.
+- **Every sentence that stops a list names the batch call with its parameter**:
+  `/api/verify?chain=<chain>&addresses=<a,b,...>`, up to 50 at once, free.
+- **The free batch is served and checked** in the tests: 50 addresses answer free with payments on, 51 without a payment get the 402,
+  and a pass really bought still gets the 403 for older case events. The MCP tool list and the OpenAPI document go
+  through the no-recurring-plan sweep. New locks: batch-pointer-denylist, batch-pointer-find, older-pass-note-key,
+  impostors-key-box-style; impostors-key-page now fails on a test of the box itself.
+- **A 30-day key, never a recurring plan** (owner, 17.12). Every public text that offered older look-alikes now names a
+  30-day key: planned at 50 USDC as one x402 payment with no renewal, and until it is on sale, a letter to
+  hello@proofofstock.com. No recurring billing, renewal or key reissue exists or is planned. Fields renamed with it:
+  `/api/history/cases` says `older: "30_day_key"`, a key's answer carries `keyed`, `key_window_days` and `key_from`
+  (were `subscriber`, `subscriber_window_days`, `subscriber_from`), and its `403` names the key in `with_key` (was
+  `subscription`). On `/impostors` the box is `#key`.
+- **The free batch check is named wherever a list stops.** `/denylist.json`'s `partial` note, every `/api/find` answer
+  and the `/impostors` key box say that `/api/verify?chain=<chain>&addresses=<a,b,...>` checks up to 50 addresses at
+  once, free, at any age, with the verdict per address and nothing else.
+- **The public impostor list covers the last 14 days; older needs a 30-day key** (17.12, owner: publish counts,
+  not whole lists). `/impostors`, `/api/impostors`, `/denylist.json`, the token page's look-alikes and `/api/find` list
+  only look-alikes first seen in the last 14 days, through one filter (`apps/stocks-impostors-public.mjs`). The totals
+  stay public and cover the whole list: look-alikes found, new this week, the wallets that bought them and what the
+  likely real ones paid. No row, case, card or answer names a deployer, a same-deployer count or who bought a single
+  look-alike; the "Bought by" and "Same deployer" columns, `?sort=money` and `?show=all` are gone. "Show all" leads to
+  a 30-day key (planned: 50 USDC as one x402 payment, no renewal), contact hello@proofofstock.com until it is on
+  sale. A partner key (`X-POS-Key`) is that key and reaches back 30
+  days, never further: `/denylist.json` and `/api/history/cases` of that window (free window 30 → 14 days; an x402
+  pass no longer opens older events, `403` without a key). Nothing older is served through the API to any key. A look-alike older than the window keeps its own page at any age with the bare verdict (not the issuer's token:
+  name, symbol, chain, the stock it imitates, first seen), indexed, never in the table; one address is still answered at any age by `/verify`, `/api/verify` and the passport. The passport's
+  `impostor_listing` drops `same_deployer_impostors`.
+- **The report says how fresh it is.** "List rebuilt N ago", the time of the last purchase read, a notice when the list
+  is more than 3 hours old or the purchase reader has not moved for 6, and a lower-bound note while the history of
+  some look-alikes is still being read back. Nothing is deleted: only what is published shrank.
+- **The 30-day key card says before payment who is paid and which wallets can use the key.** The payee and the smart-wallet limit sit beside Buy, no longer folded under Details.
+- **The 30-day key card shows on request, not to everyone** (owner, 20.12). It is folded behind one line that names the price; the link /impostors#key30 (the phone QR's) and a payment already signed in the tab open it.
+- **The payment module that offers the 30-day key is pinned.** `deployment/host-files.sha256` now names the module
+  copy that sells the key, so `GET /api/key30` answers with its x402 offer instead of 404 once a release carries it.
+- **A 30-day key works for one consumer only** (owner, 19.12). The key works only with a signature from the wallet that
+  paid; one active session at a time. The key alone opens nothing on the data routes (401): `POST /api/key30/session`
+  with the key returns a message to sign (EIP-191, a nonce of ours, five minutes); signed by the paying wallet it returns
+  a session token for an hour, sent in `X-POS-Key` like any key. A new session ends the live one at once ("session
+  replaced"); more than 6 replacements within an hour freeze the key and alert the owner once. The key's record keeps
+  the paying wallet as a salted hash; tokens are kept as hashes in memory; a replacement is logged with a hashed client
+  address and its network name. The Buy button on `/impostors` starts a session from the same wallet and renews it while the tab is open (the wallet asks to sign each time).
+- Key sale follow-ups from its outside review: `X-POS-Claim` in either case, an empty one refused; the key's 402 carries
+  its own x402 Bazaar extension; every keyless answer of the sale carries its code and action; `docs/legal.md` and
+  `/privacy` say what the Buy button signs and what a 30-day key keeps.
+- After the outside review of the binding: the paying wallet comes from the payment module's own record (recovered
+  from the payment's signature, v1 or v2), never from a client header; challenges are not stored and are capped per
+  key and client; only takeovers from another client count toward a freeze; the owner thaws a frozen key on the host
+  (`partner-key.mjs thaw`); a new key in place of one not received needs the paying wallet's signature; the offer and
+  the Buy page say a contract wallet cannot use the key. Claims are compared in lower case: none were stored before,
+  the payment module having never been installed.
+- After the second outside review: a replaced key keeps its id, what is noted on it and its count toward a freeze, and
+  a frozen or revoked key is never replaced; a freeze that cannot be written is still alerted and held until written;
+  a payer named in checksum case is the same wallet, and a settled payment whose payer cannot be read says how to get
+  the key without paying again; a reissue's wait or freeze is said before any signature is spent; the offer states the
+  wire format, and "already used" says whom a payment's answer goes to and how its owner gets it back.
+- After the third outside review: the Buy page's session button reads the server's nonce as it is (it could not start
+  a session before), tested against the real route; a client may name itself in the signed challenge, and the same
+  client id is one consumer from any address; spent challenges are held five minutes and capped; the reference says a
+  session token is a bearer token for its hour; "already used" says that without a claim the network address counts;
+  the reconcile record names who may receive a payment's answer.
+- Simplified the 30-day key order card and added a QR code that opens the card in a phone wallet's browser.
+- 30-day key, before its install: a challenge is spent, and counted against its key's share, only by the paying wallet's
+  signature, so someone holding the key alone cannot use up that share and lock the payer out; signatures that are not
+  the payer's are capped per client (`429 signature_wait`). The key's 402 body carries `how_to_use`, the whole way of use
+  (the session calls, the signed `client` id and its format); the offer's own description fits the Bazaar's 500
+  characters. A stuck key payment is reconciled by hand (a known limit, in the API reference).
+- 30-day key, before its install: the per-address cap on wrong signatures counts only signatures that are not the
+  payer's, so the payer's own signature goes through from a shared address whose cap others filled. The key's how-to
+  asks for one client id per consumer, kept across runs.
+- 30-day key, before its install: the `/impostors` footer names the session and reissue signatures; a settled payment
+  whose paying wallet cannot be read answers with `payment_unknown` (do not pay again); a key frozen again after a thaw
+  is a new alert; a session's answer says whether it was a counted takeover and how many are left; spent challenges
+  are capped per key as well as in all; the payment module's "already used" words differ for a pass, a 30-day key and
+  a payment spent elsewhere, and the offer asks the buyer to keep its claim and resend it on every later ask.
+- The 30-day keys the site sells are written to a directory of their own, `STP_KEY30_KEYS_DIR`, the one keys directory
+  the site can write; the owner's partner keys stay read only to it. The site reads both, and a record in the sold-keys
+  file is taken only if it is a sold key on a sold key's terms whose id and hash no owner's key has, so it can never
+  add or override an owner's key. `partner-key.mjs` lists both, and revokes or thaws a sold key in its own directory.
+- Sold 30-day keys, after outside review: a record in the sold-keys file is also checked against the clock (created by
+  now, ending at most 31 days from now); a sold key's terms (600 units a minute, 3 webhooks) are pinned on their own,
+  apart from the owner's defaults; and an id on no keys file is "unknown" only once both files are read. No key was sold
+  before the sold-keys directory, so nothing moves from the owner's directory: the session route serves sold keys only
+  from the new one.
+- **How it works: the test checks where each sample is drawn** (17.12, outside review). The flow test now runs
+  `flow.js` on both drawings as marked up (the wide one and the phone's upright one), with their real wires. It reads
+  each sample back from the picture alone and checks it against the stream: it leaves from the asker it names, keeps
+  to the wires along the rail, and arrives at the answer it names. Each check lights on its own circle, which stands
+  on the rail: held before the check that decided, that one in the answer's colour, the rest passed over. The two
+  wires not taken each show a moment, the asker blinks, the answer pulses on its own box and names the sample's reason.
+  Every keyframe of a dot lies on its wires (within a pixel of the path), so a trail that cuts a bend on a
+  straight chord fails. Locks gain thirteen script mutations and two markup mutations; each one is caught.
+- **How it works is back on the landing** (16.12, owner). The animated drawing (who asks, the four checks, allow, deny
+  or unknown), labelled "Sample flow · not live data", stands again in its old place: under the hero, above the
+  ticker and the terminal. It is restored from before the home cuts, not redrawn, and `#how` is its id again. The
+  three cards that stood under it (Passport, Guard, Buy) did not come back: their words stay on
+  `docs/explanation/how-it-works.md`, and the line under the $100 block still links there. The drawing is static
+  markup and whole on its own. `flow.js` only adds the moving dots, never under reduced motion, in a hidden tab or
+  off screen. The section fades in once, under the same rules as the rest.
+- **A shorter home page, nothing lost** (owner, 16.12). The page now runs: the headline, the terminal, the $100 block,
+  the look-alikes, agents, where the gaps open, questions. Every block that left moved somewhere, and every old link
+  still lands:
+  - **How it works** has a page of its own, [How it works](docs/explanation/how-it-works.md), in the docs index, the
+    sitemap and `llms.txt`. A one-line link keeps the old place on the page, and `/#how` opens the page.
+  - **What we check, step by step** folds under the $100 block, in one closed expander; `/#checks` lands on it.
+  - **Paid passes (x402)** are one line in the agents' section, linking to [Pay per call](docs/how-to/pay-per-call.md),
+    which now opens with the three steps. Where the page has no such line, `/#pay` opens that page.
+  - **The seal's demo** is one line under the $100 block, with the sentence on why the chain is there and a link to
+    check a seal yourself; `/#seal` lands on it.
+  - **The look-alikes board** shows the three freshest cases and links to every one on Impostors.
+- **The landing's "$100 of NVDAc on Base" block now moves, once, when it scrolls into view** (owner, 16.12). The hero
+  runs left to right in about two seconds: $100, the arrow, the tokens counting up, the arrow, the dollars back counting
+  up, then what you'd lose. The table's rows come in one after another, and our marks pop in after them. While the page
+  is open and shown it asks for the block again now and then, less often each time nothing changed (`/live-example`, the
+  same block, not indexed, a minute's public cache with an ETag, capped per address): when the answer's time changes,
+  each figure that changed ticks to its new value, lit for a moment.
+  - The figures are in the page as text from the first paint; the count is aria-hidden digits laid over them.
+  - Transform and opacity only, no layout shift; nothing moves under reduced motion; no animation library.
+  - The script (`motion.js`) is the site's first typed browser file: `// @ts-check`, checked by
+    `tsc --checkJs --strict` in CI (typescript is a dev dependency only).
+- **The $100 block says what a figure means only once the figure has stopped counting** (16.12). "That's X% above
+  the real share price" and "You'd lose N¢" are the server's words for the answer's final figures. While a figure
+  counts up, its line is now held unseen, and it fades in on the frame the count ends. The words are never written
+  or worked out in the browser. Without motion (reduced motion, a program, a printed page) nothing counts, so both
+  lines stand at once. A browser test samples every frame of the count, on first view and when a new answer ticks
+  in: each line is unseen while its figure counts, and its words stay the answer's.
+- **A quote is fit for its size only when the round trip costs at most 10%** (owner's review of the landing, 09.12).
+  `fit_rule.min_sell_back_share` is now 0.9 (was 0.5): the best exit for the bought tokens must return at least 90%
+  of the input. A line under it is unfit (`sell_back_low`): on Base the other source's line is the price when it
+  passes, otherwise the answer is `no_fit_quote`, and `check_before_buy`'s `simulated_buy` denies it with the share
+  and the floor in its evidence.
+- **The sell-back is the best exit across the venues we ask** (owner, 09.12). A pool whose USDC side is thin quoted a
+  fair buy and paid back far less on the way out, while the aggregator took the same tokens back near the price; the
+  round trip was that one pool's thin side. Now a line's tokens are quoted for sale on Aerodrome and KyberSwap, and
+  the one that returns the most is its sell-back: `sell_back.source` is the exit's venue, `tokens_of` the buy's, and
+  `exits` every venue asked with its own return. The lead names both legs ("bought via Aerodrome, sell-back via
+  KyberSwap") and says the other exit when the two are more than 2% of the input apart. Aerodrome's line asks the
+  aggregator for its exit only when its own exit is under the line and its buy within the impact line, so the
+  per-client share keeps a call for KyberSwap's build. A thin exit read is never replaced by one not read: the line stays unfit and the lead says the other venue was not read; a
+  venue the issuer's B20 rules refuse is no exit. `check_before_buy` reads a sell-back from the other venue when it
+  sells this quote's tokens (`tokens_of`) and names its venue in the evidence.
+- **An exit not measured is said, never a plain fit** (core-truth audit, 10.12): each line carries `exit_measured`
+  (additive). A line whose sell-back was not read is fit on its quote alone: it is the price only when no fit line's
+  exit was measured, the lead says "Its fit rests on the quote alone", the landing card says so instead of "yes",
+  and `check_before_buy` stays unknown on it. When the issuer's B20 rules refuse Aerodrome's exit, the same tokens'
+  exit through KyberSwap is asked, and the lead says Aerodrome's is refused.
+- **The landing's live example says what "fit" was held to:** "yes: the round trip costs at most 10%, and the buy is
+  at most 5% over the pool's own price", or "no: sell_back_low (the round trip costs more than 10%)"; its Sell-back
+  row names the exit's venue, and the other venue's return beside it when the two are far apart.
+- **The counts card's agents tile reads "AI bots, N d"**: the count is every program that called our API or MCP (AI
+  agents, catalogs and scanners, once per address and user agent, our own monitors left out), and its title says so.
+  The apps that named themselves stay as small print. The API field and route are unchanged.
+- **Card 02 shows NVDAc's current issuer price with its age**, written in by the server from the list it holds; with
+  none held, the line names its token and gives no figure. A fixed sample price no longer stands beside the live one.
+- **The landing names each chain's issuers:** Coinbase and Dinari on Base, Robinhood and Ondo on Robinhood Chain; the
+  transfer rules (B20) are Coinbase's; the Buy card says Robinhood Chain gets no swap link yet. While the page shows
+  Base alone, the look-alikes board says "on Base" in its title and where Robinhood Chain's cases are.
+- **US spelling throughout the site and the docs** ("centralized", "color", "license", "catalog").
+- **The landing breathes between its blocks** (owner, 16.12: they "ran on like a train, with no transitions"). One gap
+  between top-level sections, wider on a wide screen than on a phone and larger than any gap inside a section. Each
+  section opens the same way: a small numbered eyebrow, its heading and a one-line lead. A quiet line fading at both
+  ends divides two sections. Each section below the screen fades and rises in once as it comes into view, by the same
+  motion script as the $100 block: transform and opacity only, nothing under reduced motion, and the page is whole
+  without script. A section is held unseen only just before it comes on screen and for 1.5 s at most, and never for a
+  crawler, a headless browser or screenshot tool, a page opened at a link to a place on it, or a page being printed.
+- **The footer is about half as tall.** On a wide screen the brand stands beside the four columns, and a long column runs
+  in two. On a phone each column's links run on in a line under its head.
+- **The landing's side-by-side now says what your trade will do, in three layers** (owner, 16.12, after the approved
+  prototype v2). On top: you pay $100 → you get N NVDAc, how far above or below the real share price → you sell
+  straight back for $Y, and what you'd lose (or gain), worked out from the dollars in and back; a Live pill and the time
+  of the answer. Under it, seven plain questions as a real table: a typical token checker's two ticks, a "sometimes" and four dashes beside our
+  short answers, with "with a wallet" on the dry run. Behind "Show the proof", closed by default: the price ruler, the
+  venues, the size meter, the sell-back, the dry run and the block and list hashes as chips that open and copy.
+  - Every number comes from the live answer with its source and time; a field the answer lacks (no wallet, a venue not
+    read, no sell-back, no reference price, no size probe) is said, never shown as a zero or a tick.
+  - The list's hash is shown once, under the proof, and the gap against the limit is said once.
+  - Marks are hidden from screen readers, whose words stand beside them; the proof and the chips open from the
+    keyboard; the Live dot stops under reduced motion; nothing runs past a 390 px phone.
+- **The 30-day agent line under "Ask it from your agent" moved into the card** (owner, 09.12): the page shows the
+  agent count once, in the hero. The apps sentence beside it became the agents number's small print, over 30 days
+  instead of 7.
+- **A failed chain check says which node said what.** The log line of a check that is not confirmed names each node's
+  answer as `operator: code` (our own codes and operator domains only, never a URL or a node's text), and
+  `/api/status` `listing_hold.chain_check` counts failures by `failed_why` and by `node_errors`, so a rate limit can be
+  told from a node that does not keep the transaction.
+- A test now shows that a restart keeps a co-issuer's first-seen times (the hold's own file beside the kept lists): an
+  address seen before the restart is not held again.
+- **The MCP server opens with the decision before a purchase** (15.12). Its first sentence, the one an agent that reads
+  nothing else follows, now says to call `check_before_buy` right before buying (chain, contract address, dollar
+  amount: one call, ALLOW, DENY or UNKNOWN), `find_stock_token` first when only a ticker or name is known, and
+  `verify_stock_tokens` to check addresses held, quoted or listed. It used to name only the last two.
+- **The stdio MCP server, after the outside review of its audit fixes** (outside review of #648, 18.12):
+  - an answer without the site's time (no Date header) is refused by `get_data_freshness` and `find_stock_token`,
+    never aged or dated on the local clock.
+  - a 402 says plainly that the local server cannot pay the offer, and `structuredContent.pay_at` names where to pay
+    it: the offer's own address on the site, else the site's pass route. An address off the site is never repeated.
+  - `retry_after_s` only when the site gave a wait; a refused partner key, or one that did not cover a call, names
+    `POS_KEY`.
+  - `verify_anchor` passes over an index day with no manifest, and gives no hash for a day whose manifest cannot be read.
+  - the tests also hold a matching search, `check_before_buy` and `simulate_buy` equal to the site's answer with the
+    list locks on, and match batch rows in another letter case with hex letters.
+- **The stdio MCP server, after the outside review of #658** (19.12):
+  - a 402 says the site's payment buys a pass, not that call alone, and that `/api/pass` sells the same pass up
+    front; an offer naming an address off the site is said to be not the site's, with nothing to pay from it.
+  - `verify_anchor` keeps a day whose index names its manifest under another name, and refuses it by name with no
+    hash, never "no anchor"; a day with no manifest yet is still passed over.
+  - the local server's own refusals (no site time, a batch that does not match, an unreadable or misnamed manifest)
+    now reach the agent in their own words instead of the generic "unavailable".
+  - a 429 no longer guesses that a set partner key is the limit met: the site's message says which.
+- **The stdio MCP server, after its outside audit** (outside review of #634, 18.12):
+  - a refusal of the site's rate gate (401, 402, 429) is now the tool's error result (`isError: true`), opening with
+    the site's message, with the x402 offer, its decoded v2 header or `retry_after_s` in `structuredContent`, and
+    where a pass that covers the local server is bought (the site keys a pass by IP address).
+  - an optional partner key in `POS_KEY`, sent as `X-POS-Key`; with none set, still no variable is needed.
+  - `verify_stock_tokens` matches each row of the batch answer to the address asked, and answers nothing for a batch
+    whose rows do not match, never moving a verdict onto a neighbour.
+  - times come from the site's answer (its Date header, plus a cache's Age), never the local clock; `find_stock_token`
+    no longer fills `registry_age_s` with null.
+  - `verify_anchor` takes the newest day whatever the index's order, and names in `unread` any file the index lists
+    that could not be read.
+  - the tests boot a real site and hold every JSON-API tool's stdio answer equal to the site's own `/mcp` answer.
+- **MCP tools open with the question they answer, list the verdicts first and carry a real example** (12.12). Every
+  description now starts with when to call it, the question it answers in the agent's words and, in one line, what comes back, before the
+  detail it already had; nothing about valid_until, code_fingerprint, untrusted symbol text, advice or the use of the
+  data was dropped. `tools/list` puts `verify_stock_tokens`, `find_stock_token` and `get_stock_passport` first, then
+  `check_before_buy`; the order is one list, `TOOL_ORDER`, and the landing page and the tools reference follow it.
+  Every input schema carries JSON Schema `examples` with Coinbase's TSLAc on Base, which the server's own argument
+  check accepts. The text returned at `initialize` opens with what to call first and why, on both servers.
+  - docs/reference/tools.md: sections in the server's order, each with the tool's opener and example word for word,
+    held by apps/mcp-site-tools.test.mjs.
+- **`check_before_buy`'s `next` is decided per reason on an `unknown`.** A rule strict refused (`reason: "no_source"`,
+  Base by default) is not cleared by asking again; a rule unknown for a reason time can clear (`pool_not_tracked`,
+  `reference_held`, a source not read) is. An answer with both kinds, the common one on Base, used to give
+  `ask_again_later` alone, which loops an agent on an answer that cannot become an allow while strict holds. It now
+  gives `ask_human` first, then `ask_again_later`. `no_source` alone still gives `ask_human` alone, and only
+  `ask_again_later` when no rule was refused by strict. `ask_human`'s note now says asking again does not clear the
+  rules strict refused.
+- **Docs: on an `unknown`, read `unchecked`.** `unchecked` names the rules that stopped it, each with its `reason`;
+  `allow_basis` and `unverified_rules` describe an `allow` only.
+- **Methodology: Robinhood Chain's one-RPC factory check is a known limitation.** No second public RPC is known
+  there and none is configured; answers already say it (`issuer_factory.rpc_sources: 1`, `known_limit`), and now the
+  methodology's known limitations do too.
+- **A ticker resolves only when every list of the chain was read** (second review of the ticker form, 15.12). An exact
+  match under a partial verdict, with no verdict, from a last good copy, or while a co-issuer list of the chain is
+  unread is no answer (ask again, or pass the address): that list may hold the same ticker. The row resolved to must
+  carry the ticker asked (its symbol, its ISIN, or Coinbase's symbol without its "c").
+- **check_before_buy by ticker opens with its decision.** The sentence naming the contract the ticker resolved to comes
+  right after ALLOW, DENY or UNKNOWN, never before it.
+- **safe_buy says how code_fingerprint is made** (keccak256 of the runtime code, and for a proxy the slot, the
+  implementation and its code) and how to read it on your own node. Its codes come from the closed list.
+- **Tickers with no chain on `/api/signals` and `list_recent_signals`**: exact on both chains, both tokens join the
+  filter. If a chain's list could not be read, the whole call is a 503 (unavailable) to ask again, never an answer from
+  the other chain alone. The docs say so.
+- The ticker fields say it right: a copied ticker resolves to the issuer's token, never to the look-alike, so a contract
+  you already hold goes in as the address.
+- `next` never contradicts the answer's own code: a passport with no verdict says ask again, never do not buy. A search
+  answer that does not say which lists it could not read resolves no ticker. A throw while adding `next` or a fix line
+  drops them and returns the answer, never an error after a paid call.
+- **No Paid passes block on /status** (owner, 12.12). The page no longer shows a settlement count, the latest
+  settlement or the settling wallet, and no chain is read for them: the background reader is gone, and
+  `/api/status/payments` (read by our own health check, not listed on the API page) carries no `sales`. Paying is
+  unchanged: the x402 challenge, the pass, settlement and the discovery documents.
+- **Paid callers keep a reserve of the server's node answers** (owner, 10.12). simulate_buy, /api/simulate and
+  check_before_buy share one cap on answers that ask the host's node; it was first come, so callers without a pass could
+  leave a paying one with "busy". Where passes are sold, `STP_NODE_PAID_RESERVE` per cent of the cap (20 unset, a whole
+  number from 0 to 80, anything else refused at start) is kept for callers with a live x402 pass or a verified partner
+  key (`X-POS-Key`, the same check as its rate limit); the others stop at the rest. Paid is only a pass the server sold
+  after its payment settled or a key it holds, never a payment header on the request.
+  - The busy answer to a caller without a pass carries `skip_queue`: one line saying a pass skips the queue, with its
+    price and the `/api/pass` link. Over MCP the line follows the error text. A server that sells no pass keeps no
+    reserve and says nothing of paying.
+- **The host's keyed node is spent where it should be** (outside review, 09.12).
+  - Look-alike buyers: a node's 403 bars it from that one method for the run, not from every call; a node that still
+    says 429 after its waits rests a minute instead of costing its waits on every call; a wide `STP_LOGS_RANGE_<CHAIN>`
+    window goes to the host's own node only, and a keyless node is asked at the chain's default range.
+  - The issuer mirror asks the host's range only of the host's own logs node; the built-in keyless node keeps its own.
+  - `STP_LOGS_RANGE_<CHAIN>` is plain decimal digits inside its bounds; anything else gives the default.
+  - simulate_buy, /api/simulate and check_before_buy: the whole server answers at most `STP_NODE_ANSWERS_PER_MIN` (60
+    unset) answers a minute that go on to ask a node; past it, "busy" with Retry-After before any node call, and the
+    caller's units are given back. A dry run stays on the host's node: it tells the node the buyer's wallet.
+  - stp-web no longer receives `STP_LOGS_RANGE_*` or `STP_LOGS_RPC_ROBINHOOD`, which only the collectors use.
+- **Anchor mirror:** a chain left with fewer than two independent witnesses (for example when the node the anchor is
+  sent through is one of the witness operators) is said in the journal and fails the unit, as no day there can be
+  confirmed. A witness is named by its operator, and two URLs of one operator that agree are one witness.
+- **Dinari:** the confirming node reads its own dShare slots and compares them one by one, as it does the wrapped set.
+- **The price recorder reads its tokens from the chain in batches** (node budget, 15.12: one `eth_call` a token was most
+  of a run's node calls). Up to 20 tokens (`BATCH_TOKENS`) are read in one Multicall3 `aggregate3` at the run's pinned
+  block, a batch cut so its calls fit one aggregate3 and no token's calls straddle two. Every call may fail alone
+  (`allowFailure`), so a token whose pool reverts costs only its own pools. The rows are the same as before: each
+  token's reading keeps its own calls and results, so its `price_evidence` replays alone, byte for byte. A batch whose
+  call fails is no token's reading: each of its tokens is read alone when the run reaches it, as before, and a failure
+  still counts token by token toward the breaker. The run row counts `onchain.batches` (Multicall3 calls) and
+  `onchain.read_alone` (tokens read alone after their batch failed).
+- **The price recorder pins one block a run, not one a token** (node budget, 14.12: every token's chain read began with
+  two `eth_getBlockByNumber`, every 15 minutes on both chains). A run reads its tokens at the block its setup pinned for
+  up to `PIN_REUSE_MS` (a minute), then pins again; a token's reading still goes to one node only: it reuses the run's
+  block only through a fetch bound to the node that pinned it (`nodeFailover`'s new `.bound(node)`), so a block's hash
+  and the data under it never come from two nodes. A reading that fails drops the pin, and the next token pins again as
+  before; a node a block behind is still asked again. Each token is still read in one `eth_call` (Multicall3), and its
+  evidence names the block, its hash and a `cast call` that gives back the same bytes.
+- **`pool_not_drained_24h` judges every tracked pool of the stock in the route by its own life.** Aerodrome's quote
+  often goes through a Slipstream pool of the stock that is not the deepest. Pool life tracked that pool, but the
+  passport served only the deepest pool's life, so the rule was `unknown` (`pool_not_tracked`) and, being on by
+  default, the only thing stopping such buys. Now each pool of the route that trades the stock and that pool life
+  tracks must be alive, freshly read and hold no fall (`evidence.judged_pools`); hops between other tokens such as
+  USDC and WETH are named (`evidence.other_pools`) and not judged. A pool of the stock pool life does not track still
+  leaves the rule on the deepest pool alone (`deepest_pool_only`), and only when the deepest is in the route. A
+  passport without `pool_lives` is judged as before.
+- **`pool_not_drained_24h` holds for a route through the tracked deepest pool, with basis `deepest_pool_only`.** A
+  quote whose route went through the deepest pool and any other pool (a KyberSwap split or hop) made the rule unknown
+  (`pool_not_tracked`), and since the rule is on by default that made such buys unknown. Now the rule holds on the
+  deepest pool's silence, with `basis: "deepest_pool_only"` and the route's other pools in `evidence.unchecked_pools`;
+  the allow names it (`allow_basis: "partly_unverified"`, `unverified_rules`, the sentence), and `strict` leaves it held.
+  A fall recorded on any pool of the route still fails the rule, and a route that does not go through the tracked pool
+  stays `pool_not_tracked`. Serving the life of every stock pool, so each one of a route is judged, is the next step.
+- **PosGuard (testnet) after an outside full review**, before the 14 days of testnet beats start; the guard is
+  redeployed on Base Sepolia, since a deployed guard is never upgraded. The constructor probes every function the guard
+  will call on each pinned contract and refuses a pin that does not answer; the B20 path reads `isB20Initialized`
+  (created), not `isB20` (an address-range check); the policy registry is pinned exactly when Coinbase's factory is.
+  Role proposals lapse 7 days after they become executable, and a new proposal for a role replaces the pending ones;
+  a BEATER is granted after 6 hours (a HALTER still 48). Halt events say whether the lease moved, and cancellations and
+  a cleared code change are events. Two beater keys run from launch.
+- **Example consumers**: the vault reads its asset's decimals, refuses a stock whose issuer rule does not let it
+  receive, and treats an unreadable receiver rule as closed (a dShare excepted); the hook never gates removing
+  liquidity and refuses one quote token twice. `VerdictVerifier.allowsBuy` takes the request nonce the caller expects,
+  so one signed statement serves one request of one consumer. The vault prices shares with 10^18 virtual shares, so a
+  first-depositor donation strands nothing of a later deposit, and it is built only over a listed stock. A guardian
+  proposal lapses like a role proposal, and only a live proposal is reported cancelled.
+- The deployment now on Base Sepolia is marked as the previous version, to be replaced; the live checks of the fixed
+  code run once a redeploy writes a fresh record.
+- The testnet deploy simulates the guard's creation on the node before sending it, reads every pin back, and proves
+  the Coinbase path with a B20 test token. Testnet only.
+- **PosGuard (testnet) before its redeploy, after a second outside review.**
+  - Deploy-time checks:
+    - The constructor also probes the policy registry's `isAuthorized`, the second registry function the guard calls.
+    - After anchoring its B20 test token, the testnet deploy checks the token-level reads on the real precompile: no
+      pause, listing or identity flag, and a receiver rule that reads known and allowed under policy 0. The record notes
+      that a non-zero receiver policy is not exercised on the real precompile.
+  - Proposals:
+    - A new role round reports every live proposal it ends.
+    - A new guardian reports the proposals of the one before.
+    - A new guardian proposal reports the one it replaces.
+    - A lapsed guardian proposal is reported as cleared (`GuardianProposalCleared`) when the seat is emptied or
+      re-proposed, and no longer blocks that account from a role.
+    - Re-proposing the same successor only moves its delay.
+    - An account named twice in one round is refused.
+- **GuardedVault (example)**: for a B20 stock the vault reads the issuer's sender and executor policies for itself.
+  It is not built, and takes no deposit, while those do not let it send the stock or cannot be read.
+- The hook and the trust statement say what the guard does not gate: claims on stock already inside a pool or a vault
+  (LP positions, ERC-6909 balances, vault shares) change hands without it. They also state that a token created by
+  Coinbase's factory is Coinbase's only while that factory creates for Coinbase alone. A fork test checks the factory's
+  create-path access control, its role admins and their holders, and that its other write functions refuse a stranger;
+  it pins the implementation. The registry page says this pin is point in time.
+- The beat job, the drills' send and tx steps, the examples deploy and the B20 test-token command refuse the record of
+  a previous guard (pre_audit or superseded), and a drill step this tool sends is recorded only when it succeeded.
+- The mutant harness runs each test unmutated first and counts a kill only for a named failing test, the expected one
+  where a mutant names it; a compile error is not a kill. Testnet only.
+- **The pre-trade layer for AI agents** (owner, 09.12). Proof of Stock no longer presents itself as a check of whether a token is real. The landing's h1 is now "The pre-trade layer for AI agents buying tokenized stocks.", with the line under it "We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed." and a main button, "Connect your agent". Under the line, one short sentence instead of two paragraphs: "Proof in every answer: the issuer's own list by its hash, the pool's quote at a pinned block, a buy simulated unsigned." The eyebrow is one short line, "RWA: tokenized stocks · Base", with " · Robinhood Chain" shown only where the page shows that chain. The old headline, "Is this stock token the real one?", is now the question the agent asks in the hero's MCP card. Each verb names one thing the code does: the issuer's list, by its hash, as read at a time; Aerodrome's quoter at a named block, with KyberSwap beside it; the very swap with a wallet address, never signed or sent; and the guard package's spending policy. The same words are in the page's title, description, link preview (a new og.png), JSON-LD, the web app manifest, llms.txt, the docs home, the MCP server's instructions and its registry description (server.json), the README and the Bankr skill. Tool names and routes are unchanged. The guard's own README and package description are not changed here: they ship with the package, so they wait for its next version.
+- **No Tenderly gateway, and the owner's own nodes from one file** (owner, 09.12). The keyless Tenderly gateway is no
+  longer a node of any default. Base logs come from the host's own node (`STP_LOGS_RPC_BASE`), else dRPC's keyless
+  endpoint, with publicnode as the last resort. The keyed URLs (`STP_RPC_<CHAIN>`, `STP_LOGS_RPC_<CHAIN>`) live in
+  `/etc/pos/rpc.env`, which the owner writes himself and which systemd reads for stp-web, stp-mirror, stp-peg,
+  stp-health and stp-impostors. A URL is never logged or shown, only its operator's name.
+  - **One operator is one vote.** A keyed node and its operator's public endpoint (lb.drpc.live and base.drpc.org) are
+    counted once wherever two nodes must agree: the B20 pair and its third, the issuer mirror's second source, an
+    anchor's witnesses. The B20 pair is now the logs node plus publicnode, and the third is Base's own public node.
+    Base's witnesses are publicnode and dRPC.
+  - `STP_LOGS_RANGE_<CHAIN>` widens the block span of one log query for a paid node (issuer mirror, look-alike buyers).
+    Without it the defaults stay as they were, and a value that is not a whole number in bounds is ignored.
+- **/stats "Upstream today" splits HTTP errors by class**: 429 apart from the other 4xx and from 5xx, beside the total,
+  so a node that throttles is told from one that refuses or breaks. Hosts are kept by name only, as before; a day file
+  written before the split shows its total with empty classes.
+- **/scan: the scan animation keeps a small, fixed height** (owner, 18.12). It drew one cell per contract read, about
+  2,000 on Base and 4,200 on Robinhood Chain, so every scan pushed the verdict screens down. Now each chain has a strip of
+  at most 96 cells, each standing for an equal share of its contracts, and the two strips sit side by side where there is
+  room. The counter keeps the exact numbers. When the scan ends the strips fold away into one line of counts, and the
+  verdict comes up under the form, with the holdings listed below it with their names and links. On a phone the strips
+  are shorter and the verdict puts its seal beside the words.
+- The scan page's browser test checks this with every contract we know on both chains: the strip height while it fills,
+  the fold, the holdings within 1.5 screens of the top, and on a 1366×768 laptop the verdict on screen with no scroll.
+  Its locks pass `--required`, so a runner with no browser fails them.
+- **Token pages** (outside review, 18.12): when no look-alike was flagged, the answer to "Are there tokens not
+  authorized by the issuer?" now covers only the issuer lists we read and what we flagged. It no longer rules on a
+  contract we have not seen.
+- **A ticker page opens with one sentence to quote:** the tokens authorized by their issuers at their contracts, when
+  they were checked, and how many look-alikes flagged in the last 14 days, not authorized by the issuer, copy the ticker (counted on the chains whose
+  lists were read). Its FAQ asks whether each token is authorized by its issuer, and says that "authorized" here means
+  the exact contract is on the issuer's own published list. "Authorized" (in the first sentence, the FAQ and its "Yes") is said only from a list read lately, and a
+  token at another address is called not authorized only when that list names no other contract for the ticker; any
+  other contract it names, listed or held, is named first. The first sentence counts look-alikes flagged in the last 14
+  days, and only on the chains it names as counted, the chains whose every list was read.
+- **The sitemap's dates are when a page changed.** A ticker page carries the day its issuer listing, verdict or
+  look-alikes last changed, the Impostor Report the day its newest look-alike was first seen, a guide the day it was
+  checked; only /now, /history and /status carry the build day, and no date is ever after it. It now also lists
+  /agent-test, every public how-to and explanation, and the guides, and becomes an index of `/sitemap-<n>.xml` parts
+  past 1000 URLs. It is built at most every 10 minutes.
+- **Every section says what it is to a search engine** (SEO structure, 12.12). The site's sections (`/`, `/now`,
+  `/impostors`, `/demo`, `/docs/`, `/api`, `/history`, `/status`) each get a title that names what the page gives, in
+  the form "What you find · Proof of Stock" ("History" and "Status" alone said nothing), and a meta description of 120 to
+  160 characters, the length a search result shows; og:title and og:description say the same. The docs home is no
+  longer titled by its README heading or described by a first line cut mid-sentence. The Impostor Report names the most
+  copied stocks only while its description fits.
+- **The sitemap names the site's structure, not every file.** The sections come first, in the header's order, each with
+  a `lastmod` (the release for the home, the docs, `/demo` and `/api`; the day it is built for the live ones), then
+  the key docs, then one `/token/<TICKER>` page per listed share. No URL in it carries a query: a passport by its short
+  link (`/?base=NVDAc`) is a view of the home, and its share's `/token` page is the page of its own. The changelog, the
+  legal page and the narrower how-tos stay linked from the docs, out of the sitemap.
+- The site's JSON-LD `WebSite` is also known as `proofofstock`.
+- **`simulate_buy` and `/api/simulate` answer sooner, and say when they cannot** (latency audit, 18.12).
+  - The quotes of one answer are read at one block, pinned once and shared by every quote of the answer (the buy, the
+    sell-backs, the sizes) and by the answers that start within a second; each quote used to read the head again
+    itself. The answer still names the block its quotes were read at, and every read is pinned to it by hash, so
+    nothing older than that block is used. `STP_SHARE_HEAD=off` is the way back.
+  - Two answers asking the same quote at the same moment share its one read; only an answer is shared, never a failure.
+  - The sizes beside the one asked read the reference and the first probe side by side (the same probes, no new call),
+    and start no new probe after 4 s: what was found is said with `complete: false`.
+  - The parts' deadline is 8 s from the request's arrival (was 20 s; `STP_SIMULATE_BUDGET_MS`, 2 to 20 s). An answer not
+    assembled 1 s later is not sent half made: it is the new error code **`simulation_timeout`** (action
+    `ask_again_later`, a 503 with `Retry-After: 2`), with no verdict, price or dry run. `check_before_buy` and MCP pass
+    it on as it is.
+  - A 503 of the server's own says why in a new field, `cause`: `node_busy`, `aggregator_busy`, `simulation_timeout`
+    (`reason` keeps its meaning, a fact about the token). A busy or timed-out answer keeps only 3 units of the call.
+  - No new paid RPC call: the shared head is the same two reads a quote made before, made fewer times.
+- **The request counter in /stats names every API route** (`api/check_before_buy`, `api/scan_wallet`,
+  `api/history/series`, `api/status/b20`, …) from one closed list the router is held to by a test
+  (`apps/api-routes.mjs`); an id in a path is never a key, and an unknown path stays `api/other`.
+- **A release restart drops nothing.** The site stops accepting at once, finishes what it took (each answer with
+  `Connection: close`), and exits; one request still running after 10 s (`STP_DRAIN_MS`) is cut so it cannot hold the
+  restart, except one that carries an x402 payment, which may run to 140 s. Connections meanwhile wait in the socket
+  systemd holds (`stp-web.socket`) for the next process. nginx never sends a POST again. `apps/graceful-restart.test.mjs`
+  fires requests through a restart and counts drops. No host step once the socket is installed (deployment/RELEASING.md
+  "A restart drops nothing").
+- **simulate_buy and check_before_buy say, where the wallet is typed, that it goes to KyberSwap.** A passed wallet is sent to KyberSwap's swap builder and the chain's node for that one answer and kept nowhere; leaving it out sends no address (owner, 20.12).
+- **The site bar on a phone: "Scan a wallet" is a quiet item in the tabs' row** (owner, 19.12). Below 561px it was a
+  full-width pill with a gradient rim on a row of its own under the tabs. Now it follows Now, Impostors, Demo Agent and
+  Docs as "Scan" with a small radar, in their type size and colour, with no rim and no extra row. At 364px and under it
+  keeps the radar alone, and its link keeps the name "Scan a wallet". Wider screens are unchanged.
+- `apps/site-bar-phone-browser.test.mjs` checks the bar at 320, 362, 375 and 390px on the landing, /now, /scan,
+  /impostors and a docs page:
+  - the bar is no taller than its two rows without the entry;
+  - nothing wraps, spills or overlaps;
+  - the entry has no rim or gradient, and the tabs' type size;
+  - on a desktop it keeps its pill.
+- **/scan on a phone** (owner, 19.12, an iPhone screenshot):
+  - the bar has no "Scan a wallet" on /scan itself, at any width: the page's own form is the scan;
+  - the wallet field is the form's main element: a 56px box with a rim and a lighter ground of its own, 16px type so iOS
+    does not zoom in on focus, the placeholder "Paste a wallet address (0x…)", and the Scan button under it, the whole
+    width. The chain choices and the privacy line are as they were.
+  - the same browser test checks it at 375 and 390px: the field at least 44px tall and at least 40% of the field and
+    button block, the button below it, the 16px type, the rim, the placeholder, and no bar entry on /scan.
+- **The free signals page shows the newest of each signal type in turn** instead of the newest 20 overall. A burst of
+  one type (look-alike pools) no longer hides the rest. `selection` names the order (`newest_round_robin_by_type`; a
+  partner key's page is `in_order`). `has_more` is also true when signals were left out to make room.
+- **`get_data_freshness` and `/api/status` cover more readers:** the B20 reader, pool life, the code reader and every
+  co-issuer list. A part that is not run on this server is `off`, and it does not count against the whole.
+- **`issuer_factory` names its known limit.** On a chain where only one RPC operator confirms the factory's events
+  (Robinhood Chain: no second public RPC is known), every answer carries `rpc_sources: 1` and a `known_limit` sentence.
+- **`receipt-check` usage errors and unreadable files exit 4, not 2.** Exit 2 now means "expired", as the signed
+  formats need.
+- **/stats says what it counts** (outside review, 10.12). The page and the Server tab say how many times the process
+  started today and that the day's counts are kept across the restarts; a restart the same day reads the day's labels
+  back from its file; today's callers (memory only) say "since HH:MM UTC (restart)". The Recorder banner judges the
+  last hour of runs per chain, with a warning and the count for a stopped run or a burst of 429s. "Came from" is kept
+  per day for page loads too (host only) and shown over the days of the page. The server's by-day table says which days
+  were before collection began, from the files.
+- **"Up to date" means within one and a half times a part's schedule** on /status and in `get_data_freshness`: the impostor list, rebuilt every hour, is "Running late" past 90 minutes, no longer only past two hours. The alert thresholds are unchanged.
+- US spelling: "recognize" throughout.
+- **Telegram bot: a ticker shows every chain it is listed on.** Base first, then Robinhood Chain (owner, 20.12); before, Robinhood Chain showed only when Base had none.
+- **The share card and page say how far back the look-alike count goes** (outside audit, 17.12).
+  - The count covers look-alikes first seen in the last 14 days (the public window). The card, its alt text, the page
+    and its FAQ answer now say "in the last 14 days" instead of a bare "No look-alike flagged" or "right now".
+  - That line is never drawn green; a test reads its pixels.
+  - A signed card link is cached five minutes, not a day, so a worse verdict is not held in caches for a day.
+  - A co-issuer source not read at all now has its own fixture and lock.
+- **Every public page reads in one type scale, taken from /agent-test** (owner, 09.12). Body text is 15px, secondary
+  text, tables and code 13px, section titles 26px (22px on a phone), the title of a data page 32px; the dense tables of
+  /now and /token keep 12.5px so their widest row still fits a 1024px window. Docs prose stays one step larger, 18px,
+  for long reading. The scale is written once in `style.css` as `--fs-*` steps in rem, so a larger default font in the
+  reader's browser enlarges every page; a test fails on a size written anywhere else.
+  - Two page widths instead of six: 980px for text pages (the landing, /status, /history, /demo), 1120px for pages
+    built round a table or cards (/now, /token, /impostors, /api, /agent-test, /lab).
+
+### Removed
+- The drawing's and the seal demo's scripts (`flow.js`, `seal.js`) and their styles, now that neither block is on the
+  page.
+
 ### Fixed
 - **`/stats` can be read at 100% zoom** (owner, 11.12). The page was held to one screen, so a tab's panel got the height
   left under the weekly block and the tiles: charts a few pixels tall and cards that scrolled inside themselves. Now the
@@ -66,63 +1618,6 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The Impostor Report during an outage says "unknown", never 0** (overnight audit, 09.12). With no chain's list read, the figures said 0, the link preview and the ready post said "0 contracts pose as…", and `/impostors/card.png` drew "No look-alike on the list right now" and was kept 10 minutes. Now each figure says unknown, the preview and the post give no count (with one chain read, they count it on that chain only), and the report picture is a 503 kept by no cache until a list is read. A link to a token that is not a case says "not on the list" only where its chain's list was read, and "cannot be checked right now" otherwise; the chains not read are part of the report page's cache key, so a page built during an outage is not served once the list is back.
 - **Who bought the fake moves on through a busy window, and says when it stands still** (overnight audit of #418, 09.12). The senders of a window were asked within the run's budget but never fitted to it, so one block with thousands of senders spent every hourly run, committed nothing, and each run was booked as good. Now the senders asked are fitted to the budget (200 at least): a busy window is cut at a block, and one block that alone holds more is read with the senders that moved the look-alike most, the rest counted (`senders_unchecked` in the buyers file, a count only). A run is good only when it moved a cursor on or had nothing left to read, so `as_of` no longer moves on a stalled run; six hours without progress fail the unit, and `/api/status` carries `impostor_buyers_age_s`, which health-check alarms on past six hours.
 - **The report picture with one chain not read names it, and is kept a minute, not ten** (audits of #439, 09.12): it drew the chain read alone, named neither, and with no row there said "No look-alike on the list right now." for ten minutes. Now it names the chain not read and whose figures it shows ("ROBINHOOD CHAIN NOT READ: FIGURES FOR BASE ONLY"), never says no look-alike while a chain is not read, and is redrawn soon after the chain is back. A case picture, of its own row, is still kept ten minutes.
-
-### Changed
-- **"Ask it from your agent" fits beside its card** (owner, 09.12: too much text next to the MCP card). The column keeps a heading, one lead line, the two usage counters in one line whose "How we count" links the 30-day agents to the API doc and the apps to /status (the agent definition is the counter's title, with "An agent is a program, not a browser." on screen), three short points, and the tool names under "13 tools", open by default so the column stands beside the card, with the Glama listing and the registry line. The steps for Claude (desktop, web), ChatGPT and npm are rows in the card; Claude has a row of its own with a copy-URL button.
-- **A route we do not check is said as such, not as a passing failure** (outside audit, 07.12). For larger amounts KyberSwap splits the stable across venues, part of it through another token, and joins the paths again. `simulate_buy` refused that route as `quote_mismatch` and said "No quote could be read from the aggregator right now", so an agent asked again for a size that keeps getting the same route. Such a route is now `quote.reason: "route_unverified"`, still never priced, and the summary says the route for this size splits and joins again and that a smaller amount is more likely to get one we check. It is recognised only when its branches join up exactly; a branch that stops in a token no other path takes on, or paths that spend another amount than asked, stay `quote_mismatch`.
-- **Look-alikes: the word list read against the registries, and a pool sweep that finishes in time** (post-deploy audit, 09.12). The word list that keeps a token named just a word-like ticker unpublished was checked against every listed ticker of four characters or more on both chains; listed tickers that are words, names or a stablecoin's (`USDE`, `SATS`, `YETI`, `LULU`, `ONTO`, …) joined it, with words a listing could become (`SPOT`, `GRAB`, `ALLY`, `BARK`) and coin tickers (`LINK`, `USDC`). `node scripts/stocks/ticker-words.mjs` prints the listed tickers the list does not hold; a release reads it. The pool sweep now has one deadline per run, checked inside a read too: the unit's share (`POOL_SWEEP_UNIT_MS`) is split among the chains where the sweep is on, and a test holds the sum over the unit's chains of every step's bound to its `TimeoutStartSec`, so the list after it is built on time and the cursor carries on next hour. A token one read did not answer goes into a retry queue, read first every run and named in an ALARM after a day of tries; before, the cursor passed it for good. The queue turns every run and holds at most `RETRY_MAX`. A kept token's first-seen time is its pool's block time, asked only for a token that resembles a listed one and inside the run's budget; when the node does not give it, the token is kept without a time and a later run fills it. So a backfill no longer shows an old copy as new. The kept-token ceiling stops the cursor and raises an ALARM instead of dropping tokens quietly. /verify, the denylist, the impostor list and the report import the one list of strong kinds instead of keeping copies; the Bankr skill, shipped alone, keeps its copy, held equal by a test. Mutation locks: `tests/locks/pool-sweep`, `impostor-name-and-symbol`, `strong-kinds-one-list`, `ticker-words`.
-- **Who bought the fake: purchase days, not times, and only from 5 wallets on** (post-deploy audit, 08.12). `first_buy_at` and `last_buy_at` in `/api/impostors` and on a case page were block times to the second; with one buyer that is the wallet on the chain in one lookup. They are now the UTC day (`"2026-12-07"`), and `null` for a look-alike fewer than 5 wallets bought. The exact times stay in the collector's private state. The page applies the same rule again to whatever a row carries.
-- **An Impostor Report case page is built once per 30 seconds** (post-deploy audit, 08.12), like the report: kept by every input of the page and the list's version, at most 256 of them and 16 MB in all, the least recently read dropped first; a case with `?show=all` (the whole table) is built each time and never kept (`apps/bounded-page-cache.mjs`). It was built on every request.
-- `docs/legal.md` says what the modes of the private state are: `/var/lib/stp-impostor-buyers` 0755, each chain's directory in it 0700, the file 0600.
-
-### Added
-- **How many of the counted programs ran a check** (owner, 11.12). Most MCP traffic only connects and lists the tools, so the "AI, bots" count says more than use. `GET /api/status/agents` now also gives `count_called_check`: of those programs, the ones that called a check tool over MCP (`verify_stock_tokens`, `get_stock_passport`, `check_before_buy`, `simulate_buy`) or a check route (`/verify`, `/api/passport`, `/api/check_before_buy`, `/api/simulate`), with `called_check_since`, `called_check_days`, `called_check_at_least` and `called_check_definition`; `null` with `called_check_reason` ("counting since <date>") until its first day is over. Same buckets, key, window and exclusions as the agents count, one more file a day (`docs/legal.md` says so). The front card's agents tile shows it only in its title and the hidden line a screen reader reads; the number on screen is unchanged. New fields: a minor change. Mutation locks: `tests/locks/agents-called-check`, `agents-called-check-counter`, `trust-strip-called-check`.
-- **The host notices when simulate_buy stops working** (owner, 05.12: it broke several times in a week, a crash on `chain=constructor` among them, and only the analytics, read by hand, showed it). Three watches, each told through the host's bot:
-  - `stp-health` asks simulate_buy (one deep token per chain) and one check_before_buy every 15 minutes, paced, with a partner key of its own from an EnvironmentFile, and holds each answer to its documented shape: `quoted` with tokens out and a sell-back read, or `checked` with an `unknown` whose reason is in the enum, or a decision made of its rules. A 5xx, a body that is not JSON, a timeout or a value outside the enums is a failure; two runs in a row are an alert, cleared by the first run that passes. It also records whether each quote source's line (aerodrome, kyberswap) answered, and a line silent for an outage two runs in a row is an alert of its own, as is the deep token left unquoted while its lines answer. Its requests follow no redirect, and a state file it cannot write is an alert too. Its messages and journal line carry call names and reason codes only (`scripts/stocks/simulate-probe.mjs`).
-  - The site counts every uncaught exception and 5xx that `/api/simulate`, `/api/check_before_buy`, their MCP tools and the `/mcp` endpoint serve (`GET /api/status/faults`, counts only); `stp-health` tells the first one at once and clears after an hour without one. The two 503s the site gives on purpose, with `Retry-After`, are counted apart and not alerted.
-  - `live-invariants.mjs` runs daily on the host (`stp-invariants.timer`) against the site itself, with `--alert`: a broken invariant, or more than a fifth of a chain's tokens without an answer, is told and cleared by the next clean run. The key may now also come from `STP_PROBE_KEY`, and is sent only over https or to the host itself. Each request has 30 s and the run 100 minutes; tokens it did not reach count as unanswered. The chain's nodes failing often (`nodes_failing_often`) is told too, on `invariants:<chain>:nodes`.
-- **The live invariants count what could not be said** (05.12). `scripts/stocks/live-invariants.mjs` counts unknown
-  answers by part and reason (`quote:rpc_unavailable`, `simulation:estimate_disagrees`), aggregates only, and a chain
-  whose nodes failed often (`rpc_unavailable`, `estimate_disagrees`, `block_unavailable` on at least 3 tokens and a tenth
-  of those answered) carries the alert `nodes_failing_often` and exits 3.
-- **/stats: the network each caller came from** (owner, 08.12: "who are the unnamed ones?"). Under each name in "Who called a tool", "(no name)" included, the owners of the networks its agents called from: the ASN and its name ("AS64500 EXAMPLE-CLOUD"), counted in agents. Looked up from the address in memory, from a local public-domain table (`apps/stocks-asn.mjs`, put on the host with `scripts/stocks/asn-db.mjs`); an MCP row now keeps that label as `net`, and never the address. When the day shown is today, each caller's addresses are listed too (owner: "the panel is only for me"), from the server's memory only: held for the UTC day, gone at midnight and on restart, never written to a file, log or backup. `docs/legal.md` says what is kept and what is only held.
-- **Look-alikes named with the stock's ticker in both fields, and found from the chain's own pools** (owner, 08.12). Another public checker catalogued NVDA copies on Robinhood Chain that we left unflagged. One was named `NVDA` with the symbol `NVDA`: the rule graded that a borrowed ticker, which is never published. A new strong kind, `name_and_symbol`, makes a token an impostor when both its name and its symbol are the same listed stock's ticker or company name (letters and digits only, the corporate ending dropped, a Cyrillic or Greek letter drawn like a Latin one read as that letter). The name must be three characters or more, and one field alone stays a borrowed ticker. A name that is only the ticker counts only for a distinctive ticker, four characters or more and not an ordinary word, so `Coin`/`COIN`, `Hood`/`HOOD`, `Meta`/`META` and `GME`/`GME` stay unpublished (pre-merge audit). The other copy, `NVIDIA` with `NVDA`, already matched `registry_name`, but no source of ours had seen it: it launched through a Uniswap v4 hook with one small pool, had no DexScreener pair, and sat beyond every GeckoTerminal search page we read. A pool sweep (`scripts/stocks/pool-sweep.mjs`) now reads every pool-creation event of the chain's v4 PoolManager and pool factories with `eth_getLogs`, reads each new token's symbol and name on the chain, and hands the ones that resemble a listed token to the same rule. It runs every hour on Robinhood Chain from a cursor per pool contract, with a budget per run. On Base the public node refuses `eth_getLogs`, so the sweep runs there only with a node that serves logs (`POS_POOL_SWEEP_BASE=1`, `STP_RPC_BASE`). A co-issuer's own token is still never published as a copy, whatever kind its flag carries; its case goes through the one publication gate for a look-alike claim, like every other case. A pool sweep that cannot start, or a pool contract that fails without moving its cursor, is an ALARM line in the journal; a token whose text breaks a read is read around and counted, never blocking its window. The case archive's rule version is `impostor-strong-v4`. A test holds every surface (the list, the denylist, /verify, the report, the page, the Bankr skill, the schema) to one list of the strong kinds. Mutation locks: `tests/locks/impostor-name-and-symbol`, `pool-sweep`, `pool-sweep-list`, `co-issuer-never-impostor`.
-- **/stats: "Product, per week"** (owner, 08.12: stop judging by visits). Four numbers at the top of the private dashboard, each for the last 7 full UTC days against the 7 before, with an eight-week line: calling apps (distinct apps that called the API or an MCP tool; browsers, crawlers, our own checks and checkers by name are not apps), the warning share of the answers they got from verify, passport, check_before_buy and simulate_buy (DENY or not listed, UNKNOWN, impostor, held or paused, stale list, premium over the limit), sites that embedded the badge (hosts, not views: the CDN caches it for hours), and wallets that paid the x402 payee at least the pass price in USDC on Base, read from the chain's Transfer logs only where passes are sold, less our own (`STP_STATS_OWN_WALLETS`). An app label is written only for a known client or one sent by two visitors that day, else "other", so a label cannot tie one caller's days together; a page at a bare IP address is no embedding site. Lists below: the top ten apps, warnings by class, the embedding hosts and the paying wallets, shortened. For this the counter's `mcp` and `api` rows carry an `app` label and the `verdicts` of their answers, and a new `embed` row keeps the host of a page that loaded the badge, once a day (`docs/legal.md` "What we count", `deployment/STATS.md` "Product, per week"). `/api/check_before_buy` and `/api/simulate` now leave an `api` row like the other data routes.
-- **Who bought the fake** (owner, 08.12). For each look-alike on the list that trades in a DEX pool, how many distinct wallets bought it and how many dollars they paid, read from the chain every hour by a companion step of the impostor run (`scripts/stocks/impostor-buyers.mjs`): the look-alikes' own Transfer logs, then the receipt of each transaction where a pool (a contract whose `token0()`/`token1()` name the look-alike and that one of the chain's known factories names for the pair, or the Uniswap v4 PoolManager in a transaction with exactly one v4 swap) sent it out and was paid in the same transaction. The buyer is the wallet that ends the transaction holding it, so a router or aggregator is never counted; the deployer's own buys are left out, while bots, wash trades and MEV count (the page says so); a sell, a transfer, a mint and a liquidity withdrawal are not buys. Dollars: stables at $1, WETH and native ETH at the run's ETH price. Incremental, with a cursor per look-alike, a budget per run that the first runs spend on the backfill, every node of the chain tried in turn, and a window committed whole or not at all, so a failed node keeps the last good numbers. `/api/impostors` gains `buyers`, `buys`, `usd_spent`, `first_buy_at`, `last_buy_at` and `buys_complete` per item and a `bought` total per chain, summed by the server over the look-alikes it publishes (with `buyers_distinct`); `/impostors` shows a "Bought by" column, the totals of the chains read under the title, a "Most bought" order (`?sort=money`) and the sentence "N wallets bought this fake for $X" in the case file and on the case's preview picture. No buyer, pool or deployer address is published anywhere: buyers are told apart by a keyed hash kept only in the collector's private state, `/var/lib/stp-impostor-buyers/<chain>` (0700), which `stp-web` and the Telegram bot cannot see. Each run reads the issuer's list and the chain's co-issuer lists first and skips, and forgets, any token they name, so a token listed since the look-alike list was built is never read; with a list unreadable, nothing is read (docs/legal.md, What we count).
-- **Server tab on /stats** (owner, 08.12, "the site feels sluggish"). The server now times itself: per route group per day the count, p50/p95/p99/max and answers over one second; outside calls by host to the first byte, with HTTP errors, timeouts and network errors; each background refresh job; event-loop lag, CPU of the service's cgroup and its throttling, memory; hits and misses of the page caches. Kept in memory and written once every five minutes to one small file per day (`server-YYYY-MM-DD.json` next to the analytics files, thirty days), with no address, user agent or query string. HTML and JSON answers carry a `Server-Timing` header with the time spent in the app (`apps/stocks-server-timings.mjs`, `docs/legal.md`, `deployment/STATS.md`).
-- **Front page: the terminal is short until it is used** (owner, 08.12). It is served with its title bar and chain tabs, one line and the prompt; a focus, a press, the first command or a chip opens it to its full height, once, and it stays open. The page follows the growth while the window's top is clear of the site bar, so the prompt or the chip that opened it stays under the pointer; a reader who asked for less motion gets the open window at once. The running strip now stands above the terminal and has no label of its own: the strip is named "On-chain price vs the issuer's" for a pointer and a screen reader, and every item says its token and its chain in full. The "try" chips moved from the hero to right under the terminal. Held by `apps/landing-terminal.test.mjs` and three mutation locks.
-- **One page per share: `/token/<TICKER>`** (owner, 08.12, for answer engines). `/token/NVDA` gathers every version of the share an issuer lists, on every chain we read (Coinbase on Base, Robinhood and Ondo on Robinhood Chain, matched by ticker and widened by ISIN): its symbol, issuer, chain, full contract, our verdict (issuer-listed, paused by the issuer, or held while the chain does not back the listing), the issuer's price with its age, the chain's price and the gap from a current reading only, and a link to its passport. Then the look-alikes we flagged for that share (by contract and what it copies, never their own names, never a deployer) and how to check a token before buying it. Server-rendered and readable with no script; the first paragraph answers "which tokens are real and what are their contracts" in one sentence per version, and the JSON-LD carries a FAQPage of the same questions and answers the page shows, a breadcrumb and `dateModified`. Any case or an issuer's symbol (`/token/nvdac`) moves to the ticker in capitals; a ticker no issuer lists is a 404 that points to the search and the nearest listed ticker; with no issuer list read lately it is a 503, never a 404. Built from memory and cached like /now. The sitemap lists one such page per listed share beside the passports, the passport card, an exact search and an Impostor Report case link to it, an unknown word keeps its suggestions for 30 s in a bounded map, and `llms.txt` gains "Example questions": eight questions with the URL or MCP call that answers each, and no live value in the file.
-- **The Impostor Report: `/impostors`** (owner, 08.12). The look-alike list as one page to open, share and cite: a masthead with its date, four figures (on the list, flagged in the last 7 days, stocks imitated, the most copied), a ranked table that fits one screen (newest, or by reach: the most copied stocks first), Base and Robinhood Chain tabs, the methodology in numbered notes and a line to cite it by. `?token=0x…` opens one case: the look-alike beside the issuer's own token, its contract, what it copies, how many others its deployer made (a count; the deployer is not published) and when it was first seen. Post on X (with cashtags of the stocks copied), Telegram, copy link and the device's own share sheet. Each page and each case has its own link preview, a 1200 by 630 picture the server draws from the same rows (`apps/stocks-impostor-card.mjs`, `apps/stocks-png.mjs`: a background and a glyph atlas in the site's own typefaces, made once by `scripts/og/impostor-assets.mjs`; no image library). A look-alike's own symbol and name are shown only as marked data in the table and the case, never in a title, a description, a share text or a picture. Linked from the landing's footer and look-alike board, llms.txt and the sitemap. Only what `/api/impostors` already publishes; no new collector.
-- **The Telegram bot counts its own use** (owner, 08.12). Per UTC day: messages answered by kind (address, ticker or search, `/check`, `/start`, help, unreadable, paced) and distinct chats, plus distinct chats over 30 days. A chat is stored only as a 16-hex HMAC-SHA256 of its id under a per-install salt (0600, in the bot's state directory); never the id, the text or a name. Hashes are dropped after 30 days, counts after 400. The owner sees them on `/stats` (checks today, 7 and 30 days; distinct chats a day and over 30 days; the split by kind; "counting since <date>" until there is data), from a counts-only summary the bot writes to its own directory; stp-web cannot see the bot's state directory with the hashes. The same numbers on the host: `sudo -u pos node scripts/stocks/tg-bot-usage.mjs`. [What we count](docs/legal.md#what-we-count) says so.
-- **A deploy restarts the long-running units, not only the site** (owner, 08.12). Once stp-web is healthy, `scripts/long-running.sh` restarts every Type=simple unit with no timer that runs from `/opt/stp/current` (today stp-tg-bot, which had kept a pruned release for five days). A unit not installed or not enabled is skipped with a line; one that does not start is reported with `!!!` and the deploy exits 5, without rolling the site back. `--status` shows the release each unit's process runs from and marks a stale one.
-- **Front page: "How it works"** (owner, 08.12). A picture of sample requests going from who asks (an AI agent, a trading bot, a wallet app), along a rail through our four checks, to allow, deny or unknown, with Passport, Guard and Buy cards below. The drawing is static markup; `flow.js` adds moving dots on transform and opacity only, never with `prefers-reduced-motion`, a hidden tab or the picture off screen. Every sample reason is a real code of `check_before_buy` at the check that gives it. Labelled a sample; no figure in it.
-- **Front page: "What a real dry run means"** (owner, 08.12). One positioning line right under the headline, the same words in the page description and at the top of llms.txt: "Others tell you what a token is. We dry-run the trade before you sign it.", with what stands behind it in one sentence. Then four points on what `simulate_buy` does and does not do, a table of an estimate from a formula against a run on chain, and "Proof in every answer": the block, its hash and the command that reads the issuer's list again. Below them, a side-by-side of one question, 100 USD of NVDAc on Base: what an identity check typically returns (listed, issuer, sometimes a reference price; no service is named) against our own live answer, asked by the server about every 10 minutes under its own client key, never by the visitor's browser and never per page view; a pool too thin for the size is shown as that, an answer that could not be given shows its reason, and an example older than 30 minutes or failed is left out, not replaced by a stale one: a plain list of the answer's fields stands in its place. `STP_LANDING_EXAMPLE=0` turns the example off. `/compare-card` is the same side-by-side alone on a 1200×675 page, not indexed, and `scripts/og/render-card.sh` photographs it to a file outside the repository. Each sentence on the page is held to the code by `apps/landing-dry-run.test.mjs`.
-- **One-click install of the MCP server** (owner, 08.12): Add to Cursor, Add to VS Code (and Insiders) and Add to LM Studio in the front page's connect card, README, docs/README and the connect tutorial, in each vendor's documented link format, under the name `proofofstock`. The site fills them from the same public URL as the rest of the card, so another host hands out its own address. Claude and ChatGPT document no such link and keep their copy steps.
-- **The registry entry is named where people look** (08.12): the connect card, llms.txt, docs/README and README say the server is listed in the official MCP registry, with the search that finds it.
-- **What an agent finds on its own** (owner, 08.12): `/.well-known/mcp.json` (the endpoint, transport, tools, the registry entry by its own address, Glama, OpenAPI and status; our own file, which says no spec defines it) and `/server.json` as published to the registry. llms.txt opens with who it is for, then the MCP endpoint, our registry entry by its own address (one GET returns it; the search is kept beside it), the discovery file, OpenAPI, live status, the paid pass and the proofs. `apps/agent-eye.test.mjs` starts at the front page with GET only, follows only links we publish, and must reach the registry entry, the MCP endpoint, OpenAPI and status with no broken link on the way; a lock holds it. No `/.well-known/x402`: the x402 specification defines no well-known path (discovery there is the Bazaar extension through a facilitator), and x402scan, which documents one as a fallback, reads `/openapi.json` first.
-- **How many AI agents used it in the last 30 days**, on the front page under "Ask it from your agent" and at `GET /api/status/agents` (owner, 08.12). An agent is a program that called the MCP server or the API (not a browser), counted once per address and user agent over the window; catalogues and checkers count, our own monitors and tests do not (the counter's own-traffic rules, now naming every program of ours). The number and its time come from the live server (`apps/stocks-agent-count.mjs`): only a 20-bit bucket of a keyed hash, with a key made on the host, one file a day, kept 30 days, so without that key the files name no caller (the key-holder can test one given address, and `docs/legal.md` says so); the count is estimated from the buckets filled. An IPv6 address counts by its /48, whatever its spelling (a zone id, a dotted tail); a mapped or NAT64 address counts as the IPv4 address it carries. With no store, a dash and the reason. `/api/status` itself stays per chain.
-
-### Changed
-- **The five-minute refresh reads only what changed** (owner, 08.12, "the site feels sluggish"). The readings window (`evm/core/stocks/readings-window.mjs`) used to reread several days of full rows per chain every five minutes on the server's one thread, and every request in those seconds waited; it now reads only the lines appended since the last refresh, drops what aged out, and reads whole again only when a file shrank, was rewritten or gzipped. The case history and the pool events are not reparsed while none of their files changed, and the visit counter's past days are summarised once per process instead of at every `/status` and front-page rebuild. `readings-window.test.mjs` compares the incremental window with a whole read after every kind of change; `apps/refresh-skip.test.mjs` counts the reads.
-- **The front page stops repainting itself while it sits still** (owner, 08.12, "the site feels sluggish"). The seal's ping and the wire's packet now move on transform and opacity only, which the compositor draws (a box-shadow ping and a packet moved by `left` repainted the whole page every frame, forever); the hero shield's idle sway writes its tilt at most every 66 ms, while a pointer is still followed every frame; the two faces the first screen is set in are preloaded with the stylesheet, at the very URLs it names, so a phone no longer swaps them in after the first paint and moves the hero by a line. `apps/landing-motion.test.mjs` refuses any endless animation that touches anything but transform and opacity.
-- **MCP registry key replaced** (owner, 08.12): `deployment/mcp-registry-auth` carries a new public key, made by the owner on his own machine for `scripts/mcp-registry-publish.sh`; the earlier one lived only as a CI secret, which the publish no longer uses. Served the same on proofofstock.com and proofofstock.xyz.
-- **Money rewards for security reports are paused** (owner, 08.12): from 8 December 2026, while the product changes fast. Reports are still welcome, answered, and credited publicly with the reporter's consent; reports received before the pause are paid under the table in force when they arrived. `SECURITY.md`, the threat model, "Check us" and the landing FAQ say the same.
-- **The MCP registry name is `com.proofofstock/proof-of-stock`** (owner, 08.12), proved on proofofstock.com by `scripts/mcp-registry-publish.sh`; its `--deprecate-xyz` mode, run once, marks every version of the earlier `xyz.proofofstock/proof-of-stock` deprecated with a pointer to the new name.
-- **/now: the issuer's tokens against the chain, for people** (owner, 07.12). One table per chain of every issuer-listed token with a current reading: the chain's price over the issuer's, both prices, the issuer price's age (called held when the market is closed), the deepest pool, when each was read and from where, and how many look-alikes of the token are flagged, as a count only. Sortable by gap, depth, ticker or time, in the browser. Every number comes from the same overview() as /api/overview, with no row limit; no word of advice. A Now tab after Home, and /now in the sitemap.
-- **A release protocol** (owner, 05.12): `deployment/RELEASING.md` lists everything we publish outside this repository, what moves each, when, and what tells us it is late, with the steps of a release and what to do for each `stale:` alert. A release is cut every Monday.
-- **One command for a release's files**: `node scripts/release.mjs <x.y.z> --summary "..."` moves `package.json`, `package-lock.json` and `server.json` together, turns `[Unreleased]` into the dated release and adds README's table row; `--notes <x.y.z>` prints the section for the GitHub release, `--guard-bump <x.y.z>` moves the guard alone. It refuses a version not above the current one and an empty `[Unreleased]`, and never commits or publishes.
-- **The guard's shipped files are locked to its version.** `packages/proofofstock-guard/shipped.json` records a hash of every file npm ships for the guard's version (`package.json` and its `files`), and CI fails on a change to one of them under the old version, so a change waiting behind an old number no longer escapes the npm check.
-- **`stale:github-release`**: `stp-health` alerts when the public repository's latest GitHub release stays below the deployed `server.json` for more than 3 days, or there is none.
-- **Open the issuer's token in an exchange** (owner, 07.12). On /now and on the passport card, an issuer-listed token on Base opens in Uniswap (by the link Uniswap documents: USDC in, the issuer's address out, on Base) and in Aerodrome, as before. The links are built only from the issuer's list address, for a minted token, and each is parsed back and must be exactly the exchange's documented form, or none is shown; a look-alike never gets one. Robinhood Chain gets no link until an exchange documents one for it: a button copies the issuer's address, and the page says why. Beside the links: "Coinbase tokenized stocks are available only outside the US; you buy in your own wallet." The site still builds no transaction and connects no wallet.
-- **Search understands ordinary queries** (07.12). "buy space x" and "buy spacex" found nothing, though SpaceX is listed as SPCXc on Base and SPCX on Robinhood Chain: the search matched only a ticker, an ISIN or a word of the legal name. Now, in `/api/find`, `find_stock_token`, the site and the Telegram bot:
-  - **Words of intent are dropped** ("buy", "price", "check", "token", "stock", "shares", "of", "the", "how much", "is", "real", and the Russian for buy, price, share and token, …) when the query as typed finds nothing; `query_cleaned` says what was searched. A query of such words alone is answered as typed, so "of" never becomes a ticker, and a ticker that is such a word (`REAL`) is still found alone.
-  - **Brands that are not the legal name** (SpaceX, Starlink, Google, YouTube, Facebook, Instagram, TSMC, Square, Cash App, …), from our own fixed table, matched with spaces and case aside. A brand finds only the issuer's own record by its ticker, as `match_quality: "brand"` and `match: "fuzzy"`, never `exact`: `simulate_buy` never quotes from a brand.
-  - **"Did you mean"**: with nothing found, `did_you_mean` names up to 3 issuer-listed tokens nearest by spelling ("spacx" → SPCXc, SPCX). The site shows them as buttons, the bot as tickers to send.
-  - A company name written with spaces or without them matches its name ("home depot", "coca cola").
-- **The site installs as an app** (owner, 07.12: a product for ordinary people, read-only). A web app manifest with icons from the mark (192, 512, a maskable 512, a 1024 with no transparency for app lists, and an opaque home-screen icon), linked from every page. A service worker keeps only the site's own files and a "no network" page: it never stores a page or an answer, so `/api/*`, `/verify` and `/mcp` keep their own cache-control. The CSP adds `manifest-src 'self'` and `worker-src 'self'`. A test now pins that no page or script the site serves reaches for a wallet (`window.ethereum`, `eth_requestAccounts`, WalletConnect and the like).
-- **A light theme, and docs that read comfortably** (owner, 07.12). The site follows the device's light or dark setting; dark is unchanged. In light, body, dim and faint text keep at least 4.5:1 on every surface, and the terminal stays a dark window on the light page. The browser's own bar takes the page colour in each theme. The docs column is wider, with the menu and the contents kept: prose is 18px sans-serif with a 1.65 line on a desktop and 16.5px on a phone, and a line stops near 78 characters, while tables and code take the full column and scroll in their own box.
-
-### Fixed
 - **A ticker page never calls a share unlisted on a chain it did not check** (audit of #408, 09.12). While one chain's issuer list has not been read lately, a ticker found on no chain that was read is a 503 to retry (`retry-after: 60`, `no-store`), no longer a 404 "No issuer lists a token" that could stand for a share listed on that chain alone. A page that is served says which chain was not checked in its first paragraph, its FAQ and JSON-LD, its title and its description, and rules out other contracts only on the chains it read; the "none flagged" look-alike answer waits until every chain is read. A co-issuer's list not read lately (Ondo's on Robinhood Chain) counts the same way, and a cached page is kept per set of lists not checked, so one built while every list was read is not served once one is not.
 - **A node that cannot answer no longer makes `simulate_buy` answer `unknown`** (outside QA and audit, 05.12). Each chain
   read through one node, and a rate limit or a dropped call left the quote, the sell-back or the dry run `unknown`, the one
@@ -169,13 +1664,931 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **stp-health says every reason a pass payment is on the reconcile record** (post-deploy audit, 08.12). Two reasons the paid-pass module writes had no words, so their alerts said the outcome could not be read. For a payment whose transaction reverted while the payer's authorization is still valid the alert now says not to refund yet, since the USDC has not moved, and to check whether the authorization was used after it expires; a failure after broadcast with no hash says whether the USDC moved is not known. A test reads every reason from the pinned module when that copy is present, else from a list kept beside it; lock `tests/locks/payment-reconcile-why`.
 - **A look-alike list never names a contract the issuer has listed since** (an outside security report, 08.12). The flag file is rebuilt by its own timer, so for up to a rebuild it could still name a contract the issuer had listed in the meantime: `/denylist.json`, `/api/impostors`, `recent_impostors`, the look-alike counts on /now and the agent test published it as not the issuer's own token while the passport said `in_registry: true`. Every one of them now reads the flags through one function that drops, at answer time, any address on the chain's fresh issuer list (and, for `/api/impostors` too now, any address another issuer lists on that chain). With the issuer list not read lately there is nothing to check against: `/denylist.json` answers 503, and `/api/impostors` and `recent_impostors` give no list for that chain, rather than an unchecked one. A mutation lock (`tests/locks/impostors-issuer-listed.mutations.json`) keeps every path on it.
 - **Quotes in the docs' "On this page" list** showed as `&quot;`: a heading's text was escaped twice.
+- **AI-traffic counts: review follow-ups to #628** (outside review, 18.12). AI referrals now count browser visitors
+  only: a crawler or a program on a link tagged with utm_source is no longer a referral. A day from before the labels
+  existed shows no number instead of zero. A crawler is named by the first token in its user agent, so
+  "TelegramBot (like TwitterBot)" is telegrambot. A utm_source over 64 characters is "other" before any pattern reads
+  it, and trailing slashes are cut without backtracking.
+- Repeated unit failure/recovery cycles inside the reminder window stay in the journal after the first alert and recovery pair.
+- Persistent site and Telegram service alerts recover in the health check while active; the site must also answer its API. A clean shutdown never resolves their failure alert. One-shot jobs resolve on successful completion.
+- **A unit's alert is resolved by its next good run** (12.12). A failed unit was told, but never resolved, so a failure
+  hours later came as "STILL (since the first one)". One-shot jobs now name
+  `stp-alert@ok:<unit>` in `OnSuccess=`: a good run sends RESOLVED once when an alert is open, and nothing otherwise.
+- **A deploy or an operator stopping a timer job is not a failure** (12.12). A run killed by SIGTERM (a stop or a
+  restart) is said in the journal and not alerted; a timeout, a step past its own budget, the OOM killer and any other
+  signal still alert.
+- **Answer codes: no unqualified buy_ok, no do_not_buy for a name search, and a proxy 5xx after a payment says do not
+  pay again** (answer-code audit, 14.12).
+  - A listed token is `issuer_listed` / `buy_ok` only on a list read fresh (`coverage_verdict: "definite"`, which listed
+    answers now carry too) and in the regular US session. Outside it, with the session unknown, or with no `market`
+    block, it is the new `issuer_listed_off_hours` / `check_before_buy`. `/api/find` and `find_stock_token` now carry a
+    `market` block.
+  - A search that matches by brand, company name or ticker prefix with no exact ticker or ISIN is the new `name_match` /
+    `check_before_buy`, never `not_listed` / `do_not_buy`. `not_listed` needs no match and a definite verdict.
+  - `/api/find` across chains takes its code from each chain's own coverage (`coverage_by_chain`), instead of always
+    `cannot_tell`.
+  - A search reads what `/verify` reads: the chain's co-issuer lists are searched too (`co_issuer_matches`,
+    `name_match`), and a miss is `not_listed` only when every one of them was read fresh. A look-alike on our list
+    whose symbol is exactly the query makes the search `imitates` / `do_not_buy` (`impostor_matches`), unless a
+    real listing has that exact ticker: an exact ticker on the issuer's list or on a co-issuer's list read fresh is
+    answered as listed, with the look-alike named as a warning. An unread co-issuer list gates misses only.
+  - An all-listed `verify_stock_tokens` batch is `issuer_listed` only when every listed result is; never by default.
+  - An HTTP 402 is the new `payment_required` / `buy_pass`.
+  - The proxy's own errors (400 to 504) carry `code` and `action`. A 5xx the proxy answers itself on a request with
+    `X-PAYMENT` or `PAYMENT-SIGNATURE` is `payment_unknown` / `do_not_pay_again`, with the app's payment sentence.
+  - MCP: a body's money prose outranks its own non-money code, so a body coded `unavailable` that says the payment's
+    outcome is unknown reads as `payment_unknown`.
+  - Docs: any failure of a request that carried a payment (a CDN's 520/524, a dropped connection, a timeout too)
+    means do not pay again: resend the same header.
+  - The nginx change needs installing on the host after deploy (`nginx -t && systemctl reload nginx`).
+- **A new Coinbase listing no longer pages "never created by its factory"** (coordinator, 19.12). Coinbase can list a
+  token before the block that created it is finalized; the factory mirror then cannot have seen it yet. The
+  `mirror-list` alert now waits an hour for a new listing (its verdict is withheld meanwhile, as before), says "not seen
+  created … for over 60 min" past that, with what the lookup found, and fires at once only when the address holds code
+  the factory did not create.
+- **A new listing is checked on Base's B20 precompile at once.** The factory mirror records each creation's salt (the
+  creation event's fourth word), and a listing the pinned salt table lacks is checked with it: `agree` with
+  `salt_from: "creation_event"` when the precompile gives the address. Such a salt can only agree: one that does not
+  give the address is `salt_unknown` (`event_salt_not_derived`), never `sources_disagree`; only a pinned salt can
+  contradict a listing. `salt_unknown` now says "salt not found, so creation can't be proven yet", and still holds
+  nothing. The pinned table is rebuilt to cover the new listings.
+- **The badge is private: the CDN no longer keeps it for hours** (owner, 16.12; first seen by an outside audit, 07.12).
+  `/badge.svg` reached browsers with the CDN's own `max-age` instead of the server's minute, so a delisted or flagged
+  token could keep its old badge on other people's pages long after the change. The badge is now sent as
+  `private, max-age=60` for every state with an answer, and `no-store` with none or on a stale list: the CDN neither
+  caches nor rewrites a private response, so no dashboard setting is needed. nginx and the kill switch Worker pass the
+  header on unchanged (tested), and the Worker's own 503 stays `no-store`.
+  - The canary checks the badge as a browser gets it, for the known listed token and the known look-alike: private,
+    and no longer than the server's time.
+  - `deployment/CLOUDFLARE.md` says why the badge is private and how to check it. The badge table in the HTTP
+    reference and the embed how-to now give the header the server sends.
+- Browser tests wait for a quiet interval after removing Chrome's profile, retrying cleanup when a helper recreates it after the parent exits.
+- **The Buy chain on top of guard 0.5.0** (rebase, 09.12).
+  - `agent-buy.mjs` holds a built swap to name the wallet it pays (`onBehalfOf` in limit mode), not the agent that
+    sends it: held to the agent, every limit-mode buy would have been refused.
+  - Guard `beforeBuy` with `failOpen` and a registry that cannot be read goes through the policy too: its stock lists
+    and the human's approval above the threshold are never skipped (`beforeBuyMany` already did so).
+- **The Buy skill and the guard, after the overnight audit** (09.12).
+  - Guard `policyCheck` holds the dollar limits (`maxPerBuyUsd`, `maxPerDayUsd`) before the stock lists. With an allow
+    list and no `claimedSymbol`, `beforeBuy` used to set the list refusal aside until the registry named the stock, and
+    the dollar limits went with it: a buy far over the per-buy limit passed.
+  - `spend.mjs`: the record of a partly bought basket is one line per basket and wallet (`buy-stock-token-basket/2`; the
+    one-line format 1 is still read). Another basket's run no longer writes over it or lets it go, so a rerun of the
+    first buys only the legs it had not bought. The basket's line is written before its first leg: a record that cannot
+    be written refuses the basket with nothing bought.
+  - A request whose amount is 0 or missing (what double quotes leave of `"buy $20 of NVDA"`, the shell reading `$2`) is
+    refused by `buy.mjs` and `spend.mjs` with a hint to use single quotes. Every documented command uses single quotes.
+- **The Buy skill's limit mode, after a pre-merge audit** (08.12).
+  - `agent-wallet.mjs return` with no record of where the agent's USDC came from no longer falls back to the grant's
+    wallet: it reads the USDC transfers into the agent on chain (about eight days back, newest first, until they cover
+    what it holds) and returns only when all of them came from the grant's wallet; one other wallet is named, several
+    or too few are refused (`mixed_sources`, `no_source`), nothing sent.
+  - A built swap's minimum is held to the issuer's own price too, not only to the quote's minimum: at worst the
+    premium asked over it, less the slippage (`navFloorOk`). Without the issuer's price nothing is handed on.
+  - The dashboard keeps its approvals beside the rules, where `spend.mjs` keeps them under a policy, whatever its
+    `--state-dir`.
+  - SKILL.md says the day is per agent key while the rules are the user's; the guard's README says its day is kept in
+    memory, per process, unless the caller passes `spentLast24hUsd`.
+- **Who bought the Base look-alikes runs again** (production alert, 10.12). Dinari joined Base's co-issuer lists, but
+  the buyers had a reader only for Ondo's. So every Base run refused with "no reader for the dinari list", and nothing
+  was read or written.
+  - The buyers now take each co-issuer list from the copy the site already keeps (`STP_CO_ISSUERS_DIR`), and only
+    while it is fresh: the same freshness and the same checks (chain, issuer, hash, clock) as the site applies at
+    start. Dinari's factory is not read a second time.
+  - Where a cheap live reader exists (Ondo's), it is used when the kept copy is stale. Where none exists, the run
+    refuses, as before.
+  - `stp-impostors` names the site's directory and is given it read only. Its owner and modes on the host are
+    unchanged (`pos`, 0700 and 0600; both units run as `pos`).
+  - A test requires every co-issuer of every chain to have a source in the buyers: a list the site keeps, or a live
+    reader. A new co-issuer cannot stop the runs again unnoticed.
+- **A deploy no longer pages the owner through the host canary** (17.12). `scripts/deploy.sh` leaves two markers in
+  its base directory: `.deploying` while it runs, removed however it ends, and `.last-switch` each time `current`
+  moves, a rollback included. Each holds "<unix seconds> <sha7>" and is written to a temporary file, then renamed. When
+  a check still fails after its minute's retry, the host canary looks at the markers. If a deploy is running, or
+  `current` moved within 3 minutes of the failed check, it asks once more 90 s later and alerts only if the check fails
+  then too. A failure with no deploy near alerts as before.
+- What a deploy explains is never dropped silently. It is logged as `SUPPRESSED`, kept in the state's `suppressed`
+  list with the reason, and counted in `deploy_suppressed_total`. A second run in a row with a suppressed failure
+  alerts anyway. A `.deploying` older than 20 minutes, one dated in the future, or a marker that can't be read never
+  suppresses anything.
+- `stp-canary.service` may take up to 15 minutes, for the extra wait and the third asking.
+- **The outside canary's exam-chip check no longer goes red on its own free minute.** The chip hides when `api/exam` is
+  refused, and by the time the check ran, the steps before it had spent the runner's free minute (HTTP 402), so the check
+  failed on every run while the exam was fresh. A hidden chip with a 402 behind it is now waited out once (a minute) and
+  the page opened again; a second refusal, or a hidden chip for any other reason, stays red and names the refused requests.
+- **Public CI reliably green: four lock shards of 30 minutes, and a Chrome that fails to start no longer fails the run** (owner, 09.12).
+  The lock job was cancelled by its 20 minute timeout when the suite grew, in the private workflow and in the public
+  one that the export writes; both now run four shards with 30 minutes each, and `scripts/run-locks.test.mjs` checks both.
+  - The Demo Agent's browser test retries the Chrome launch once and adds `--disable-dev-shm-usage`. If it still does
+    not start and `CI` is set it prints `SKIP: chrome did not start in CI` and passes; outside CI it still fails.
+    The logic is `apps/demo-browser-launch.mjs`, with a unit test using a fake launcher.
+  - Three new locks hold the timeout, the shard count and the skip rule.
+- **A no-op build script, so a catalogue that builds with its default steps succeeds.** `npm run build` does nothing and exits 0; the server needs no build.
+- **The privacy lock names its check as the test now words it.** The mutation was caught all along; the lock looked for the check's old name.
+- **A restart no longer leaves a co-issuer list unread** (deploy of 09.12). The site keeps the last good list of each
+  chain and issuer (Dinari on Base, Ondo on Robinhood Chain) in its state directory (`STP_CO_ISSUERS_DIR`), written
+  atomically after every good read, and loads it at start while it is still within the freshness window: `/verify`, the
+  passport and `/denylist.json` answer at once instead of after Dinari's first read, and the list_proof says the
+  `read_at` of the read that made it. A kept list follows every rule a list read now does: never fresh past its age, the
+  base the next read's shrink check is measured against, and read again at once. A file whose records do not give its
+  `registry_hash`, of another chain or issuer, or dated ahead of the clock is not loaded. `/api/status` adds
+  `from_disk` and `uptime_s` to each co-issuer list.
+- **stp-health waits out a co-issuer list's first read after a start.** "Has not been read since the site started" is
+  told only once the site has been up for 20 minutes (one read and one retry); a list read once and gone stale is
+  told as before.
+- **The host's own Dinari node never confirms.** With `STP_DINARI_RPC_BASE` set, the second operator that confirms a
+  Dinari list is always a public node (publicnode or base.org), never the host's node.
+- **A pause the issuer does not publish is unknown, not "not paused"** (owner, 15.12). Ondo's list on Robinhood Chain
+  and Dinari's factory on Base publish no pause state, yet their records said `paused: []`, which the passport and
+  simulate_buy read as "nothing paused". Their records now say `paused: null`:
+  - the passport gives `issuer.paused: null` and the note `pause_not_reported`, and the token page says the pause is
+    unknown;
+  - simulate_buy refuses such a token as `paused_unknown`, with no quote, and check_before_buy holds `simulated_buy`
+    unknown;
+  - the guard's agent-buy example stops on it as unknown instead of failing on the missing list, before any quote;
+  - a list kept or a reading stored before this change, which still says `paused: []`, is read as unknown too;
+  - the signals feed claims no `pause_changed` to or from an unknown pause;
+  - the simulate_buy and check_before_buy descriptions say such a token is refused every time, not for now.
+  Coinbase and Robinhood keep their pause state. A Coinbase record without `paused_features` is nothing paused, as
+  Coinbase leaves out a field at its default. A field of the wrong type, or a Robinhood asset without a status, is
+  unknown.
+- **The chain issuer's factory no longer speaks for another issuer's token** (owner, 15.12). On a token Ondo's or
+  Dinari's list names, `/verify`, MCP verify and the passport carry `issuer_factory: { applies: false, reason:
+  "listed_by_other_issuer", ... }` instead of Robinhood's or Coinbase's `created: false` on a listed token.
+- **Base's code reader carries by upgrade events again, as Robinhood Chain's does** (node budget, 16.12). Every
+  Base cycle read every proxy slot. publicnode.com takes at most ten addresses in one `eth_getLogs` and refused the
+  reader's groups of a hundred (pocket.network routes to backends that refuse them too), and that one refusal ended the events read before any other free node was asked. Each
+  operator is now asked in the groups it takes (`OPERATOR_LOGS_ADDRESSES` in `scripts/stocks/rpc-operators.mjs`),
+  in batches no larger than its own. When the cycle's node fails the events read, the next free node answers it, and a
+  node of another operator still has to agree. A logs batch refused as too many requests (HTTP 429) is asked once more
+  after a pause, instead of turning the whole cycle into a read of every slot. `/api/status` `code_reader.logs_failed_last` says why the last events
+  read failed (`logs_behind`, `bad_answer`, `unconfirmed`, `nodes_disagree`, `node_error`), never in a node's words.
+- **A restart of the site no longer reads every token's code again on the host's paid node** (node budget, 15.12).
+  The code reader behind `code_fingerprint` kept its readings in memory only, so each restart (every deploy) read every
+  proxy slot and every code again, and Base's free nodes refused that whole read in 200-call batches, which left it to
+  the host's paid node. It now keeps each chain's reading, code hashes and beacons in its own state directory
+  (`STP_CODE_DIR`, `/var/lib/stp-code` on the host, a new `StateDirectory` of stp-web) and carries on from them after a
+  restart: an events read from the kept block, no code read again, a whole read only on its usual schedule. A file
+  that is not whole and well formed is not used at all. A free node is now asked in small batches, paced, which the free
+  nodes answer whole, so a whole read is done and confirmed by two of them before the paid node is asked.
+- **stp-web's `[rpc-usage]` lines add up across restarts.** It wrote its node calls once an hour, so a restart lost the
+  calls since its last line; it now writes them as one more line (`"window":"exit"`) when it stops.
+  See [deployment/STATS.md](deployment/STATS.md).
+- **A KyberSwap sell-back quote names the stock's own pools** (outside review of #548, 15.12): `stock_pool_ids` on the
+  sell leg were the swaps touching the token bought (USDC), not the stock sold. The caller now names the stock.
+- **A changelog fragment is exempt from the export's internal-name rule only when it has a fragment's shape**
+  (outside review of #547, 15.12): an `agent-`, `claude-` or `handoff-` file in `changelog.d/` must open with a
+  section heading and hold only entries; `changelog.d/AGENTS.md` and `changelog.d/agents.md` stay refused.
+- **/demo no longer asks the issuer's list from the page**: Coinbase's API sends no CORS headers, so the read could only
+  fail, and the CSP said so in the console on every run that reached the quote. In a browser the buy example now takes
+  the issuer's price as unavailable without asking, as it already did for Robinhood's lists.
+- **The Demo Agent is run under its real CSP in a browser** (owner, 16.12): /demo could not check a single token,
+  because the guard reads Base itself before it allows a buy (0.5.0) and the page's CSP did not let it reach Base's RPC
+  (the CSP itself is fixed in #566). A browser test now runs the demo flow under the page's own headers, with the
+  outside hosts answered by made-up data, and fails on any CSP violation, so a host the guard or the examples start
+  calling cannot be missed again.
+- **The /impostors table fits its box** (owner, 16.12): "Bought by" is two short lines (the wallets, then the likely
+  real ones and their dollars, `$3.33M`), so the table fits at 1280 to 1920 px; where a row is ever wider, its box
+  scrolls instead of cutting columns, and the page never scrolls sideways. A browser test checks 1000, 1280, 1440, 1840,
+  1920 and 390 px, the header's links and buttons included.
+- **The Demo Agent goes on when the market search is out** (17.12). The agent searches GeckoTerminal from the visitor's
+  browser, and GeckoTerminal limits how often one address may ask. A limited answer carries no CORS header, so the
+  browser cannot read it, and the agent stopped with "The market search could not be read". It now says the search did
+  not answer, which is never taken for an empty market, and takes the original from Proof of Stock's issuer-listed
+  search. The guard still checks it and the buy is still simulated. Only our own search being out stops it. The same
+  holds for `examples/agent-search.mjs`: `searchFlow` marks the `candidates` step `unavailable`, and the pick says
+  `market_search_unavailable`.
+- **The browser canary tells a third party's limit from our own outage.** After the agent's fallback, the console's
+  refusal of that one search is not counted as an error, and the passing line notes "third-party search limited, fell
+  back to the issuer-listed search". Without the fallback it stays an error, and a refusal of Base's RPC never is
+  forgiven. If the fallback stops too, the check is red.
+- **`/api/find` says imitates for a symbol whose look-alike is older than the window** (audit of #611). The answer
+  counts such copies in `impostor_matches_older` and never names their addresses; before, the symbol read as
+  `not_listed`.
+- **`/denylist.json` never reads as whole.** A chain whose `listed` is below the rows the file names gets no
+  `left_out` and the file is withheld, instead of `left_out: 0`. A file with no chain, a negative count, or counts that
+  do not add up is withheld too. `history` always names the window and says that absence is not clearance, the key's
+  file included.
+- `/impostors` treats a list time that is a string, years ahead, before 2026 or not a number as unknown, and says so.
+- The docs say a chain's `bought` sum is one look-alike's when only one was bought, and that an older look-alike's
+  `/impostors?token=` page stays indexed.
+- **A restart waits for a payment being settled even when its client has gone away.** The stop used to wait on the
+  request's connection; a client that left mid-settlement (nginx's 25 s read timeout, a dropped connection) let the
+  process exit while the x402 settlement still ran. The settlement is now held by the drain itself, up to the same
+  140 s cap (`apps/graceful-stop.mjs`, `settle`). Outside audit of the zero-drop restarts.
+- **The public exam runs again** (owner, 16.12): from 15.12 Coinbase's list held more than one page of 500, and the
+  exam read it as one page, so it could not tell the list from a cut one, refused it and published no report. The exam
+  now reads Coinbase with the server's own reader (`readCoinbase`): every page, cursor by cursor, all or nothing, and a
+  full last page with no cursor kept only when a read at a smaller page agrees. The report's format and
+  `EXAM_VERSION` do not change: the list's hash is over the sorted addresses, whatever the pages.
+- **The outside canary's list check** had the same one-page rule and failed from the same day; it now uses the same
+  reader.
+- **The public exam stays inside the free minute by design** (16.12): every call is paced by the units the site
+  charges, against the free minute /api states (60 units when it does not say), and a 402 or 429 is waited out
+  (Retry-After, else 60 s) and asked again, never scored as a site failure.
+- **A held new listing refuses only itself in the exam**: the site refuses a whole batch for one held address, so the
+  exam counts that address as the refusal and asks the rest again in batches of 10, which cost the same.
+- **A run that got no answer for most of the set fails without a report**, so the last good report stays on the site
+  and stp-health's `exam:failed` fires. The report gains `metrics.unasked` and `metrics.rate_refused`, and the site
+  never counts an unasked token as passed.
+- **The agent-buy example holds the built swap itself to the checked route** (self-audit, 10.12). Before it handed a
+  KyberSwap build over, it checked the router, the fee lists and that the calldata named the token, the wallet and
+  USDC somewhere; it never read what the swap spends or the least it accepts back, so a build with a minimum of 1 (any
+  price) passed. `builtSwap` now reads the swap's own description from the calldata, and a build that is not USDC into
+  the checked contract, for the wallet bought for, for exactly the dollars asked, with at least the checked route's
+  amount at `SLIPPAGE_BPS` back, is refused and never handed over.
+- **The export test plants a logos folder when the tree has none**, so the check that the export drops the logos means something in the public copy too.
+- **The deploy gate runs no browser suite on the host.** The host has Chrome since 17.12, for the host canary, and the
+  gate's `npm test` began running the browser suites there, where the fonts and the user are not CI's. The gate now sets
+  `POS_BROWSER_TEST=off`, and every browser suite says SKIP under it, whatever is installed. The browser suites still run
+  as required in the public repository's CI, which every release passes first.
+- **PosGuard after an adversarial review, before testnet** (owner, 12.12). Not deployed. Issuer reads get a fixed gas
+  budget and only a one-word reply is read, so an issuer contract that burns gas or answers a huge reply reads as
+  failed instead of taking the caller's gas. The Coinbase proof re-reads the derivation from Coinbase's factory on
+  every check, not only at anchoring. An anchor whose proof no longer holds can be replaced; a failed anchor no longer
+  hides Dinari's answer. `check(token, 0)` means a beat in this very block. An identity read that fails (a node without the B20 precompile, a reverting
+  issuer factory) reads NOT_LISTED with IDENTITY_UNREADABLE: unknown, never a definite "not the issuer's". Halt events name the lease in force. A role
+  proposal dies with the guardian that made it, and the proposed guardian cannot hold a pending role.
+- The examples: the vault refuses a deposit that would mint zero shares, checks the asset's credit is exact, holds one
+  lock over every entry and exit, refuses a receiver the issuer blocks (exits stay open), quotes previews during a
+  halt and converts at full precision; the hook refuses native currency as the stock side.
+- **Guard 0.7.2: a node a block behind is asked again, not read as a chain that could not say.** On Base and Robinhood
+  Chain the guard reads the latest block, then makes its pause and sequencer calls at that block number. A public RPC is
+  many nodes behind one address, so those calls can land on a node that has not seen the block yet. That node answers
+  "block not found", and the guard turned it into `sequencer_unknown`, so the Demo Agent said "Could not check" for a
+  listed token. The batch is now asked again after a short pause, three times at most. A revert is still an answer,
+  never asked again, even when its message says "block not found".
+- **The Demo Agent's trader view names the guard's reason code** when it does not allow a buy, so a refusal or a check
+  that could not be made says why. The browser canary already reads that line.
+- **Known limits, guard 0.7.2:** none new; those of 0.7.0 stand. A node that stays behind for all three asks still
+  makes the decision unknown, never a buy.
+- Framework examples give the journal file a single owner, the guarded buy action. Advisory checks keep no journal and still call the host's decision hook. The publication gate also tests the CLI, doctor and framework adapters.
+- **`@proofofstock/guard`: the decision journal after the outside review of #518 (14.12).**
+  - `createGuard` writes a rolled-forward or rebuilt head when it opens the journal, not at the next decision, so a
+    journal verifies between `createGuard` and the first `beforeBuy`. A fresh journal is not touched; a guard opened
+    early reads the head again when another guard on the same file has moved it, so it never forks the chain.
+  - `verify-journal` accepts a head that is behind when every later line chains from it one by one, with a "head
+    behind, rebuilt" note; a line cut or forked after it still fails.
+  - A line without `code` fails as `bad_line` instead of crashing the command. A line dated at most 5 minutes before the
+    one above it (`JOURNAL_CLOCK_STEP_MS`, a clock stepped back) is a warning, not `out_of_order`.
+  - A head that says no line was written, over files that hold some, is rebuilt from the files: never a second record 0.
+  - A last line cut mid-write no longer stops journaling for good: the guard sets it aside into `<path>.torn`, cuts the
+    file back to its last whole line and goes on; `verify-journal` reports it as `torn_end` until then, and in a note
+    after. A whole last line that lost its newline is given one. Either step runs only once the head and every whole
+    line kept are shown to be the guard's own chain: for a torn line, at least one whole line, ending at exactly the line
+    the head names; for a missing newline, the head naming that line or one it chains from. A torn line under a head
+    naming it or a later record, or a journal cut inside its only line, is refused, not set aside, across restarts. One
+    case is recovered: the very first record cut mid-write, with nothing chained yet (no whole line, no head or one with
+    `last: null`, a fragment that starts like a guard record), goes to `<path>.torn` and the journal starts at record 0.
+  - On rotation the head, with the start retention moved, is written before the first line of the new file, so a stop
+    during that append leaves a torn line the guard sets aside, never a journal refusing every write for good. After
+    `keep: 0` dropped every file, that first line is set aside too and the chain goes on from the head's last line, and
+    an empty journal under such a head verifies. The guard sets a line its own append tore aside at its next record,
+    not only at the next start.
+- **Guard 0.6.6, open items from the threat model (12.12).** A listed answer that also carries a delisting time already
+  passed, or one that cannot be read, is refused (`reason_code: 'delisted'`), whatever `failOpen` says; the server sends
+  a delisting time only for an address it does not list, so this is a second line. Both stock lists match the stock
+  a token is, decided by case, never guessed (`underlyingOf`, outside review): the answer's `underlying_symbol` when it
+  gives one; else, from an issuer that writes the c suffix (`SUFFIX_C_ISSUERS`, Coinbase), its symbol without a
+  lower-case c after an upper-case ticker (`NVDAc` is NVDA, `BAc` is BA); else the symbol in upper case (`BAC` is BAC
+  from anyone, `NVDAC` is NVDAC). A list entry is kept in upper case, and one written exactly as a ticker plus a
+  lower-case c is that ticker; an upper-case C is never stripped. So `BA` never denies BAC, `BAC` never denies
+  Coinbase's `BAc`, and `NVDA` denies Coinbase's `NVDAc` and Robinhood's `NVDA`. A deny also fails closed on an
+  upper-case ticker plus a lower-case c from any issuer, named or not, as the ticker without the c (`NVDA` denies
+  Robinhood's `NVDAc`), unless the answer names the underlying; an allow is never widened, and an upper-case C is
+  never stripped. This replaces the 08.12 reading, which made a deny of `NVDAC` also deny NVDA. Two allow lists with nothing in common keep allowing nothing (pinned by
+  tests).
+- **`@proofofstock/guard` 0.6.3: fixes from an outside adversarial review (12.12).**
+  - **An allow counts against the day unless it is released.** A hold nobody records or releases now lasts the whole
+    day (`POLICY_HOLD_MS` = 24 hours), not ten minutes: a buy that went through and was never recorded is still
+    counted, so a forgotten `recordBuy` over-restricts and never under-restricts.
+  - `recordBuy` counts a time earlier than now as now (an `at` in seconds no longer drops the buy from the day), and
+    with `hold` counts the larger of `usd` and the dollars held.
+  - `failOpen` never buys, on Base, an address without the issuer's address form, nor through a rate limit (`429`).
+  - The age of the issuer list is read on the guard's own clock (`now`); an age that is negative or not a number is
+    not fresh.
+  - Every read asks for no HTTP cache and follows no redirect (`FETCH_FRESH`).
+  - `CONTRADICTED` is read-only; a policy's fields and lists are read once, so the limit kept is the one validated;
+    a claimed symbol is repeated into a reason only in ticker form.
+  - The AgentKit action takes `usd`, and requires it when the guard has a policy; the "Use instead" check asks about
+    the same dollars and holds none; an ALLOW names its hold, and the action exposes its `guard` for `recordBuy`.
+- **`@proofofstock/guard` 0.6.1: an allowed buy holds its dollars against the day at once** (self-audit, 10.12). With a
+  spending policy, `beforeBuy` counted only what `recordBuy` had been told, so buys asked in parallel (or one after
+  another before the first was recorded) each saw the whole day free and were all allowed. Now an allow takes a hold
+  on its `usd` before anything is awaited, and carries it as `hold_id`; `recordBuy({ usd, hold })` turns the hold
+  into the record (without `hold`, the oldest hold of the same dollars), `releaseBuy(decision)` gives the dollars
+  back, and a hold nobody settles ends after `POLICY_HOLD_MS`. `beforeBuyMany` holds each allowed buy the same way,
+  so two batches in flight share one day too.
+  An allow is never handed out on a hold that ran out while it was decided (an approval slower than the hold): it is
+  taken again only if the day still has room, otherwise the buy is refused, `max_per_day`; a live hold runs from the
+  allow. `recordBuy` with `hold` touches that hold only.
+- **A log time of 0 is unknown, not 1970** (11.12). Robinhood Chain's public node gives 0 for a log's block time; the
+  buyers step now asks the block for its time instead of taking 0.
+- **The Base look-alike list is written at every run** (12.12). The symbol sweep ran before the list in the same step,
+  and at the runs where GeckoTerminal was due it took the whole step, so the list checked nothing and was not written.
+  Both sweeps now end a fixed time before the checking must stop; what a sweep did not ask, its cursor keeps for the
+  next run, and a GeckoTerminal turn that asked nothing stays due.
+- **A `check_before_buy` body over its cap is a 413, and an impossible day on `/api/history/registry` a 400**
+  (self-audit, 10.12). A POST to `/api/check_before_buy` past its body cap answered 500 and counted an alerting fault:
+  the refusal's rate gate read the client's address from the socket of a request the body reader had already closed.
+  The address is now kept when the request arrives. And a `date` in the YYYY-MM-DD shape that no calendar has
+  (`2026-13-45`) threw instead of being refused. In production nginx caps that body first, so the 500 was reachable
+  only behind it.
+- **The impostor list's state is said as it is.** `/record` and `/history` said "filling" whenever the list did not
+  answer; they now say filling only while decimals are being read, and otherwise that the window has no entry, that a
+  flag list could not be checked, or that the list is withheld. `/api/history` carries the state, and the 404 body says
+  `state` and where to go instead (`/denylist.json`); so does the list's line in llms.txt.
+- **A decimals filler that cannot reach the chain is alerted on.** Its file keeps the last run that reached the chain and
+  the last error; `/api/status` carries them per chain (`impostor_decimals`), and stp-health alerts when look-alikes wait
+  for decimals and no run has reached the chain for three hours.
+- **A look-alike read in place of a pruned one enters the list at once:** the list's cache key is its content, each
+  address with its decimals, no longer the number of decimals known.
+- The filler writes through a temporary file of its own, so a backfill by hand and the hourly run never rename each
+  other's half-written file; `/denylist.json` and the links to it share one predicate.
+- **`/tokenlist-impostors.json` can name the look-alikes again.** A token list entry needs its decimals, and they came
+  only from the pool book, where a look-alike with no pool is never found. `decimals()` is now read from the chain with
+  `symbol()` and `name()` when a case opens and kept with it (`text_evidence.decimals`, schema `stock-case`), and the
+  hourly list run fills the rest of the 14-day window, a bounded number per run (`scripts/stocks/impostor-decimals.mjs`,
+  also a one-off command for the backfill).
+- **`/record` and `/history` never link a list that does not answer.** While the impostor list has no entry it can
+  serve they say "Impostor token list: filling" and link `/denylist.json`; `/tokenlist.json` is linked only while it is
+  served. A test fetches every link in `/record`'s content and requires a 200.
+- **The Robinhood look-alike list is written inside its step again (hotfix 10.12).** The step ran past its 23-minute
+  timeout run after run, and the list on the site went stale for hours. The time was spent matching the tokens against
+  the registry: every token re-derived every registry record's comparable forms (company name, ticker letters), a
+  Unicode normalization each, and did it twice (once for the published kind, once for the internal radar).
+  - `evm/core/stocks/impostor.mjs` keeps those forms per record and derives them again when the record's symbol, name
+    or issuer changes, so the answers are the same as before (a test compares the kept forms with fresh records).
+  - `scripts/stocks/impostor-list.mjs` takes the published kind from the same pass as the radar's.
+  - A deadline in any case: the checking stops `LIST_RESERVE_MS` before the step's timeout (`STEP_MS`, held equal to
+    the unit). The tokens left keep the last published entry, are written to `stock-peg/impostor-deferred.json` and
+    are checked first next run. The journal says `{checked, deferred}` (WARN, ALARM the second run in a row), the
+    list carries `deferred` and `checked`, and only the deferred tokens' cases are held open. A carried entry whose
+    stock left the registry is dropped. A run that checked no token at all is a failed run: nothing is written, ALARM,
+    and the unit fails, so the old list goes stale rather than being republished under a fresh time.
+- **`/denylist.json` is named as the fallback only while it answers.** Every refusal of `/tokenlist-impostors.json`
+  says `state` and `instead`, null in the 503 where `/denylist.json` is down too; `/api/history`'s
+  `instead_while_not_served` is the same, a full URL or null; llms.txt says so.
+- **One count for "filling" and the alert.** The pages' "filling" and stp-health's `impostor-decimals` alert both come
+  from `decimalsGap` (scripts/stocks/impostor-decimals.mjs): look-alikes with no decimals from any source, still to
+  read or given up on. A new state, "stalled", says when only given-up look-alikes are missing, and stp-health alerts on
+  any given-up one at once. `/api/status` publishes a fixed text for the filler's error, the node's own text only in the
+  log.
+- The impostor list's cache key also holds each entry's symbol, name and genuine contract, so a correction shows at
+  once; the filler keeps a concurrent writer's reads and removes a dead writer's tmp file.
+- **/impostors fits a laptop's screen in the site's own fonts.** The layout test served the fonts by file name without
+  their folder, so they never loaded, and each machine measured its own fallback font. Windows passed while Linux CI
+  failed, and the real layout went unmeasured. With the fonts loaded:
+  - On a desktop, the look-alike's address now sits under its symbol instead of beside it, so the table fits its box at
+    1280 px.
+  - "Copies" stays on one line.
+  - The table's scroll box contains the visually hidden labels inside the table, which had widened the page at
+    1000 px.
+  - The test now checks that the page is measured in its own fonts.
+- **A peg-quotes test no longer fails between 00:00 and 00:05 UTC.** It read the wall clock, and a run stamped five
+  minutes earlier fell on the day before. It now uses a fixed clock.
+- The lab's label-sanitization regression test checks bare domains as well as scheme links, keeping its mutation lock effective when the shared label formatter also strips links.
+- **The old-anchors lock expects a check that still exists** (17.12). Since How it works came back, `#how` is a
+  section again, not a stub. The lock's "#pay sent to a page that does not exist" mutation still waited for the old
+  "#how is a stub" line, so CI's locks job went red even though the mutation was caught. It now expects the check
+  that the moved pages exist under `docs/`.
+- **Lock shards fit their 30 minutes again** (17.12). The locks had grown to about 160 minutes of work, so six shards
+  of about 27 minutes were cut off at the limit. The weights are regenerated from the latest lock job logs, and CI
+  (here and in the public copy) runs ten shards of about 16 minutes. A new check holds the plan: the largest shard, by
+  the measured weights, must fit the limit with room for a lock taking 1.7 times as long on a busy host.
+- **The $100 block plays on a phone read at a reading pace** (16.12, owner: on the phone there was no animation). It
+  had to show 40% of itself within 1.5 s of coming close below the screen. A tall block on a phone, read slowly, never
+  got there in time, so it stood without playing. It now plays once 120 px of it or its share shows, whichever comes
+  first. Coming close only holds it unseen; the 1.5 s wait is counted while some of it shows, from its first pixel
+  and again from each scroll after. So a reader who keeps scrolling, at any pace, sees it play, and one who stops with
+  it part-way in sees it stand as written. One the reader jumps past stands at once. Every other rule is unchanged:
+  nothing is held for reduced motion, a program, a printed page, or a page opened scrolled or at a link. A browser
+  test scrolls a 375 px phone past it at two reading paces and checks that it plays at both.
+- **The connect box no longer cuts lines or scrolls sideways**, from 320 px to 1920 px: every line wraps, each URL
+  stands on its own line, mcp.json is spread over lines, and the copy buttons still copy the full text (one line for the
+  Claude Code command, the URL alone for Claude and ChatGPT, valid JSON).
+- **Nothing on the landing or the docs is wider than the screen** at 320, 375, 768, 1280 or 1920 px: the docs'
+  category cards and long addresses in inline code wrap instead of widening the page. A headless-browser test
+  (`apps/layout-overflow-browser.test.mjs`) checks every width.
+- **The Coinbase list is never silently cut at a page.** The reader already followed `next_page_token`; a page that
+  comes back full with no cursor is now read again at a smaller page, cursor by cursor, and kept only when both reads
+  agree, else the read fails (`list_may_be_cut`) and the last good list stays. The one-line hash command fails on a
+  full page or a next page instead of hashing part of the list, and is offered only for a list under one page.
+- **Landing layout:** "Ask it from your agent" starts beside its connect box instead of below a gap; the identity
+  check in "One question, two kinds of answer" answers the same rows as the simulation (marking what it leaves out)
+  and stays beside it on wide screens; the How it works diagram no longer draws a ring at the box's edge beside the
+  answer's dot, and its label reads "Price vs the issuer's price"; look-alike rows show the contract's short address,
+  so two contracts with one name no longer read as a duplicate.
+- The daily live answer check no longer raises cbb_summary_not_its_decision for the market-session note before a check-before-buy decision outside regular hours. Conflicting or malformed decision leads are still detected.
+- **MCP `verify_stock_tokens` says CANNOT TELL for an address another issuer's unread list may name** (outside review
+  of #457, 10.12). With Dinari's list on Base never read, a real dShare was answered "0 of 1 addresses are
+  issuer-listed ... not in the Coinbase registry". Such an address is now said first, as "CANNOT TELL for N of M",
+  naming the unread list, the same as `stock_passport` already said it. It is never counted among the addresses
+  that are not in the registry. The JSON fields are unchanged.
+- **Lock gaps closed** (outside review of #457):
+  - "Never read" is run both ways: a first read that has not come back, and a reader that has failed since the start.
+    Each covers /verify by address and in a batch, the JSON passport, both MCP tools and the ticker page.
+  - `STP_NODE_ANSWERS_PER_MIN` has one check and one mutation per bound (whole number, at least 1, at most the most).
+  - A check that the site itself refuses a bad value when it is built.
+- **The issuer mirror and the look-alike buyers ask each node only for a log range it serves** (10.12). Both now hold a
+  window to what the node's operator takes (`OPERATOR_LOGS_SPAN`, the same table as the pool sweep's), node by node.
+  The keyed dRPC node is asked for Robinhood Chain logs 100,000 blocks at a time, while the chain's own public node
+  keeps 10,000,000, so a look-alike read from genesis still costs a few calls. `STP_LOGS_RANGE_<CHAIN>` still applies
+  to the host's own node only and never widens it past its operator.
+- **A node that refuses a log range as too wide halves the window, also with HTTP 500.** dRPC's "range over N blocks
+  is not supported" (code 22) is read as "too large" by the buyers' client, even on an HTTP error, and by each of the
+  mirror's three scans (forward, reconcile, rescan). The window is halved, and each scan moves its cursor only as far
+  as it read. Any other error answer fails as before. A node's words are kept with every URL redacted.
+- **Lock gaps closed** (outside review of #457): the buyers' starting span for the host's own node, and the narrowing of a wide window that node fails, each have a
+  whole-run case that counts the own node's wide calls (outside review of #457).
+- **The Base factory mirror no longer stores a token's name length as its decimals** (coordinator, 19.12). Coinbase's
+  creation event has four head words (the name's offset, the symbol's offset, an address, the B20 salt) and carries no
+  decimals; the decoder read the fifth word, the name's length. It now records `decimals: null`, as on Robinhood Chain,
+  and records written before are read without it and rewritten at the next scan. No answer served the mirror's
+  decimals. The test holds one creation exactly as Base logged it.
+- Locks for the reserve: the anonymous share, the paid caller's whole cap, a claim never counted as paid, the bounds,
+  the default, no reserve without a pass sold, the busy line over HTTP and MCP, and the site's wiring of the pass and of partner keys on every route.
+- Locks for the above, for an empty Dinari read and the cap on its counts, for a co-issuer list never read (address,
+  JSON API, MCP, and the ticker page's Retry-After), and for the stp-impostors step budgets staying under its
+  TimeoutStartSec and under the hour. Two finds of the Dinari reader's lock, stale since the host's node stopped confirming, now apply.
+- Paid-pass uncertainty carries payment_unknown through HTTP and MCP, including replies returned by the private module. Each response has a server request id for support; no uncertain settlement asks an agent to sign another payment.
+- The code fingerprint reader and the look-alike buyers' reader ask again, at most three times in all, when a node
+  answers "block not found" for the block they pinned. This is the same bounded retry the recorder has.
+- **A Uniswap v4 route is recognised by the drained-pool rule.** The quoter names a v4 pool by its pool id alone
+  (`route.pool_ids`, no `route.pool`); that shape was read as a route whose pools are not named, so every v4 quote
+  left the rule unknown. It is now matched by its id.
+- **The Robinhood Chain pool sweep asks each node only for a range it serves** (hotfix of 10.12). The sweep's
+  `eth_getLogs` window is held to what the operator behind the node takes (dRPC: 100,000 blocks on Robinhood Chain;
+  `OPERATOR_LOGS_SPAN` in `rpc-operators.mjs`), and on the host's own node of another operator to
+  `STP_LOGS_RANGE_<CHAIN>`, the same as the look-alike buyers. Since the keyed dRPC node became the host's
+  Robinhood node, every sweep had been refused with HTTP 500.
+- **A node that refuses a range with an error answer halves the window.** An HTTP error whose body is a JSON-RPC
+  error ("range over N blocks is not supported", dRPC code 22) is read as "too large", like a 413 or "limit
+  exceeded", and the window is halved. Any other 500 still fails the run as before. A node's words, in an HTTP error
+  or in an HTTP 200 error answer, go into the error as text with every URL in them redacted (a keyed URL carries its
+  key).
+- **The hero agent card no longer overflows** (owner, 09.12, a screenshot of prod at 1600px). The call line ran past the card's right border. The shown address is shorter ("0xb2…108c"), every line of the card is held to 34 characters by a test, and a longer one is cut with an ellipsis inside the card rather than drawn outside it.
+- **/pricing says the 30-day key is on sale when it is.** It said "planned, not on sale yet" after the sale opened; it now follows the sale's state and links where to buy.
+- **The privacy test of a partner key's record checks the whole secret.** It cut the key at its last underscore, and a secret can hold one, so a short tail sometimes matched the record by chance and the test failed at random.
+- **/privacy names the AI-traffic labels, and /terms links BACKUP.md where it exists** (review of #628 and #636,
+  19.12). /privacy's "What we count" now says what #628 added: a link's `utm_source` is kept as a label from a fixed
+  list (or as `other`), never the rest of the link, and a crawler is kept by its published name, never its full browser
+  string. `docs/legal.md` linked to `deployment/BACKUP.md` by a path the site does not serve, so the link returned 404
+  from /terms and from the docs page. It now points to the file in the public repository.
+- **/privacy no longer says every page connects only to this site** (outside review of #630, 18.12). The Demo Agent
+  works as an agent would: the reader's browser asks GeckoTerminal, KyberSwap and Base's public node directly. The page
+  now names the three, and says they see the reader's IP address.
+- **/privacy names the service's own log** (host read, 18.12): the host's system journal, kept until it is rotated out
+  by size, with no fixed number of days. A test holds that no log call of ours writes a request's link, headers or
+  body. The paid pass's ledger, which lives in a host-only module, is no longer described.
+- **/widget no longer promises a page's URL never reaches us**: the frame is asked for with no Referer, and the
+  script tag sends none only with `referrerpolicy="no-referrer"`, as the how-to says. The error log's line is named
+  in full on the how-to, /widget and Legal: the reader's IP address, the host and the Referer too.
+- **The public copy carries the denylist decisions log** (15.12). The export writes a plain `.gitignore` for the public
+  repository, and its `*.jsonl` pattern kept `denylist/decisions.jsonl` out of the public commit, while the tests there
+  read it. The public `.gitignore` now keeps it, and a release's archive hash (`/.release-*`) is ignored there as here.
+  The export's test makes a real export and checks that every file of the tree is in the public commit.
+- **The text hygiene test runs in the public copy.** Its release check planted the paid-pass module as an ignored host
+  file, which only this repository's `.gitignore` names; the public copy plants one its own `.gitignore` ignores. Here
+  the module must still be ignored.
+- **A browser test waits for the browser and starts it again.** The signing-page test read `DevToolsActivePort` after
+  10 s and failed with a bare ENOENT on a busy CI runner. It now waits up to 30 s while the browser runs, and starts a
+  fresh one up to twice more; a browser that never comes up still fails the run, with the reason.
+- **Locks that no longer guarded their rule, re-aimed.** The issuer rule on Robinhood
+  Chain and the paid `/mcp` order are pinned by their own refusal codes and a stand-in pass module, so they hold in a
+  checkout without the host's module; Dinari's missing pause is checked on the reader's records; the listing-hold,
+  code-filter, ticker and node-list locks point at the code paths their tests now take. A random visitor id no longer
+  fails the analytics check by chance.
+- **The public copy's mutation locks hold there too** (owner, 09.12: the public README's CI badge was red). Seven locks
+  let a mutation through in the exported tree or on a hosted Linux runner, and two shards ran out of time before they
+  reached the rest.
+  - The export's own test no longer skips in the public copy, which has no deny list: its clone gets a deny list of the
+    test's synthetic marker alone, so the internal-names lock has something to go red on.
+  - The CI-shards lock names "this repository's CI" and looks for text both workflows carry, so it holds in the private
+    tree and in the exported one.
+  - Three locks had gone stale against later changes and are aimed again: the guard's batch is held to the chain at the
+    line that does it now; the issuer-symbol check is shown by an answer that claims no stock (with one claimed, the
+    claimed-symbol check refuses it first); an undecodable pause is broken at both places that refuse it.
+  - The B20 reader's retry and deadline checks fail a token read, not the oracles' batch beside it, whose failure the
+    cycle forgives; the deadline lands on the last token batch, counted on a good cycle first.
+  - The buy skill's agent-lock check holds on a case-sensitive disk: every lock name must be lower case, not only one.
+  - A mutation run tells the lock which line it must print, and the buy page's browser test stops once that line is
+    printed instead of running every scene of a broken page to its time limit.
+  - A failed lock in `npm run locks` now names the mutation that got through, not only how many did.
+  - Fourteen mutations left aimed at lines that #451 and #453 had moved are aimed again, and pool-sweep's equal-share
+    mutation is held to the check that sees it now that every step of the unit has its own budget.
+  - `scripts/run-locks.test.mjs` now checks that every mutation's `find` still occurs in its target, so a pull request
+    that moves a locked line without its lock fails its own test job in seconds, before the lock shards ever run.
+  - Both CI files are held to `fail-fast: false` on the lock matrix, by a check and a lock.
+- **A rate-limited node no longer costs a user's venue check** (owner, 09.12). simulate_buy and the guard read a
+  venue's issuer rules at the head on both RPCs of the B20 pair, and the first of the pair is a keyless gateway that
+  answers 429 to a burst: one 429 made the line `venue_unchecked`. Now the third RPC stands in for a pair RPC that gave
+  no answer, and the read is made again at one head on the one that answered and the third. A node that said 429 rests
+  for a minute: the next user read and the next B20 cycle do not ask it while the third can stand in. The rule stays:
+  the third never outvotes. Two RPCs that answered and disagree are still `unknown`, both of the pair silent is still
+  `unknown`, and a third run by the operator of one of the pair stands in for nobody.
+  - The B20 cycle is paced: past a small burst, its batch reads on one RPC start a quarter of a second apart, so a
+    long cycle stays under a public node's limit.
+  - The paying-wallets scan on /stats waits for a 429 (the wait doubling, three times at most) and slows its own pace
+    for the rest of that scan; a 429 is never taken for a block range too wide.
+  - Who bought the look-alikes (hourly, stp-impostors) waits for a node's 429 on the same node before going to the
+    next one. A node that says 403 (publicnode, to a heavy eth_getLogs) is taken as a node that does not serve logs:
+    it is not asked again that run, and its 403 is never given as the reason a read failed.
+  - Every step of the hourly stp-impostors run (each chain's list, then its buyers) has its own budget, and the budgets
+    sum to less than the unit's timeout. Before this, a slow Robinhood list used up the time of the step after it and
+    systemd killed that step. A step that is cut fails the unit (the alert) and never skips the steps after it.
+- **Wallet scan: `complete` and `wallet_verdict` follow one rule.** The API and MCP answer's `complete` had its own
+  rule: it looked at the total unread count only. It could say `true` beside `incomplete` for a chain with tokens left
+  unread, and beside `lookalike` for a summary missing a count. Both now come from `scanIsWhole` in
+  `apps/stocks-wallet-scan.mjs`. A scan is whole when every count is present and something was read, every chain asked
+  was read in full, and no token was left unread, in the total or on any chain. A look-alike found in a scan read in
+  part still says `lookalike`, and is not `complete`. From outside review of #664.
+- **/scan: an error no longer scrolls the page, and a refusal is not called a connection problem** (owner, 18.12).
+  Pressing Scan used to scroll down to the scan before anything came back. The page now moves only to show results, and
+  only when they are off screen. A 403, 404 or 405 from our own route says "The scan is not available right now; try
+  again later". "Could not reach the server" is kept for a request that got no answer.
+- **The logo refresh's exit code is held, and Ondo's list is read from Dropbox only** (outside review of #686, 20.12).
+  `node scripts/stocks/fetch-logos.mjs` is now tested as a command: it exits 1 when an image failed for any reason
+  but the issuer's own 404, and 0 otherwise. A new `--dir <folder>` writes somewhere other than the site's folder.
+  Ondo's CSV link is followed only to Dropbox's own hosts, and its body is capped as it streams.
+- **The logo refresh never loses a good logo to a bad fetch** (outside review of #681, 20.12). In
+  `scripts/stocks/fetch-logos.mjs`, an image that fails this time now keeps the file it had, and a file is removed only
+  when its share is on no issuer's list any more. The command exits 1 when an image failed for any reason other than
+  the issuer's own 404, so a run cut short by a busy host is run again rather than committed. Image bodies are counted
+  as they stream and cancelled past the cap.
+- **/scan: a logo on a card whose issuer list gave no company name** takes the ticker as its alt text; now tested.
+- **/api/scan and the MCP `scan_wallet` answer: a chain is scanned only when read in full** (outside review of #654,
+  18.12). The terminal had this rule; the API and MCP verdict still took a chain with no error as scanned, whatever it
+  read. One predicate, `chainReadInFull` in `apps/stocks-wallet-scan.mjs`, now decides it for the API and the MCP tool,
+  and /scan and the terminal carry a copy held to the same cases. A chain counts only with no error, counts that are
+  numbers, something read, and read plus unread equal to what it set out to read. Each chain in the summary now says
+  what it set out to read (`targets`).
+- The verdict also asks every chain a `chain` line announced, not only the summary's own, and a token unread on any
+  chain, not only the summary's total.
+- A look-alike found is said first, whatever else could not be read: "could not scan" never hides a hit.
+- "Nothing was read" is said only when the total read is none. A summary that read some and came back incomplete says so.
+- **Token pages** (outside review, 18.12): when a listing is held with no verdict, the answer to "Are there tokens not
+  authorized by the issuer?" no longer says "none is authorized" about the look-alikes it counts. Before, that
+  safeguard applied only when nothing was flagged.
+- **stp-health** (outside review, 18.12): if the site is up but `/api/status/sitemap` does not answer, or answers in a
+  shape the check does not read, stp-health now raises `stale:sitemap-status` in the daily message. Before, the check
+  went quiet in that case.
+- **Sitemap dates** (outside review, 18.12): if dating a ticker page fails, that page still gets no lastmod, but the
+  failure is no longer silent. Each build logs how many pages were left undated, with the error's class.
+  `/api/status/sitemap` serves that count, and stp-health puts `stale:sitemap-dates` in the daily message when more
+  than three pages are undated.
+- **No allow on Base while the sequencer is not up, whatever the policy turns off** (post-deploy audit, 09.12). A
+  policy with `max_premium`, `max_reference_age_s` and `max_price_impact` all off got `allow` from `check_before_buy`
+  while Base's sequencer was down or in its grace hour, because only those three rules were held to it. Now
+  `simulated_buy`, which no policy turns off, is `unknown` with `reason: "sequencer_not_up"` too when it held, so the
+  decision is never `allow` meanwhile; a `simulated_buy` that failed still denies.
+- `/api/history/series`: only the bare probe, with no query at all, gets the 402 offer first. A question that is asked and malformed (a wrong token, a bad date) gets its 400 before any offer, so a client that pays on a 402 never buys a pass for a request that could only be refused.
+- **A restart holds a payment for its whole step, not only its purchase.** The stop now waits from the moment a
+  payment header is accepted (before the paid MCP call reads its body) to after the purchase and its bookkeeping, and
+  a payment that would start once the stop is over is refused with a 503 ("not taken: send it again"), never started
+  under a process that is exiting. A held payment the route refuses before taking it (415, 400, 413) does not hold the
+  stop. Outside audit of the settlement fix.
+- **/demo's short list counts the rows it drew** (outside review of the short list). The five rows kept and the
+  "+N more" count used to come from the verdicts, while rows were hidden by address. A row with no verdict, or a row
+  judged twice, could be hidden without being counted. Both now come from the rows in the list, and a row with no
+  verdict counts as "not checked".
+- Test hardening: the browser canary's warn-Original check now requires exactly one buy line. The short list's browser
+  lock now requires a browser, so it can't pass by running nothing. The short list's browser test now settles every
+  DevTools call, with a 30 s timeout or when the socket closes.
+- **KyberSwap's "token not found" is no route, not an outage** (core-truth audit, 10.12). Its 4xx code 4011, which it
+  gives for a token it does not know (most of Dinari's dShares on Base), was said as `aggregator_unavailable`; it is
+  now `no_route` with `reason: "token_unknown_to_aggregator"`, in the quote and the sell-back. A 5xx carrying it stays
+  an outage.
+- **Outside review of the sell leg** (10.12). Any failure of the sale is `sell_reverted`, whatever its revert data
+  (a string, a custom error, a `Panic`, none, out of gas); only the router's own minimum-out is told apart. On an exit
+  quoted at the very block the sale runs on, that minimum-out is `sell_tax_suspected`, with the shortfall, and fails
+  `check_before_buy`; on an exit quoted elsewhere it stays `unknown`. A sale that could not be read makes
+  `simulated_buy` unknown (`sell_leg_unknown`), and a dry run with no sale run after it unknown too
+  (`sell_leg_not_run`), strict or not, so the decision is never ALLOW, instead of leaving the buy's own pass. KyberSwap's "token not found" is read
+  only from a 400 with code 4011: a 401, 403, 404 or any other code is the source unreadable.
+- `check_before_buy`: a wallet given and an answer with no dry run at all makes `simulated_buy` unknown
+  (`dry_run_missing`), never ALLOW. The guard example (agent-buy) ends unverified (exit 4) on a dry run that would
+  succeed with no sell leg, saying "sell leg: not run".
+- **A stop that fails is no longer silent.** When the site's stop rejects (the day's files not written: no space, no
+  permission), the process used to exit 0 as if all was well. It now writes one `[stop] ALERT the stop failed` line
+  and exits 1, so systemd marks stp-web failed and its OnFailure alert fires. A restart still starts the next process.
+  Outside audit of the zero-drop restarts.
+- **Terminal `scan`: a summary missing a count, or one that read nothing, is "we could not scan", never "no tokenized
+  stocks here"** (outside review of #637, 18.12). The verdict's cautious branches are now tested: one of two chains busy,
+  tokens that did not answer, a stream that ends before its summary, and the two clean answers.
+- The terminal test's locks pass `--required`, so a lock runner with no browser fails them instead of reading the skip as
+  green.
+- **Terminal `widget` prints /widget's own demo ticker again.** /widget moved its demo to Coinbase's `NVDAc` (on Base the
+  bare `NVDA` is Dinari's symbol); the terminal still named `NVDA`. It now takes `DEMO_TICKER` from the widget page.
+- **Terminal `scan`: a chain is named as scanned only when it read every contract it set out to read** (outside review
+  of #647, 18.12). A chain with no error that read none of its contracts was named in "No tokenized stocks here"; now
+  the answer is "Not the whole answer". A summary with no `unread` count, or whose total read is none, is "we could not
+  scan", never clean. A summary missing a count no longer says "Nothing was read" when it read some: it says the answer
+  came back incomplete.
+- **The text rules run in the deploy gate again** (outside review, 12.12). The gate runs `npm test` in a release built
+  from `git archive`, which has no `.git`; `scripts/text-hygiene.test.mjs` listed its files with `git ls-files`, got
+  none, and passed over nothing in every deploy. It now walks the release with the rules of `.gitignore`
+  (`scripts/lib/repo-files.mjs`), and in a checkout it also reads new files that are not ignored, so a file is checked
+  before it is committed. A copy of the tree with no `.git` is part of the test: it must pass, and a dash planted in it
+  must fail it. A release's own `.release-*` files are ignored.
+- **A ticker names a symbol, not a share** (hotfix after the ticker form went live, 15.12). On Base, Coinbase's `NVDAc`
+  and Dinari's `NVDA` are one share under one ISIN, and the search calls both exact for either name. So every Base
+  ticker that Dinari also lists (`NVDAc`, `TSLAc`, `AAPLc`) was refused as ambiguous. Now, for a ticker, only a token
+  whose symbol is the ticker counts. Coinbase's symbol less its "c" counts only when no token has the ticker as its
+  symbol, and a token matched by its ISIN alone only when the query is an ISIN. `NVDAc` is Coinbase's token, `NVDA` on
+  Base is Dinari's, and the ISIN names both (refused as ambiguous, with both candidates). Two lists with the same exact
+  symbol are still refused, never a pick.
+- **A token page given no word on its lists says they were not read** (outside audit, 18.12).
+  - A caller of `tokenFaq` or `tokenPage` that passes neither `missing` nor `staleCo` is treated as having read none
+    of the lists. It no longer gets "None flagged in the last 14 days", and no other contract is ruled out. The site
+    always passes both, so its pages are unchanged.
+- **Share-card housekeeping** (outside audit, 17.12).
+  - The page and the picture's route take the card's name from one helper, and the page reads its look-alikes once
+    per build.
+  - A clock stepped back no longer leaves the drawing budget spent.
+  - An unsigned card link drawing nothing now has a lock.
+  - The digest's `generatedAt` comment now says what the code does: the oldest list time.
+- **A token page given only half of what was read says nothing is clean** (outside audit of #618, 18.12). A caller
+  of `tokenFaq` or `tokenPage` must pass both `missing` and `staleCo`; if either is left out, every chain counts as
+  not read. One helper, `listsRead`, decides this for both functions. The site always passes both.
+- **The counts card sums every list we hold** (09.12). The issuer tokens are now each chain's own issuer list and every
+  co-issuer list on it (Dinari's on Base, Ondo's on Robinhood Chain), and the look-alikes every chain's published
+  list, whether or not the page shows the chain: before, the card summed Base's own list and Base's look-alikes alone,
+  because the landing hides Robinhood Chain. Each title names the lists or chains it sums. A co-issuer list counts only
+  while fresh, and one not read makes the tile a dash, as any other list does.
+- **A restart no longer splits a day's visitors in two** (owner, 09.12). The visit counter's daily pseudonym used a
+  salt held in memory only, so every restart of the server (every deploy) made the same caller a new visitor for the
+  rest of the day, and the day's counts of visitors, MCP callers and API callers went up with each deploy. The day's
+  salt is now kept on disk for that day only (`visitors/visitors.salt` in the counter's folder, 0600 in a 0700
+  folder, written whole, outside the backup) and is overwritten by the next day's at midnight UTC, so yesterday's
+  pseudonyms still cannot be recomputed. It is never logged or served; a folder that cannot hold it keeps the old
+  behaviour and says so once. The 30-day agent count already kept its salt and its day on disk and was not affected.
+  `docs/legal.md` and `deployment/STATS.md` say so.
+- **Watchmen that cannot go silently green** (outside review of the browser canary). Each of these could have read as a
+  pass while the site was broken:
+  - The page checks measure only the page itself, once it has come up with what it is for. An error page, a blank
+    page or the page before no longer passes. On a phone's width, the page is held to the device's width, because the
+    browser widens its layout to fit a page that is too wide.
+  - The Demo Agent's simulated buy passes only on the cards that show success: a quote inside the limit, the swap
+    simulated, and no stop. "The simulated buy could not be made" now fails.
+  - The terminal's typed lookup is read from its own answer, not from the whole page, where the passport before it
+    still says Issuer-listed.
+  - Only the refusal of Cloudflare's beacon script is known noise. A line that names Base's RPC or any other host is
+    never noise.
+  - The program canary asks for the page the way a browser does, accepting HTML. Cloudflare injects its beacon only
+    into such a response, so the check had been blind to it.
+  - The host canary counts every check a group owes: a group that answers with nothing, or with less, has failed.
+  - The demo's CSP browser test, when its browser is skipped in CI, counts the checks that did run and fails on any of
+    them, instead of printing 0/0.
+- **The host canary runs as its own user** (`stp-canary`), not as `pos`, because Chrome runs there with
+  `--no-sandbox`. It has no home, and its state directory is open to read so stp-health can read the state.
+- **Alert text that a page or GitHub controls is made safe before Telegram**: plain ASCII, no markup, capped, and a
+  host that is not ours or a named service has its dots written `(.)` so Telegram does not make it a link.
+- **The test of the deploy gate's `POS_BROWSER_TEST=off` can go red.** Each browser suite must say that `off` is why it
+  skipped. With a browser that will not start, each suite must fail, never skip, both with neither setting and in CI
+  under `required`. Suites are found by any way of driving a browser, never fewer than the nine known.
+- **The /impostors layout test's own-fonts check looks for each face.** It requires Onest and Martian Mono to be
+  declared by the page and loaded. `document.fonts.check()` alone is true for a family that has no face at all.
+- **A browser test that cannot start its browser must fail as a launch failure.** The off test and the /demo CSP skip
+  test used to accept any non-zero exit. They now require exit 1 and a FAIL line saying the browser did not come up.
+  Three cases go red:
+  - a run killed by a timeout;
+  - a script error before launch;
+  - a "Skip" in any case.
+  The canary test now says so when its browser did not start, instead of crashing.
+- **Canary alerts carry no live link and no @handle.** On their way to Telegram:
+  - every dotted name that is not ours loses its dots, whatever its ending;
+  - a stranger's link loses its scheme;
+  - `@name` becomes `(at)name`;
+  - look-alike letters are dropped before the rule runs, so they cannot hide a host.
+  A test follows a page's words from the check to the state file to the alert.
+- **The browser canary's list of owed checks is checked both ways.** Every name a passing group gives must be on the
+  list. This includes the Demo Agent's and the terminal's console checks, so the host canary now notices if they stop
+  answering.
+- **CI's test job gets 20 minutes, up from 10.** The browser canary's fixture deliberately waits out the live checks'
+  timeouts. Since it joined, the suite takes about 10 minutes, so main's runs were cut off before the end.
+- **The widget no longer turns a healthy Dinari card amber** 15 minutes after each read. Dinari's list on Base is read in
+  full once a day and checked for a change every 15 minutes; the card held every list to 15 minutes. It now takes a
+  co-issuer list's own window, only for the issuer that listed the token and only on a chain that co-lists it; every
+  other list keeps 15 minutes.
+- **The /widget demo and the how-to ask for `NVDAc`**, Coinbase's NVIDIA on Base, the same token as the address
+  example. The bare `NVDA` on Base is Dinari's symbol, so the old demo showed Dinari's token.
+- **The catalogue text says how to get the 30-day key** (outside review of #629, 18.12). The `/openapi.json`
+  description and its `x-guidance` now name the `X-POS-Key` header and the address to ask for a key at, as the key's
+  own terms do, so an agent that needs older impostor case events has a way to get them instead of guessing.
+- **The catalogue text no longer sells old impostor case events with the pass** (outside review of #595, 18.12). The
+  `/openapi.json` description and its `x-guidance` said the x402 pass also bought case events older than 30 days. Since
+  the 30-day key, those older than 14 days need that key in `X-POS-Key`, and the pass does not open them: both texts now
+  say so, as the route's own entry already did.
 
-### Changed
-- **Front page order** (owner, 08.12): the hero with the positioning line, "How it works", the terminal with its ticker, then "What a real dry run means". The terminal stays on the front page. Since it is no longer the first thing under the hero, whatever runs a command from elsewhere on the page (the hero's "try" chips, the ticker, the board) first scrolls the terminal into view and puts the focus on its window, then runs: smoothly, at once under `prefers-reduced-motion`, and at once when the page was opened by a link to a passport, which now starts at the terminal. The focus goes to the window, not the prompt, so a phone does not open its keyboard over the answer.
-- The front page no longer names or links the Bankr skill: its catalog submission is closed (owner, 08.12). The README says the same; the skill stays in `packages/bankr-skill/`.
-- **Money rewards for security reports are paused** (owner, 08.12): from 8 December 2026, while the product changes fast. Reports are still welcome, answered, and credited publicly with the reporter's consent; reports received before the pause are paid under the table in force when they arrived. `SECURITY.md`, the threat model, "Check us" and the landing FAQ say the same.
-- **Every MCP tool name starts with what it does** (owner, 08.12, after an MCP directory's review of the tool set). Six were renamed: `stock_passport` → `get_stock_passport`, `recent_impostors` → `list_recent_impostors`, `recent_signals` → `list_recent_signals`, `largest_gaps` → `list_largest_gaps`, `data_freshness` → `get_data_freshness`, `address_on_date` → `get_address_on_date`. `tools/list` shows only the new names. **The old names keep working**: `tools/call` runs the new tool with the same arguments, schema, rate cost and answer, adding `_meta["com.proofofstock/deprecation"]` with the new name and the earliest day a removal may be considered (the stdio server likewise for `stock_passport`). **An old name is never removed on a date alone** (owner, 08.12): the server counts calls with valid arguments per old name and UTC day, name and day only, shown on the owner's dashboard (/stats) with the rule, and a name may go only when both hold: at least 60 days since the rename and 30 whole days in a row with no call by it. A removal will be a release of its own. The list is in [the tools reference](docs/reference/tools.md#old-names).
-- **The neighbouring tools say which to take, in their first sentence**: `simulate_buy` is the quote and the dry run with no policy and no decision, `check_before_buy` the decision, which runs `simulate_buy` and reads the passport inside; `list_recent_signals` is every kind of change, `list_recent_impostors` the look-alikes alone. `simulate_buy` says what its dry run is: the exact swap run by `eth_call` and `eth_simulateV1` at one pinned block against the live token contract, never signed or sent. `list_recent_signals` now says its order as its answer gives it, newest last.
+### Security
+- **The guard's agent-buy example holds the whole router call, the token's own decimals, the quote's minimum, and runs
+  the exact transactions it hands over** (adversarial review, 12.12). `examples/router-call.mjs` decodes KyberSwap's
+  `swap(SwapExecutionParams)` call field by field, and a call that does not re-encode to its own bytes is refused, so
+  nothing hides in padding, an overlapping region or trailing data. The executor called, what the router approves,
+  where the USDC goes and how much, the fees, the flags, the permit and the executor's program are each held to what
+  live builds carry, and anything else is refused. The executor's own program is bounded rather than decoded. The
+  token's decimals are read from Base itself and must be the quote's. The build is asked for the slippage that keeps
+  its minimum at or above the quote's minimum and the price limit the person is told, and a build under either is
+  refused. The approve and the swap, those exact bytes, are run from the signer on Base (`eth_simulateV1`, transfers
+  traced): the signer must lose exactly the USDC asked and nothing else, approve nothing else, and the wallet paid must
+  receive at least the minimum. A node that cannot run them ends the buy unverified (exit 4), with nothing handed over.
+  The example says what is simulated where: the dry run is Proof of Stock's own swap, and the final run is these
+  bytes, which does not run the sale after them.
+- **The example prints a guard or passport answer as codes and addresses only; guard 0.6.5** (outside review, 12.12): a paused
+  list from the passport was printed as the service wrote it. The AgentKit action gives the model the guard's reason as
+  one plain line and a decision the guard knows, and says ALLOW for an unknown decision only when failOpen was set.
+- **Locks for the reviewed edges** (outside review of #545, #548 and #550, 15.12): the stp-peg read alone after a
+  failed batch is held to one node; the pool rule's checks are split so each lock mutation names the case it breaks,
+  with a 20-byte single-id case for the Uniswap v4 route.
+- **Known limits, guard 0.6.7:** a standalone check remains advisory; the host must execute the guarded buy action to bind the check to the amount and swap. The journal's existing same-user rewrite limit remains.
+- **Known limits, guard 0.6.8:** none new. The journal stays tamper-evident, not tamper-proof: whoever can write its
+  files can still rewrite the chain and its head (L4). Accepting a head that is behind means lines appended after a
+  stale head verify when they chain from it, which that same writer could already do by rewriting the head; a line
+  dated up to 5 minutes before the one above it is a warning, not a failure. Written down now, though not new: the
+  guard reads no trading halt and no pending multiplier on any chain, so its allow says nothing of either; the
+  server's `check_before_buy` reads them, strict on Base by default.
+- **Known limits, guard 0.6.6:** the journal file is tamper-evident, not tamper-proof: an agent running as the same
+  user can rewrite the whole chain and its head, and it still verifies. A head the guard had to rebuild
+  from the files (its own lost) vouches only for the chain inside them, said as "head rebuilt". An allow list matches by
+  case alone: an issuer outside `SUFFIX_C_ISSUERS` that wrote a stock as its ticker plus a c is not allowed by an allow
+  of the plain ticker (refused, never bought). A list entry written all in lower case (`nvdac`) is a literal ticker
+  (NVDAC), not the issuer's form. Unchanged: a swap sent without the guard, a policy the agent can write, and
+  `failOpen` (README, "What it does not protect against").
+- **No swap with a fee is dry-run or handed over** (owner, 09.12). KyberSwap's build builds whatever fee the route
+  summary it is sent names (`extraFee`), added or raised on the way, without a new route. We never ask for a fee, so
+  `simulate_buy` no longer sends a summary that names one to be built, and no longer dry-runs a built swap whose
+  `feeReceivers` or `feeAmounts` are not empty: both are `unknown` with the new reason `build_has_fee` (schema and
+  reason lists updated), said in the summary, never run as the route quoted. The agent buy example of the guard does
+  the same before building and before handing a swap to the wallet, and refuses a swap whose fee lists cannot be read
+  (the example is not shipped in the package: no version bump). Two new locks, `kyber-build-no-fee` and
+  `agent-buy-no-fee`; the example's tests now build the router's real calldata.
+- **A new listing gets no verdict for its first hours, and is checked on the chain** (threat review, 11.12). An address
+  slipped into an issuer's list was answered as listed at the next read, and could be bought at once.
+  - An address new on an issuer's list (Coinbase, Robinhood, Ondo, Dinari) answers `503` with `reason: newly_listed`,
+    `listed_since` and `hold_until` for 6 hours (`STP_NEW_LISTING_HOLD_H`): `/verify`, the passport, `simulate_buy`,
+    `check_before_buy`, the MCP tools and the token list give no verdict, never "listed" and never "not listed". When
+    it appeared is kept across restarts, from the registry archive; an address removed and added back is new again. A
+    list read with no archive and nothing kept gives no age: Coinbase and Robinhood addresses wait for the chain check,
+    co-issuer addresses the window. A new real listing becomes buyable after the hold.
+  - One read that adds more new addresses than the issuer's cap K (`STP_LIST_GROWTH_MAX`: 50 for Coinbase, 20 for the
+    others) holds all of them for 24 hours (`listing_burst`, `STP_LIST_BURST_HOLD_H`), then the chain check; nobody
+    releases them by hand, and `list-burst:<chain>` is information only.
+  - A new Coinbase or Robinhood address must be shown, on two operators' nodes, created by the issuer: a transaction
+    from the issuer's pinned deployer straight to its factory, successful, holding the factory's creation log for that
+    address. Same code or the same beacon is not enough. Until then `chain_unconfirmed`, and
+    `list-unconfirmed:<chain>` alerts once its window has passed.
+  - **No issuer list on the server is never a buy (guard 0.6.9):** `/verify`'s 503 "registry unavailable" now carries `reason: registry_unavailable`, and the guard refuses it with `source_down: registry_unavailable` even with `failOpen`, also from a server that says it only in `error`. `failOpen` now covers only a 503 or network failure of proofofstock.com itself.
+  - **Upgrade the guard:** guards below 0.6.9 do not know the new hold reasons and may fail open on them: upgrade.
+  - **`@proofofstock/guard` 0.6.9**: those three reasons are never bought, whatever `failOpen` says; nor is an
+    address whose issuer list is unreadable, stale or throttled. `failOpen` now covers only our own outage. The refusal says
+    which in `source_down` (`no_list_proof`, `stale`, `too_old`, `unknown_age`, `cross_check_throttled`,
+    `cross_check_unavailable`, `cross_check_no_recipe`).
+  - Wherever anchors are described: an anchor timestamps what we said and when, not that it was true.
+  - A co-issuer's new listing (Ondo, Dinari) waits on every surface, not only `/verify` and the passport: search
+    (`/api/find`, `find_stock_token`) names it under `held` with `listed_by`, never in `co_issuer_matches`; the ticker
+    page shows it held; the sitemap has no page for a share only such a listing names. A search whose exact match is a
+    held record, the chain's own or a co-issuer's, answers `cannot_tell` with `coverage_verdict: "none"`, never
+    `not_listed` and never `issuer_listed`.
+  - A first-listed time of 0 or below, or a window that is not a number of milliseconds, holds; it is never read as a
+    listing from 1970.
+  - A chain check that nodes of two operators contradict (the creation was not the issuer's) answers `factory_conflict`,
+    the reason every guard since 0.3.1 and `check_before_buy` refuse whatever `failOpen` says, never a wait. One node
+    alone (an empty receipt, no code) decides nothing: still held, asked again.
+  - Every hold answer carries `held: true` (except our own mirror outage), and guard 0.6.9 refuses an answer so marked
+    whatever its reason (`reason_code: listing_held`), so a hold reason added later is never failed open.
+  - A held answer's evidence carries only our own codes, operator domains and times: never a node's text or URL.
+  - A read of an issuer's list that drops more addresses than the cap K is a failed read, not removals (an empty or
+    short answer re-listed every token as new); the same short list read again an hour later is a real delisting. In
+    the archive, a torn line anywhere is left out, and the timeline is read once per change.
+  - **Known limits, guard 0.6.9:** the hold is decided by proofofstock.com; the guard refuses its three hold reasons but
+    does not time a new listing itself, so with `crossCheck` off an answer that calls a new listing listed is believed.
+    Guards before 0.6.9 may let `failOpen` buy a held listing or one whose issuer source was unread.
+- **A stranger's text never reaches an agent as ours** (adversarial pass, 12.12). The sentence every MCP answer opens
+  with is built from our own words, numbers, validated addresses, an issuer's symbol of the right form and codes; anything
+  else is said as "in the JSON". `structuredContent.summary` is always that sentence: a provider field named `summary`
+  no longer replaces it. Every string of an answer, in `structuredContent` and in the JSON text block, is one visible
+  line and bounded; a token creator's symbol and name are labels that lose markup and links, the ellipsis counted in
+  the cap. Errors are bounded too, a verify status other than ok fails the batch, and a protocol error repeats a
+  caller's tool, method or argument name only when it has the form of a name. U+0085 and U+2800 now separate words.
+- **/mcp refuses a malformed request before it takes a payment** (pentest, 14.12). The Content-Type, protocol-version,
+  size and JSON-RPC shape checks now run before the rate and payment gate, so a client over its free minute that pays
+  with a request that would be refused is told why and nothing is settled. The request is still counted against the
+  minute before its body is read, so a malformed one costs a unit and a client past its minute is answered without it.
+- **The failed-payment count per client has a bound** (pentest, 14.12). The table keeps at most 10,000 clients' windows,
+  oldest first, and drops expired ones from its front, so a failure never walks the whole table. A window dropped early
+  only gives that client its five tries again.
+- **Each /privacy sentence is tied to its source by behaviour, not by its own constants**: the counter and the bot
+  run and delete, the Sentry reporter runs with a DSN and an error carrying a request, every route that takes a
+  wallet is called with one in its URL, every CSP the server sends is read, the payers and the buyers' stats run.
+  A lock per source.
+- **Agent test store: look-alike lists stored once, and old Not passed results make room over the cap** (security
+  review, 14.12). A test's record and its receipt carry the look-alike lists by hash, as they already did the issuer
+  lists, so a test takes a few KB on disk however long the published list grows. When the store is over its cap after
+  the regular sweep, the oldest Not passed results are removed before their 90 days so new tests can start; a Passed
+  result is never removed for room. Receipts read the same: the lists are put back in place before a receipt is served,
+  and records written before keep theirs in place and are graded as before.
+- **Paid passes: a lost ledger never grants a replayed payment, the facilitator's word is checked, and reverts block only
+  their payer** (outside review, 12.12). The paid-pass module is pinned to a new copy.
+  - After a start with no readable ledger, a payment already used on chain is not granted on the lookup for one
+    validity window. A payment our own wallet sent is never granted that way. Both go on the reconcile record.
+    A ledger that cannot be written stops new sales; a lookup with no answer goes on the record and the payer retries.
+  - Facilitator path: the settle is recorded before it is sent. A success naming another transaction goes on the
+    record and is not counted against the payer. A 5xx "not settled" is not believed. The payer is the one in the
+    authorization.
+  - **New rule (owner decision 12.12, replacing the rule of 24.11):** a revert blocks only its own payer and never
+    pauses selling, since a payer can cause one at will. Selling still pauses when payments from many payers fail for
+    a reason a payer cannot cause. The day's gas budget caps what reverts cost. Two risks remain, accepted with the
+    decision: an attacker with many wallets can spend the day's gas budget, after which our own wallet settles nothing
+    until the next day (payments through Coinbase's facilitator go on); and the authorization is not checked again
+    right before the broadcast.
+  - A payer's retry for our own transaction that turned up reverted after the watch gave up now ends in a final
+    answer: the pass if another transaction paid us, "your USDC did not move" once the authorization expired unused (two
+    answers at two blocks), or the record when it was used elsewhere. Before, it was "not known yet" on every try.
+  - The reconcile record on `/api/status/payments` names a payment without a transaction by a ref whose payer half is
+    now salted, so it cannot be matched to an address by hashing addresses.
+  - The authorization state USDC returns is read as a bool: 0 or 1; any other answer is unreadable and never written off.
+  - A cancelled authorization reads as "used" too. After a revert, or at the end of a watch, a cancel found on chain
+    (USDC's AuthorizationCanceled for the payer and nonce) is now "your USDC did not move", with nothing on the record.
+    Before, it stayed on the record as used elsewhere, with "refund by hand".
+  - A payment found already used on chain whose sender the chain does not name (no `from` in the receipt, and none
+    from the transaction) is treated as our own unrecorded settlement: never granted, on the record.
+  - After the facilitator was asked to settle, only a reason it gives before any send (its invalid_* and insufficient_*
+    reasons) means nothing moved. Any other "not settled" with no transaction, settlement_failed among them, is unknown:
+    on the record, and the buyer is told not to sign a new payment and to send the same one again in 30 seconds. The
+    retry asks the nonce on chain: a payment found is granted; a cancel, or an authorization expired unused by two
+    answers, is "not taken" and clears the record; anything else stays on the record.
+  - An authorization the chain shows as used, with no transaction of it found, goes on the record
+    (`preempted_not_found`) and the same header may ask again, instead of a silent "already used". A node that gives no
+    list of logs, or no receipt for a transaction its logs name, is no answer: on the record, never "not found".
+  - A payment ledger that cannot be written is in `/api/status/payments` (`ledger_unwritable`), and stp-health alerts
+    on it (`x402:ledger`): every new sale is refused until it can be written.
+  - Also: the RPC URL guard reads IPv6 literals, a node's hash in another case is accepted, and the buyer's resource
+    is not sent to the facilitator.
+  - The payment alerts give words to the four new reasons on the record. For a payment found after the ledger was lost,
+    or sent by our wallet with no record, the alert says to check the journal for a pass sold with it before refunding.
+- **Paid passes: the public reconcile ref leads nowhere on chain, and a payment with a known transaction gets a final
+  answer** (outside audit of the 12.12 fixes). The paid-pass module is pinned to a new copy.
+  - A payment on the reconcile record with no transaction was named on `/api/status/payments` and in the stp-health
+    alert by a salted payer hash beside the authorization's raw nonce, and one log lookup on chain for that nonce named
+    the payer. The ref is now an HMAC of the payer and nonce under the ledger's salt: nothing public matches it. The
+    status route drops a ref of the old shape, so it never shows one even beside an older module. On the host,
+    `node scripts/stocks/x402-ref.mjs <ref>` reads the payment's payer, nonce and transaction from the ledger for a
+    refund by hand.
+  - Payments with a transaction are named by their ref too: neither the status route nor the stp-health alert shows a
+    transaction any more, since a settlement's calldata names the payer. A late settlement is shown by its payment's
+    ref.
+  - A payment on the reconcile record is no longer dropped after 30 days. It stays until the pass is granted, the chain
+    shows nothing was taken, or a person marks it resolved (`x402-ref.mjs --resolved <ref>`).
+  - With no independent confirming node (`STP_X402_CONFIRM_RPC_BASE` off, not public `https`, or the settlement node),
+    no payment is written off as expired unused; `/api/status/payments` says `confirm_degraded`, and stp-health
+    alerts.
+  - A payer's retry for our own transaction with no receipt asked the chain again on every try, forever. It now ends as
+    a payment with no transaction does: "not taken" once the authorization is cancelled, or expired unused by two
+    answers at two blocks, and the record cleared; anything else stays on the record.
+  - The lookups for a payment used or cancelled on chain searched only the last hour of blocks, whenever they were
+    asked: a payer coming back later read "none found". They now search the blocks of the authorization's own validity
+    window (and, for a cancel, on to the head).
+  - The address that sent a payment found on chain no longer reaches the pass receipt or the ledger.
+  - An error after our broadcast with no transaction in it is put on the record by the transaction we sent, and the
+    payer's retry reads its receipt; a node error no longer blocks the payer.
+  - A seller over a ledger it cannot write says so on `/api/status/payments` from its start, not at the first failed
+    sale. A start that lost its ledger keeps its no-grant window across a restart inside it.
+  - The confirming node's block must be past the authorization's window by its time as well as by its number, and a
+    block time that is not hex is no answer. The confirming node is `STP_X402_CONFIRM_RPC_BASE`, now in
+    `deployment/PUBLISHING.md`.
+  - Coinbase's facilitator: a `/verify` with no answer (a timeout, a 5xx, a body we cannot read) sent nothing, so it is
+    no longer put on the reconcile record. The buyer is asked to send the same payment again shortly, and told the
+    USDC did not move when the chain says the authorization is unused. Before any "not taken" or "try again" at
+    `/verify`, the chain is asked whether the authorization is already used: used, it is looked up as a payment
+    someone else sent (a pass only if it paid us); after a lost ledger with no answer from the chain, the buyer is
+    told not to sign a new payment. The facilitator's "may already be used" reasons are one list, shared by both
+    checks.
+  - Fourth review round. A `/verify` refusal when the chain does not answer whether the authorization is used is now
+    "not known yet, do not sign a new payment" with the ledger intact too, never "not taken". The reconcile record is
+    bounded: a payer or a client with three payments on it buys nothing more until a person resolves them, a full
+    record refuses new sales and says so (`to_reconcile_full`), the same payment again is one entry, and a cancel
+    signed long before the payment is searched for a week back, so it is "not taken" and no entry. A payment resolved
+    by hand stays closed in the ledger: a replay of its header is never settled or granted again. `x402-ref.mjs --resolved` appends a ref
+    once, hands the file to the ledger's owner when run as root, and the lookup says when not to refund yet.
+    `confirm_degraded` reads anything but a plain false as degraded. A late settlement no ref names is only counted
+    on the status and alerted by its count. Past the first five reconcile alerts, one alert counts the rest by reason.
+  - Fifth review round. A payer at the record's bound is asked about on chain before any refusal: a payment it
+    settled to us itself gets its pass, and "not taken" is said only when the chain shows the authorization unused.
+    An authorization used by a transfer that did not pay us is not ours, with no entry and no alert; only what the
+    chain cannot settle goes on the record, and the kinds an outsider could make are limited per payer and in all,
+    with sales going on when that limit is reached. An empty week-wide search is remembered per authorization. The
+    client half of the bound applies only to a payer with an entry of its own, and a paid payment is answered before a
+    ref resolved by hand: closing a ref gives no pass and ends none that was paid for, and a replay is never settled
+    or granted again (x402-ref.mjs and PUBLISHING.md say the same). `x402-ref.mjs` refuses a link or any non-regular
+    file at `<ledger>.resolved` or the ledger, and holds the refund for any reason it does not name as refundable; the
+    stp-health alert holds it too for a reason it has no words for.
+  - Sixth review round. "Not ours" only with certainty: a receipt status of 1 or 0x01 reads as success, and a use
+    that cannot be matched to the presented header stays on the record, never deleted. A payment the record could not
+    take is told so, with its ref and where to write, never "a pass or a refund"; the count of those is on the status
+    (`to_reconcile_refused`).
+  - The RPC URL guard also refuses 192.0.0.0/24, 198.18.0.0/15, the local-use NAT64 prefix, and 6to4 addresses of a
+    private IPv4.
 
 ## [0.11.0] - 2026-12-07
 

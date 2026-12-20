@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 let passed = 0, failed = 0
 const failures = []
@@ -57,6 +57,7 @@ const MARKER = ['zq', 'planted', 'marker', '7f3a'].join('-')
 // A changelog fragment in the shape changelog.d/README.md gives it.
 const FRAGMENT = '### Fixed\n- a changelog fragment\n'
 const DENY = 'scripts/public-deny.txt'
+const OWN_FRAGMENT = 'changelog.d/zz-export-fold-check.md'
 // The company logos (apps/stocks-logos.mjs): in the private repository only.
 const LOGOS = 'apps/stocks-web/logos'
 
@@ -65,8 +66,13 @@ try {
   const c = spawnSync('git', ['-c', 'core.autocrlf=false', 'clone', '-q', ROOT, repo], { env: ENV, encoding: 'utf8' })
   if (c.status !== 0) throw new Error('clone: ' + c.stderr)
   fs.copyFileSync(path.join(ROOT, 'scripts/export-public.sh'), path.join(repo, 'scripts/export-public.sh'))
+  // The export folds the changelog with the exported revision's own release script: this working tree's, too.
+  fs.copyFileSync(path.join(ROOT, 'scripts/release.mjs'), path.join(repo, 'scripts/release.mjs'))
   const realDeny = HAS_DENY ? fs.readFileSync(path.join(repo, DENY), 'utf8') : '# the public copy: the synthetic pattern only\n'
   write(DENY, realDeny.replace(/\n?$/, '\n') + MARKER + '\n')
+  // A fragment of the clone's own, so the fold is seen at work whatever the tree holds: none right after a release, and
+  // none in the public copy, where the export has folded them already.
+  write(OWN_FRAGMENT, '### Added\n- a synthetic entry of the export test\n')
   // The public copy has no logos folder: plant one, so the check that the export drops it means something there too.
   if (!fs.existsSync(path.join(repo, LOGOS))) write(LOGOS + '/synthetic.txt', 'a planted logo\n')
   const base = commit('test: base with a synthetic deny pattern')
@@ -131,13 +137,24 @@ try {
     check('a real export finishes', r.status === 0, ((r.stdout || '') + (r.stderr || '')).slice(-400))
     const ls = spawnSync('git', ['-C', dest, 'ls-files', '-z'], { encoding: 'utf8' })
     const committed = new Set((ls.stdout || '').split('\0').filter(Boolean))
+    // The changelog fragments are a planned absence too: their text is folded into CHANGELOG.md (owner, 20.12).
+    const isFragment = (f) => /^changelog\.d\/[^/]+\.md$/.test(f) && f !== 'changelog.d/README.md'
     const all = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter(Boolean)
-    const tree = all.filter((f) => f !== DENY && !f.startsWith(LOGOS + '/'))
+    const tree = all.filter((f) => f !== DENY && !f.startsWith(LOGOS + '/') && !isFragment(f))
     check('the private tree carries the logos the export drops, and the public commit none of them',
       all.some((f) => f.startsWith(LOGOS + '/')) && ![...committed].some((f) => f.startsWith(LOGOS + '/')))
     const lost = tree.filter((f) => !committed.has(f))
     check('every file of the tree is in the public commit, the denylist decisions log among them',
       tree.length > 100 && lost.length === 0 && committed.has('denylist/decisions.jsonl'), lost.slice(0, 10).join(', '))
+    console.log('the public changelog is current: every fragment folded into [Unreleased], the fragments left out')
+    const frags = all.filter(isFragment)
+    const leaked = [...committed].filter(isFragment)
+    check('no changelog fragment is in the public commit, and changelog.d/README.md is', leaked.length === 0 && committed.has('changelog.d/README.md'), leaked.slice(0, 5).join(', '))
+    const { foldPlan, notesOf } = await import(pathToFileURL(path.join(repo, 'scripts/release.mjs')).href)
+    const want = foldPlan(repo).changelog
+    const got = fs.readFileSync(path.join(dest, 'CHANGELOG.md'), 'utf8')
+    const notesOfUnreleased = (t) => notesOf(t, 'Unreleased') || ''
+    check('the public CHANGELOG.md is the fold of the tree\'s CHANGELOG.md and its fragments, as the next release would print them', got === want && frags.includes(OWN_FRAGMENT) && /^- a synthetic entry of the export test$/m.test(notesOfUnreleased(got)), `${frags.length} fragments; ${got.length} vs ${want.length} chars`)
   }
 
   console.log('a deny-listed string in a file')
@@ -241,6 +258,17 @@ try {
     commit('instruction file ' + f)
     const r = dryRun()
     check(`${f} is refused, though shaped as a fragment: no hyphen, no exemption`, r.status === 1 && r.out.includes(f), r.out.slice(-600))
+    git('reset', '-q', '--hard', base)
+  }
+
+  console.log('a changelog fragment the release cannot read')
+  {
+    // The stray line is no deny-listed word, so only the refusal's own rule (name only, no contents) keeps it out.
+    write('changelog.d/zz-broken.md', '### Fixed\nqq81 stray words of the fragment\n')
+    commit('broken fragment')
+    const r = dryRun()
+    check('refuses, as Monday\'s release would', r.status === 1 && /CHANGELOG\.md could not be folded/.test(r.out), r.out.slice(-400))
+    check('names the fragment and never prints its contents', r.out.includes('changelog.d/zz-broken.md') && !r.out.includes('qq81'), r.out.slice(-400))
     git('reset', '-q', '--hard', base)
   }
 

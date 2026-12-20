@@ -199,7 +199,7 @@ console.log('counts, the bot, keys, payments and errors, against their modules')
   // Partner keys: only the hash is stored, with the fields the page names; read from the header only.
   const made = newKey({ name: 'Partner', now: Date.parse('2026-12-18T00:00:00Z') })
   const rec = made.record
-  check('a partner key\'s record holds its SHA-256, never the key, and the fields the page names', !JSON.stringify(rec).includes(made.key.split('_').pop()) && /^sha256:[0-9a-f]{64}$/.test(rec.hash) &&
+  check('a partner key\'s record holds its SHA-256, never the key, and the fields the page names', !JSON.stringify(rec).includes(made.key.split('_').slice(3).join('_')) && /^sha256:[0-9a-f]{64}$/.test(rec.hash) &&
     ['id', 'hash', 'name', 'created_at', 'units_per_minute', 'webhooks_max', 'expires_at', 'revoked_at', 'source'].join() === Object.keys(rec).join(), Object.keys(rec).join())
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-keys-'))
   try {

@@ -44,6 +44,13 @@ DENY=$(git -C "$ROOT" show "$REV:scripts/public-deny.txt" 2>/dev/null | grep -v 
 
 git -C "$ROOT" archive "$REV" | tar -x -C "$DEST"
 
+# The changelog: every fragment of changelog.d/ folded into CHANGELOG.md's [Unreleased] by the exported revision's own
+# release script, so the public changelog is current after every deploy, not only after Monday's release (owner,
+# 20.12). The fragments themselves leave the public tree once the checks pass (below): their text is in CHANGELOG.md.
+# changelog.d/README.md stays: it tells a contributor how to write an entry, and the release test reads it.
+FOLD_OK=1
+FOLD_OUT=$(cd "$DEST" && node scripts/release.mjs --fold-unreleased 2>&1) || FOLD_OK=0
+
 # Internal notes: design notes and the operator's own access, kept private.
 STUB='This page is internal design notes and is not published. The public documentation is in docs/README.md.'
 STUBBED='docs/stocks-truth-layer-tz.md docs/stocks-passport-agent.md docs/list-locks-tz.md docs/agent-test-tz.md docs/simulate-buy-tz.md docs/b20-transfers-tz.md docs/domain-move-tz.md'
@@ -57,7 +64,7 @@ rm -rf "$DEST/apps/stocks-web/logos"
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
 # its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each
-# job gets its own machine, so the tests and all thirteen lock shards run side by side.
+# job gets its own machine, so the tests and all fourteen lock shards run side by side.
 mkdir -p "$DEST/.github/workflows"
 cat > "$DEST/.github/workflows/ci.yml" <<'YML'
 name: CI
@@ -92,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/13', '2/13', '3/13', '4/13', '5/13', '6/13', '7/13', '8/13', '9/13', '10/13', '11/13', '12/13', '13/13']
+        shard: ['1/14', '2/14', '3/14', '4/14', '5/14', '6/14', '7/14', '8/14', '9/14', '10/14', '11/14', '12/14', '13/14', '14/14']
     name: locks ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -189,6 +196,14 @@ show() {
 }
 FILES=$(cd "$DEST" && find . -mindepth 1 -not -path './.git' -not -path './.git/*' | sed 's|^\./||' | LC_ALL=C sort)
 
+# 0. The changelog folded. A fragment the release cannot read stops the export as it would stop Monday's release.
+#    Only the part of the release script's message before its first colon is printed (the fragment's name, redacted like
+#    any name): the rest may quote a line of the file, and a refusal never prints file contents.
+if [ "$FOLD_OK" != 1 ]; then
+  refuse "CHANGELOG.md could not be folded (fix the fragment as changelog.d/README.md says), at:"
+  show "$(printf '%s\n' "$FOLD_OUT" | head -1 | sed -E 's/^refused: //; s/:.*$//' | cut -c1-120)"
+fi
+
 # 1. No workflow may run on a self-hosted runner.
 if grep -rqi 'self-hosted' "$DEST/.github"; then refuse "a workflow still names a self-hosted runner"; fi
 
@@ -253,8 +268,13 @@ esac
 
 [ "$fail" = 0 ] || { echo "nothing exported" >&2; exit 1; }
 
+# The folded fragments leave the public tree: the .md files at the top of changelog.d/ but README.md, the same set the
+# release collects (fragmentFiles in scripts/release.mjs). Their text is in CHANGELOG.md now; kept, every entry would be
+# published twice. Removed after the checks, which saw them (a smaller tree can hold no new hit).
+find "$DEST/changelog.d" -maxdepth 1 -type f -name '*.md' ! -name 'README.md' -delete 2>/dev/null || true
+
 if [ "$CHECK" = 1 ]; then
-  echo "check passed: $(git -C "$ROOT" rev-parse --short "$REV") exports cleanly ($(printf '%s\n' "$FILES" | grep -c .) paths); nothing committed"
+  echo "check passed: $(git -C "$ROOT" rev-parse --short "$REV") exports cleanly ($(cd "$DEST" && find . -mindepth 1 -not -path './.git' -not -path './.git/*' | grep -c .) paths); nothing committed"
   exit 0
 fi
 

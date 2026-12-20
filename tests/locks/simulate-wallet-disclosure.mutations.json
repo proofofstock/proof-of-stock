@@ -1,0 +1,8 @@
+{
+  "_finding": "Owner, 20.12 (option B): an agent sees, where it types its wallet, that the address goes to KyberSwap's swap builder and the node for one answer, and that leaving it out sends none.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": ["node", "apps/capabilities-coverage.test.mjs"],
+  "mutations": [
+    { "name": "check_before_buy's wallet hides where it goes", "find": "never a private key. It is sent to KyberSwap", "replace": "never a private key. It is used", "expect": "FAIL the wallet input of simulate_buy and check_before_buy" }
+  ]
+}

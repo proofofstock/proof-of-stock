@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 20.12: the public CHANGELOG.md sat weeks behind, because only Monday's release folded changelog.d/ into it. The export now folds every fragment into [Unreleased] on every deploy, by the release's own rules, so the next release prints exactly what [Unreleased] showed. A fold that drops a fragment, cuts a version, writes on a dry run or drifts from the release breaks that promise. Outside review, 20.12: a fold in a tree that keeps its fragments must be idempotent, or a second fold or the release prints every entry twice.",
+  "target": "scripts/release.mjs",
+  "runner": [
+    "node",
+    "scripts/release.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the fold leaves the fragments out of [Unreleased]",
+      "find": "  return [...lines.slice(0, at + 1), '', ...mergedBody(own, fragments), ...lines.slice(end)].join('\\n')",
+      "replace": "  return [...lines.slice(0, at + 1), ...own, ...lines.slice(end)].join('\\n')",
+      "expect": "FAIL the fold merges every fragment into [Unreleased] by section"
+    },
+    {
+      "name": "the fold prints the fragments in another order than the release",
+      "find": "...lines.slice(0, at + 1), '', ...mergedBody(own, fragments)",
+      "replace": "...lines.slice(0, at + 1), '', ...mergedBody(own, [...fragments].reverse())",
+      "expect": "FAIL the release's section equals the fold's [Unreleased]"
+    },
+    {
+      "name": "with no fragment the fold refuses instead of passing the changelog through",
+      "find": "  if (!fragments.length) return lines.join('\\n')",
+      "replace": "  if (!fragments.length) throw new Error('nothing to fold')",
+      "expect": "FAIL with no fragment the fold is the changelog as it is"
+    },
+    {
+      "name": "--fold-unreleased writes on a dry run",
+      "find": "    if (!dryFold) fs.writeFileSync(path.join(root, 'CHANGELOG.md'), f.changelog)",
+      "replace": "    fs.writeFileSync(path.join(root, 'CHANGELOG.md'), f.changelog)",
+      "expect": "FAIL --fold-unreleased --dry-run writes nothing"
+    },
+    {
+      "name": "a fold that cannot read a fragment writes anyway",
+      "find": "    try { f = foldPlan(root) } catch (e) { print('refused: ' + e.message); return 2 }",
+      "replace": "    try { f = foldPlan(root) } catch (e) { print('refused: ' + e.message); fs.writeFileSync(path.join(root, 'CHANGELOG.md'), ''); return 2 }",
+      "expect": "FAIL a fragment it cannot read refuses the fold, naming it, and writes nothing"
+    },
+    {
+      "name": "an entry [Unreleased] already holds is added again",
+      "find": "(p[sec] || []).filter((e) => !held.has(e))",
+      "replace": "(p[sec] || [])",
+      "expect": "FAIL folding twice is folding once"
+    },
+    {
+      "name": "a fragment entry is dropped when the same words sit in another section",
+      "find": "    const held = new Set(parts[0][sec] || [])",
+      "replace": "    const held = new Set(Object.values(parts[0]).flat())",
+      "expect": "FAIL ...while an entry new to [Unreleased] is still added"
+    }
+  ]
+}

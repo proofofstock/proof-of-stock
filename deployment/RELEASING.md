@@ -39,6 +39,13 @@ above, `[Unreleased]`'s entries first and then each fragment's by file name, and
 `scripts/release.test.mjs` fails a PR whose fragment the release could not read, so a bad one is found in its own PR,
 not on Monday.
 
+**The public changelog is current after every deploy** (owner, 20.12), not only after Monday's release. The export
+(`scripts/export-public.sh`) runs `node scripts/release.mjs --fold-unreleased` in the exported tree: every fragment is
+merged into `[Unreleased]` by the same rules, and the fragments are left out of the public tree (`changelog.d/README.md`
+stays), so no entry is published twice. The private repository keeps its fragments; Monday's release cuts the version
+from them, and its section is exactly what the public `[Unreleased]` showed (`scripts/release.test.mjs` holds the two
+equal). A fragment the release cannot read refuses the export too, by name. Nothing to do by hand.
+
 ## The rhythm
 
 - **Every merge:** deploy on the owner's go, export the public repository in the same sitting. Unchanged.
@@ -72,7 +79,8 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
    copy it. Install the release's `proofofstock.xyz.conf` as its header says (`cp`, `nginx -t`, reload). Until then a
    route it adds answers nginx's 403, and stp-health says `nginx config behind the release` (18.12: /scan was refused
    this way for a day).
-3. **Export** the deployed commit to `proofofstock/proof-of-stock`, as after every deploy. The export folder holds its
+3. **Export** the deployed commit to `proofofstock/proof-of-stock`, as after every deploy (its CHANGELOG.md now has the
+   version's section and an empty `[Unreleased]`). The export folder holds its
    own `.git`: copy it with `tar cf - --exclude=./.git .`, never over the clone's history.
 4. **The GitHub release**, on the commit just exported:
    ```sh

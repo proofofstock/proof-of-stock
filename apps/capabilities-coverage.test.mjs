@@ -78,5 +78,15 @@ console.log('the first screen says the check and the simulated buy, not only "re
   check('server.json says the pre-trade layer, names check_before_buy (owner, 15.12), the issuer proof, the quote and the dry run within the registry\'s 100 characters (owner, 09.12)', description.length <= 100 && /^Pre-trade layer for agents/.test(description) && /\bcheck_before_buy\b/.test(description) && /issuer proof/.test(description) && /quote/.test(description) && /dry-run/.test(description) && /Base/.test(description) && /Robinhood Chain/.test(description), description.length + ' ' + description)
 }
 
+{
+  // Owner, 20.12 (option B): an agent sees where a wallet it passes goes, where it types it, before the call.
+  const all = toolsFor(24)
+  const w = (n) => all.find((t) => t.name === n)?.inputSchema?.properties?.wallet?.description || ''
+  const sim = all.find((t) => t.name === 'simulate_buy')?.description || ''
+  const says = (d) => /sent to KyberSwap's swap builder and the chain's node for this one answer and kept nowhere/.test(d) && /leave it out and no address leaves this server/.test(d)
+  check('the wallet input of simulate_buy and check_before_buy says it goes to KyberSwap and the node, is kept nowhere, and that leaving it out sends no address',
+    says(w('simulate_buy')) && says(w('check_before_buy')) && /KyberSwap's swap builder \(the aggregator\) and the node for this one answer and is kept nowhere; without a wallet no address leaves this server/.test(sim), JSON.stringify([w('simulate_buy'), w('check_before_buy')]))
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { for (const l of failures) console.log(l); process.exit(1) }

@@ -1,0 +1,9 @@
+{
+  "_finding": "Owner, 20.12 (option B): simulate_buy names KyberSwap as where a passed wallet goes, in its description and on the wallet input.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": ["node", "apps/capabilities-coverage.test.mjs"],
+  "mutations": [
+    { "name": "simulate_buy's wallet input hides where it goes", "find": "never a private key. It is sent to KyberSwap", "replace": "never a private key. It is used", "expect": "FAIL the wallet input of simulate_buy and check_before_buy" },
+    { "name": "the description drops KyberSwap", "find": "The wallet goes to KyberSwap's swap builder (the aggregator)", "replace": "The wallet goes to the aggregator", "expect": "FAIL the wallet input of simulate_buy and check_before_buy" }
+  ]
+}

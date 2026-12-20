@@ -14,14 +14,14 @@
     },
     {
       "name": "a redirect is followed anywhere",
-      "find": "if (hop >= 2 || !next || !imageUrlOk(source, next))",
+      "find": "if (hop >= 2 || !next || !allowed(next))",
       "replace": "if (hop >= 2 || !next)",
       "expect": "FAIL ...a redirect to any other host is refused, never fetched"
     },
     {
       "name": "redirects are followed without end",
-      "find": "if (hop >= 2 || !next || !imageUrlOk(source, next))",
-      "replace": "if (!next || !imageUrlOk(source, next))",
+      "find": "if (hop >= 2 || !next || !allowed(next))",
+      "replace": "if (!next || !allowed(next))",
       "expect": "FAIL ...and more than two redirects are refused"
     },
     {
@@ -52,13 +52,49 @@
       "name": "a 429 is not counted",
       "find": "if (e.status !== 404) transient++",
       "replace": "",
-      "expect": "FAIL the run says a failure that is not a 404 happened: the command exits 1 on it"
+      "expect": "FAIL the run counts a failure that is not a 404 (the command's exit code is held below)"
     },
     {
       "name": "the streamed body has no cap",
       "find": "      if (n > max) { try { await reader.cancel() } catch (_) {} throw new Error('body larger than the cap') }\n",
       "replace": "",
       "expect": "FAIL a body past the cap is refused"
+    },
+    {
+      "name": "the command exits 0 after a 429",
+      "find": "    if (r.transient) { err(",
+      "replace": "    if (false) { err(",
+      "expect": "FAIL an image that answers 429: the command exits 1 and says to run again before committing"
+    },
+    {
+      "name": "the exit code is never set",
+      "find": "  main().then((code) => { process.exitCode = code })",
+      "replace": "  main()",
+      "expect": "FAIL an image that answers 429: the command exits 1 and says to run again before committing"
+    },
+    {
+      "name": "a 404 fails the command",
+      "find": "    return 0\n  } catch",
+      "replace": "    return 1\n  } catch",
+      "expect": "FAIL an image the issuer answers 404 for: the command exits 0, the card keeps its plain look"
+    },
+    {
+      "name": "the CSV may be read from any https host",
+      "find": "(u.hostname === 'www.dropbox.com' || u.hostname.endsWith('.dl.dropboxusercontent.com'))",
+      "replace": "true",
+      "expect": "FAIL ...a loopback, a link-local address, another host, http or a look-alike host do not"
+    },
+    {
+      "name": "the CSV is fetched with no host check",
+      "find": "JSON_MAX, csvUrlOk))",
+      "replace": "JSON_MAX))",
+      "expect": "FAIL an image the issuer answers 404 for: the command exits 0, the card keeps its plain look"
+    },
+    {
+      "name": "a first URL is not checked",
+      "find": "  if (source && !allowed(url)) throw new Error(`${new URL(url).host} is not a host this list may be read from`)\n",
+      "replace": "",
+      "expect": "FAIL ...and a first URL off those hosts is refused before it is asked"
     }
   ]
 }
