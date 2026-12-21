@@ -406,9 +406,13 @@ export function statusRecordPart ({ freshness, site, accuracy, chainNames = {} }
  *           freshness: Record<string, { stats: object|null, error: string|null }>, accuracy: object,
  *           lists: { tokenlist: { tokens: number, version: object }|null, impostors: { tokens: number, version: object }|null,
  *                    impostor_state?: string, denylist?: boolean },
- *           anchors: { days: number, newest: string|null }, chainNames?: Record<string, string> }} o
+ *           anchors: { days: number, newest: string|null }, chainNames?: Record<string, string>,
+ *           exam?: { summary: object|null, reports: string|null }, signed?: boolean }} o
+ *   exam: the public exam's latest summary (apps/stocks-exam.mjs get(), null when none is fresh) and the URL of its
+ *   reports while the source is public (else null: there is no exam branch to link). signed: whether this host answers
+ *   the verdict key file now (a link to it is written only then).
  */
-export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chainNames = {} }) {
+export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chainNames = {}, exam = { summary: null, reports: null }, signed = false }) {
   const name = (c) => chainNames[c] || c
   const v = (x) => (x && x.version ? `${x.version.major}.${x.version.minor}.${x.version.patch}` : null)
   const cs = Object.entries(cases)
@@ -419,6 +423,10 @@ export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chai
   return [
     { id: 'impostors', title: 'Look-alikes caught, with time', href: 'history#track-record',
       text: cs.length ? `${n(opened)} look-alike cases opened by our hourly run${since ? ` since ${esc(since.slice(0, 10))}` : ''}, ${n(listed)} of them later named by an issuer's own list: our errors, kept and counted. Each case shows when it was first seen and the daily anchor that first holds it.` : 'The case archive has not been read yet.' },
+    { id: 'past', title: 'A past day, asked again', href: 'api#r-archive-at', more: 'How it answers',
+      text: 'Ask what an address was on a day the archive holds: listed by its issuer, an open look-alike case, or unknown, with the daily anchor of the files that answer. A past day is answered as it was recorded that day, and an address an issuer has listed since is said to be one. Free, one address and one day a question.',
+      form: pastDayForm(Object.keys(chainNames).length ? Object.keys(chainNames) : Object.keys(cases), name, anchors.newest) },
+    examBlock(exam),
     { id: 'freshness', title: 'Uptime and freshness', href: 'status#freshness',
       text: fr.length ? fr.map(([c, f]) => `${esc(name(c))}: the recorder ran on ${n(f.stats.days_recorded)} of ${n(f.stats.days_in_span)} days since ${esc(f.stats.since)}; the issuer list was older than ${RECORD_GAP_S / 60} minutes ${n(f.stats.stale_stretches)} time${f.stats.stale_stretches === 1 ? '' : 's'}${f.stats.stale_stretches ? `, the longest ${hm(f.stats.longest_stale_minutes)}` : ''}.`).join(' ') : 'No recorder run is on record yet.' },
     { id: 'accuracy', title: 'Accuracy', href: 'status#accuracy',
@@ -428,14 +436,41 @@ export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chai
       text: `${lists.tokenlist ? `${n(lists.tokenlist.tokens)} issuer tokens in <a href="tokenlist.json">/tokenlist.json</a>, version ${esc(v(lists.tokenlist))}` : '/tokenlist.json is not served right now (an issuer list is not fresh)'}; ${lists.impostors ? `${n(lists.impostors.tokens)} look-alikes of the last 14 days in <a href="${IMPOSTOR_LIST_PATH.slice(1)}">${IMPOSTOR_LIST_PATH}</a>, version ${esc(v(lists.impostors))}, each tagged ${IMPOSTOR_TAG}` : impostorListPhrase({ state: lists.impostor_state, denylist: lists.denylist })}. ${lists.impostors ? 'In the token lists format, free' : 'Free'}, no key.` },
     { id: 'anchors', title: 'Daily anchors', href: 'anchors/',
       text: anchors.days ? `${n(anchors.days)} daily manifests anchored in Bitcoin through OpenTimestamps, the newest for ${esc(anchors.newest)}. An anchor proves a file existed in that form by that day, not that it was right.` : 'No anchor manifest yet.' },
+    { id: 'receipts', title: 'Check what we signed', href: 'docs/how-to/keep-a-receipt.md', more: 'Keep a receipt',
+      text: `Ask for <code>receipt=1</code> and keep the answer: it names the issuer list it was decided against by its hash, and a script in our repository rechecks it later against the issuer's own list. ${signed ? 'A signed verdict verifies against <a href=".well-known/pos-verdict-keys.json">our key file</a>' : 'Signed verdicts are off on this host right now'} (<a href="docs/how-to/keep-a-signed-verdict.md">how to keep and check one</a>), and the same verdict can be kept as an offchain EAS attestation by <a href=".well-known/pos-eas-attesters.json">the attesters named here</a>; a day's files are checked against Bitcoin as in <a href="docs/how-to/verify-an-anchor.md">verify an anchor</a>. Today's signing key is a test key, on a test network, and no outside audit has been published: a signature proves we said it, not that it is true.` },
+    { id: 'changes', title: 'What changed, and what we do not hold', href: 'docs/changelog.md', more: 'Read the changelog',
+      text: 'Every release and every fix, dated, in <a href="docs/changelog.md">the changelog</a>; what a signature does not prove in <a href="docs/reference/signed-verdicts.md#known-limits">its known limits</a>; what we do not defend against in <a href="docs/explanation/threat-model.md">the threat model</a>.' },
   ]
+}
+
+/** The public exam's block: the latest fresh result as the exam reported it, or a plain line that there is none now. */
+function examBlock ({ summary, reports } = {}) {
+  const s = summary
+  const where = reports ? 'in the exam branch of our public repository' : 'in the exam branch of our repository, once its source is public'
+  const text = s
+    ? `On ${esc(dateWords(s.day))} the public exam asked this site about ${n(s.total)} tokens whose right answer comes from the issuers themselves: ${n(s.failures_total)} wrong answer${s.failures_total === 1 ? '' : 's'}${s.unasked ? `, and ${n(s.unasked)} not answered, counted against us` : ''}. Each wrong answer is published ${where}, with the hash of the question set so anyone can rerun it. A look-alike an issuer later lists is counted as our error in the first part above.`
+    : `No exam result from the last 36 hours could be read right now. The exam runs once a day and its reports are kept ${where}. A look-alike an issuer later lists is counted as our error in the first part above.`
+  return { id: 'exam', title: 'Our wrong answers, every day', href: reports || 'docs/how-to/check-us.md', more: reports ? 'Read the reports' : 'How we are checked', text }
+}
+
+/** A GET form on /api/archive/at (the free one-address-one-day window): no script, the answer is the API's own JSON. */
+function pastDayForm (chains, name, newest) {
+  if (!chains.length) return ''
+  const day = typeof newest === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(newest) ? newest : ''
+  return `<form class="rc-past" action="api/archive/at" method="get" autocomplete="off">
+        <label>Chain <select name="chain">${chains.map((c) => `<option value="${esc(c)}">${esc(name(c))}</option>`).join('')}</select></label>
+        <label class="rc-addr">Token address <input name="address" required pattern="0x[0-9a-fA-F]{40}" maxlength="42" spellcheck="false" placeholder="0x…"></label>
+        <label>Day <input name="date" type="date" required${day ? ` max="${day}" value="${day}"` : ''}></label>
+        <button type="submit">Ask the archive</button>
+      </form>`
 }
 
 export function recordPage ({ blocks, now, version, assets }) {
   const items = blocks.map((b) => `
     <section class="ap-sec" id="${b.id}" aria-labelledby="${b.id}-title">
-      <div class="ap-sec-head"><h2 id="${b.id}-title"><a href="${esc(b.href)}">${esc(b.title)}</a></h2></div>
-      <p class="ap-sec-lede">${b.text} <a href="${esc(b.href)}">${b.id === 'lists' && !/^history/.test(b.href) ? 'Open the list' : 'See the record'} &rarr;</a></p>
+      <div class="ap-sec-head"><h2 id="${b.id}-title"><a href="${esc(b.href)}"${/^https?:/.test(b.href) ? ' rel="noopener noreferrer"' : ''}>${esc(b.title)}</a></h2></div>
+      <p class="ap-sec-lede">${b.text} <a href="${esc(b.href)}"${/^https?:/.test(b.href) ? ' rel="noopener noreferrer"' : ''}>${b.more || (b.id === 'lists' && !/^history/.test(b.href) ? 'Open the list' : 'See the record')} &rarr;</a></p>${b.form ? `
+      ${b.form}` : ''}
     </section>`).join('')
   return `<!doctype html>
 <html lang="en">
@@ -443,7 +478,7 @@ export function recordPage ({ blocks, now, version, assets }) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Track record · Proof of Stock</title>
-  <meta name="description" content="Proof of Stock's dated record in one place: look-alikes with their first-seen times and Bitcoin anchors, freshness over time, accuracy with its errors, open token lists and the daily anchors.">
+  <meta name="description" content="Proof of Stock's dated record in one place: look-alikes with their first-seen times and Bitcoin anchors, any address on a past day, the daily public exam and its wrong answers, freshness, open token lists, the daily anchors and how to check what we signed.">
   <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -457,7 +492,7 @@ export function recordPage ({ blocks, now, version, assets }) {
     <section class="ap-hero">
       <p class="ap-kicker">Track record</p>
       <h1>What we said, <em>and when</em></h1>
-      <p class="ap-lede">Our record in one place, errors included. This page keeps nothing of its own: each part below is a line computed from its source when you load it, and a link to that source.</p>
+      <p class="ap-lede">What we said then, and what turned out, errors included. This page keeps nothing of its own: each part below is a line computed from its source when you load it, and a link to that source, so you can check it without taking our word.</p>
     </section>
 ${items}
 

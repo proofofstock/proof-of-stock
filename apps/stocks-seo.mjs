@@ -12,24 +12,76 @@ export const CONTACT_EMAIL = 'hello@proofofstock.com'
 // The project's own profiles (owner, 11.11): shown in the footer and as the organisation's sameAs.
 export const PROFILES = Object.freeze(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel'])
 
-/** The crawlers named in robots.txt, by company: search, AI training and AI answer-time fetchers. */
-export const AI_CRAWLERS = Object.freeze([
-  ['OpenAI', ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User']],
-  ['Anthropic', ['ClaudeBot', 'Claude-SearchBot', 'Claude-User']],
-  ['Google', ['Googlebot', 'Google-Extended', 'GoogleOther']],
+/**
+ * Search and answer crawlers, by company: they index pages, or fetch one for a person who asked an assistant. They
+ * read the pages (owner, 21.12: answer engines cite us, and that is how an agent finds us).
+ */
+export const ANSWER_CRAWLERS = Object.freeze([
+  ['OpenAI', ['OAI-SearchBot', 'ChatGPT-User']],
+  ['Anthropic', ['Claude-SearchBot', 'Claude-User']],
+  ['Google', ['Googlebot']],
   ['Perplexity', ['PerplexityBot', 'Perplexity-User']],
-  ['Meta', ['meta-externalagent', 'meta-externalfetcher', 'FacebookBot']],
-  ['Apple', ['Applebot', 'Applebot-Extended']],
-  ['Amazon', ['Amazonbot']],
+  ['Meta', ['meta-externalfetcher']],
+  ['Apple', ['Applebot']],
   ['Mistral', ['MistralAI-User']],
   ['Microsoft', ['bingbot']],
-  ['Common Crawl', ['CCBot']],
   ['DuckDuckGo', ['DuckAssistBot']],
-  ['Cohere', ['cohere-ai']],
 ])
 
 /**
- * Crawl everything a person reads; keep the JSON API and the MCP endpoint out. `/verify` is the JSON lookup (the page
+ * Crawlers that collect pages to train models, by company. robots.txt refuses them (owner, 21.12), on top of the TDM
+ * reservation: the data is reserved from training (docs/legal.md#use-of-our-data). ⚠ A TOKEN HERE MUST NEVER BE ONE
+ * THAT SEARCH OR AN ANSWER DEPENDS ON: Googlebot, bingbot, Applebot and the *-SearchBot / *-User names stay in
+ * ANSWER_CRAWLERS. Google-Extended and Applebot-Extended are control tokens: they stop training use and leave search.
+ */
+export const TRAINING_CRAWLERS = Object.freeze([
+  ['OpenAI', ['GPTBot']],
+  ['Anthropic', ['ClaudeBot', 'anthropic-ai']],
+  ['Google', ['Google-Extended', 'GoogleOther']],
+  ['Apple', ['Applebot-Extended']],
+  ['Meta', ['meta-externalagent', 'FacebookBot']],
+  ['Amazon', ['Amazonbot']],
+  ['Common Crawl', ['CCBot']],
+  ['Cohere', ['cohere-ai', 'cohere-training-data-crawler']],
+  ['Diffbot', ['Diffbot']],
+  ['Others', ['omgili', 'omgilibot', 'ImagesiftBot', 'Timpibot']],
+])
+
+/**
+ * The crawlers of Chinese search and AI companies, by company. Refused like the training group (owner, 21.12): the site
+ * has no Chinese audience, so a Baidu, Sogou, 360 or Shenma search result is no reach, and the model makers among them
+ * collect pages to train. Each token below is one its operator or a crawler directory publishes; none is guessed.
+ * Sources: Kimi crawlers page https://www.kimi.com/policies/kimi-crawlers (KimiBot trains, Kimi-SearchBot indexes,
+ * Kimi-User acts for a user); 360 search robots page https://www.so.com/help/help_3_2.html (360Spider, -Image, -Video);
+ * Baidu spider page https://www.baidu.com/search/spider.html (Baiduspider; a plain web search crawler, refused only
+ * because we have no Chinese audience); Sogou webmaster page https://www.sogou.com/docs/help/webmasters.htm (its
+ * crawler is called "sogou spider" and "Sogou web spider"; the token written is `Sogou`, since a product token takes no spaces, RFC 9309); Petal webmaster page https://webmaster.petalsearch.com/site/petalbot (PetalBot);
+ * Known Agents / Dark Visitors directories (https://knownagents.com/agents/bytespider, /tiktokspider, /yisouspider,
+ * /chatglm-spider, https://darkvisitors.com/agents/deepseekbot) for Bytespider and TikTokSpider (ByteDance),
+ * YisouSpider (Shenma), ChatGLM-Spider (Zhipu) and DeepSeekBot. Not listed, for want of a published token: Alibaba's
+ * ⚠ RFC 9309 product tokens hold only letters, `_` and `-`. 360Spider, 360Spider-Image and 360Spider-Video carry
+ * digits: 360 publishes them so, and a strict parser may discard those lines. That is the best robots.txt can do for
+ * them; the test exempts exactly these
+ * three, by name. Every other token matches the grammar.
+ * Qwen and Baidu's ERNIE crawlers (only third-party reports of an ERNIEBot string, unconfirmed by Baidu).
+ */
+export const CHINESE_CRAWLERS = Object.freeze([
+  ['ByteDance', ['Bytespider', 'TikTokSpider']],
+  ['Huawei', ['PetalBot']],
+  ['Baidu', ['Baiduspider']],
+  ['Sogou', ['Sogou']],
+  ['Qihoo 360', ['360Spider', '360Spider-Image', '360Spider-Video']],
+  ['Alibaba Shenma', ['YisouSpider']],
+  ['Zhipu AI', ['ChatGLM-Spider']],
+  ['Moonshot AI', ['KimiBot', 'Kimi-SearchBot', 'Kimi-User']],
+  ['DeepSeek', ['DeepSeekBot']],
+])
+
+/** Every named crawler: answer, training, then Chinese. */
+export const AI_CRAWLERS = Object.freeze([...ANSWER_CRAWLERS, ...TRAINING_CRAWLERS, ...CHINESE_CRAWLERS])
+
+/**
+ * Crawl everything a person reads (search and answer crawlers); keep the JSON API and the MCP endpoint out. `/verify` is the JSON lookup (the page
  * for a token is `/?chain=…&address=…`). The API answers also carry X-Robots-Tag: noindex, for a crawler that ignores
  * this file.
  * @param {string} site  origin plus public path, e.g. https://proofofstock.com
@@ -55,14 +107,28 @@ export function securityTxt (site, sourceUrl, now) {
 
 export function robotsTxt (site, path = '') {
   const rules = [`Allow: ${path}/`, `Disallow: ${path}/api/`, `Disallow: ${path}/mcp`, `Disallow: ${path}/verify`]
+  const names = (list) => list.flatMap(([org, agents]) => [`# ${org}`, ...agents.map((a) => `User-agent: ${a}`)])
   return [
-    '# Proof of Stock: pages, docs, /llms.txt and /llms-full.txt are open to every crawler and agent.',
+    '# Proof of Stock: pages, docs, /llms.txt and /llms-full.txt are open to search and answer crawlers and to agents.',
     '# The JSON API and the MCP endpoint are for programs: see /docs/reference/http-api.md and /mcp.',
+    '# Crawlers that collect pages to train models, and the Chinese search and AI crawlers, are refused below; the data is also reserved from training',
+    '# (tdm-reservation header, /.well-known/tdmrep.json, /docs/legal.md#use-of-our-data).',
     '',
-    '# Search and AI crawlers, named so a rule written for one of them elsewhere never closes this site to it.',
-    '# A crawler that finds its own name here follows this group and not the * group, so both carry the same rules.',
-    ...AI_CRAWLERS.flatMap(([org, agents]) => [`# ${org}`, ...agents.map((a) => `User-agent: ${a}`)]),
+    '# GROUP 1 of 3: search and answer crawlers (index pages, or fetch one for a person who asked). Allowed.',
+    '# Named, so a rule written for one of them elsewhere never closes this site to it. A crawler that finds its own',
+    '# name here follows this group and not the * group, so both carry the same rules.',
+    ...names(ANSWER_CRAWLERS),
     ...rules,
+    '',
+    '# GROUP 2 of 3: crawlers that collect pages to train models. Refused.',
+    ...names(TRAINING_CRAWLERS),
+    `Disallow: ${path}/`,
+    '',
+    '# GROUP 3 of 3: Chinese search and AI crawlers (Baidu, Sogou, 360, Shenma, Huawei, ByteDance, Zhipu, Moonshot, DeepSeek).',
+    '# Refused: the site has no Chinese audience, and the model makers among them collect pages to train.',
+    '# 360Spider names carry digits as 360 publishes them: a strict RFC 9309 parser may ignore those lines.',
+    ...names(CHINESE_CRAWLERS),
+    `Disallow: ${path}/`,
     '',
     'User-agent: *',
     ...rules,

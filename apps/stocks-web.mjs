@@ -141,7 +141,7 @@ import { createDrain, drainMsOf, PAY_DRAIN_MS, stopOnSignals } from './graceful-
 import { createPageCache } from './bounded-page-cache.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYouMean, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
-import { createExamCache, EXAM_CHIP_HTML } from './stocks-exam.mjs'
+import { createExamCache, EXAM_CHIP_HTML, EXAM_REPORTS_URL } from './stocks-exam.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
 import { rpcCaller, OUR_PAYERS, FIRST_PARTY_PAYERS } from './base-rpc.mjs'
 import { passBazaar, seriesBazaar, key30Bazaar, openApiOf } from './x402-discovery.mjs'
@@ -1261,7 +1261,9 @@ export function createStocksWeb ({
     const il = impostorTokenList()
     return recordBlocks({ cases, freshness: freshnessHistory(), accuracy: accuracyOf(process.env.STP_ACCURACY_FILE || null),
       lists: { tokenlist: tl.body ? { tokens: tl.body.tokens.length, version: tl.body.version } : null, impostors: il.body ? { tokens: il.body.tokens.length, version: il.body.version } : null, impostor_state: impostorListState(), denylist: denylistServed() },
-      anchors: { days: anchorDays.length, newest: anchorDays[anchorDays.length - 1] || null }, chainNames: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAIN_LABEL[c] || c])) })
+      anchors: { days: anchorDays.length, newest: anchorDays[anchorDays.length - 1] || null }, chainNames: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAIN_LABEL[c] || c])),
+      // The exam's latest fresh result, and its reports' link only while the source is public (like the footer's chip).
+      exam: { summary: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), reports: sourceUrl ? EXAM_REPORTS_URL : null }, signed: signedVerdicts.on })
   }
   function siteHistory () { try { return siteRecordOf({ days: timings.days(30), since: timings.since() }) } catch (_) { return null } }
   async function refreshAll () {

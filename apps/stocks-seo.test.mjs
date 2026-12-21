@@ -3,7 +3,7 @@
 //
 // Run: node apps/stocks-seo.test.mjs
 
-import { robotsTxt, AI_CRAWLERS, sitemapXml, sitemapUrls, sitemapFiles, SITEMAP_PART_MAX, RELEASE_PAGES, MAIN_SECTIONS, SITEMAP_DOCS, docUrl, homeJsonLd, docJsonLd, pageJsonLd, CONTACT_EMAIL } from './stocks-seo.mjs'
+import { robotsTxt, AI_CRAWLERS, ANSWER_CRAWLERS, TRAINING_CRAWLERS, CHINESE_CRAWLERS, sitemapXml, sitemapUrls, sitemapFiles, SITEMAP_PART_MAX, RELEASE_PAGES, MAIN_SECTIONS, SITEMAP_DOCS, docUrl, homeJsonLd, docJsonLd, pageJsonLd, CONTACT_EMAIL } from './stocks-seo.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -18,20 +18,35 @@ const SITE = 'https://proofofstock.com'
 console.log('robots.txt')
 {
   const r = robotsTxt(SITE)
-  check('every crawler may read the pages', /^User-agent: \*$/m.test(r) && /^Allow: \/$/m.test(r) && !/^Disallow: \/$/m.test(r))
+  // RFC 9309: a crawler obeys the group that names it, else the * group. Parse the groups once and judge each on its own.
+  const groups = r.split(/\n\s*\n/).filter((g) => /^User-agent:/m.test(g)).map((g) => ({
+    agents: g.split('\n').filter((l) => /^User-agent:/.test(l)).map((l) => l.slice(12).trim()),
+    rules: g.split('\n').filter((l) => /^(Allow|Disallow):/.test(l)),
+    text: g,
+  }))
+  const star = groups.find((g) => g.agents.includes('*'))
+  const answer = groups.find((g) => g.agents.includes('OAI-SearchBot'))
+  const training = groups.find((g) => g.agents.includes('GPTBot'))
+  const chinese = groups.find((g) => g.agents.includes('DeepSeekBot'))
+  const answerNames = ANSWER_CRAWLERS.flatMap(([, a]) => a)
+  const trainingNames = TRAINING_CRAWLERS.flatMap(([, a]) => a)
+  const chineseNames = CHINESE_CRAWLERS.flatMap(([, a]) => a)
+  check('four groups: search and answer crawlers, training crawlers, Chinese crawlers, and *', groups.length === 4 && answer && training && chinese && star && new Set([answer, training, chinese, star]).size === 4)
+  check('the * group and every other reader may read the pages', star.rules.includes('Allow: /') && !star.rules.includes('Disallow: /'))
   check('the JSON API, the JSON lookup and the MCP endpoint are kept out', /^Disallow: \/api\/$/m.test(r) && /^Disallow: \/verify$/m.test(r) && /^Disallow: \/mcp$/m.test(r))
   check('docs, llms.txt and the badge are not disallowed', !/^Disallow: \/(docs|llms|badge)/m.test(r))
   check('it names the sitemap by its absolute URL', /^Sitemap: https:\/\/proofofstock\.com\/sitemap\.xml$/m.test(r))
-  // RFC 9309: a crawler obeys the group that names it, else the * group. Each must keep the API out on its own.
-  const groups = r.split(/\n\s*\n/).filter((g) => /^User-agent:/m.test(g))
-  const named = groups.find((g) => /^User-agent: GPTBot$/m.test(g))
-  const rulesOf = (g) => g.split('\n').filter((l) => /^(Allow|Disallow):/.test(l)).join('|')
-  const every = AI_CRAWLERS.flatMap(([, a]) => a)
-  check('the AI and search crawlers are named, by company', every.length >= 20 && every.every((a) => r.split('\n').includes('User-agent: ' + a)) && ['OpenAI', 'Anthropic', 'Google', 'Perplexity', 'Meta', 'Apple', 'Amazon', 'Mistral'].every((o) => r.includes('# ' + o + '\n')))
-  check('...in one group with the same rules as *, so naming them opens nothing more', named && groups.length === 2 && rulesOf(named) === rulesOf(groups[1]) && /Disallow: \/api\//.test(rulesOf(named)))
-  check('...and no crawler is shut out of the pages', !r.split('\n').includes('Disallow: /'))
+  check('the answer group names every search and answer crawler, by company, and has the same rules as *', answerNames.length >= 10 && answerNames.every((a) => answer.agents.includes(a)) && answer.agents.length === answerNames.length && answer.rules.join('|') === star.rules.join('|') && /Disallow: \/api\//.test(answer.rules.join('|')) && !answer.rules.includes('Disallow: /'))
+  check('the search and answer bots a person reaches us through are open', ['Googlebot', 'bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'PerplexityBot', 'Perplexity-User', 'Claude-SearchBot', 'Claude-User', 'DuckAssistBot', 'Applebot'].every((a) => answer.agents.includes(a) && !training.agents.includes(a)))
+  check('the training group names every training crawler and refuses the whole site', trainingNames.length >= 15 && trainingNames.every((a) => training.agents.includes(a)) && training.agents.length === trainingNames.length && training.rules.join('|') === 'Disallow: /')
+  check('the crawlers of the owner\'s list are refused: GPTBot, CCBot, Google-Extended, ClaudeBot, anthropic-ai, Applebot-Extended, Bytespider, meta-externalagent, cohere, Diffbot', ['GPTBot', 'CCBot', 'Google-Extended', 'ClaudeBot', 'anthropic-ai', 'Applebot-Extended', 'meta-externalagent', 'cohere-ai', 'cohere-training-data-crawler', 'Diffbot'].every((a) => training.agents.includes(a)))
+  check('the Chinese group names every Chinese crawler and refuses the whole site: Bytespider, TikTokSpider, PetalBot, Baiduspider, Sogou, 360Spider, YisouSpider, ChatGLM-Spider, KimiBot, DeepSeekBot', chineseNames.length >= 12 && chineseNames.every((a) => chinese.agents.includes(a)) && chinese.agents.length === chineseNames.length && chinese.rules.join('|') === 'Disallow: /' && ['Bytespider', 'TikTokSpider', 'PetalBot', 'Baiduspider', 'Sogou', '360Spider', 'YisouSpider', 'ChatGLM-Spider', 'KimiBot', 'DeepSeekBot'].every((a) => chinese.agents.includes(a)))
+  const DIGIT_TOKENS = ['360Spider', '360Spider-Image', '360Spider-Video'] // published so by Qihoo 360; the one named exemption
+  check('every product token follows RFC 9309 (letters, _ and -, no spaces) except the three 360Spider names, which carry digits as 360 publishes them', AI_CRAWLERS.flatMap(([, a]) => a).every((a) => /^[A-Za-z_-]+$/.test(a) || DIGIT_TOKENS.includes(a)) && DIGIT_TOKENS.every((a) => chineseNames.includes(a)))
+  check('no crawler is in two groups, and every named one is in exactly one group', [...answerNames, ...trainingNames].every((a) => !chineseNames.includes(a)) && answerNames.every((a) => !trainingNames.includes(a)) && AI_CRAWLERS.flatMap(([, a]) => a).length === answerNames.length + trainingNames.length + chineseNames.length && new Set(AI_CRAWLERS.flatMap(([, a]) => a.map((x) => x.toLowerCase()))).size === answerNames.length + trainingNames.length + chineseNames.length)
+  check('each group says in a comment which it is, and the companies are named', /^# GROUP 1 of 3: search and answer crawlers.*Allowed\.$/m.test(r) && /^# GROUP 2 of 3: crawlers that collect pages to train models\. Refused\.$/m.test(r) && /^# GROUP 3 of 3: Chinese search and AI crawlers.*$/m.test(r) && /no Chinese audience/.test(r) && ['OpenAI', 'Anthropic', 'Google', 'Perplexity', 'Meta', 'Apple', 'Amazon', 'Mistral'].every((o) => r.includes('# ' + o + '\n')))
   const p = robotsTxt('https://e.test/x', '/x')
-  check('under a public path the rules carry it', /^Allow: \/x\/$/m.test(p) && /^Disallow: \/x\/api\/$/m.test(p) && /^Sitemap: https:\/\/e\.test\/x\/sitemap\.xml$/m.test(p))
+  check('under a public path the rules carry it', /^Allow: \/x\/$/m.test(p) && /^Disallow: \/x\/api\/$/m.test(p) && /^Disallow: \/x\/$/m.test(p) && !/^Disallow: \/$/m.test(p) && /^Sitemap: https:\/\/e\.test\/x\/sitemap\.xml$/m.test(p))
 }
 
 console.log('sitemap')

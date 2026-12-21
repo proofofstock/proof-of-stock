@@ -526,6 +526,16 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   scanned (protocol only, or one request), how many asked about a token, and how many asked before a trade
   (`simulate_buy`, `check_before_buy`, `/simulate`, `/check`). Aggregates only: no pseudonym, address or user agent
   is printed, and app names only from the known list. Its output is a result and is kept out of git.
+- **/record says what we said then and what turned out, and how to check it without our word** (owner's strategy,
+  21.12). Four parts join the hub, each computed when the page loads from what the service already keeps, with no new
+  endpoint:
+  - **A past day, asked again**: a plain form on the free `/api/archive/at`, one address and one day, answered as the
+    archive recorded that day, with the day's anchor.
+  - **Our wrong answers, every day**: the latest public exam as it reported itself, its wrong answers and the tokens it
+    got no answer for, with a link to the reports; when no fresh result is read, it says so and shows no figure.
+  - **Check what we signed**: keeping a receipt, the verdict key file (linked only while the host signs), the EAS
+    attesters and verifying an anchor, with the gap said plainly: a test key, on a test network, no outside audit.
+  - **What changed, and what we do not hold**: the changelog, the signed verdicts' known limits and the threat model.
 - **Node calls counted by service and method** (node budget, 14.12: the provider bills one key for every service).
   Every service that asks a chain node counts its JSON-RPC calls where they leave the process
   (`scripts/lib/rpc-usage.mjs`), one per batch item, by method, under `paid` (a node the host names in its environment)
@@ -1498,6 +1508,20 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - The mutant harness runs each test unmutated first and counts a kill only for a named failing test, the expected one
   where a mutant names it; a compile error is not a kill. Testnet only.
 - **The pre-trade layer for AI agents** (owner, 09.12). Proof of Stock no longer presents itself as a check of whether a token is real. The landing's h1 is now "The pre-trade layer for AI agents buying tokenized stocks.", with the line under it "We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed." and a main button, "Connect your agent". Under the line, one short sentence instead of two paragraphs: "Proof in every answer: the issuer's own list by its hash, the pool's quote at a pinned block, a buy simulated unsigned." The eyebrow is one short line, "RWA: tokenized stocks · Base", with " · Robinhood Chain" shown only where the page shows that chain. The old headline, "Is this stock token the real one?", is now the question the agent asks in the hero's MCP card. Each verb names one thing the code does: the issuer's list, by its hash, as read at a time; Aerodrome's quoter at a named block, with KyberSwap beside it; the very swap with a wallet address, never signed or sent; and the guard package's spending policy. The same words are in the page's title, description, link preview (a new og.png), JSON-LD, the web app manifest, llms.txt, the docs home, the MCP server's instructions and its registry description (server.json), the README and the Bankr skill. Tool names and routes are unchanged. The guard's own README and package description are not changed here: they ship with the package, so they wait for its next version.
+- **robots.txt now refuses the crawlers that collect pages to train models** (owner, 21.12). They are named in one
+  group with `Disallow: /`: `GPTBot`, `ClaudeBot`, `anthropic-ai`, `CCBot`, `Google-Extended`, `GoogleOther`,
+  `Applebot-Extended`, `meta-externalagent`, `FacebookBot`, `Amazonbot`, `Bytespider`, `cohere-ai`,
+  `cohere-training-data-crawler`, `Diffbot` and a few smaller ones. The search and answer crawlers (`Googlebot`,
+  `bingbot`, `OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Perplexity-User`, `Claude-SearchBot`, `Claude-User`,
+  `DuckAssistBot`, `Applebot`, `meta-externalfetcher`, `MistralAI-User`) stay in their own group with `Allow: /`, and
+  each group carries a comment saying which it is. This sits on top of the TDM reservation (`tdm-reservation: 1`,
+  `/.well-known/tdmrep.json`), which is unchanged. `docs/legal.md` "Use of our data" says it, and the data-use test now
+  checks both groups.
+  The crawlers of Chinese search and AI companies are refused in a third group (`Bytespider`, `TikTokSpider`,
+  `PetalBot`, `Baiduspider`, `Sogou`, `YisouSpider`, `ChatGLM-Spider`, `KimiBot`,
+  `Kimi-SearchBot`, `DeepSeekBot` and a few more): the site has no Chinese audience. Each token has its source named in
+  `apps/stocks-seo.mjs`.
+  The 360 crawlers are asked to stay out too, but their names contain digits, which a strict RFC 9309 parser may ignore.
 - **No Tenderly gateway, and the owner's own nodes from one file** (owner, 09.12). The keyless Tenderly gateway is no
   longer a node of any default. Base logs come from the host's own node (`STP_LOGS_RPC_BASE`), else dRPC's keyless
   endpoint, with publicnode as the last resort. The keyed URLs (`STP_RPC_<CHAIN>`, `STP_LOGS_RPC_<CHAIN>`) live in

@@ -713,3 +713,10 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .wg-s b { color: var(--t); font: 700 var(--fs-h4)/1.25 var(--sans); }
 .wg-s span { color: var(--soft); font: var(--fs-sm)/1.5 var(--sans); }
 .wg-s.green { --t: var(--ok); } .wg-s.red { --t: var(--bad); } .wg-s.grey { --t: var(--dim); } .wg-s.amber { --t: var(--warn); }
+/* /record: the archive asked about one address on one day (apps/stocks-record.mjs pastDayForm), a plain GET form. */
+.rc-past { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; max-width: 76ch; margin: 0 0 18px; }
+.rc-past label { display: grid; gap: 4px; color: var(--faint); font: var(--fs-xs)/1.3 var(--sans); }
+.rc-past input, .rc-past select { height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font: var(--fs-sm)/1 var(--mono); }
+.rc-past .rc-addr { flex: 1 1 22ch; min-width: 0; } .rc-past .rc-addr input { width: 100%; }
+.rc-past button { height: 40px; padding: 0 18px; border: 1px solid var(--accent-hi); border-radius: 8px; background: transparent; color: var(--accent-hi); font: 600 var(--fs-sm)/1 var(--sans); cursor: pointer; }
+.rc-past button:focus-visible, .rc-past input:focus-visible, .rc-past select:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }

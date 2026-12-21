@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 21.12: robots.txt refuses the crawlers that collect pages to train models and keeps the search and answer crawlers open. One mutation per group: the training group stops refusing, a search crawler drops out of the answer group. A third mutation: the Chinese group loses Baiduspider.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-seo.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the training group no longer refuses the site",
+      "find": "...names(TRAINING_CRAWLERS),",
+      "replace": "...names(TRAINING_CRAWLERS), `Allow: ${path}/`,",
+      "expect": "FAIL the training group names every training crawler and refuses the whole site"
+    },
+    {
+      "name": "Googlebot drops out of the answer group",
+      "find": "['Google', ['Googlebot']],",
+      "replace": "['Google', []],",
+      "expect": "FAIL the search and answer bots a person reaches us through are open"
+    },
+    {
+      "name": "Baiduspider is let in again",
+      "find": "['Baidu', ['Baiduspider']],",
+      "replace": "['Baidu', []],",
+      "expect": "FAIL the Chinese group names every Chinese crawler and refuses the whole site: Bytespider"
+    }
+  ]
+}

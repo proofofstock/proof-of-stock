@@ -89,8 +89,17 @@ If you want any of that, write to [hello@proofofstock.com](mailto:hello@proofofs
 permission from us is the only exception.
 
 The same reservation is said to machines: `/.well-known/tdmrep.json` and a `tdm-reservation: 1` header on every
-answer that carries data (W3C TDM Reservation Protocol) mark text and data mining as reserved, with `tdm-policy` pointing here. Reading
-the pages to answer a person's question is not blocked, and `robots.txt` does not block answer engines.
+answer that carries data (W3C TDM Reservation Protocol) mark text and data mining as reserved, with `tdm-policy` pointing here. `robots.txt` says it a third way. The crawlers that collect pages to train models (such as `GPTBot`, `ClaudeBot`,
+`CCBot`, `Google-Extended`, `Applebot-Extended`, `Bytespider` and `meta-externalagent`) are refused the whole site. So
+is a crawler that also collects for training when it also powers answers, such as `Amazonbot`, which has no separate
+opt-out token. The crawlers of Chinese search and AI companies (such as `Baiduspider`, `PetalBot`, `Sogou`, `KimiBot`
+and `DeepSeekBot`) are refused too, whatever their purpose, because we have no Chinese audience; that group includes
+`Kimi-SearchBot` and `Kimi-User`. For the 360 crawlers (`360Spider` and its image and video variants) `robots.txt` asks
+them to stay out, but their published names contain digits, which a strict RFC 9309 parser may ignore.
+
+Reading the pages to answer a person's question is not blocked, and `robots.txt` does not block search or answer engines
+(such as `Googlebot`, `bingbot`, `OAI-SearchBot`, `PerplexityBot` and `Claude-SearchBot`), except the crawlers named
+above.
 
 On a breach we may refuse access, slow it down or revoke a partner key or a pass, without notice. That is the remedy
 this page itself can promise; any other rights the law gives us are kept.

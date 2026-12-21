@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   caseRecord, anchorOfEvent, listFreshnessOf, siteRecordOf, accuracyOf, nextVersion, createListVersions, buildImpostorList, impostorListProblems, weekOf,
-  RECORD_GAP_S, ACCURACY_LAB, IMPOSTOR_TAG, IMPOSTOR_LIST_PATH, RECORD_PATH, recordBlocks, historyRecordPart, IMPOSTOR_LIST_STATES,
+  RECORD_GAP_S, ACCURACY_LAB, IMPOSTOR_TAG, IMPOSTOR_LIST_PATH, RECORD_PATH, recordBlocks, recordPage, historyRecordPart, IMPOSTOR_LIST_STATES,
 } from './stocks-record.mjs'
 import { THRESHOLDS, evaluate } from '../scripts/stocks/health-check.mjs'
 import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
@@ -120,6 +120,32 @@ check('it passes the token list rules and the tag rules', impostorListProblems(i
 check('...which catch an undefined tag', impostorListProblems({ ...il, tokens: [{ ...il.tokens[0], tags: ['scam'] }] }).length === 1)
 check('the genuine token it imitates rides along as extensions.impostorOf (tokenlists.org\'s convention), checksummed; no deployer', String(il.tokens[0].extensions.impostorOf || '').toLowerCase() === G1 && il.tokens[0].extensions.impostorOf !== G1 && !JSON.stringify(il).includes(DEPLOYER.slice(2)))
 
+
+// ── /record's checkable parts (public track, 21.12): a past day asked again, the exam, receipts, the changelog ─────────
+console.log('the parts that let a reader check us')
+{
+  const base = { cases: {}, freshness: {}, accuracy: { state: 'measuring', since: '2026-12-15', result_after: '2026-12-24' }, lists: { tokenlist: null, impostors: null, impostor_state: 'filling', denylist: false }, anchors: { days: 2, newest: '2026-12-20' }, chainNames: { base: 'Base', robinhood: 'Robinhood Chain' } }
+  const REPORTS = 'https://github.com/proofofstock/proof-of-stock/tree/exam'
+  const summary = { day: '2026-12-20', total: 7, failures_total: 1, unasked: 0 }
+  const bs = recordBlocks({ ...base, exam: { summary, reports: REPORTS }, signed: true })
+  const by = (id, list = bs) => list.find((b) => b.id === id)
+  check('the order: look-alikes, a past day, the exam, then the rest, receipts and changes last', bs.map((b) => b.id).join() === 'impostors,past,exam,freshness,accuracy,lists,anchors,receipts,changes', bs.map((b) => b.id).join())
+  const past = by('past')
+  check('a past day: a GET form on the free /api/archive/at, each chain by name, the day bounded by the newest anchor', /<form class="rc-past" action="api\/archive\/at" method="get"/.test(past.form) && past.form.includes('<option value="base">Base</option>') && past.form.includes('<option value="robinhood">Robinhood Chain</option>') && past.form.includes('name="address"') && past.form.includes('name="date" type="date" required max="2026-12-20" value="2026-12-20"') && past.href === 'api#r-archive-at', past.form)
+  check('...no chain known, no form; a newest day that is not a day is not written into it', recordBlocks({ ...base, chainNames: {} }).find((b) => b.id === 'past').form === '' && !recordBlocks({ ...base, anchors: { days: 0, newest: '"><x' } }).find((b) => b.id === 'past').form.includes('max='))
+  const ex = by('exam')
+  check('the exam: the latest result as the exam reported it, its day in words, one wrong answer said in the singular, the reports linked', ex.text.includes('On 20 December 2026') && ex.text.includes('about 7 tokens') && ex.text.includes('1 wrong answer.') && !ex.text.includes('not answered') && ex.href === REPORTS && ex.more === 'Read the reports', ex.text)
+  const ex2 = by('exam', recordBlocks({ ...base, exam: { summary: { ...summary, failures_total: 0, unasked: 2 }, reports: REPORTS } }))
+  check('...none wrong is plural, and tokens not answered are counted against us', ex2.text.includes('0 wrong answers') && ex2.text.includes('2 not answered, counted against us'), ex2.text)
+  const ex0 = by('exam', recordBlocks(base))
+  check('...no fresh result: said so, no figure, and no exam branch linked while the source is not public', ex0.text.startsWith('No exam result from the last 36 hours') && !/\d+ wrong/.test(ex0.text) && ex0.href === 'docs/how-to/check-us.md' && !/github/.test(ex0.text + ex0.href), JSON.stringify(ex0))
+  const rc = by('receipts'), rc0 = by('receipts', recordBlocks(base))
+  check('receipts: the key file linked only while this host signs, the EAS attesters, the anchor how-to, and the gap said plainly', rc.text.includes('href=".well-known/pos-verdict-keys.json"') && !rc0.text.includes('pos-verdict-keys') && rc0.text.includes('Signed verdicts are off on this host right now') && [rc, rc0].every((b) => b.text.includes('href=".well-known/pos-eas-attesters.json"') && b.text.includes('href="docs/how-to/verify-an-anchor.md"') && b.text.includes('test key') && b.text.includes('no outside audit') && b.text.includes('not that it is true')))
+  const ch = by('changes')
+  check('changes: the changelog, the signed verdicts\' known limits and the threat model', ch.href === 'docs/changelog.md' && ['docs/changelog.md', 'docs/reference/signed-verdicts.md#known-limits', 'docs/explanation/threat-model.md'].every((h) => ch.text.includes(`href="${h}"`)))
+  const page = recordPage({ blocks: bs, now: Date.parse('2026-12-21T00:00:00Z'), version: '0', assets: { css: 's.css', docsCss: 'd.css' } })
+  check('the page: the form inside its block, an outside link opened without a referrer, no em or en dash, no "checker"', page.indexOf('<form class="rc-past"') > page.indexOf('id="past"') && page.indexOf('<form class="rc-past"') < page.indexOf('id="exam"') && page.includes(`href="${REPORTS}" rel="noopener noreferrer"`) && !/[\u2013\u2014]/.test(page) && !/checker/i.test(page))
+}
 
 // ── the routes ────────────────────────────────────────────────────────────────────────────────────────────────────────
 console.log('links only to lists that answer')
@@ -263,6 +289,8 @@ try {
   check('...its freshness line is /api/status\'s freshness_history', hh.includes(`the recorder ran on ${fb.days_recorded} of ${fb.days_in_span} days since ${fb.since}`) && hh.includes(`${fb.stale_stretches} time`))
   check('...its lists line is the lists\' own count and version', hh.includes(`${tl3.tokens.length} issuer tokens`) && hh.includes(`version ${tl3.version.major}.${tl3.version.minor}.${tl3.version.patch}`) && hh.includes(`${il3.tokens.length} look-alikes of the last 14 days`) && hh.includes(`version ${il3.version.major}.${il3.version.minor}.${il3.version.patch}`))
   check('...its anchors line is the anchor directory\'s manifests', hh.includes(`1 daily manifests anchored`) && hh.includes(`the newest for ${caseDay}`))
+  check('...a past day: the form asks /api/archive/at, which answers that day for a case address', hh.includes('<form class="rc-past" action="api/archive/at" method="get"') && (await get(`/api/archive/at?chain=base&address=${SITE_IMP}&date=${caseDay}`)).status === 200)
+  check('...the exam read nowhere here: said so, no figure; signing off here: no key file linked', hh.includes('No exam result from the last 36 hours') && !hh.includes('pos-verdict-keys.json') && hh.includes('href=".well-known/pos-eas-attesters.json"'))
   check('...accuracy: measuring, with the date of the first result', hh.includes('Measuring since 15 December 2026') && hh.includes('after 24 December 2026'))
   check('...no wallet, no "checker", no script from elsewhere', !hh.includes(DEPLOYER.slice(2)) && !hh.includes(BUYER.slice(2)) && !/checker/i.test(hh) && [...hh.matchAll(/<script[^>]*src="([^"]+)"/g)].every((m) => !/^(https?:)?\/\//.test(m[1])))
   // The filler prunes one address and reads another: the same number of decimals, a different list (outside review of #652:

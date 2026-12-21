@@ -1,0 +1,40 @@
+{
+  "_finding": "Public track, 21.12: /record lets a reader check us, not take our word. A past day is asked of the free /api/archive/at by a plain form; the exam's wrong answers are said as the exam reported them, and nothing is said when no fresh result is read; the key file is linked only while this host signs; the test key and the missing outside audit are said. Each mutation below breaks one of those, and apps/track-record.test.mjs must turn red.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the past-day form asks another path",
+      "find": "<form class=\"rc-past\" action=\"api/archive/at\" method=\"get\"",
+      "replace": "<form class=\"rc-past\" action=\"api/history\" method=\"get\"",
+      "expect": "FAIL a past day: a GET form on the free /api/archive/at"
+    },
+    {
+      "name": "the exam hides its wrong answers",
+      "find": "${n(s.failures_total)} wrong answer${s.failures_total === 1 ? '' : 's'}",
+      "replace": "0 wrong answers",
+      "expect": "FAIL the exam: the latest result as the exam reported it"
+    },
+    {
+      "name": "the exam's tokens not answered go unsaid",
+      "find": "${s.unasked ? `, and ${n(s.unasked)} not answered, counted against us` : ''}",
+      "replace": "",
+      "expect": "FAIL ...none wrong is plural, and tokens not answered are counted against us"
+    },
+    {
+      "name": "the key file linked while this host does not sign",
+      "find": "${signed ? 'A signed verdict verifies against",
+      "replace": "${true ? 'A signed verdict verifies against",
+      "expect": "FAIL receipts: the key file linked only while this host signs"
+    },
+    {
+      "name": "the test key goes unsaid",
+      "find": "Today's signing key is a test key, on a test network, and no outside audit has been published: ",
+      "replace": "",
+      "expect": "FAIL receipts: the key file linked only while this host signs"
+    }
+  ]
+}

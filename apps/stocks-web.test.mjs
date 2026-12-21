@@ -1711,7 +1711,7 @@ console.log('search engines, AI crawlers and link previews')
 
   const rb = await g('/stocks/robots.txt')
   const robots = await rb.text()
-  check('/robots.txt allows the pages, keeps the API and /mcp out and names the sitemap', rb.status === 200 && /text\/plain/.test(rb.headers.get('content-type')) && /^User-agent: \*$/m.test(robots) && /^Allow: \/$/m.test(robots) && /^Disallow: \/api\/$/m.test(robots) && /^Disallow: \/mcp$/m.test(robots) && /^Sitemap: https:\/\/proofofstock\.com\/sitemap\.xml$/m.test(robots) && !/^Disallow: \/$/m.test(robots), robots)
+  check('/robots.txt allows the pages, keeps the API and /mcp out and names the sitemap', rb.status === 200 && /text\/plain/.test(rb.headers.get('content-type')) && /^User-agent: \*$/m.test(robots) && /^Allow: \/$/m.test(robots) && /^User-agent: GPTBot$/m.test(robots) && /^User-agent: OAI-SearchBot$/m.test(robots) && /^Disallow: \/api\/$/m.test(robots) && /^Disallow: \/mcp$/m.test(robots) && /^Sitemap: https:\/\/proofofstock\.com\/sitemap\.xml$/m.test(robots) && robots.split(/\n\s*\n/).filter((g) => /^User-agent: \*$/m.test(g)).every((g) => !g.split('\n').includes('Disallow: /')), robots)
 
   const sm = await g('/stocks/sitemap.xml')
   const sitemap = await sm.text()
