@@ -1,0 +1,58 @@
+{
+  "_finding": "The site signs only with the published key read from its systemd credential, never says the key, and is unchanged when off.",
+  "target": "apps/eas-signer.mjs",
+  "runner": [
+    "node",
+    "apps/eas-attestation-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a key that is not published is used",
+      "find": "  if (!attesters.some((k) => k.network === network && k.status === 'active' && k.address.toLowerCase() === attester.toLowerCase())) return off('key_not_published')\n",
+      "replace": "",
+      "expect": "FAIL a real key that is not the published attester"
+    },
+    {
+      "name": "the key read from the environment",
+      "find": "  if (!env.CREDENTIALS_DIRECTORY) return off('no_key')\n",
+      "replace": "  if (!env.CREDENTIALS_DIRECTORY && env.STP_EAS_KEY) { const h = holdKey(Buffer.from(env.STP_EAS_KEY, 'hex')); return createEasSigner({ signer: h, network, attester: checksumAddress(h.address), attesters }) }\n  if (!env.CREDENTIALS_DIRECTORY) return off('no_key')\n",
+      "expect": "FAIL the key in the environment is never read"
+    },
+    {
+      "name": "the key logged",
+      "find": "  log(`[eas] attestations on: ${network}, attester ${attester}`)\n",
+      "replace": "  log(`[eas] attestations on: ${network}, attester ${attester} ${text}`)\n",
+      "expect": "FAIL not in any line it logged"
+    },
+    {
+      "name": "a refusal carries the error's text",
+      "find": "      return { refused: e && typeof e.reason === 'string' ? e.reason : 'error' }\n",
+      "replace": "      return { refused: String(e && e.message) }\n",
+      "expect": "FAIL a refusal says its closed reason"
+    },
+    {
+      "name": "off adds a field",
+      "find": "  if (!signer || !signer.on || !receipt) return { receipt, extra: {} }\n",
+      "replace": "  if (!signer || !signer.on || !receipt) return { receipt, extra: { attestation_status: 'off' } }\n",
+      "expect": "FAIL attestation off: no signature anywhere in the answer, and no new field"
+    },
+    {
+      "name": "the per-minute cap ignored",
+      "find": "      if (used >= perMin) return { refused: 'busy' }\n",
+      "replace": "",
+      "expect": "FAIL past the per-minute cap"
+    },
+    {
+      "name": "no per-caller share",
+      "find": "      if ((byCaller.get(who) || 0) >= perCaller) return { refused: 'busy' }\n",
+      "replace": "",
+      "expect": "FAIL one caller past its share is refused"
+    },
+    {
+      "name": "signed whatever the coverage",
+      "find": "  if (coverage !== 'definite') return { receipt, extra: { attestation_status: 'refused', attestation_refused: 'coverage_not_definite' } }\n",
+      "replace": "",
+      "expect": "FAIL not listed while a co-issuer list is unreadable"
+    }
+  ]
+}

@@ -6,6 +6,7 @@
 //
 // Run: node apps/privacy-page.test.mjs
 import fs from 'node:fs'
+import { SCANS_KEEP_DAYS, TAIL_CHARS } from './wallet-scan-log.mjs'
 import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
@@ -311,6 +312,28 @@ try {
   const readers = fs.readdirSync(new URL('./', import.meta.url)).filter((f) => f.endsWith('.mjs') && !f.includes('.test.')).filter((f) => /searchParams\.get\(\s*['"]wallet['"]\s*\)|query\.wallet\b|\bq\.wallet\b/.test(read('./' + f)))
   check('...and no module reads a wallet from a query string', readers.length === 0, readers.join(' '))
   check('...as the page says', sectionOf('wallets').includes('A wallet address is never read from a link. The routes that take one (the wallet scan, the simulated buy and the pre-buy check) read it only from the request body, which neither web server log writes, and refuse a wallet in a URL.'))
+  // The scan's counts (owner, 21.12, apps/wallet-scan-log.mjs) keep the last four characters of a scanned address: every
+  // place that says a scanned wallet is not kept says the FULL address, Legal says what is kept, and /scan itself adds
+  // nothing about it (the owner asked not to advertise it).
+  const unq = (x) => x.replace(/&#39;|&#x27;/g, "'")
+  const legal = read('../docs/legal.md').replace(/\n/g, ' ')
+  check('Legal says once what the scan keeps: the last four characters, day, source and chain, 360 days; never the full address', TAIL_CHARS === 4 && SCANS_KEEP_DAYS === 360 && legal.includes('we keep the last four characters of a scanned address, its day, source and chain, for 360 days to count use') && legal.includes('The full address is never stored.'))
+  check('...and the page: the full address used for that one answer, never kept', unq(sectionOf('wallets')).includes('The full address is used for that one answer and then dropped: never kept and never published.'))
+  const scanPage = unq(await (await get('/scan')).text())
+  const tools = await (await get('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json()
+  const said = {
+    'the MCP tool': (tools.result?.tools || []).find((x) => x.name === 'scan_wallet')?.description || '',
+    'llms.txt': await (await get('/llms.txt')).text(),
+    '/api': unq(await (await get('/api')).text()),
+    '/scan': scanPage,
+    '/openapi.json (its source)': read('x402-discovery.mjs'),
+    'http-api.md': read('../docs/reference/http-api.md'),
+    'tools.md': read('../docs/reference/tools.md'),
+    'the terminal': read('stocks-web/app.js'),
+  }
+  const bare = Object.entries(said).filter(([, x]) => !/full (wallet )?address/i.test(x) || /[Tt]he wallet is not stored|sign\. Not stored, not logged, not shown|it is not stored|, not stored or logged|the address kept nowhere|own node and kept nowhere|or our counts/.test(x)).map(([k]) => k)
+  check('...every other place that says a scanned wallet is not kept says the full address', bare.length === 0, bare.join(', '))
+  check('/scan adds no line about the four characters or the 360 days', !/360 days|four characters|last four/i.test(scanPage))
   // Every CSP the server sends, page by page: no other host.
   const pages = ['/', '/privacy', '/widget', `/widget/frame?chain=base&ticker=NVDA`, '/api', '/docs/', '/impostors', '/demo', '/scan', '/status', '/now', '/history', '/agent-test', '/guides/', '/llms.txt', '/verify?chain=base&address=' + W]
   const cspSeen = []

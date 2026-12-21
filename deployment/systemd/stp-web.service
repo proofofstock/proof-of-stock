@@ -97,7 +97,12 @@ Environment=STP_X402_PAID_OUTBOX=/var/lib/stp-paid/outbox.jsonl
 # A share's link-preview picture (apps/stocks-token-card.mjs, 17.12): drawn once per verdict and kept here, so a restart
 # draws nothing it drew before. Pictures and an index of what each shows; no visitor data. Without it, memory only.
 Environment=STP_TOKEN_CARDS_DIR=/var/lib/stp-token-cards
-StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code stp-errors stp-token-cards
+# How the wallet scan is used (apps/wallet-scan-log.mjs, owner 21.12), for /stats: per UTC day the counts by source,
+# chain and outcome, the distinct wallets (a count only: the day's salt is held in memory), and a list of the last four
+# hex characters of each scanned wallet with its source and chain. Never a full address. One file a day, deleted at 360
+# days; 0700 like every directory here. Our own wallets are marked from STP_STATS_OWN_WALLETS (/etc/pos/analytics.env).
+Environment=STP_WALLET_SCANS_DIR=/var/lib/stp-wallet-scans
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code stp-errors stp-token-cards stp-wallet-scans
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.

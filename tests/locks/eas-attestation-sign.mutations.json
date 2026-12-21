@@ -1,0 +1,100 @@
+{
+  "_finding": "The EAS attestation signer refuses to sign a statement that breaks a rule, or with a key that is not the published attester.",
+  "target": "evm/core/stocks/eas-attestation.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/eas-attestation.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a stale list signed",
+      "find": "  if (list.stale !== false) return { refused: 'list_stale' }\n",
+      "replace": "",
+      "expect": "FAIL a list from its last good copy"
+    },
+    {
+      "name": "an old list signed",
+      "find": "  if (!(ageMs <= MAX_LIST_AGE_S * 1000) || !(listReadAt >= time - MAX_LIST_AGE_S)) return { refused: 'list_too_old' }\n",
+      "replace": "",
+      "expect": "FAIL a list read too long before the receipt"
+    },
+    {
+      "name": "another chain's issuer signed",
+      "find": "  if (!CHAIN_ISSUERS[r.chain].includes(list.issuer)) return { refused: 'issuer_not_for_chain' }\n",
+      "replace": "",
+      "expect": "FAIL an issuer that is not that chain's"
+    },
+    {
+      "name": "validity over five minutes signed",
+      "find": "expirationTime - time <= MAX_TTL_S)) return { refused: 'ttl_out_of_bounds' }",
+      "replace": "expirationTime - time <= MAX_TTL_S + 5)) return { refused: 'ttl_out_of_bounds' }",
+      "expect": "FAIL a validity window over five minutes, or none"
+    },
+    {
+      "name": "an unpublished key signs",
+      "find": "  if (!entry || entry.status !== 'active') throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL a key that is not the published attester"
+    },
+    {
+      "name": "a recipient set",
+      "find": "    recipient: ZERO_ADDRESS, // never a buyer's address",
+      "replace": "    recipient: '0x' + '77'.repeat(20), // never a buyer's address",
+      "expect": "FAIL ...no recipient"
+    },
+    {
+      "name": "the receipt hash not in the data",
+      "find": "    receiptHash: '0x' + r.sha256,\n",
+      "replace": "    receiptHash: '0x' + '0'.repeat(63) + '1',\n",
+      "expect": "FAIL ...the data carries the receipt's sha256"
+    },
+    {
+      "name": "the notice hash not in the data",
+      "find": "    noticeHash: NOTICE_HASH,\n",
+      "replace": "    noticeHash: '0x' + '0'.repeat(63) + '1',\n",
+      "expect": "FAIL a signed receipt verifies, against the receipt it rides in"
+    },
+    {
+      "name": "the signer signs a list read after issue",
+      "find": "  if (Date.parse(r.issued_at) - reads.newest < 0 || listReadAt > time) return { refused: 'list_after_issue' }\n",
+      "replace": "",
+      "expect": "FAIL a list read after the receipt was issued"
+    },
+    {
+      "name": "the list age at issue in whole seconds only",
+      "find": "!(ageMs <= MAX_LIST_AGE_S * 1000) || ",
+      "replace": "",
+      "expect": "FAIL a list exactly 15 minutes old at issue is signed; 1 ms older is refused"
+    },
+    {
+      "name": "a list read 1 ms after issue signed",
+      "find": "Date.parse(r.issued_at) - reads.newest < 0 || ",
+      "replace": "",
+      "expect": "FAIL ...and a list read 1 ms after issue is refused"
+    },
+    {
+      "name": "a negative verdict rests on its own list only",
+      "find": "  const relied = r.verdict === 'listed' ? [list] : r.lists_read\n",
+      "replace": "  const relied = [list]\n",
+      "expect": "FAIL a negative verdict is as fresh as its oldest list"
+    },
+    {
+      "name": "lists_read without the receipt's own list",
+      "find": "  if (!relied.some((l) => l.issuer === list.issuer && l.read_at === list.read_at)) return null\n",
+      "replace": "",
+      "expect": "FAIL ...a negative receipt that does not name its lists"
+    },
+    {
+      "name": "a list named twice or from another chain",
+      "find": "issuers.has(l.issuer) || !CHAIN_ISSUERS[r.chain]?.includes(l.issuer) || ",
+      "replace": "",
+      "expect": "FAIL ...a negative receipt that does not name its lists"
+    },
+    {
+      "name": "a named list read after issue signed",
+      "find": "  if (Date.parse(r.issued_at) - reads.newest < 0 || listReadAt > time) return { refused: 'list_after_issue' }\n",
+      "replace": "  if (listReadAt > time) return { refused: 'list_after_issue' }\n",
+      "expect": "FAIL ...and a list it names read after issue is refused"
+    }
+  ]
+}

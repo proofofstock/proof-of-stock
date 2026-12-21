@@ -21,6 +21,8 @@ const check = (label, cond, detail) => {
 }
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const UNITS_DIR = path.join(ROOT, 'deployment', 'systemd')
+// Any command that puts pos into the signer's group, whatever the tool (outside review of #695, 21.12).
+const ADDS_POS_TO_SIGNER_GROUP = /\busermod\b[^\n]*\bstp-signer\b|\bgpasswd\b[^\n]*(?:-a|--add|-M|--members)\b[^\n]*\bstp-signer\b|\badduser\s+pos\s+stp-signer\b|\baddgroup\b[^\n]*\bstp-signer\b|\bgroupmod\b[^\n]*\bstp-signer\b/
 const units = Object.fromEntries(fs.readdirSync(UNITS_DIR).filter((f) => f.endsWith('.service')).map((f) => [f, fs.readFileSync(path.join(UNITS_DIR, f), 'utf8')]))
 const values = (text, key) => [...text.matchAll(new RegExp(`^${key}=(.*)$`, 'gm'))].map((m) => m[1].trim())
 const words = (text, key) => values(text, key).flatMap((v) => v.split(/\s+/)).filter(Boolean)
@@ -187,6 +189,23 @@ console.log('the units that write our data')
   const signer = units['stp-signer.service']
   check('stp-signer: its own user, the key from the owner file by name, and no network at all', values(signer, 'User').join() === 'stp-signer' && values(signer, 'LoadCredential').join() === 'stamp-key:/etc/pos/stamp.key' && values(signer, 'RestrictAddressFamilies').join() === 'AF_UNIX' && values(signer, 'PrivateNetwork').join() === 'true' && values(signer, 'IPAddressDeny').join() === 'any')
   check('...it cannot see /etc/pos or the buyers ledger, and writes only its own log', words(signer, 'InaccessiblePaths').includes('-/etc/pos') && words(signer, 'InaccessiblePaths').includes('-/var/lib/stp-impostor-buyers') && words(signer, 'ReadWritePaths').join() === '/var/lib/stp-signer' && words(signer, 'StateDirectory').join() === 'stp-signer')
+  check('no unit in the repository takes the signer\'s group: it comes from a host drop-in for stp-web only, so a host without the signer still starts every unit', Object.values(units).every((t) => !/^\s*SupplementaryGroups\s*=.*\bstp-signer\b/m.test(t)))
+  {
+    const runbook = fs.readFileSync(path.join(path.dirname(UNITS_DIR), 'STAMP-SIGNER.md'), 'utf8')
+    // Only the commands count, not the prose around them (outside review of #695): a drop-in that names another group
+    // would pass a check of the text and leave stp-web unable to start.
+    const commands = [...runbook.matchAll(/^```[a-z]*\n([\s\S]*?)^```$/gm)].map((m) => m[1]).join('')
+    check('...the runbook gives the group to stp-web\'s processes by drop-in, never to the user pos, which every site-side unit runs as', /^printf '\[Service\]\\nSupplementaryGroups=stp-signer\\n' \| sudo tee \/etc\/systemd\/system\/stp-web\.service\.d\/stp-signer\.conf$/m.test(commands) && !ADDS_POS_TO_SIGNER_GROUP.test(commands))
+    // No migration for a host that ran the earlier runbook (none did): uninstall first, so a reboot can never start an
+    // enabled signer ahead of the gate (outside review of #695, 21.12).
+    check('...and a host that ran the earlier runbook uninstalls the signer first, with no migration that restarts it', runbook.includes("No host ran the earlier runbook; if one ever did, uninstall the signer (disable and remove its unit) and take `pos` out of its group (`gpasswd -d pos stp-signer`) before anything else.") && !/\breboot\b/.test(commands) && !/Upgrading a host/.test(runbook))
+    check('...and stp-web may open a Unix socket at all', words(units['stp-web.service'], 'RestrictAddressFamilies').includes('AF_UNIX'))
+    check('...and the runbook names the limit that is left: stp-web shares its user with the collectors', /stp-web and the collectors run as the same user/.test(runbook))
+    // Not installable until stp-web has a user of its own (outside review of #695, 21.12): no shell gate in the runbook,
+    // which kept drawing edge cases, and no block a reader could paste and run.
+    const notYet = runbook.indexOf("**Not installable yet. The signer may be installed only after stp-web runs under its own user, a separate change. That change will carry the install steps and its own check.**")
+    check('...the runbook says first that the signer is not installable yet, and holds no runnable shell block', notYet > 0 && notYet < runbook.indexOf('```') && !/^```(?:sh|bash|shell|console|zsh)\s*$/m.test(runbook))
+  }
   check('...and no other unit names the Stamp key', Object.entries(units).filter(([n, t]) => n !== 'stp-signer.service' && /stamp\.key|stamp-key/.test(t.replace(/^#.*$/gm, ''))).length === 0)
   {
     const beat = units['pos-guard-beat@.service']
@@ -214,6 +233,9 @@ console.log('the units that write our data')
   check('the unit that holds the key never reads our data roots: it needs the manifest hash, not the rows', values(mirror, 'Environment').every((e) => !e.startsWith('STOCKS_ROOT_')))
   const web = units['stp-web.service']
   check('stp-web: reads our data only, writes only its own counter, the agent test store, the B20 outbox, the signal feed and the sold 30-day keys', values(web, 'Environment').filter((e) => e.startsWith('STOCKS_ROOT_')).join() === 'STOCKS_ROOT_BASE=/var/lib/pos/base,STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood' && words(web, 'ReadWritePaths').join() === '/var/lib/stp-analytics,/var/lib/stp-agent-test,/var/lib/stp-b20,/var/lib/stp-signals,-/var/lib/stp-key30-keys' && values(web, 'Environment').includes('STP_B20_DIR=/var/lib/stp-b20') && values(web, 'Environment').includes('STP_AGENT_TEST_DIR=/var/lib/stp-agent-test') && values(web, 'Environment').includes('STP_SIGNALS_DIR=/var/lib/stp-signals') && values(web, 'Environment').includes('STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys') && !words(web, 'ReadWritePaths').includes('/var/lib/stp-partner-keys') && !/stp-partner-keys/.test(values(web, 'StateDirectory').join(' ')))
+  // The scanned wallets (owner, 21.12): their own 0700 state directory, which stp-web alone writes and no other unit is
+  // given, and which the backup leaves out.
+  check('stp-web: the scanned wallets in their own 0700 state directory, no other unit given it', values(web, 'Environment').includes('STP_WALLET_SCANS_DIR=/var/lib/stp-wallet-scans') && words(web, 'StateDirectory').includes('stp-wallet-scans') && values(web, 'StateDirectoryMode').join() === '0700' && Object.entries(units).filter(([n, t]) => n !== 'stp-web.service' && /stp-wallet-scans/.test([...words(t, 'ReadWritePaths'), ...words(t, 'StateDirectory'), ...words(t, 'ReadOnlyPaths'), ...values(t, 'Environment')].join(' '))).length === 0)
   // The sold 30-day keys apart (owner, 20.12): the one keys directory stp-web writes, never the owner's; no other unit
   // writes it.
   check('stp-web: the sold 30-day keys in their own directory, which it writes, apart from the owner\'s keys it only reads', values(web, 'Environment').includes('STP_KEY30_KEYS_DIR=/var/lib/stp-key30-keys') && words(web, 'ReadWritePaths').includes('-/var/lib/stp-key30-keys') && !words(web, 'ReadWritePaths').some((p) => /stp-partner-keys/.test(p)) && Object.entries(units).filter(([n, t]) => n !== 'stp-web.service' && /stp-key30-keys/.test([...words(t, 'ReadWritePaths'), ...words(t, 'StateDirectory')].join(' '))).length === 0)

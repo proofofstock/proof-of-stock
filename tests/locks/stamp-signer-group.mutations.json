@@ -1,0 +1,82 @@
+{
+  "_finding": "Outside review of #593, 18.12: a group given to the user pos reaches every site-side unit, the collectors among them, so any of them could have Stamps signed. The signer's group goes to stp-web's processes by a host drop-in, never to the user and never in a repository unit (a host without the group would not start the site). Outside review of #695, 21.12: a host set up by the old runbook must take pos out of the group, and only the commands count, not the prose. Round 6: no shell gate at all; the runbook says the signer is not installable until stp-web has its own user, and its steps are a plain-text reference.",
+  "target": "deployment/STAMP-SIGNER.md",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the group given to the whole user pos again",
+      "find": "printf '[Service]\\nSupplementaryGroups=stp-signer\\n' | sudo tee /etc/systemd/system/stp-web.service.d/stp-signer.conf\n",
+      "replace": "sudo usermod -aG stp-signer pos\n",
+      "expect": "FAIL ...the runbook gives the group to stp-web's processes by drop-in"
+    },
+    {
+      "name": "the drop-in names another group while the prose stays",
+      "find": "printf '[Service]\\nSupplementaryGroups=stp-signer\\n'",
+      "replace": "printf '[Service]\\nSupplementaryGroups=stp-signer-disabled\\n'",
+      "expect": "FAIL ...the runbook gives the group to stp-web's processes by drop-in"
+    },
+    {
+      "name": "the old grant back in a command block, beside the drop-in",
+      "find": "sudo systemctl daemon-reload\n```\n\n**Never",
+      "replace": "sudo systemctl daemon-reload\nsudo usermod -a -G stp-signer pos\n```\n\n**Never",
+      "expect": "FAIL ...the runbook gives the group to stp-web's processes by drop-in"
+    },
+    {
+      "name": "the shared-user limit left out",
+      "find": "A known limit, also plainly: stp-web and the collectors run as the same user",
+      "replace": "A known limit, also plainly: stp-web runs as pos",
+      "expect": "FAIL ...and the runbook names the limit that is left"
+    },
+    {
+      "name": "adduser puts pos back in the group",
+      "find": "sudo systemctl daemon-reload\n```\n\n**Never",
+      "replace": "sudo systemctl daemon-reload\nsudo adduser pos stp-signer\n```\n\n**Never",
+      "expect": "FAIL ...the runbook gives the group to stp-web's processes by drop-in"
+    },
+    {
+      "name": "a reboot migration back",
+      "find": "sudo systemctl daemon-reload\n```\n\n**Never",
+      "replace": "sudo systemctl daemon-reload\nsudo systemctl reboot\n```\n\n**Never",
+      "expect": "FAIL ...and a host that ran the earlier runbook uninstalls the signer first"
+    },
+    {
+      "name": "gpasswd -a puts pos back in the group",
+      "find": "sudo systemctl daemon-reload\n```\n\n**Never",
+      "replace": "sudo systemctl daemon-reload\nsudo gpasswd -a pos stp-signer\n```\n\n**Never",
+      "expect": "FAIL ...the runbook gives the group to stp-web's processes by drop-in"
+    },
+    {
+      "name": "the uninstall line removed",
+      "find": "No host ran the earlier runbook; if one ever did, uninstall the signer (disable and remove its unit) and take `pos` out of its group (`gpasswd -d pos stp-signer`) before anything else.\n",
+      "replace": "",
+      "expect": "FAIL ...and a host that ran the earlier runbook uninstalls the signer first"
+    },
+    {
+      "name": "the not-installable line removed",
+      "find": "**Not installable yet. The signer may be installed only after stp-web runs under its own user, a separate change. That change will carry the install steps and its own check.**\n",
+      "replace": "",
+      "expect": "FAIL ...the runbook says first that the signer is not installable yet"
+    },
+    {
+      "name": "a step runnable again",
+      "find": "### 4. Install and start the unit\n\n```text\n",
+      "replace": "### 4. Install and start the unit\n\n```sh\n",
+      "expect": "FAIL ...the runbook says first that the signer is not installable yet"
+    },
+    {
+      "name": "the uninstall leaves pos in the group",
+      "find": " and take `pos` out of its group (`gpasswd -d pos stp-signer`) before anything else.",
+      "replace": " before anything else.",
+      "expect": "FAIL ...and a host that ran the earlier runbook uninstalls the signer first"
+    },
+    {
+      "name": "adduser in the reference steps",
+      "find": "/etc/systemd/system/stp-web.service.d/stp-signer.conf\n",
+      "replace": "/etc/systemd/system/stp-web.service.d/stp-signer.conf\nsudo adduser pos stp-signer\n",
+      "expect": "FAIL ...the runbook gives the group to stp-web's processes by drop-in"
+    }
+  ]
+}

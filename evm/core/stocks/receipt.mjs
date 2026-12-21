@@ -19,10 +19,13 @@ export function canonical (v) {
   return JSON.stringify(v)
 }
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex')
-export function receiptHash (r) { const { sha256: _, ...rest } = r; return sha256(canonical(rest)) }
+// The signed attestation, when a receipt carries one (eas-attestation.mjs), is left out of the hash: it is made over
+// this hash (its data carries it as receiptHash), so it cannot also be inside it, and every receipt issued before it
+// existed, or with attestations off, hashes exactly as it always did.
+export function receiptHash (r) { const { sha256: _, attestation: __, ...rest } = r; return sha256(canonical(rest)) }
 
 /** A receipt from a /verify answer body and its list_proof; null when there is no list proof to name. */
-export function makeReceipt ({ body, proof, appVersion, at }) {
+export function makeReceipt ({ body, proof, appVersion, at, listsRead }) {
   if (!proof || !proof.addresses_sha256 || !proof.addresses_url) return null
   const r = {
     format: RECEIPT_FORMAT,
@@ -43,6 +46,10 @@ export function makeReceipt ({ body, proof, appVersion, at }) {
     code_fingerprint_status: body.code_fingerprint_status ?? null,
     // The US market's session at the check (Spec C), inside the hash; absent from a receipt whose answer had none, so
     // every receipt issued before it still hashes as it did.
+    // Every list a negative verdict rests on (each issuer's list read on the chain, with when it was read), given only
+    // where the receipt is signed (apps/eas-signer.mjs): a "not listed" is only as fresh as the oldest of them. Absent
+    // otherwise, so a receipt with signing off hashes exactly as before.
+    ...(Array.isArray(listsRead) ? { lists_read: listsRead.map((l) => ({ issuer: l.issuer, read_at: l.read_at })) } : {}),
     ...(body.market ? { market: { session: body.market.session ?? null, reference_frozen_since: body.market.reference_frozen_since ?? null, note: body.market.note ?? null } } : {}),
   }
   r.sha256 = receiptHash(r)

@@ -39,7 +39,7 @@ export function privacyPage ({ version, assets }) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy · Proof of Stock</title>
-  <meta name="description" content="What Proof of Stock keeps about you, and for how long: no cookies, no third-party scripts, a web server log of ${LOG_DAYS} days, and a wallet you send for a scan or a simulated buy never kept.">
+  <meta name="description" content="What Proof of Stock keeps about you, and for how long: no cookies, no third-party scripts, a web server log of ${LOG_DAYS} days, and the full address of a wallet you send for a scan or a simulated buy never kept.">
   <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -71,7 +71,7 @@ ${sec('logs', 'The web server\'s logs', [
   p('The service behind the site writes its own warnings and errors to the host\'s system journal, which keeps them until it is rotated out by size, with no fixed number of days. No log line of ours writes a request\'s link, its headers or its body.'),
 ].join('\n      '))}
 ${sec('wallets', 'Wallets and tokens you check', [
-  p('A wallet address is never read from a link. The routes that take one (the wallet scan, the simulated buy and the pre-buy check) read it only from the request body, which neither web server log writes, and refuse a wallet in a URL. It is used for that one answer and then dropped: never kept and never published. Only the chain\'s node sees it, and, for a simulated buy with a wallet, the swap aggregator that builds the route.'),
+  p('A wallet address is never read from a link. The routes that take one (the wallet scan, the simulated buy and the pre-buy check) read it only from the request body, which neither web server log writes, and refuse a wallet in a URL. The full address is used for that one answer and then dropped: never kept and never published. Only the chain\'s node sees it, and, for a simulated buy with a wallet, the swap aggregator that builds the route.'),
   p('A token\'s contract address that is part of a page\'s path is in the access log like any path.'),
   p(`For the Impostor Report we read from the public chain who bought each look-alike, and keep those buyers' addresses on our own server for research and safety work. None is ever published.${more('what-we-count', 'How they are kept.')}`),
 ].join('\n      '))}

@@ -3,13 +3,13 @@
 # (evm/core/stocks/signer-core.mjs), and it appends each signature's digest to the day's transparency log before it
 # answers. The owner's steps, the key included, are in deployment/STAMP-SIGNER.md.
 #
-# THE SECOND KEY IN THIS REPOSITORY'S UNITS, AFTER THE ANCHOR MIRROR'S. It holds no funds and signs nothing but EIP-712
+# ONE OF THE CREDENTIALED UNITS (deployment/layout.test.mjs names them all). It holds no funds and signs nothing but EIP-712
 # Stamp digests, whose 0x1901 prefix makes them useless as transactions. It arrives through LoadCredential, which
 # systemd reads as root before the sandbox exists; /etc/pos stays inaccessible to the process itself.
 #
 # NO NETWORK. It talks over one Unix socket and nothing else: no address family but AF_UNIX, and a private network
-# namespace on top. Only its own user and the members of its group (the site's user pos, added by the owner) can reach
-# the socket.
+# namespace on top. Only its own user and the processes of stp-web (given its group by a host drop-in,
+# SupplementaryGroups=stp-signer, never the whole user pos) can reach the socket.
 [Unit]
 OnFailure=stp-alert@%n.service
 Description=Proof of Stock: the Stamp signer (holds the Stamp key, signs structured requests only)

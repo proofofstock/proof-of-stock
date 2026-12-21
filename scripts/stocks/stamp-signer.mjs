@@ -76,7 +76,7 @@ export async function startSigner ({ socket, logDir, sk, now, perMin, log = (m) 
     conn.on('error', () => { done = true })
   })
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(socket, resolve) })
-  // Group read-write: the site's user is a member of the signer's group, nobody else is (deployment/STAMP-SIGNER.md).
+  // Group read-write: stp-web's processes hold the signer's group (a host drop-in), nobody else does (deployment/STAMP-SIGNER.md).
   if (process.platform !== 'win32') fs.chmodSync(socket, 0o660)
   log(`stamp-signer: listening, key ${core.address}`)
   return { server, address: core.address }

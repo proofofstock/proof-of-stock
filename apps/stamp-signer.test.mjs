@@ -14,7 +14,7 @@ import { keccak256, addressOfKey, toHex } from '../evm/core/stocks/stamp-eip712.
 import { verifyStatement, MAX_TTL_S, MAX_SKEW_S } from '../evm/core/stocks/statement.mjs'
 import { createSignerCore, SIGN_PER_MIN } from '../evm/core/stocks/signer-core.mjs'
 import { startSigner, readKeyFile } from '../scripts/stocks/stamp-signer.mjs'
-import { askSigner } from './stamp-signer-client.mjs'
+import { askSigner, sameAsAsked } from './stamp-signer-client.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -140,6 +140,34 @@ console.log('the client holds the answer to the published keys and to the questi
   reply = JSON.stringify({ ok: true, statement: other.statement, digest: other.digest })
   const swapped = await askSigner(sockB, { chainId: 8453, message: message() }, ASK)
   check('an answer that verifies but is not the statement asked for: not handed out', swapped.ok === false && swapped.reason === 'not_verified', swapped)
+  // The same token and the same nonce, so verifyStatement's own expectations pass: only sameAsAsked can refuse these
+  // (outside review, 18.12: before, the one case differed by its nonce alone and sameAsAsked could not go red).
+  const siblings = {
+    'another verdict (impostor, deny)': message({ verdict: 'impostor', code: 'imitates', action: 'deny' }),
+    'another block': message({ blockNumber: '30000001', blockHash: h32('ac') }),
+    'other lists': message({ lists: [{ issuer: 'coinbase', listHash: h32('c9'), readAt: String(T0 - 60), stale: false }, { issuer: 'dinari', listHash: h32('d1'), readAt: String(T0 - 60), stale: false }] }),
+    'another receipt': { ...message(), receiptSha256: h32('5f') },
+    'another reading': { ...message(), reading: { ...message().reading, premiumBps: '900' } },
+  }
+  for (const [what, m] of Object.entries(siblings)) {
+    const s = core.handle(req({}, m))
+    check(`...signed, same token and nonce, ${what}: it verifies on its own`, s.ok === true && verifyStatement(s.statement, { keys: KEYS, now: T0 + 10, expect: { chainId: 8453, token: message().verdict.token, nonce: message().verdict.requestNonce } }).status === 0)
+    reply = JSON.stringify({ ok: true, statement: s.statement, digest: s.digest })
+    const got = await askSigner(sockB, { chainId: 8453, message: message() }, ASK)
+    check(`...and handed back for the statement asked: not handed out (${what})`, got.ok === false && got.reason === 'not_verified', got)
+  }
+  // The right statement from a peer that builds its message in another key order is still the one asked for.
+  {
+    const asked = message()
+    const reordered = Object.fromEntries(Object.entries(asked).reverse())
+    reordered.verdict = Object.fromEntries(Object.entries(asked.verdict).reverse())
+    const s = core.handle(req({}, reordered))
+    reply = JSON.stringify({ ok: true, statement: s.statement, digest: s.digest })
+    const got = await askSigner(sockB, { chainId: 8453, message: asked }, ASK)
+    check('the statement asked for, its fields in another order: handed out', got.ok === true, got)
+  }
+  const mine = core.handle(req())
+  check('sameAsAsked on its own: a missing verdict on either side is no match', !sameAsAsked({ domain: { chainId: 8453 }, message: {} }, { chainId: 8453, message: message() }) && !sameAsAsked(mine.statement, { chainId: 8453, message: {} }) && sameAsAsked(mine.statement, { chainId: 8453, message: message() }) && !sameAsAsked(mine.statement, { chainId: 4663, message: message() }))
   const right = core.handle(req())
   reply = JSON.stringify({ ok: true, statement: right.statement, digest: h32('ee') })
   check('a digest that is not the statement\'s: not handed out', (await askSigner(sockB, { chainId: 8453, message: message() }, ASK)).reason === 'not_verified')

@@ -59,6 +59,18 @@
       "find": "if (!Object.prototype.hasOwnProperty.call(CHAIN_IDS, v))",
       "replace": "if (!(v in CHAIN_IDS))",
       "expect": "FAIL usage errors throw"
+    },
+    {
+      "name": "the statement's verdict not compared with the receipt's",
+      "find": "    const sameVerdict = sv === 'unknown' || sv === r.verdict\n",
+      "replace": "    const sameVerdict = true\n",
+      "expect": "FAIL a \"listed, allow\" statement over a truthful receipt saying impostor"
+    },
+    {
+      "name": "only one direction of the verdict compared",
+      "find": "    const sameVerdict = sv === 'unknown' || sv === r.verdict\n",
+      "replace": "    const sameVerdict = sv !== 'listed' || r.verdict === 'listed'\n",
+      "expect": "FAIL an \"impostor, deny\" statement over a receipt saying listed"
     }
   ]
 }

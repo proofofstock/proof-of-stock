@@ -202,6 +202,26 @@ channel it came through. **A signature proves we said it, not that it is true.**
 - A reading has an age, and past 30 minutes it is marked stale rather than quietly shown.
 - The site is independent: no issuer has reviewed or endorsed it.
 
+### Signed receipts: known limits
+
+Where a receipt carries a signed attestation (EAS offchain, Base Sepolia testnet only today;
+[Keep a receipt](../how-to/keep-a-receipt.md#a-signed-receipt)):
+
+1. **A signature proves we said it, not that it is true.** A wrong issuer list is signed as faithfully as a right one;
+   the list's hash in the signed data shows which list we repeated, nothing more.
+2. **It can be shown again unchanged until it expires** (five minutes). Within that window it says the same thing about
+   the same token at the same block, which is still what we said. A verifier passes `--expect-token` and
+   `--expect-chain`, so a valid statement about one token cannot stand in for another.
+3. **A verifier's clock bounds what it can catch.** Thirty seconds of skew is allowed on expiry only; asked "now",
+   nothing issued after the verifier's clock is current, and the list's 15 minutes are counted to the millisecond, from
+   the oldest list the verdict rests on (for a negative verdict, every issuer list read on the chain).
+4. **A taken host can sign false statements** with the key on it, within the rules the verifier enforces (a definite
+   verdict only, a fresh list of the chain's own issuers, five minutes at most), until the key is revoked in
+   `/.well-known/pos-eas-attesters.json` and the repository. A revoked key makes every statement it signed invalid.
+   The key signs nothing else (no transaction, no funds), and is separate from the anchor and settlement keys.
+5. **Testnet.** The key and the schema are Base Sepolia's. A mainnet key is a separate decision, not yet taken.
+6. **Not a certification**, an audit or advice: the fixed notice saying so is inside the signed bytes.
+
 ## What is not defended against
 
 - **Denial of service beyond the per-client rate limit.** A determined flood takes the site down. Nothing is lost by

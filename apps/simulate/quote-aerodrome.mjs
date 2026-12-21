@@ -118,7 +118,7 @@ export function decodeAmountOut (hex) {
 }
 
 async function rpc (fetchImpl, url, method, params) {
-  const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) })
+  const r = await fetchImpl(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) })
   if (!r.ok) throw new Error(`rpc answered ${r.status}`)
   const j = await r.json()
   // A block asked for by number that this node answers with null has not reached it yet: said as such, so it is retried.

@@ -91,7 +91,7 @@ export function decodeRevert (data) {
 export async function rpcCall (fetchImpl, url, method, params) {
   let j
   try {
-    const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) })
+    const r = await fetchImpl(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) })
     if (!r.ok) return { ok: false, kind: 'down' }
     j = await r.json()
   } catch (_) { return { ok: false, kind: 'down' } }

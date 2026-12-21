@@ -666,7 +666,7 @@ chain. Slow down to a scan or two a minute and ask again.
 
 ### Limits
 
-15 units of the free minute, as [`simulate_buy`](#tool-simulate_buy) with a wallet. **The wallet.** It is sent in a JSON body only, never a URL: a URL is written to request logs, so a `GET` that carries `wallet` or `address` is refused (400) with the reason, and nothing from the URL is said back. The wallet is read on the chain through our own node and kept nowhere: not in a log line, a visit count or the answer (the caller knows it). A usage row records that a scan was asked, never of what.
+15 units of the free minute, as [`simulate_buy`](#tool-simulate_buy) with a wallet. **The wallet.** It is sent in a JSON body only, never a URL: a URL is written to request logs, so a `GET` that carries `wallet` or `address` is refused (400) with the reason, and nothing from the URL is said back. The wallet is read on the chain through our own node, and the full address is kept nowhere: not in a log line, a visit count or the answer (the caller knows it). A usage row records that a scan was asked, never of what.
 
 ---
 

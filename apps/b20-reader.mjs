@@ -195,7 +195,7 @@ export function rpcSetOf (env = process.env) {
 
 async function rpc (fetchImpl, url, method, params) {
   let r
-  try { r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) }) } catch (e) { throw fail(e && e.name === 'TimeoutError' ? 'rpc_timeout' : 'rpc_http', [hostOf(url), e?.cause?.code || e?.name].filter(Boolean).join(':')) }
+  try { r = await fetchImpl(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) }) } catch (e) { throw fail(e && e.name === 'TimeoutError' ? 'rpc_timeout' : 'rpc_http', [hostOf(url), e?.cause?.code || e?.name].filter(Boolean).join(':')) }
   if (!r || !r.ok) throw fail('rpc_http', [hostOf(url), r ? r.status : 'none'].join(':'))
   let j
   try { j = await r.json() } catch (_) { throw fail('bad_answer') }

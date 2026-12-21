@@ -10,14 +10,19 @@ import { SIGNER_REASONS } from '../evm/core/stocks/signer-core.mjs'
 export const CLIENT_REASONS = Object.freeze([...new Set([...REASONS, ...SIGNER_REASONS, 'not_verified'])])
 const closed = (r) => (typeof r === 'string' && CLIENT_REASONS.includes(r) && r !== 'ok' ? r : 'unavailable')
 
+/** JSON with every object's keys sorted, so two equal values compare equal whatever order they were built in. */
+const canonical = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))
+
 /**
  * Is `st` the Stamp asked for? Every field the site sent is in it unchanged; the signer adds only keyId and notice.
+ * Compared by value, not by key order: a signer that rebuilds the message in its own order is still the same answer
+ * (outside review, 18.12). Exported for its tests.
  * @param {any} st @param {{ chainId: number, message: any }} req
  */
-function sameAsAsked (st, { chainId, message }) {
-  if (!st || !st.domain || st.domain.chainId !== chainId || !st.message || !st.message.verdict) return false
+export function sameAsAsked (st, { chainId, message }) {
+  if (!st || !st.domain || st.domain.chainId !== chainId || !st.message || !st.message.verdict || !message || !message.verdict) return false
   const { keyId, notice, ...verdict } = st.message.verdict
-  return JSON.stringify({ ...st.message, verdict }) === JSON.stringify({ ...message, verdict: message.verdict }) && keyId !== undefined && notice !== undefined
+  return canonical({ ...st.message, verdict }) === canonical(message) && keyId !== undefined && notice !== undefined
 }
 
 /**

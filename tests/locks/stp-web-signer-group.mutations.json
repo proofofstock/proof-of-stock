@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #593, 18.12: the signer's group reaches stp-web by a host drop-in only. Written into the repository's unit, a host without the signer (no such group) would fail to start the site.",
+  "target": "deployment/systemd/stp-web.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the signer's group written into the site's own unit",
+      "find": "\nGroup=pos\n",
+      "replace": "\nGroup=pos\nSupplementaryGroups=stp-signer\n",
+      "expect": "FAIL no unit in the repository takes the signer's group"
+    },
+    {
+      "name": "the signer's group indented into the site's unit",
+      "find": "\nGroup=pos\n",
+      "replace": "\nGroup=pos\n  SupplementaryGroups = stp-signer\n",
+      "expect": "FAIL no unit in the repository takes the signer's group"
+    }
+  ]
+}

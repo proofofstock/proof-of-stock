@@ -3,7 +3,9 @@
 // token this site knows on that chain (the issuers' own tokens and the look-alikes on the published list), and answers,
 // for each token the wallet holds, what /verify answers for it: the issuer's original, a look-alike of one, or neither.
 //
-// ⚠ THE WALLET IS NEVER KEPT, LOGGED OR PUBLISHED (owner rule: buyer addresses are never published). It arrives in a
+// ⚠ THE FULL WALLET IS NEVER KEPT, LOGGED OR PUBLISHED (owner rule: buyer addresses are never published). Of it, only
+//   its last four hex characters are counted, with the day, source and chain, for /stats (apps/wallet-scan-log.mjs,
+//   owner 21.12; written by apps/stocks-web.mjs keepScan, never by this module). It arrives in a
 //   POST body (never a URL: the proxy writes request lines to its log), is used for this one answer and dropped. It is
 //   not in the answer (the page knows what it sent), not in a log line (failures are logged as fixed words, never a
 //   node's text, which could quote the call), not in the visit counter (the page reports only that a scan happened and

@@ -23,7 +23,7 @@ const NOT_YET_PAUSE_MS = 1_000
 const QTY = /^0x[0-9a-fA-F]{1,64}$/
 
 async function rpc (fetchImpl, url, method, params) {
-  const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) })
+  const r = await fetchImpl(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(RPC_TIMEOUT_MS) })
   if (!r.ok) throw new Error(`rpc answered ${r.status}`)
   const j = await r.json()
   if (j && !j.error && j.result === null && method === 'eth_getBlockByNumber') throw new Error('rpc: block not found')

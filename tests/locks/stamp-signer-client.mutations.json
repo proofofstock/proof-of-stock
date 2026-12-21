@@ -1,0 +1,37 @@
+{
+  "_finding": "Outside review of #593, 18.12: the site hands out a Stamp only when it verifies against the published keys AND says exactly what the site asked. sameAsAsked had no case that only it could refuse (the one case differed by its nonce, which verifyStatement already refuses), so it could be dropped and every test stayed green.",
+  "target": "apps/stamp-signer-client.mjs",
+  "runner": ["node", "apps/stamp-signer.test.mjs"],
+  "mutations": [
+    {
+      "name": "the answer not compared with the question",
+      "find": " && sameAsAsked(a.statement, /** @type {any} */ (req))",
+      "replace": "",
+      "expect": "FAIL ...and handed back for the statement asked: not handed out (another verdict (impostor, deny))"
+    },
+    {
+      "name": "sameAsAsked always true",
+      "find": "  return canonical({ ...st.message, verdict }) === canonical(message) && keyId !== undefined && notice !== undefined\n",
+      "replace": "  return true\n",
+      "expect": "FAIL ...and handed back for the statement asked: not handed out (another block)"
+    },
+    {
+      "name": "only the verdict compared, not the rest of the message",
+      "find": "  return canonical({ ...st.message, verdict }) === canonical(message) && keyId !== undefined && notice !== undefined\n",
+      "replace": "  return canonical(verdict) === canonical(message.verdict) && keyId !== undefined && notice !== undefined\n",
+      "expect": "FAIL ...and handed back for the statement asked: not handed out (another receipt)"
+    },
+    {
+      "name": "compared by key order",
+      "find": "const canonical = (v) => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x))\n",
+      "replace": "const canonical = (v) => JSON.stringify(v)\n",
+      "expect": "FAIL the statement asked for, its fields in another order: handed out"
+    },
+    {
+      "name": "the chain not compared",
+      "find": "if (!st || !st.domain || st.domain.chainId !== chainId || !st.message",
+      "replace": "if (!st || !st.domain || !st.message",
+      "expect": "FAIL sameAsAsked on its own"
+    }
+  ]
+}

@@ -20,8 +20,8 @@
     },
     {
       "name": "verify ignores that the latest read failed",
-      "find": "stale: proofOf(chain, reg).stale === true, listed: r.body.listed,",
-      "replace": "stale: false, listed: r.body.listed,",
+      "find": ": proofOf(chain, reg).stale === true, listed: r.body.listed,",
+      "replace": ": false, listed: r.body.listed,",
       "expect": "FAIL verify: no verdict, never"
     }
   ]

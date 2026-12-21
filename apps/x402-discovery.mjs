@@ -258,7 +258,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         post: {
           operationId: 'scanWallet',
           summary: 'What a wallet holds in tokenized stocks, and whether any of it is a look-alike of the issuer\'s token',
-          description: 'Free: 15 units of the rate limit. Reads at one block the wallet\'s balance of every stock token on the issuers\' own lists and every flagged look-alike. Returns wallet_verdict (clean, lookalike, mixed, empty, or incomplete when a chain or a token could not be read) and per holding the ticker, token_address, listed and, for a look-alike, real_address. clean and empty are about the tokens we know: one never seen, or a look-alike flagged later, is not read, and each balance is that token\'s own contract\'s answer. The wallet is a 0x address (resolve an ENS name first) in the JSON body only, not stored or logged; a GET with a wallet in the URL is refused.',
+          description: 'Free: 15 units of the rate limit. Reads at one block the wallet\'s balance of every stock token on the issuers\' own lists and every flagged look-alike. Returns wallet_verdict (clean, lookalike, mixed, empty, or incomplete when a chain or a token could not be read) and per holding the ticker, token_address, listed and, for a look-alike, real_address. clean and empty are about the tokens we know: one never seen, or a look-alike flagged later, is not read, and each balance is that token\'s own contract\'s answer. The wallet is a 0x address (resolve an ENS name first) in the JSON body only, and the full address is not stored or logged; a GET with a wallet in the URL is refused.',
           tags: ['Verification'],
           security: [],
           requestBody: {

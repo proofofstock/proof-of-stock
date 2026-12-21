@@ -1,0 +1,22 @@
+{
+  "_finding": "When a receipt carries an EAS attestation, receipt-check points to the other checker in plain words: no command to paste and never the file name, which no quoting makes safe on every shell.",
+  "target": "scripts/receipt-check.mjs",
+  "runner": [
+    "node",
+    "scripts/receipt-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the file name printed with the pointer",
+      "find": "    if (r && r.attestation) console.log(ATTESTATION_POINTER)\n",
+      "replace": "    if (r && r.attestation) console.log(ATTESTATION_POINTER + ' node scripts/attestation-check.mjs ' + args.file)\n",
+      "expect": "FAIL ...and no line holds the file name"
+    },
+    {
+      "name": "the pointer not printed",
+      "find": "    if (r && r.attestation) console.log(ATTESTATION_POINTER)\n",
+      "replace": "",
+      "expect": "FAIL a receipt with an attestation: the pointer is printed"
+    }
+  ]
+}

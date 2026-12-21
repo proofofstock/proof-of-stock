@@ -1,0 +1,238 @@
+{
+  "_finding": "The EAS attestation verifier rejects every signed statement that breaks a rule, in a fixed order (signed-verdict standard, 12.12).",
+  "target": "evm/core/stocks/eas-attestation.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/eas-attestation.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "high-s told apart from a bad signature",
+      "find": "  } catch (e) { return bad(e && e.reason === 'signature_high_s' ? 'high_s' : 'bad_signature') }\n",
+      "replace": "  } catch (e) { return bad('bad_signature') }\n",
+      "expect": "FAIL high-s: the malleable twin"
+    },
+    {
+      "name": "UID not recomputed",
+      "find": "  if (!HEX32.test(s.uid) || s.uid !== offchainUid(m)) return bad('bad_uid')\n",
+      "replace": "",
+      "expect": "FAIL ...and without recomputing the UID"
+    },
+    {
+      "name": "EAS domain not compared",
+      "find": "Object.keys(want).some((k) => d[k] !== want[k])) return bad('wrong_domain')",
+      "replace": "false) return bad('wrong_domain')",
+      "expect": "FAIL ...and the EAS domain's chainId changed"
+    },
+    {
+      "name": "a key not in the list accepted",
+      "find": "  if (!key) return bad('unknown_key')\n",
+      "replace": "  if (!key) return { status: STATUS.valid, reason: 'ok' }\n",
+      "expect": "FAIL the signer: signed by a key that is not ours is exit 3"
+    },
+    {
+      "name": "attester field not compared to the signer",
+      "find": "  if (typeof att.attester !== 'string' || att.attester.toLowerCase() !== signer) return bad('attester_mismatch')\n",
+      "replace": "",
+      "expect": "FAIL ...our signature with another attester named beside it"
+    },
+    {
+      "name": "revocation ignored",
+      "find": "  if (key.status === 'revoked') return bad('key_revoked')\n",
+      "replace": "  if (key.status === 'revoked') key.status = 'active'\n",
+      "expect": "FAIL a revoked key: every statement by it fails"
+    },
+    {
+      "name": "schema not checked",
+      "find": "  if (m.schema !== SCHEMA_UID || att.schema_uid !== SCHEMA_UID) return bad('wrong_schema')\n",
+      "replace": "",
+      "expect": "FAIL ...even when our own key signs it: wrong_schema"
+    },
+    {
+      "name": "notice text compared case-insensitively",
+      "find": "  if (att.notice !== NOTICE) return bad('wrong_notice')\n",
+      "replace": "  if (att.notice.toLowerCase().trim() !== NOTICE.toLowerCase()) return bad('wrong_notice')\n",
+      "expect": "FAIL ...the notice text beside it changed"
+    },
+    {
+      "name": "notice hash in the signed data not checked",
+      "find": "  if (f.noticeHash !== NOTICE_HASH) return bad('wrong_notice')\n",
+      "replace": "",
+      "expect": "FAIL the notice: changed inside the signed data"
+    },
+    {
+      "name": "recipient allowed",
+      "find": "  if (m.recipient !== ZERO_ADDRESS) return bad('recipient_not_zero')\n",
+      "replace": "",
+      "expect": "FAIL a recipient (somebody's address) fails"
+    },
+    {
+      "name": "an unknown verdict mapped to a default",
+      "find": "  const verdict = Object.keys(VERDICTS).find((v) => String(VERDICTS[v]) === f.verdict)\n",
+      "replace": "  const verdict = Object.keys(VERDICTS).find((v) => String(VERDICTS[v]) === f.verdict) || 'listed'\n",
+      "expect": "FAIL a definite verdict only"
+    },
+    {
+      "name": "issuer of another chain accepted",
+      "find": "  if (!issuer || !CHAIN_ISSUERS[chain].includes(issuer)) return bad('issuer_not_for_chain')\n",
+      "replace": "  if (!issuer) return bad('issuer_not_for_chain')\n",
+      "expect": "FAIL the issuer must be that chain's"
+    },
+    {
+      "name": "zero block accepted",
+      "find": "f.blockNumber === '0' || ",
+      "replace": "",
+      "expect": "FAIL a zero block fails"
+    },
+    {
+      "name": "validity window off by one",
+      "find": "  if (!(exp - time > 0 && exp - time <= MAX_TTL_S)) return bad('ttl_out_of_bounds')\n",
+      "replace": "  if (!(exp - time > 0 && exp - time <= MAX_TTL_S + 1)) return bad('ttl_out_of_bounds')\n",
+      "expect": "FAIL a validity window one second over five minutes"
+    },
+    {
+      "name": "list age not checked",
+      "find": "  if (!(listReadAt >= time - MAX_LIST_AGE_S)) return bad('list_too_old')\n",
+      "replace": "",
+      "expect": "FAIL a list read more than the list age before the statement fails"
+    },
+    {
+      "name": "future-dated accepted",
+      "find": "  if (time * 1000 > nowMs + (mode === 'current' ? 0 : MAX_SKEW_S * 1000)) return bad('future_dated')\n",
+      "replace": "",
+      "expect": "FAIL future-dated"
+    },
+    {
+      "name": "easscan link not checked",
+      "find": "!easscanMatches(att.easscan_url, s, att.attester)",
+      "replace": "false",
+      "expect": "FAIL the easscan link pointing at another attestation fails"
+    },
+    {
+      "name": "receipt binding skipped",
+      "find": "  if (receipt) {\n",
+      "replace": "  if (false) {\n",
+      "expect": "FAIL an edited receipt no longer matches its attestation"
+    },
+    {
+      "name": "expect-token ignored",
+      "find": "  if (expectToken != null && String(expectToken).toLowerCase() !== f.token) return bad('expect_token')\n",
+      "replace": "",
+      "expect": "FAIL expect-token"
+    },
+    {
+      "name": "expect-chain ignored",
+      "find": "  if (expectChain != null && expectChain !== chain) return bad('expect_chain')\n",
+      "replace": "",
+      "expect": "FAIL expect-chain"
+    },
+    {
+      "name": "skew off by one at expiry",
+      "find": "  if (mode === 'current' && nowMs > (exp + MAX_SKEW_S) * 1000) return",
+      "replace": "  if (mode === 'current' && nowMs > (exp + MAX_SKEW_S + 1) * 1000) return",
+      "expect": "FAIL expiry: current, one second past"
+    },
+    {
+      "name": "expiry checked before validity",
+      "find": "  // 2. The signature: one form only",
+      "replace": "  if (mode === 'current' && Math.floor(now / 1000) > Number(m.expirationTime) + MAX_SKEW_S) return { status: STATUS.expired, reason: 'expired' }\n  // 2. The signature: one form only",
+      "expect": "FAIL ...expired AND invalid is 1, never 2"
+    },
+    {
+      "name": "extra fields allowed",
+      "find": "Object.keys(o).length === keys.length && ",
+      "replace": "",
+      "expect": "FAIL an extra field anywhere is invalid"
+    },
+    {
+      "name": "dirty padding decoded",
+      "find": "if (w.subarray(0, 12).some((x) => x)) return null; ",
+      "replace": "",
+      "expect": "FAIL a non-canonical encoding"
+    },
+    {
+      "name": "list freshness measured only at issue",
+      "find": "  if (mode === 'current' && nowMs - listReadMs > MAX_LIST_AGE_S * 1000) return { status: STATUS.expired, reason: 'list_expired', statement }\n",
+      "replace": "",
+      "expect": "FAIL ...current, once the list is past its age"
+    },
+    {
+      "name": "a list read after issue accepted",
+      "find": "  if (listReadAt > time) return bad('list_after_issue')\n",
+      "replace": "",
+      "expect": "FAIL a list read after the statement was issued fails"
+    },
+    {
+      "name": "an unusable clock passes",
+      "find": "  if (!Number.isSafeInteger(nowS) || nowS <= 0) return { status: STATUS.could_not_check, reason: 'no_clock' }\n",
+      "replace": "",
+      "expect": "FAIL a clock that is not a number"
+    },
+    {
+      "name": "easscan fragment inflated without a cap",
+      "find": ", { maxOutputLength: MAX_EASSCAN_JSON }",
+      "replace": "",
+      "expect": "FAIL ...a package over the output cap is not read at all"
+    },
+    {
+      "name": "easscan link length not capped",
+      "find": "    if (typeof url !== 'string' || url.length > MAX_EASSCAN_URL) return null\n",
+      "replace": "",
+      "expect": "FAIL an easscan link over the length cap"
+    },
+    {
+      "name": "clock allowance added to the list age",
+      "find": "  if (mode === 'current' && nowMs - listReadMs > MAX_LIST_AGE_S * 1000) return",
+      "replace": "  if (mode === 'current' && nowMs - listReadMs > (MAX_LIST_AGE_S + MAX_SKEW_S) * 1000) return",
+      "expect": "FAIL ...one millisecond past the list age it is expired"
+    },
+    {
+      "name": "network coerced before its type is checked",
+      "find": "typeof att.network === 'string' && Object.hasOwn(EAS_NETWORKS, att.network)",
+      "replace": "Object.hasOwn(EAS_NETWORKS, att.network)",
+      "expect": "FAIL a network that is not a string is invalid"
+    },
+    {
+      "name": "signed data read at any length",
+      "find": "m.data.length !== DATA_HEX_LENGTH || ",
+      "replace": "",
+      "expect": "FAIL signed data of any length but the schema's is malformed"
+    },
+    {
+      "name": "the list age compared in whole seconds",
+      "find": "  if (mode === 'current' && nowMs - listReadMs > MAX_LIST_AGE_S * 1000) return",
+      "replace": "  if (mode === 'current' && Math.floor(nowMs / 1000) - Math.floor(listReadMs / 1000) > MAX_LIST_AGE_S) return",
+      "expect": "FAIL ...one millisecond past the list age it is expired"
+    },
+    {
+      "name": "expiry compared in whole seconds",
+      "find": "  if (mode === 'current' && nowMs > (exp + MAX_SKEW_S) * 1000) return",
+      "replace": "  if (mode === 'current' && nowS > exp + MAX_SKEW_S) return",
+      "expect": "FAIL ...at the boundary it still holds, and 1 ms past it is expired"
+    },
+    {
+      "name": "clock allowance on the issue time when asked now",
+      "find": "(mode === 'current' ? 0 : MAX_SKEW_S * 1000)",
+      "replace": "MAX_SKEW_S * 1000",
+      "expect": "FAIL ...asked \"now\", issued even 1 ms after now is not current"
+    },
+    {
+      "name": "the receipt's millisecond list age ignored",
+      "find": "    if (st.refused === 'list_too_old' || st.refused === 'list_after_issue') return bad(st.refused)\n",
+      "replace": "",
+      "expect": "FAIL ...and the verifier, given that receipt, fails it as list_too_old"
+    },
+    {
+      "name": "asked now, the list age from rounded seconds",
+      "find": "const listReadMs = receipt ? readTimesOf(receipt).oldest : listReadAt * 1000",
+      "replace": "const listReadMs = listReadAt * 1000 + 999",
+      "expect": "FAIL ...asked now, the list age is the receipt's to the millisecond"
+    },
+    {
+      "name": "asked now with the receipt, only the receipt's own list",
+      "find": "const listReadMs = receipt ? readTimesOf(receipt).oldest : listReadAt * 1000",
+      "replace": "const listReadMs = receipt ? Date.parse(receipt.list.read_at) : listReadAt * 1000",
+      "expect": "FAIL ...and expired 2 s later, with its receipt and without"
+    }
+  ]
+}

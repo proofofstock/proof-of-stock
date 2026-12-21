@@ -1,0 +1,16 @@
+{
+  "_finding": "A receipt keeps its sha256 when an attestation rides inside it.",
+  "target": "evm/core/stocks/receipt.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/eas-attestation.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the attestation counted in the receipt's hash",
+      "find": "const { sha256: _, attestation: __, ...rest } = r",
+      "replace": "const { sha256: _, ...rest } = r",
+      "expect": "FAIL ...riding inside the receipt leaves its sha256 as it was"
+    }
+  ]
+}

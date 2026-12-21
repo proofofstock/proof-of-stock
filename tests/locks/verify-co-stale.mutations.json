@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #696, 21.12: /verify took list_stale from the chain's own issuer even when a co-issuer's list, whose last read failed, decided the match, so it could answer buy_ok. The stale flag is the deciding list's.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "stale from the primary's proof again",
+      "find": "stale: coDecided ? r.body.list_proof?.stale !== false : proofOf(chain, reg).stale === true,",
+      "replace": "stale: proofOf(chain, reg).stale === true,",
+      "expect": "FAIL ...and the answer is list_stale, ask_again_later"
+    }
+  ]
+}

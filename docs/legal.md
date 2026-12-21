@@ -133,10 +133,10 @@ asks no other host for anything. For each visit we keep:
 - when a page on another site shows our badge, the host name of that page, once a day: not its path, not who
   looked at it.
 
-One thing the counter holds is not a pseudonym: the address an MCP tool call came from is kept in the server's memory
+One thing the counter holds is not a pseudonym: the address any MCP request came from is kept in the server's memory
 for at most a day, visible only to the site's operator, to tell abuse and bots apart (our legitimate interest in
 keeping the service up), and the counter never stores it: it is gone at midnight UTC and at every restart, and the
-counter writes it to no file or backup. Like every request, the call is also in the web server's own log, kept three
+counter writes it to no file or backup. Like every request, it is also in the web server's own log, kept three
 days, as the next section says.
 
 Some requests are not counted at all, and leave no row: our own, the server's own, and the addresses the host is set to
@@ -192,6 +192,12 @@ blocks; [BACKUP.md](https://github.com/proofofstock/proof-of-stock/blob/main/dep
 
 No buyer's address is published: none is written to any file we publish, any page, any picture, any API answer or any
 log line, and none is sold or shared. That rule stands whatever we keep.
+
+The wallet scan is counted apart (since 21 December 2026, `apps/wallet-scan-log.mjs`): we keep the last four characters
+of a scanned address, its day, source and chain, for 360 days to count use; that does not name a wallet on its own.
+Beside them each day keeps how many scans there were by source, chain and outcome, and how many different wallets were scanned,
+counted through a keyed hash with a random key that is made for each day, held in memory and never written; only the
+number is kept. The full address is never stored. None of it is published, sold or shared.
 
 To show how many AI agents used the site in the last 30 days, a program that calls the MCP server or the API is also
 kept as one of about a million buckets, picked by a keyed hash of its address and user agent with a random key that

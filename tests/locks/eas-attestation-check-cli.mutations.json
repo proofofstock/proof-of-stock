@@ -1,0 +1,52 @@
+{
+  "_finding": "The offline attestation check keeps its closed exit codes.",
+  "target": "scripts/attestation-check.mjs",
+  "runner": [
+    "node",
+    "scripts/attestation-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unknown key reported as plain invalid",
+      "find": "  return { code: res.status, lines, reason: res.reason }\n",
+      "replace": "  return { code: res.status === 3 ? 1 : res.status, lines, reason: res.reason }\n",
+      "expect": "FAIL signed by a key that is not the published one"
+    },
+    {
+      "name": "an unreadable file reported as invalid",
+      "find": "  if (got.error) { console.error('cannot read the file: ' + got.error + ' (a regular JSON file of at most ' + MAX_FILE_BYTES + ' bytes)'); process.exit(COULD_NOT_CHECK) }\n",
+      "replace": "  if (got.error) { console.error('cannot read the file: ' + got.error + ' (a regular JSON file of at most ' + MAX_FILE_BYTES + ' bytes)'); process.exit(1) }\n",
+      "expect": "FAIL no such file: exit 4"
+    },
+    {
+      "name": "a key list accepted from the command line",
+      "find": "    else if (a.startsWith('--') || o.file) return null\n",
+      "replace": "    else if (a === '--keys') i++\n    else if (a.startsWith('--') || o.file) return null\n",
+      "expect": "FAIL arguments: a bad token"
+    },
+    {
+      "name": "a whole answer read through to its receipt",
+      "find": "  if (doc && typeof doc === 'object' && !Array.isArray(doc) && Object.hasOwn(doc, 'receipt')) return { whole: true, receipt: null, attestation: null }\n",
+      "replace": "  if (doc && doc.receipt && typeof doc.receipt === 'object') doc = doc.receipt\n",
+      "expect": "FAIL a forged outer \"listed\" around a genuine impostor receipt"
+    },
+    {
+      "name": "an attestation alone accepted",
+      "find": "  return { bare: true, receipt: null, attestation: null }\n",
+      "replace": "  return { receipt: null, attestation: doc ?? null }\n",
+      "expect": "FAIL the attestation alone, without its receipt"
+    },
+    {
+      "name": "a file that is not regular read",
+      "find": "    if (!fs.fstatSync(fd).isFile()) return { error: 'not a regular file' }\n",
+      "replace": "",
+      "expect": "FAIL the capped reader"
+    },
+    {
+      "name": "the read not stopped at the cap",
+      "find": "      if (n > MAX_FILE_BYTES) return { error: 'larger than ' + MAX_FILE_BYTES + ' bytes' }\n",
+      "replace": "      if (n >= buf.length) break\n",
+      "expect": "FAIL the capped reader"
+    }
+  ]
+}

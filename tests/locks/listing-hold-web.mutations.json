@@ -62,8 +62,8 @@
     },
     {
       "name": "the denylist is built without the decisions",
-      "find": "listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined })) })",
-      "replace": "listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: new Map() })) })",
+      "find": "listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined, ...",
+      "replace": "listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: new Map(), ...",
       "expect": "FAIL a removed row leaves the denylist; a kept one stays and says when and why"
     },
     {

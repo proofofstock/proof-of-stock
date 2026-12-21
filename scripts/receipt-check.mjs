@@ -25,6 +25,9 @@ import { checkReceipt, receiptHash } from '../evm/core/stocks/receipt.mjs'
 import { verifyStatement, keySetShapeOk } from '../evm/core/stocks/statement.mjs'
 import { isEntryPoint } from './lib/invoked-directly.mjs'
 
+/** What is printed when a receipt carries an EAS attestation: the steps in words, with no file name and no command. */
+export const ATTESTATION_POINTER = 'This receipt also carries a signed EAS attestation. Its signature is checked by a separate script: in the repository, run scripts/attestation-check.mjs on this same file (see docs/how-to/keep-a-receipt.md).'
+
 export const KEYS_URL = 'https://proofofstock.com/.well-known/pos-verdict-keys.json'
 export const STAMP_FORMAT = 'proofofstock-stamp/1'
 const CHAIN_IDS = Object.freeze({ base: 8453, robinhood: 4663 })
@@ -90,6 +93,15 @@ export async function checkStamp (doc, { mode = 'current', expect = {}, keys, of
     const sameToken = String(r.address).toLowerCase() === st.message.verdict.token && CHAIN_IDS[r.chain] === st.domain.chainId
     lines.push(`${sameToken ? 'ok  ' : 'FAIL'}  the receipt and the statement name the same token on the same chain`)
     if (!sameToken) return done(1)
+    // The statement says what the receipt says (outside review, 18.12): a definite verdict is the receipt's own. Before,
+    // a taken site process could have a "listed, allow" Stamp signed over the hash of a truthful receipt saying
+    // "impostor", and the whole Stamp held. unknown says less than the receipt, never the opposite, so it may stand
+    // beside any receipt. The action follows: allow is signed only with listed (rule R4, checked by verifyStatement), so
+    // an allow here stands beside a receipt that says listed.
+    const sv = st.message.verdict.verdict
+    const sameVerdict = sv === 'unknown' || sv === r.verdict
+    lines.push(`${sameVerdict ? 'ok  ' : 'FAIL'}  the statement's verdict, and so its action, agree with the receipt's verdict`)
+    if (!sameVerdict) return done(1)
     if (!offline) {
       const res = await fetchReceipt(r)
       for (const c of res.checks) lines.push(`${c.ok ? 'ok  ' : 'FAIL'}  receipt ${c.check}: ${c.detail}`)
@@ -142,6 +154,11 @@ if (isEntryPoint(import.meta.url)) {
     const what = r.verdict === 'listed' ? 'on' : r.verdict === 'impostor' ? 'not on (and flagged by the service as an impostor at the time)' : 'not on'
     const status = receiptStatus(res)
     console.log(status === 0 ? `\nThe receipt holds: ${r.address} on ${r.chain} was ${what} the issuer list it names.` : status === 4 ? '\nThe receipt could not be checked: a list it names could not be reached.' : '\nThe receipt does not hold.')
+    // A receipt may also carry a signed EAS attestation (evm/core/stocks/eas-attestation.mjs). Its signature is checked by
+    // its own script, which needs the repository's two pinned libraries.
+    // Plain steps, never a command to paste: a file name inside a printed command is a quoting problem on every shell
+    // (and no quoting is safe on all of them), so the name is not printed at all.
+    if (r && r.attestation) console.log(ATTESTATION_POINTER)
     process.exitCode = status
   }
 }

@@ -253,6 +253,22 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   every page and refused there by the CSP (`script-src 'self'`). The site counts its own visits, so the injection is
   turned off rather than allowed; the canary fails if it comes back.
 - **Dinari's dShares on Base** (competitor review, owner, 08.12). Dinari is read as a second issuer on Base, beside Coinbase: an address its `DShareFactory` holds is `listed: true` with `issuer: "dinari"` and its own `list_proof`, on `/verify`, the batch, MCP, the passport and the badge, and the look-alike lists leave it out. Dinari publishes no keyless list, so its own record is read on chain, from the factory Dinari's release file names, at one finalized block, dShares and wrapped dShares (`AAPL.dw`, each checked by its own `asset()`), checked against the factory's `isTokenDShare`, and confirmed at that block by a node of a second operator (by registrable domain), labels included. While Dinari's list is not fresh, an answer on Base names it in `co_registries_unavailable` and makes no impostor claim, `check_before_buy` answers `unknown` (`registry_unavailable`) rather than `not_listed` for a token on no list that was read (Ondo's list on Robinhood Chain the same), and the denylist is 503; the passport of such an address names the list in `co_registries_unavailable`, with no resemblance or look-alike listing (the claim gate), and MCP `stock_passport` leads "CANNOT TELL" (Ondo on Robinhood Chain the same). `/api/status` carries each chain's `co_lists`, and stp-health alerts when one is not fresh. `issuer` and `list_proof.issuer` take the new value `dinari` (passport schema). The share page names Dinari, with its wrapped token on the share's page.
+- **Signed receipts, on the Base Sepolia testnet** (owner, 17.12). Where the host turns it on, `/verify?...&receipt=1`
+  returns the receipt with an EAS offchain attestation inside it: EAS's own offchain format (version 2), signed by a
+  dedicated key whose address is published in `/.well-known/pos-eas-attesters.json`, under a registered schema that
+  carries the token's chain and address, the verdict, the block, the issuer, the list's hash and read time, the rule's
+  hash, the service version, the receipt's own sha256 and the hash of a fixed notice. It is left out of the receipt's
+  sha256 and covers it, so every receipt hash ever issued still holds; it verifies with the EAS SDK and on
+  base-sepolia.easscan.org. A signature proves we said it, not that it is true.
+  - Only a definite verdict from a fresh list of that chain's own issuers, at a block we read, for at most five
+    minutes; anything else goes out unsigned and the answer says why. No recipient: it never names who asked.
+  - `scripts/attestation-check.mjs` checks one offline against the published key, with closed exit codes (0 valid,
+    1 invalid, 2 expired with `--current`, 3 not our key, 4 could not check) and `--expect-token` / `--expect-chain`.
+    `--current` also asks whether the list it was read from is still at most 15 minutes old now, not only at issue; a
+    list read after the statement, a clock that is not a number and an oversized easscan link all fail closed.
+    It reads the receipt with its attestation inside, and nothing else: a whole answer or an attestation alone is refused.
+  - Off by default and off everywhere until the host sets `STP_EAS_ATTEST=base-sepolia` and hands the unit the shared testnet key
+    (`ImportCredential=pos-testnet-signer`); off, the answer is byte for byte what it was. Host steps: `deployment/EAS-ATTESTATIONS.md`.
 - **An ERC-8004 registration file, for our entry in the agent Identity Registry on Robinhood Chain** (owner, 12.12).
   `/.well-known/agent-registration.json` serves `apps/agent-registration.json` as committed: the registration-v1 type, what
   an agent calls us for, the MCP endpoint, the site and the contact, `x402Support` and an empty `registrations` until
@@ -668,6 +684,22 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `impostor` with `extensions.impostorOf` naming the genuine token (tokenlists.org's convention for tokens to avoid),
   for wallets and risk feeds to import as a blocklist. Its version moves
   only when its content does; the dated versions are in `/api/history`. `/tokenlist.json` is unchanged.
+- **The wallet scan is counted** (owner, 21.12). Every scan, from `/scan`, `POST /api/scan_wallet` or the MCP tool
+  `scan_wallet`, adds to its UTC day: how many scans by source, by chain and by outcome (a look-alike found, clean,
+  unknown), how many were our own wallets, and how many different wallets were scanned. The different wallets are
+  counted through a keyed hash whose key is made at random for each day and held in memory only; only the number is
+  kept, never a hash.
+  - Of each scanned address only its last four hex characters are kept, with the day, the source and the chain, for
+    the private `/stats` list. No outcome beside a row. The full address is never stored.
+  - One file a day in a directory of its own that only the site's service can read (`/var/lib/stp-wallet-scans`,
+    `apps/wallet-scan-log.mjs`), deleted at 360 days, checked every hour. A scan counts in memory; a timer writes the
+    file at most every 30 seconds, never on the request path, and a stop writes what is left. A write that fails is
+    tried again on the next tick, a write still running after 60 seconds is given up and tried again, and neither
+    ever holds the hourly delete; `/stats` only reads. A day file that exists but cannot be read is never overwritten:
+    that day is counted in memory only.
+  - `/stats` has a "Wallet scans" section on its Visits tab with these counts and the latest scans as `…2b07`.
+  - `docs/legal.md` says what is kept; every place that said a scanned wallet is not stored now says the full address
+    is not stored.
 - **Scan a wallet** (owner, 17.12): a new page, `/scan`, and an entry to it on the right of the top bar on every page.
   A visitor pastes a Base or Robinhood Chain wallet address and sees, for each tokenized stock the wallet holds,
   whether it is the issuer's own token (on the issuer's list) or a look-alike (on our published list), with the
@@ -676,7 +708,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     list (Multicall3 at one block, on the node simulate_buy uses), then answers each holding as
     /verify does. The answer is a stream of JSON lines written as the work is done; the page draws from those lines.
   - The wallet travels in a JSON body only, never a URL; it is in no answer line, no log line and no visit row, and
-    nothing keeps it. The visit counter records the page view and how a scan ended, as a kind.
+    nothing keeps the full address. The visit counter records the page view and how a scan ended, as a kind.
   - Free: a scan costs 15 units of the free minute; past it, a 429 to wait a minute, never a payment.
   - A chain whose lists or node cannot be read is not scanned and is said so, never called clean. A token we have
     never seen is not read, and the page says how many contracts were.
@@ -686,7 +718,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   holding, the ticker, the token address, `listed` true or false, the amount and, for a look-alike, the real token's
   address. Metered like any API route (15 units of the free minute, then a pass where passes are sold, or a partner
   key); no chain scanned is a 503 and the units go back. The wallet goes in the JSON body only: a GET that carries one is
-  refused with the reason and nothing in the URL is said back. It is not stored, logged or sent to the visit counter,
+  refused with the reason and nothing in the URL is said back. The full address is not stored, logged or sent to the visit counter,
   which records only that a scan was asked. Listed in /openapi.json, llms.txt, the /api page, the tools reference and
   the landing's tool list; the MCP server now offers fourteen tools.
   - nginx: `/api/scan` and `/api/scan_wallet` get their own exact locations on every host, POST allowed with a 1 KB
@@ -1565,6 +1597,17 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   co-issuer list. A part that is not run on this server is `off`, and it does not count against the whole.
 - **`issuer_factory` names its known limit.** On a chain where only one RPC operator confirms the factory's events
   (Robinhood Chain: no second public RPC is known), every answer carries `rpc_sources: 1` and a `known_limit` sentence.
+- **Stamp checks after outside review.** `scripts/receipt-check.mjs` refuses a Stamp whose verdict differs from the
+  free receipt it signs (a "listed, allow" statement over a receipt saying impostor, and the reverse), beside the hash,
+  token and chain it already compared. `--record` says plainly that it reads no anchor yet: a Stamp by a key revoked
+  since fails it (`revoked_unanchored`), never passes on its signature alone.
+- **The signer's socket reaches stp-web only.** Its group goes to stp-web's processes by a host drop-in
+  (`SupplementaryGroups=stp-signer`), never to the user every site-side unit runs as.
+- **The site holds the signer's answer to the question asked** by value, whatever key order the signer builds it in,
+  and its tests now feed it answers that differ in the verdict, block, lists, receipt and reading.
+- **The signer is not installable yet.** The runbook says so first: it may be installed only after stp-web runs under
+  a user of its own, a separate change that will carry the install steps and their check. Until then the steps are a
+  plain-text design reference.
 - **`receipt-check` usage errors and unreadable files exit 4, not 2.** Exit 2 now means "expired", as the signed
   formats need.
 - **/stats says what it counts** (outside review, 10.12). The page and the Server tab say how many times the process
@@ -2269,6 +2312,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - `check_before_buy`: a wallet given and an answer with no dry run at all makes `simulated_buy` unknown
   (`dry_run_missing`), never ALLOW. The guard example (agent-buy) ends unverified (exit 4) on a dry run that would
   succeed with no sell leg, saying "sell leg: not run".
+- **A co-issuer list whose last read failed no longer gives `buy_ok` on /verify** (outside review, 21.12). The stale
+  flag now comes from the list that decided the match, so the answer is `list_stale`, `ask_again_later`, as it is
+  for the chain's own issuer.
+- **/denylist.json says when its check used a last good list** (outside review, 21.12). Each chain's source carries
+  `list_age_s` and, when the latest read of an issuer list failed, `list_stale: true`.
 - **A stop that fails is no longer silent.** When the site's stop rejects (the day's files not written: no space, no
   permission), the process used to exit 0 as if all was well. It now writes one `[stop] ALERT the stop failed` line
   and exits 1, so systemd marks stp-web failed and its OnFailure alert fires. A restart still starts the next process.
@@ -2482,6 +2530,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   run and delete, the Sentry reporter runs with a DSN and an error carrying a request, every route that takes a
   wallet is called with one in its URL, every CSP the server sends is read, the payers and the buyers' stats run.
   A lock per source.
+- **A node call that may carry a wallet never follows a redirect** (outside review, 21.12). The JSON-RPC calls of the
+  wallet scan, the dry run and the issuer's transfer rules say `redirect: 'error'`, as the KyberSwap calls already
+  did, so a 307 cannot resend a wallet to another host.
+- **The terms say the counter holds the address of any MCP request for a day, not only of a tool call** (outside
+  review, 21.12): that is what the code keeps.
 - **Agent test store: look-alike lists stored once, and old Not passed results make room over the cap** (security
   review, 14.12). A test's record and its receipt carry the look-alike lists by hash, as they already did the issuer
   lists, so a test takes a few KB on disk however long the published list grows. When the store is over its cap after

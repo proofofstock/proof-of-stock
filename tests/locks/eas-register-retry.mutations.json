@@ -1,0 +1,46 @@
+{
+  "_finding": "After the throwaway gas account is funded, a node error must not end the run and strand its funds: every step is retried, a bounded number of times, and a re-send the node already has counts as sent.",
+  "target": "scripts/ops/eas-register-schema.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/eas-attestation.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no retry after funding",
+      "find": "    try { return await fn() } catch (e) { last = e;",
+      "replace": "    try { return await fn() } catch (e) { throw e; last = e;",
+      "expect": "FAIL after funding: node errors are retried until it answers"
+    },
+    {
+      "name": "a re-send the node has is taken as a failure",
+      "find": "/\\b(already known|nonce too low|known transaction|already imported)\\b/i",
+      "replace": "/^$/",
+      "expect": "FAIL ...a re-send the node already has counts as sent"
+    },
+    {
+      "name": "\"unknown transaction\" read as sent",
+      "find": "/\\b(already known|nonce too low|known transaction|already imported)\\b/i.test(String(e && e.message)) && !/\\bunknown transaction\\b/i.test(String(e && e.message))",
+      "replace": "/already known|nonce too low|known transaction|already imported/i.test(String(e && e.message))",
+      "expect": "FAIL ...but \"unknown transaction\" is a rejection"
+    },
+    {
+      "name": "any positive balance ends the wait",
+      "find": "balance >= requiredBalance(tx, l1Fee)",
+      "replace": "balance > 0n",
+      "expect": "FAIL the wait ends only on a balance that covers twice"
+    },
+    {
+      "name": "no L1 data fee in the balance asked",
+      "find": "  return 2n * txCost(tx) + l1\n",
+      "replace": "  return 2n * txCost(tx)\n",
+      "expect": "FAIL the wait ends only on a balance that covers twice the L2 cost plus the L1"
+    },
+    {
+      "name": "the oracle's L1 fee ignored",
+      "find": "typeof l1Fee === 'bigint' && l1Fee * 2n > L1_FEE_ALLOWANCE ? l1Fee * 2n : L1_FEE_ALLOWANCE",
+      "replace": "L1_FEE_ALLOWANCE",
+      "expect": "FAIL ...an L1 fee read from the oracle counts twice"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 21.12: how the wallet scan is used, counted per UTC day for /stats (apps/wallet-scan-log.mjs): counts by source, chain and outcome, distinct wallets by a day's salt held in memory (a count only), and a list holding the last four hex characters of each scanned wallet with its day, source and chain. Never the full address, never more than four characters, gone at 360 days.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page's scan is not counted",
+      "find": "      keepScan(p.input, 'site', sum)\n",
+      "replace": "",
+      "expect": "FAIL every scan is counted by source, chain and outcome, in one file of the day"
+    },
+    {
+      "name": "a stop drops the counts not yet written",
+      "find": "      await scanLog.stop()\n",
+      "replace": "",
+      "expect": "FAIL every scan is counted by source, chain and outcome, in one file of the day"
+    }
+  ]
+}

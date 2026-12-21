@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #696, 21.12: /denylist.json said nothing when the issuer list its flags were checked against could not be read again. Each chain's source now carries list_age_s and list_stale.",
+  "target": "apps/stocks-denylist.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no list_stale in the sources",
+      "find": "...(c.listStale === true ? { list_stale: true } : {}) }])),",
+      "replace": "}])),",
+      "expect": "FAIL /denylist.json: list_stale on the chain"
+    },
+    {
+      "name": "no list age",
+      "find": "list_age_s: Number.isInteger(c.listAgeS) ? c.listAgeS : null,",
+      "replace": "list_age_s: null,",
+      "expect": "FAIL /denylist.json: list_stale on the chain"
+    }
+  ]
+}

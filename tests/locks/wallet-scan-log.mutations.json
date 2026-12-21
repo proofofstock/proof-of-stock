@@ -1,0 +1,88 @@
+{
+  "_finding": "Owner, 21.12: how the wallet scan is used, counted per UTC day for /stats (apps/wallet-scan-log.mjs): counts by source, chain and outcome, distinct wallets by a day's salt held in memory (a count only), and a list holding the last four hex characters of each scanned wallet with its day, source and chain. Never the full address, never more than four characters, gone at 360 days.",
+  "target": "apps/wallet-scan-log.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan-log.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "five characters kept, not four",
+      "find": "export const TAIL_CHARS = 4",
+      "replace": "export const TAIL_CHARS = 5",
+      "expect": "FAIL a wallet becomes its last four hex characters, never more"
+    },
+    {
+      "name": "a row keeps the full address",
+      "find": "st.rows.push({ tail, source, chains: cs,",
+      "replace": "st.rows.push({ tail, wallet: w, source, chains: cs,",
+      "expect": "FAIL no file holds five hex characters of a scanned address in a row, our own included"
+    },
+    {
+      "name": "a day kept past 360 days",
+      "find": "export const cutoffOf = (today, keepDays = SCANS_KEEP_DAYS) => dayOf(Date.parse(today + 'T00:00:00Z') - (keepDays - 1) * DAY_MS)",
+      "replace": "export const cutoffOf = (today, keepDays = SCANS_KEEP_DAYS) => dayOf(Date.parse(today + 'T00:00:00Z') - keepDays * DAY_MS)",
+      "expect": "FAIL the cutoff keeps 360 whole days, today included"
+    },
+    {
+      "name": "no prune on the hourly tick",
+      "find": "    if (now() - lastPrune >= pruneMs) prune()\n",
+      "replace": "",
+      "expect": "FAIL on the hourly tick, with no scan and no visit, the day now past 360 days goes"
+    },
+    {
+      "name": "a .tmp left by a crash is never pruned",
+      "find": "      const m = DATED.exec(f)",
+      "replace": "      const m = FILE.exec(f)",
+      "expect": "FAIL at start: day 361 is deleted, its .tmp too, and an undated file past its time by mtime; day 360 and a recent file stay"
+    },
+    {
+      "name": "the oldest rows kept past the cap",
+      "find": "if (st.rows.length > rowsPerDay) { st.rows.shift(); st.rows_dropped++ }",
+      "replace": "if (st.rows.length > rowsPerDay) { st.rows.pop(); st.rows_dropped++ }",
+      "expect": "FAIL a day keeps its newest rows, the oldest counted as dropped"
+    },
+    {
+      "name": "distinct by the last four characters",
+      "find": ".update(w).digest('hex')",
+      "replace": ".update(w.slice(-4)).digest('hex')",
+      "expect": "FAIL two wallets with the same last four characters count as two"
+    },
+    {
+      "name": "a failed write is dropped, not tried again",
+      "find": "        if (!dirty.has(day)) dirty.set(day, st)\n",
+      "replace": "",
+      "expect": "FAIL ...the next tick writes what failed and what came since"
+    },
+    {
+      "name": "a day past the cutoff written back after the prune",
+      "find": "if (day < cut || readOnly.has(day)) dirty.delete(day)",
+      "replace": "if (readOnly.has(day)) dirty.delete(day)",
+      "expect": "FAIL ...and a failing write never stops the hourly prune"
+    },
+    {
+      "name": "/stats prunes on the request path",
+      "find": "    if (off) return null\n    const today = dayOf(now())\n    const cut = cutoffOf(today, keepDays)\n",
+      "replace": "    if (off) return null\n    prune()\n    const today = dayOf(now())\n    const cut = cutoffOf(today, keepDays)\n",
+      "expect": "FAIL /stats past 360 days shows no old day, and deletes nothing itself"
+    },
+    {
+      "name": "any read error taken for a fresh day, and the file overwritten",
+      "find": "bad = !(e && e.code === 'ENOENT')",
+      "replace": "bad = false",
+      "expect": "FAIL only \"no such file\" is a fresh day: a file that cannot be read is left exactly as it was"
+    },
+    {
+      "name": "the prune waits for a write in flight",
+      "find": "    if (now() - lastPrune >= pruneMs) prune()\n    if (busy) {",
+      "replace": "    if (busy) return busy\n    if (now() - lastPrune >= pruneMs) prune()\n    if (busy) {",
+      "expect": "FAIL the prune runs on the tick while a write is stalled, never waiting for it"
+    },
+    {
+      "name": "a stalled write is never given up",
+      "find": "if (now() - busyAt < writeDeadlineMs) return busy",
+      "replace": "return busy",
+      "expect": "FAIL ...a write past its deadline is aborted, and the next tick writes it with what came since"
+    }
+  ]
+}

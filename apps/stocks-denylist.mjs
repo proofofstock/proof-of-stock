@@ -100,7 +100,10 @@ export function buildDenylist ({ chains, origin, at, windowDays, older }) {
     warning: DENYLIST_WARNING,
     generated_at: at,
     // When each chain's list of flags was last computed (every hour): a reader can tell an old list from a new one.
-    sources: Object.fromEntries(chains.map((c) => [c.chain, { chainId: c.chainId, flagged_at: c.generated_at ?? null, count: counts[c.chain], listed: Number.isInteger(c.listed) ? c.listed : null, left_out: Number.isInteger(c.listed) && c.listed >= counts[c.chain] ? c.listed - counts[c.chain] : null }])),
+    sources: Object.fromEntries(chains.map((c) => [c.chain, { chainId: c.chainId, flagged_at: c.generated_at ?? null, count: counts[c.chain], listed: Number.isInteger(c.listed) ? c.listed : null, left_out: Number.isInteger(c.listed) && c.listed >= counts[c.chain] ? c.listed - counts[c.chain] : null,
+      // The issuer lists the flags were checked against: the oldest one's age, and list_stale when a latest read failed and
+      // the check used the last good copy (outside review of #696).
+      list_age_s: Number.isInteger(c.listAgeS) ? c.listAgeS : null, ...(c.listStale === true ? { list_stale: true } : {}) }])),
     complete: false,
     window_days: windowDays,
     window_from: Number.isFinite(atMs) ? new Date(atMs - windowDays * 86400e3).toISOString() : null,

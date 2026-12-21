@@ -5,6 +5,15 @@ use, the recorder's last runs per chain and the latest public exam. It shows agg
 `scripts/stocks/analytics-report.mjs`: no pseudonym, no address, no user agent. The one exception is today's MCP
 callers' addresses, held in memory only (see "Networks" below).
 
+**Wallet scans** (owner, 21.12), on the Visits tab: per UTC day the scans by source (site, API, MCP), chain and outcome
+(look-alike found, clean, unknown), the distinct wallets (counted through a day's salt held in memory, only the number
+kept; "at most" after a restart) and the scans of our own wallets; then the latest 50 scans, each only as kept: the last
+four hex characters (`…2b07`), the day, the source, the chain, and "own" for ours. No outcome per row: four characters
+beside what a wallet holds could single out a holder on the chain. `apps/wallet-scan-log.mjs` writes one file a day in
+`/var/lib/stp-wallet-scans` (0700, `STP_WALLET_SCANS_DIR`), deleted at 360 days; never a full address. Our own wallets
+are `STP_STATS_OWN_WALLETS` in `/etc/pos/analytics.env` (on the host, never in git) and the test wallet in
+`apps/base-rpc.mjs`.
+
 ## MCP: discovery is not demand
 
 Since the MCP registry entry (12.11) most of what connects is catalogues and health checkers indexing us, so the page

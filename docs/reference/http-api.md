@@ -39,6 +39,7 @@ curl -s 'https://proofofstock.com/verify?chain=base&address=0xb20000000000000000
 - [`GET /api/history`, `/api/history/cases` and `/api/history/registry`](#route-history)
 - [`GET /api/history/pools`](#route-history-pools)
 - [`GET /api/archive/at`](#route-archive-at)
+- [`GET /.well-known/pos-eas-attesters.json`](#route-eas-attesters)
 - [`GET /api/list/<hex>`](#route-list)
 - [`GET /api/matrix`](#route-matrix)
 - [`GET /api/status`](#route-status)
@@ -166,6 +167,28 @@ since (`basis`, `slots_read_block`).
 `code_fingerprint_status` says `read`, `unavailable` or `off`: with no fingerprint the answer is not bound to the code,
 so read `eth_getCode` yourself or check again right before signing. Compare it with your own node before signing:
 [Re-check before you sign](../how-to/re-check-before-signing.md). A receipt carries them inside its hash.
+
+<a id="field-receipt-attestation"></a>
+**A signed receipt (Base Sepolia testnet, off unless the host turns it on).** Where the host signs receipts, `receipt=1`
+also returns `receipt.attestation`: an [EAS](https://attest.org) offchain attestation (EAS's offchain format, version
+2) of what the receipt says, signed by our published key. Its parts: `format` (`proofofstock-eas/1`), `network`
+(`base-sepolia`), `schema_uid`, `attester` (our key's address), `notice` (the fixed line: what we answered, not a
+certification, audit or advice), `how_to_check`, `sig` (the attestation as the EAS SDK writes it: `uid`, `domain`,
+`primaryType`, `types`, `message`, `signature`) and `easscan_url` (the same attestation in the link's fragment, opened
+by base-sepolia.easscan.org in the browser). The signed data carries the token's chain, the token, the verdict
+(1 listed, 2 not listed, 3 impostor), the block, the issuer, the list's SHA-256 and when it was read, the SHA-256 of
+the rule text, the service version, the receipt's own `sha256` and the notice's keccak-256; `message.time` and
+`message.expirationTime` are the receipt's `issued_at` and `valid_until`. The attestation is left out of the receipt's
+`sha256`, and the receipt's `sha256` is inside the signed data, so the signature covers the whole receipt and every
+receipt hash ever issued still holds. Beside the receipt, the answer then says `attestation_status`: `signed`, or
+`refused` with `attestation_refused` (`coverage_not_definite` when the answer's `coverage_verdict` is not `definite`,
+as for an address on no list read while another issuer's list is unreadable; `list_stale`, `list_too_old`,
+`list_after_issue`, `issuer_not_for_chain`, `ttl_out_of_bounds`, `zero_field` when no block was read for the token,
+`busy` past the signing cap, overall or for one caller, `malformed`): the receipt then goes
+out unsigned and is otherwise the same. With signing off the answer is exactly what it was before, with no new field.
+The keys, the schema and the notice are at [`/.well-known/pos-eas-attesters.json`](#route-eas-attesters); how to check
+one offline is in [Keep a receipt of a check](../how-to/keep-a-receipt.md#a-signed-receipt). A signature proves we said
+it, not that it is true.
 
 `issuer_factory` is the second source beside the list: whether the issuer's own token factory on the chain created
 this contract, read from our chain mirror. `created: true` carries the `block`, `tx` and `log_index` of the factory's
@@ -961,7 +984,7 @@ method other than `POST` (and `OPTIONS`). 503 `unavailable` with `Retry-After: 6
 **Cost.** 15 units of the free minute; a refused call (400) costs nothing. Past the free minute it is answered like any
 other route: a 429, or [the 402 that offers a pass](#paid-passes) where passes are sold; a partner key works as anywhere.
 
-**The wallet.** It is sent in a JSON body only, never a URL: a URL is written to request logs, so a `GET` that carries `wallet` or `address` is refused (400) with the reason, and nothing from the URL is said back. The wallet is read on the chain through our own node and kept nowhere: not in a log line, a visit count or the answer (the caller knows it). A usage row records that a scan was asked, never of what.
+**The wallet.** It is sent in a JSON body only, never a URL: a URL is written to request logs, so a `GET` that carries `wallet` or `address` is refused (400) with the reason, and nothing from the URL is said back. The wallet is read on the chain through our own node, and the full address is kept nowhere: not in a log line, a visit count or the answer (the caller knows it). A usage row records that a scan was asked, never of what.
 
 ---
 
@@ -1156,6 +1179,17 @@ leaves, the server hashes it again; bytes that do not hash to their name are nev
 | 500 | `internal error`: a stored list did not hash to its name | `no-store` |
 
 <a id="route-archive-at"></a>
+<a id="route-eas-attesters"></a>
+## `GET /.well-known/pos-eas-attesters.json`
+
+The keys that sign receipt attestations, and what a reader checks one against: for each network, its chain id, the
+EAS contract and its version, the schema registry and the easscan site; the schema string, its UID, its resolver
+(none) and whether it is revocable; the notice and its keccak-256; the verdict and chain numbers; the validity bounds
+(`max_ttl_s`, `max_list_age_s`, `max_skew_s`); and `keys`, each `{ network, address, status, not_before, not_after }`
+with `status` one of `active`, `retired`, `revoked`. Served whether signing is on or off. Testnet only today: the one
+network is Base Sepolia. `scripts/attestation-check.mjs` does not fetch it: the same list is pinned in the repository,
+and a key named anywhere else, least of all in the file being checked, is never trusted.
+
 ## `GET /api/archive/at`
 
 What one address was on one day, from what was recorded then. Free, 1 unit of the limit.
@@ -1177,7 +1211,7 @@ The answer has `summary` (one plain sentence), `attestation` and `how_to_check`.
 - `case`: the look-alike case as it stood at the end of the day (`open` with what it imitated and what the contract said, `closed` with `gone_reason`, `listed_by_issuer`, or `none`). For today, which is as of now, an open case is said only while an issuer's list read now does not name the address and every list on the chain is fresh; otherwise it is `withheld` with `withheld` (`listed_now`, `lists_not_read`) and a `note`, and the verdict is `not_listed`;
 - `anchors`: the anchor of the day the list was recorded and of the day asked, each a manifest SHA-256 in Bitcoin and its mirror transactions. A day is anchored the night after it, so `anchors.date` is null until then and appears later;
 - `partial: true` when the day asked is today: the answer is as of now and may change before midnight UTC;
-- `sha256`: the SHA-256 of the attestation's canonical JSON (keys sorted, without this field). For a past day whose anchor exists, the same question gives the same bytes. Nothing is signed; it is checkable through the hashes.
+- `sha256`: the SHA-256 of the attestation's canonical JSON (keys sorted, without this field). For a past day whose anchor exists, the same question gives the same bytes. Nothing is signed; it is checkable through the hashes. (The signed form is the receipt of a live check: see [a signed receipt](#field-receipt-attestation).)
 
 It answers one address and one day. There is no range, no list of addresses and no cursor: the archive is a window,
 not a download.
@@ -1637,7 +1671,7 @@ its own shape and no `tokens` array.
 | `window_from` | the first `first_seen_at` the file names (ISO time): `window_days` before `generated_at` |
 | `partial` | one sentence: the file is partial, absence is not clearance, and where to ask about one address |
 | `warning` | what every address in the file is, in one sentence |
-| `sources.<chain>` | `chainId`, `flagged_at` (when that chain's flags were last computed, every hour), `count` (rows in this file), `listed` (every flagged look-alike of the published kinds on the chain, any age) and `left_out` (`listed` minus the rows here) |
+| `sources.<chain>` | `chainId`, `flagged_at` (when that chain's flags were last computed, every hour), `count` (rows in this file), `listed` (every flagged look-alike of the published kinds on the chain, any age) and `left_out` (`listed` minus the rows here); `list_age_s`, the age in seconds of the oldest issuer list the flags were checked against, and `list_stale: true` when the latest read of one of them failed and the check used its last good copy |
 | `window_days` | `14` in the free file, `30` with a partner key; `history` says where the rest is |
 | `entries[]` | one per flagged address, newest first within a chain |
 | `entries[].address` | the look-alike's contract, lower case |

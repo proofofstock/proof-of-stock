@@ -25,7 +25,7 @@
       "expect": "FAIL the cap"
     },
     {
-      "name": "a refusal counts against the cap",
+      "name": "no signature counts against the cap",
       "find": "    recent.push(t)\n    const digest",
       "replace": "    const digest",
       "expect": "FAIL the cap"

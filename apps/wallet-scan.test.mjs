@@ -5,6 +5,8 @@
 //   - the answers, end to end through the real server and a fake node: a clean wallet, a wallet with a look-alike, an
 //     empty wallet, a chain whose node fails or whose list is not read (never "clean");
 //   - the wallet in nothing we keep or show: not in an answer line, a log line, the visit counter's rows or the beacon's;
+//     the scans' own counts (apps/wallet-scan-log.mjs, owner 21.12) hold its last four hex characters and never more,
+//     and /stats shows them as …2b07;
 //   - free: past the free minute a 429 to wait, never a 402 to pay;
 //   - the page and the bar's entry to it on every page (the bar's own placement is apps/site-tabs.test.mjs).
 //
@@ -389,6 +391,8 @@ console.log('served')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-scan-'))
 const roots = { base: path.join(tmp, 'base'), robinhood: path.join(tmp, 'rh') }
 const adir = path.join(tmp, 'analytics')
+// The scans' own counts, apart from the counter's and the data roots, as on the host (STP_WALLET_SCANS_DIR).
+const sdir = path.join(tmp, 'wallet-scans')
 const cbTokens = [{ contract_address: REAL.NVDA, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-12-17T11:00:00Z', total_supply: '5' },
   { contract_address: REAL.TSLA, symbol: 'TSLAc', name: 'Tesla', isin: 'US88160R1014', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-12-17T11:00:00Z', total_supply: '5' }]
 const rhAssets = [{ tokenSymbol: 'NVDA', tokenName: 'NVIDIA Robinhood Token', isin: 'US67066G1040', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: RH_REAL }] }]
@@ -414,7 +418,7 @@ fs.writeFileSync(path.join(logoDir, 'manifest.json'), JSON.stringify({ size: LOG
 const NVDA_LOGO = 'data:image/png;base64,' + NVDA_PNG.toString('base64')
 const logs = []
 const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl: lists, now: () => NOW, log: (m) => logs.push(String(m)), analytics: { dir: adir, interfaces: () => ({}) }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false },
-  logos: { dir: logoDir },
+  logos: { dir: logoDir }, scanLog: { dir: sdir, timers: false }, // no timer: only the stop writes, so a stop that does not is seen
   simulate: { fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh' } } })
 const { port } = await app.start(0, '127.0.0.1')
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
@@ -564,6 +568,11 @@ try {
     check('MCP: scan_wallet holds the same share, keyed as the HTTP routes key the caller; another caller still scans', mcpA.isError === true && !mcpB.isError && mcpB.structuredContent?.wallet_verdict === 'clean', JSON.stringify(mcpA).slice(0, 200))
   } finally { await tight.stop() }
   await new Promise((r) => setTimeout(r, 150))
+  const stats = await (await fetch(`http://127.0.0.1:${port}/stocks/stats`, { headers: { 'x-pos-stats': 'gate' } })).text()
+  check('/stats: "Wallet scans", each scanned wallet as its last four characters', stats.includes('Wallet scans') && stats.includes('…' + W.mixed.slice(-4)) && stats.includes('…' + W.clean.slice(-4)) && />site</.test(stats) && />API</.test(stats) && />MCP</.test(stats))
+  said.push(stats)
+  const open = await (await fetch(`http://127.0.0.1:${port}/stocks/stats`)).text()
+  check('/stats without its gate: not found, no scan on it', !open.includes('Wallet scans'))
 } finally {
   await app.stop()
 }
@@ -578,7 +587,15 @@ try {
   const wallets = Object.values(W).flatMap((w) => [w.slice(2), w.slice(2).toUpperCase()])
   check('no scanned wallet in any row the counter wrote, nor in the dropped beacon', !wallets.some((w) => rowsText.includes(w)))
   check('no scanned wallet in any log line', !wallets.some((w) => logs.join('\n').includes(w)), logs.filter((l) => wallets.some((w) => l.includes(w))).join(' | '))
-  check('no scanned wallet in any answer line', !wallets.some((w) => said.join('\n').includes(w)))
+  check('no scanned wallet in any answer line, /stats included', !wallets.some((w) => said.join('\n').includes(w)))
+  // The scans' counts: every source counted, and of an address its last four hex characters only.
+  const kept = fs.existsSync(sdir) ? fs.readdirSync(sdir) : []
+  const keptText = kept.map((n) => fs.readFileSync(path.join(sdir, n), 'utf8')).join('\n').toLowerCase()
+  const day = kept.length === 1 ? JSON.parse(keptText) : {}
+  check('every scan is counted by source, chain and outcome, in one file of the day', kept.length === 1 && /^scans-\d{4}-\d{2}-\d{2}\.json$/.test(kept[0]) && day.by_source?.site > 0 && day.by_source?.api > 0 && day.by_source?.mcp > 0 && day.by_outcome?.lookalike > 0 && day.rows?.some((r) => r.tail === W.mixed.slice(-4) && r.source === 'mcp'), keptText.slice(0, 300))
+  const hexes = Object.values(W).map((w) => w.slice(2).toLowerCase())
+  const five = hexes.filter((h) => { for (let i = 0; i + 5 <= h.length; i++) if (keptText.includes(h.slice(i, i + 5))) return true; return false })
+  check('...and no five hex characters of a scanned wallet in a row there: never the full address', five.length === 0, String(five.length))
   fs.rmSync(tmp, { recursive: true, force: true })
 }
 

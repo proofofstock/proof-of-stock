@@ -139,10 +139,16 @@ console.log('check_before_buy')
   check('...its issuer_listed held, on a list read just now', ownRule('issuer_listed').ok === true && ownRule('issuer_listed').evidence?.list_proof?.stale === false, JSON.stringify(ownRule('issuer_listed')))
   // The issuer's API fails: the site keeps its last good list for up to 15 minutes and says so (list_proof.stale). A
   // token taken off the list in the meantime would still be on it, so the list is no evidence (outside audit, 06.12).
+  const dlFresh = (await get('/denylist.json')).body
   rhListDown = true
   await app.refreshAll()
   const off = await get(`/api/check_before_buy?chain=robinhood&token=${RH}&usd=25`)
   const offRule = (n) => (off.body.rules || []).find((x) => x.rule === n) || {}
+  // The look-alike list checked against that last good copy says so (outside review of #696).
+  const dlOff = (await get('/denylist.json')).body
+  check('/denylist.json: list_stale on the chain whose issuer list could not be read again, with the list\'s age; none while it reads',
+    dlOff.sources?.robinhood?.list_stale === true && Number.isInteger(dlOff.sources.robinhood.list_age_s) && dlFresh.sources?.robinhood && !('list_stale' in dlFresh.sources.robinhood) && Number.isInteger(dlFresh.sources.robinhood.list_age_s) && !('list_stale' in (dlOff.sources.base || {})),
+    JSON.stringify([dlFresh.sources, dlOff.sources]))
   rhListDown = false
   await app.refreshAll()
   check("the issuer's list could not be read again: issuer_listed unknown (registry_unavailable), never held on the old copy", off.status === 200 && offRule('issuer_listed').ok === null && offRule('issuer_listed').reason === 'registry_unavailable' && offRule('issuer_listed').evidence?.list_proof?.stale === true && off.body.decision !== 'allow', JSON.stringify(offRule('issuer_listed')))
@@ -250,6 +256,8 @@ console.log('a shrinking or empty list is refused')
   await app.refreshAll(); await app.coRefresh()
   const kept = (await get(`/verify?chain=robinhood&address=${more[2]}`)).body
   check('...then a list of one is refused: the four stay listed, and its proof says the last read failed', kept.issuer === 'ondo' && kept.list_proof.stale === true && kept.list_proof.addresses === 4)
+  // The stale flag is the list's that decided (outside review of #696): Ondo's, though Robinhood's own list is healthy.
+  check('...and the answer is list_stale, ask_again_later: a co-issuer list whose read failed never gives buy_ok', kept.list_stale === true && kept.code === 'list_stale' && kept.action === 'ask_again_later', JSON.stringify({ list_stale: kept.list_stale, code: kept.code, action: kept.action }))
   const r = await fetch(`http://127.0.0.1:${port}/stocks/verify?chain=robinhood&address=${more[2]}`)
   check('...and that answer is not cached: its own proof is stale, whatever Robinhood\'s is', r.headers.get('cache-control') === 'no-store')
   const p = (await get(`/api/passport?chain=robinhood&address=${more[2]}`)).body

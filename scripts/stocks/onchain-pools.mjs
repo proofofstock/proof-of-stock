@@ -169,7 +169,7 @@ export function decodeAggregate3Calldata (hex) {
 // before this call's own timeout, with time for the next. A plain fetch ignores the field.
 export const FIRST_TRY_SHARE = 0.6
 async function rpc (fetchImpl, url, method, params, timeoutMs = RPC_TIMEOUT_MS) {
-  const r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(timeoutMs), firstTryMs: Math.round(timeoutMs * FIRST_TRY_SHARE) })
+  const r = await fetchImpl(url, { method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(timeoutMs), firstTryMs: Math.round(timeoutMs * FIRST_TRY_SHARE) })
   if (!r.ok) throw new Error(`rpc answered ${r.status}`)
   const j = await r.json()
   if (j && !j.error && j.result === null) throw new NullAnswer('rpc: no result')

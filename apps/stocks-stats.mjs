@@ -5,6 +5,8 @@
 // and the Telegram bot's own counts (readBotUsage: the bot's aggregates-only summary, never its hashed chat sets).
 // One exception, the owner's (08.12): today's MCP callers' addresses under their names, from the server's memory only
 // (apps/stocks-analytics.mjs callersToday), never from or into a file.
+// A second, the owner's (21.12): "Wallet scans" (scansCard), how the scan is used, from apps/wallet-scan-log.mjs: counts,
+// and a list whose rows hold the last four hex characters of a wallet, never more.
 // Every value from data is escaped: MCP client names and page paths come from outside.
 //
 // KPI tiles, then tabs; the page scrolls and every block is as tall as its content (owner, 11.12: held to one screen,
@@ -14,6 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { REAL_BUYERS_NOTE } from './stocks-impostor-buyers.mjs'
+import { SCAN_SOURCES, SCAN_CHAINS_KEPT, SCAN_OUTCOMES } from './wallet-scan-log.mjs'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const CHAIN = { base: 'Base', robinhood: 'Robinhood Chain' }
@@ -317,11 +320,40 @@ export function lookalikeBuyersCard (b) {
   return card('Look-alike buyers', `<ul class="sx-kv">${chains.map(row).join('')}</ul><p class="sx-more">${esc(REAL_BUYERS_NOTE)}</p>`, { sub: 'the published look-alikes, counts only' })
 }
 
+const SOURCE_WORD = { site: 'site', api: 'API', mcp: 'MCP' }
+const OUTCOME_WORD = { lookalike: 'look-alike found', clean: 'clean', unknown: 'unknown' }
+const chainWord = (cs) => (Array.isArray(cs) && cs.length ? cs.map((c) => SHORT[c] || '?').join(' + ') : '?')
+/**
+ * "Wallet scans" (owner, 21.12): per day the scans by source, chain and outcome, and the distinct wallets; then the
+ * latest scans, each only as kept (apps/wallet-scan-log.mjs): the last four hex characters, the day, the source and the
+ * chain, our own wallets marked. No outcome per row. `s`: read(); null when nothing is counted here.
+ */
+export function scansCard (s) {
+  if (!s) return card('Wallet scans', '<p class="sx-none">no scans counted on this server</p>', { sub: 'counts kept 360 days' })
+  const tot = (f) => s.days.reduce((n, d) => n + f(d), 0)
+  // A restart counts a wallet seen on both sides twice (at most); a capped set stops counting new ones (at least).
+  const bound = (d) => (d.distinct_restarted && d.distinct_capped ? '<small> about</small>' : d.distinct_restarted ? '<small> at most</small>' : d.distinct_capped ? '<small> at least</small>' : '')
+  const kv = (k, v) => `<li><span class="k">${esc(k)}</span><span class="v">${v}</span></li>`
+  const head = `<ul class="sx-kv">${[
+    kv(`scans, ${s.days.length} days`, String(tot((d) => num(d.scans)))),
+    kv('by source', SCAN_SOURCES.map((x) => `${SOURCE_WORD[x]} ${tot((d) => num(d.by_source?.[x]))}`).join(' · ')),
+    kv('by chain', SCAN_CHAINS_KEPT.map((x) => `${SHORT[x] || x} ${tot((d) => num(d.by_chain?.[x]))}`).join(' · ')),
+    kv('by outcome', SCAN_OUTCOMES.map((x) => `${OUTCOME_WORD[x]} ${tot((d) => num(d.by_outcome?.[x]))}`).join(' · ')),
+    kv('our own wallets', `${tot((d) => num(d.own))} scans`),
+    kv('days kept', `${num(s.kept_days)}${s.oldest ? ` · since ${esc(s.oldest)}` : ''}`),
+  ].join('')}</ul>`
+  const days = `<div class="sx-scroll"><table class="sx-table"><thead><tr><th>day</th><th class="n">scans</th><th class="n">wallets</th><th class="n">site</th><th class="n">API</th><th class="n">MCP</th><th class="n">Base</th><th class="n">Robinhood</th><th class="n">look-alike</th><th class="n">clean</th><th class="n">unknown</th><th class="n">own</th></tr></thead><tbody>${[...s.days].reverse().map((d) => `<tr${d.scans ? '' : ' class="sx-empty"'}><td>${esc(d.day)}</td><td class="n">${num(d.scans)}</td><td class="n">${num(d.wallets)}${bound(d)}</td>${SCAN_SOURCES.map((x) => `<td class="n">${num(d.by_source?.[x])}</td>`).join('')}${SCAN_CHAINS_KEPT.map((x) => `<td class="n">${num(d.by_chain?.[x])}</td>`).join('')}${SCAN_OUTCOMES.map((x) => `<td class="n">${num(d.by_outcome?.[x])}</td>`).join('')}<td class="n">${num(d.own)}</td></tr>`).join('')}</tbody></table></div>`
+  const rows = s.rows.length
+    ? `<div class="sx-scroll"><table class="sx-table"><thead><tr><th>wallet</th><th>day</th><th>source</th><th>chain</th><th></th></tr></thead><tbody>${s.rows.map((r) => `<tr><td><code>…${esc(/^[0-9a-f]{4}$/.test(r.tail) ? r.tail : '????')}</code></td><td>${esc(r.day)}</td><td>${esc(SCAN_SOURCES.includes(r.source) ? SOURCE_WORD[r.source] : '?')}</td><td>${esc(chainWord(r.chains))}</td><td>${r.own ? 'own' : ''}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="sx-none">no scan in the days shown</p>'
+  return card('Wallet scans', `${head}<div class="sx-sep"></div>${days}<div class="sx-sep"></div>${rows}`, { sub: `site, API and MCP · kept ${num(s.keep_days)} days · a wallet is its last four characters only; distinct wallets by a day's salt, never stored · latest ${s.rows.length}` })
+}
+
 /**
  * `callers`: apps/stocks-analytics.mjs callersToday(), today's MCP callers with their address, from memory only; shown
  * under the names when the day shown is today, and nowhere else.
  */
-export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null, callers = null, bot = null, server = null, product = '', oldNames = null, restarts = '', lookalikes = null }) {
+export function statsPage ({ days, runs, exam, now, version, assets, ignoring = null, callers = null, bot = null, server = null, product = '', oldNames = null, restarts = '', lookalikes = null, scans = null }) {
   const today = new Date(now).toISOString().slice(0, 10)
   const real = days.filter((d) => d.summary)
   const t = real.length ? real[real.length - 1] : null
@@ -380,6 +412,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   const notPeople = ts ? `<ul class="sx-kv"><li><span class="k">no beacon</span><span class="v">${show(ts.browsers_without_beacon)} browsers</span></li><li><span class="k">bots</span><span class="v">${show(ts.bots)}</span></li><li><span class="k">tools</span><span class="v">${show(ts.tools)}</span></li></ul>` : '<p class="sx-none">none</p>'
   const visits = `<div class="sx-row c2">${people}${median}</div>
     <div class="sx-row c4">${card('Pages', topList(ts?.views, { limit: 7 }), { sub: when })}${card('Countries · came from', `${topList(ts?.countries, { limit: 3 })}<div class="sx-sep"></div>${topList(ts?.refs, { limit: 3 })}`, { sub: when })}${card('Passports · not people', `${topList(ts?.tokens, { limit: 3 })}<div class="sx-sep"></div>${notPeople}`, { sub: when })}${card('Actions', actions, { sub: `${when}, people` })}</div>
+    <div class="sx-row c1 fit">${scansCard(scans)}</div>
     <div class="sx-row c1 fit">${cameFromCard(days)}</div>`
 
   // MCP.
@@ -492,7 +525,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     <span></span><nav class="dx-links"><a href="status">Status</a><a href="history">History</a></nav><span></span>
   </header>
   <main class="sx-main">
-    <div class="sx-top-line"><h1>Stats</h1><p class="sx-sub">Private · aggregates only, no address, no user agent · a person counts once a day · ${esc(range)}</p><span class="sx-built">built ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)}${restarts ? ` · ${esc(restarts)}; the day's counts are read from files and kept across them` : ''}</span></div>
+    <div class="sx-top-line"><h1>Stats</h1><p class="sx-sub">Private · aggregates only, no visitor's address, no user agent · a scanned wallet as its last four characters · a person counts once a day · ${esc(range)}</p><span class="sx-built">built ${esc(new Date(now).toISOString().slice(0, 16).replace('T', ' '))} UTC · v${esc(version)}${restarts ? ` · ${esc(restarts)}; the day's counts are read from files and kept across them` : ''}</span></div>
     ${product}
     <div class="sx-kpis">${tiles}</div>
     <div class="sx-tabbed">${TABS.map(([id], i) => `<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-${id}"${i === 0 ? ' checked' : ''}>`).join('')}

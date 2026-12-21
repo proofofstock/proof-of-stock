@@ -1,0 +1,40 @@
+{
+  "_finding": "/verify?receipt=1 carries the attestation when on, and the attesters document is served.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/eas-attestation-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the receipt never signed",
+      "find": "withAttestation(easSigner, makeReceipt(",
+      "replace": "withAttestation(null, makeReceipt(",
+      "expect": "FAIL a signed receipt: the attestation verifies"
+    },
+    {
+      "name": "the attesters document not served",
+      "find": "    if (sub === '/.well-known/pos-eas-attesters.json') return",
+      "replace": "    if (sub === '/.well-known/pos-eas-attesters.json.off') return",
+      "expect": "FAIL /.well-known/pos-eas-attesters.json is served"
+    },
+    {
+      "name": "the answer's coverage not passed to the signer",
+      "find": "{ coverage: r.body.coverage_verdict }",
+      "replace": "{ coverage: 'definite' }",
+      "expect": "FAIL not listed while a co-issuer list is unreadable"
+    },
+    {
+      "name": "the receipt names only the chain's own list",
+      "find": ".filter((l) => checked.has(`${l.issuer}:${c}`))",
+      "replace": ".filter((l) => l.issuer === CHAINS[c].issuer)",
+      "expect": "FAIL a not-listed receipt names every list read on the chain"
+    },
+    {
+      "name": "lists_read added with signing off",
+      "find": "const listsRead = easSigner?.on && !r.body.listed ? ",
+      "replace": "const listsRead = !r.body.listed ? ",
+      "expect": "FAIL ...and a listed one names none beside its own list"
+    }
+  ]
+}

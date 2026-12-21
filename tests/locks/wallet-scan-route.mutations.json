@@ -86,8 +86,8 @@
     },
     {
       "name": "the MCP scan keyed apart from the HTTP routes",
-      "find": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: clientKey(ctx.ip) })",
-      "replace": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: null })",
+      "find": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: clientKey(ctx.ip), source: 'mcp' })",
+      "replace": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: null, source: 'mcp' })",
       "expect": "FAIL MCP: scan_wallet holds the same share, keyed as the HTTP routes key the caller; another caller still scans"
     }
   ]

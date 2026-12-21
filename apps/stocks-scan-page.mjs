@@ -22,7 +22,7 @@ export function scanPage ({ assets } = {}) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Scan a wallet: are its stock tokens the real ones? · Proof of Stock</title>
-  <meta name="description" content="Paste a wallet address on Base or Robinhood Chain and see whether the tokenized stocks it holds are the issuers' own tokens or look-alikes. Read-only, nothing to connect or sign, the address kept nowhere.">
+  <meta name="description" content="Paste a wallet address on Base or Robinhood Chain and see whether the tokenized stocks it holds are the issuers' own tokens or look-alikes. Read-only, nothing to connect or sign, the full address kept nowhere.">
   <meta name="theme-color" content="#050608">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <link rel="stylesheet" href="${esc(assets.css)}">
@@ -52,7 +52,7 @@ export function scanPage ({ assets } = {}) {
         <label class="sc-chain"><input type="radio" name="chain" value="robinhood"><span>Robinhood Chain</span></label>
       </fieldset>
       <p class="sc-err" id="sc-err" role="alert" hidden></p>
-      <p class="sc-hint" id="sc-hint"><span class="sc-lock" aria-hidden="true"></span>Only the address, read-only: nothing to connect, nothing to sign. Not stored, not logged, not shown anywhere.</p>
+      <p class="sc-hint" id="sc-hint"><span class="sc-lock" aria-hidden="true"></span>Only the address, read-only: nothing to connect, nothing to sign. Full address not stored, not logged, not shown.</p>
     </form>
     <section class="sc-stage" id="sc-stage" hidden aria-labelledby="sc-phase">
       <div class="sc-status">
@@ -69,7 +69,7 @@ export function scanPage ({ assets } = {}) {
     <section class="sc-how" aria-label="How the scan works">
       <div class="sc-how-i"><h2>What is read</h2><p>Your wallet's balance of every token we know on the chain: each issuer's own stock tokens, and every look-alike on our published list. One read of the chain, at one block.</p></div>
       <div class="sc-how-i"><h2>What it means</h2><p><b class="ok">Original</b>: the exact contract is on the issuer's own list. <b class="bad">Look-alike</b>: it copies a listed stock's symbol or name and is not the issuer's. A token we have never seen is not read, and is never called clean.</p></div>
-      <div class="sc-how-i"><h2>Your address</h2><p>Sent once, in the body of one request, to read the balances, then dropped. It is not in the page's address, our logs or our counts. Only the chain's node sees it, as it sees any wallet's read.</p></div>
+      <div class="sc-how-i"><h2>Your address</h2><p>Sent once, in the body of one request, to read the balances; the full address is then dropped. It is not in the page's address or our logs. Only the chain's node sees it, as it sees any wallet's read.</p></div>
     </section>
   </main>
   ${siteFoot()}

@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #696, 21.12: a JSON-RPC POST that may carry a wallet followed a 307 or 308 and resent its body to another host. It says redirect: 'error'.",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "apps/rpc-no-redirect.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "redirects followed again",
+      "find": "method: 'POST', redirect: 'error', headers",
+      "replace": "method: 'POST', headers",
+      "expect": "FAIL the issuer's transfer rules for a wallet"
+    }
+  ]
+}

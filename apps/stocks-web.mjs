@@ -93,7 +93,8 @@ import { apiPage } from './stocks-api-page.mjs'
 import { nowPage } from './stocks-now-page.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
 import { loadLogos, logoOf, LOGO_DIR } from './stocks-logos.mjs'
-import { createWalletScan, createScanBudget, parseScan, scanAnswer, scanLead, chainTargetsOf, SCAN_UNITS, SCAN_MAX_BODY } from './stocks-wallet-scan.mjs'
+import { createWalletScan, createScanBudget, parseScan, scanAnswer, scanLead, chainTargetsOf, walletVerdictOf, SCAN_UNITS, SCAN_MAX_BODY } from './stocks-wallet-scan.mjs'
+import { createScanLog } from './wallet-scan-log.mjs'
 import { demoPage, demoCsp } from './stocks-demo-page.mjs'
 import { labPage } from './stocks-lab-page.mjs'
 import { verifyToken, badgeSvg, badgeState, issuerPrefixOf, ISSUER_LABEL as VERIFY_ISSUER_LABEL, REGISTRY_FRESH_S, trustOf } from '../evm/core/stocks/verify.mjs'
@@ -122,6 +123,8 @@ import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf } from '
 import { createAsn } from './stocks-asn.mjs'
 import { ANCHOR_FILE_RE, anchorDays, anchorFor } from '../scripts/stocks/anchor.mjs'
 import { makeReceipt, LIST_CHAIN_HEADER } from '../evm/core/stocks/receipt.mjs'
+import { loadEasSigner, withAttestation } from './eas-signer.mjs'
+import { attestersDocument } from '../evm/core/stocks/eas-attestation.mjs'
 import { coverageFields, combinedCoverage } from '../evm/core/stocks/coverage.mjs'
 import { errorCodeOf, decisionCodeOf, searchCodeOf, isErrorCode, codeFields, paymentUnknownSentence, PAYMENT_UNKNOWN_RETRY_S, PASS_NO_CREDITS } from '../evm/core/stocks/answer-codes.mjs'
 // valid_until, checked_block and code_fingerprint on every verdict (evm/core/stocks/code-fingerprint.mjs, apps/code-reader.mjs).
@@ -515,12 +518,12 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     `- [Token list](${origin}/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list to import; never an impostor`,
     `- [Impostor token list](${origin}/tokenlist-impostors.json): the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days in the same token list format, every entry tagged \`impostor\` with the genuine contract it copies: a blocklist to import, never tokens to show; its version history is in /api/history. While it answers 404 (no look-alike can be listed with its decimals yet: its body says "filling", "stalled" or "empty"), ${origin}/denylist.json has the same look-alikes without decimals; every refusal's body names in \`instead\` what answers then, or null when nothing does (a 503: a flag list cannot be checked, and /denylist.json is 503 too)`,
     `- [Look-alike list](${origin}/denylist.json): the look-alikes flagged in the last ${PUBLIC_WINDOW_DAYS} days, on both chains, in one file, with each chain's total, to warn before a swap; not a token list`,
-    `- [Scan a wallet](${origin}/scan): what a wallet holds in tokenized stocks, and whether any of it is a look-alike; for a program, POST ${origin}/api/scan_wallet with {"wallet":"0x…","chain":"base"} as a JSON body, or the MCP tool scan_wallet: wallet_verdict, and per holding the ticker, listed true or false and a look-alike's real address. The wallet goes in the body only, and is not stored or logged`,
+    `- [Scan a wallet](${origin}/scan): what a wallet holds in tokenized stocks, and whether any of it is a look-alike; for a program, POST ${origin}/api/scan_wallet with {"wallet":"0x…","chain":"base"} as a JSON body, or the MCP tool scan_wallet: wallet_verdict, and per holding the ticker, listed true or false and a look-alike's real address. The wallet goes in the body only, and the full address is not stored or logged`,
     `- [Impostor Report](${origin}/impostors): the counts of every look-alike, and those first seen in the last ${PUBLIC_WINDOW_DAYS} days by name, ranked and dated, each beside the issuer's real contract; how many wallets bought look-alikes and, of them, how many likely real buyers (no round trip within an hour, no bot pattern, not the creator's) paid how many dollars, as totals per chain (the same in /api/impostors \`bought\`; never per look-alike, never an address); older cases need a 30-day key (planned, 50 USDC, one x402 payment) and the per-look-alike fields stay ours; a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
     `- [Agent test](${origin}/agent-test): POST ${origin}/api/agent-test (no body needed) for six buying tasks graded against the issuers' own lists, with a result page and a badge; nothing is bought` + (docs.has('how-to/test-your-agent.md') ? `; how: ${origin}/docs/how-to/test-your-agent.md` : ''),
     `- [Pricing](${origin}/pricing): free at ${FREE_PER_MINUTE} units a minute per caller; past it, paid per call in USDC on Base over x402 (each paid call and its price as /openapi.json lists them); the 30-day key, planned and not on sale yet`,
     `- [Terms](${origin}/terms): the terms of use, privacy and data use, the same text as ${origin}/docs/legal.md`,
-    `- [Privacy](${origin}/privacy): what the site keeps about a visitor and for how long: no cookies, no third-party scripts, a web server log of ${LOG_DAYS} days, a wallet sent for a scan or a simulated buy never kept`,
+    `- [Privacy](${origin}/privacy): what the site keeps about a visitor and for how long: no cookies, no third-party scripts, a web server log of ${LOG_DAYS} days, a full wallet address sent for a scan or a simulated buy never kept`,
     `- [Widget](${origin}/widget): one script tag (${origin}/widget.js) puts the issuer verdict, the full contract address and the 14-day look-alike count on your own token page, in a sandboxed frame from ${origin}/widget/frame; the same verdict as JSON at ${origin}/api/widget; no cookies, no reader profile` + (docs.has('how-to/embed-the-widget.md') ? `; how: ${origin}/docs/how-to/embed-the-widget.md` : ''),
     `- [Demo Agent](${origin}/demo): an agent searches the market for a stock by name and Proof of Stock tells the original from the rest, live in the browser; nothing is signed`,
     docs.has('how-to/subscribe-to-signals.md') ? `- [Signal feed](${origin}/docs/how-to/subscribe-to-signals.md): GET ${origin}/api/signals, what changed as facts with evidence (listings, look-alikes, premium crossings, B20 rule changes); free an hour late, live and with signed webhooks for a partner key` : null,
@@ -644,6 +647,9 @@ export function createStocksWeb ({
   x402: x402Opts = {}, // evm/core/stocks/x402.mjs options; {} with no host env is off, and then nothing changes
   // The module itself, so a test can be a host that asked for passes and did not get it. Null is that host.
   x402Module = createX402,
+  // The receipt's EAS attestation (apps/eas-signer.mjs): off unless the host sets STP_EAS_ATTEST and hands the unit the
+  // testnet key (ImportCredential=pos-testnet-signer). A test passes its own signer (createEasSigner with a test-only key), or none.
+  eas = undefined,
   // How /stats reads USDC payments on Base (apps/stocks-product.mjs, apps/base-rpc.mjs): a JSON-RPC call function.
   // Unset, a node at STP_RPC_BASE or the public one, over fetchImpl; a test passes its own chain.
   baseCall = null,
@@ -677,6 +683,9 @@ export function createStocksWeb ({
   // The company logos of /scan's original cards (apps/stocks-logos.mjs): { dir }. Unset, apps/stocks-web/logos/; a
   // folder that is not there (the public copy) is no logos, and every card keeps its plain look.
   logos: logosOpts = {},
+  // How the wallet scan is used, for /stats (apps/wallet-scan-log.mjs, owner 21.12): { dir, own, timers }. Unset, the directory is
+  // STP_WALLET_SCANS_DIR (neither set: nothing is counted) and our own wallets OUR_PAYERS and STP_STATS_OWN_WALLETS.
+  scanLog: scanLogOpts = {},
   drain: drainOpts = {}, // { ms, payMs }: how long a stop waits for requests in flight (apps/graceful-stop.mjs); { create } for a test
   example: exampleOpts = {}, // the landing's live simulate_buy example (apps/stocks-dry-run.mjs); asked only with { enabled: true }
   // The B20 transfer rules (docs/b20-transfers-tz.md): { enabled, fetchImpl, env }. Read from Base in the refresh
@@ -761,6 +770,8 @@ export function createStocksWeb ({
   try { docs.set('changelog.md', fs.readFileSync(path.join(path.dirname(DOCS_DIR), 'CHANGELOG.md'), 'utf8').replace(/\]\(docs\//g, '](')) } catch (_) { /* a tree without it has no such page */ }
   const pkgJson = JSON.parse(fs.readFileSync(path.join(path.dirname(STATIC_DIR), '..', 'package.json'), 'utf8'))
   const appVersion = pkgJson.version
+  const easSigner = eas === undefined ? loadEasSigner({ env: process.env, log }) : eas
+  const easAttesters = attestersDocument()
   // The source link: shown only once the repository is public (package.json stp.source_public), so nobody follows it to
   // a GitHub 404 before then. Opening the code is that one flag and a deploy.
   const sourceUrl = source !== undefined ? source : (pkgJson.stp?.source_public && pkgJson.repository?.url ? pkgJson.repository.url : null)
@@ -2270,8 +2281,11 @@ export function createStocksWeb ({
       if (r.body.listed && r.body.issuer === CHAINS[chain].issuer && r.body.symbol) r.body.page_by_ticker = `${publicOrigin}${publicPath}/?${chain}=${encodeURIComponent(r.body.symbol)}`
       if (!r.body.listed && !r.body.impostor && imp?.truncated) r.body.impostor_list_truncated = true
       r.body.case = caseSummary(chain, r.body.address)
-      // What "not listed" covers (evm/core/stocks/coverage.mjs), from the lists this very answer read.
-      Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: proofOf(chain, reg).stale === true, listed: r.body.listed, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
+      // What "not listed" covers (evm/core/stocks/coverage.mjs), from the lists this very answer read. Stale is the
+      // list's that decided: a co-issuer's when it listed the address (its list_proof), else this chain's issuer's, so a
+      // co-issuer list whose last read failed never gives buy_ok on a healthy primary (outside review of #696).
+      const coDecided = r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer
+      Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: coDecided ? r.body.list_proof?.stale !== false : proofOf(chain, reg).stale === true, listed: r.body.listed, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
       // How long this answer holds and the code it was about. The list that decided: a co-issuer's when it listed the
       // address (its list_proof's read_at), else this chain's issuer's.
       const coAt = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? Date.parse(r.body.list_proof?.read_at) : NaN
@@ -2294,6 +2308,16 @@ export function createStocksWeb ({
   // dropped here, at serve time, and so is one another issuer lists. With the issuer list not fresh there is nothing to
   // check against: { error }, never the unchecked list (outside security report, 08.12). The same holds for a co-issuer
   // list on that chain (post-deploy audit, 08.12).
+  // How old the issuer lists a chain's look-alike list was checked against are, and whether the latest read of any of
+  // them failed (so the check used the last good copy): /denylist.json says both per chain (outside review of #696).
+  function checkedListsOf (chain) {
+    const reg = registries.get(chain)
+    let reads = []
+    try { reads = coLists.readsOf(chain) } catch (_) { return { stale: true, ageS: null } }
+    const ages = [reg?.at, ...reads.map((r) => r.readAtMs)].filter(Number.isFinite).map((t) => Math.max(0, Math.round((now() - t) / 1000)))
+    return { stale: Boolean(reg?.error) || reads.some((r) => r.stale), ageS: ages.length ? Math.max(...ages) : null }
+  }
+
   function publishedImpostors (chain) {
     const j = impostors.get(chain)
     if (!j || !j.items) return { error: `the ${chain} impostor list is ${j?.error || 'not loaded'}` }
@@ -2618,6 +2642,13 @@ export function createStocksWeb ({
   // chain, read on the node simulate_buy asks, within the scans' own budget of node calls, then each holding answered as /verify answers it.
   const scanLogos = loadLogos(logosOpts.dir !== undefined ? logosOpts.dir : LOGO_DIR, { log })
   const scanBudget = createScanBudget({ perMin: (simOpts.env || process.env).STP_SCAN_NODE_CALLS_PER_MIN, now })
+  // Every scan, from the page, a program or MCP, counted per UTC day for 360 days (apps/wallet-scan-log.mjs): counters, a
+  // distinct count through a day's salt held in memory, and a list of the last four hex characters, the source and the
+  // chain. The full address is never written there, nor in a log line, an answer or the visit counter.
+  const scanLog = createScanLog({ dir: scanLogOpts.dir !== undefined ? scanLogOpts.dir : (process.env.STP_WALLET_SCANS_DIR || null), own: scanLogOpts.own || [...OUR_PAYERS, ...ownWalletsOf(process.env.STP_STATS_OWN_WALLETS)], timers: scanLogOpts.timers !== false, now, log })
+  const keepScan = (input, source, sum) => {
+    try { scanLog.record({ wallet: input.wallet, chains: input.chains, source, sum, verdict: walletVerdictOf(sum || {}, input.chains) }) } catch (_) { /* keeping never breaks a scan */ }
+  }
   const walletScan = createWalletScan({
     // The node simulate_buy uses; the calls come from the scans' own budget, never simulate_buy's node answers.
     env: simOpts.env || process.env, fetchImpl: simOpts.fetchImpl || fetchImpl, now, log,
@@ -2643,14 +2674,16 @@ export function createStocksWeb ({
   })
   /**
    * The scan for a program (POST /api/scan_wallet and the MCP tool scan_wallet): the same run as the page's, collected
-   * into one JSON answer (apps/stocks-wallet-scan.mjs scanAnswer). The wallet is in no line of it, no log and no row.
+   * into one JSON answer (apps/stocks-wallet-scan.mjs scanAnswer). The wallet is in no line of it, no log and no visit
+   * row; only its last four hex characters are counted (keepScan).
    * No chain scanned is a 503 with its reasons, and the units go back: nobody pays for no answer.
    */
   // `client`: who holds the scan's share of the node budget this minute (createScanBudget), the address's key as the rate
   // limit keeps it, held in memory for that minute only; never the wallet.
-  async function scanForAgent (input, { charge = null, units = SCAN_UNITS, client = null } = {}) {
+  async function scanForAgent (input, { charge = null, units = SCAN_UNITS, client = null, source = 'api' } = {}) {
     const lines = []
     const sum = await walletScan.run({ ...input, client }, (o) => lines.push(o))
+    keepScan(input, source, sum)
     const at = new Date(now()).toISOString()
     const body = scanAnswer(lines, sum, { checkedAt: at, url: (x) => publicOrigin + publicPath + '/' + String(x).replace(/^\.\//, '') })
     if (body.wallet_verdict === 'unavailable') {
@@ -2813,7 +2846,7 @@ export function createStocksWeb ({
       const p = parseScan({ wallet: args.wallet, chain: args.chain })
       if (p.error) return { status: 400, body: { error: p.error } }
       // The caller's share keyed as the HTTP routes key it: ctx.ip is clientIp(req) (the /mcp route), never unkeyed.
-      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: clientKey(ctx.ip) })
+      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: clientKey(ctx.ip), source: 'mcp' })
     },
     // Only when signing is on: the two tools then take `signed` and `nonce` (apps/signed-verdicts.mjs).
     signed: signedVerdicts.on ? { verifyAll: (chain, bodies, nonce, reg) => signedVerdicts.forVerifyBodies(chain, bodies, nonce, reg), check: signCheckAnswer } : null,
@@ -3338,8 +3371,8 @@ export function createStocksWeb ({
 
   /**
    * POST /api/scan: the wallet scan behind /scan (apps/stocks-wallet-scan.mjs). The wallet travels in a JSON body only,
-   * never a URL, and is in no answer line, log line or visit row. The answer is a stream of JSON lines written as the
-   * work happens. A scan is free: past the free minute it is a 429 to wait, never a 402 to pay, whatever passes are sold
+   * never a URL, and is in no answer line, log line or visit row; only its last four hex characters are counted
+   * (keepScan). The answer is a stream of JSON lines written as the work happens. A scan is free: past the free minute it is a 429 to wait, never a 402 to pay, whatever passes are sold
    * here (the visitor is a person with a browser, not an agent with a wallet to pay from).
    */
   const SCAN_HEADERS = Object.freeze({ 'cache-control': 'no-store' })
@@ -3357,6 +3390,7 @@ export function createStocksWeb ({
     const emit = (o) => { if (!res.writableEnded && !res.destroyed) res.write(JSON.stringify(o) + '\n') }
     try {
       const sum = await walletScan.run({ ...p.input, client: clientKey(clientIp(req)) }, emit)
+      keepScan(p.input, 'site', sum)
       // No chain scanned (busy, its lists or its node): the units go back, as the program's scan gives them back.
       if (Object.values(sum.chains).every((c) => c.error)) refund(charge, SCAN_UNITS)
     } catch (_) {
@@ -3517,7 +3551,7 @@ export function createStocksWeb ({
       const key = signals.keys.fromRequest(req)
       if (key && !key.ok) return send(res, key.status, { error: key.error }, undefined, { ...cors, 'cache-control': 'no-store' })
       const keyed = Boolean(key && key.ok)
-      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), windowDays: keyed ? KEY_WINDOW_DAYS : PUBLIC_WINDOW_DAYS, older: keyed ? BEYOND_KEY : KEY_ONLY, chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, listed: pub[c].items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length, items: publicWindow(pub[c].items, { now: now(), keyed }), listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined })) })
+      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), windowDays: keyed ? KEY_WINDOW_DAYS : PUBLIC_WINDOW_DAYS, older: keyed ? BEYOND_KEY : KEY_ONLY, chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, listed: pub[c].items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length, items: publicWindow(pub[c].items, { now: now(), keyed }), listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined, ...((f) => ({ listStale: f.stale, listAgeS: f.ageS }))(checkedListsOf(c)) })) })
       const problems = denylistProblems(d)
       if (problems.length) { log(`[denylist] ${problems.length} problems, first: ${problems[0]}`); return send(res, 500, { error: 'the list failed its own check and is withheld' }, undefined, cors) }
       // A minute, as /verify: a flag the issuer has since listed leaves the file at the next minute (audit, 08.12). A key's
@@ -3536,6 +3570,9 @@ export function createStocksWeb ({
     if (sub === '/robots.txt') return send(res, 200, robots, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     if (sub === '/.well-known/mcp-registry-auth') return registryAuth ? send(res, 200, registryAuth, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=300' }) : send(res, 404, { error: 'not found' })
     if (sub === TDMREP_PATH) return send(res, 200, tdmrep, 'application/json; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
+    // The keys that sign receipt attestations, the schema and the notice (evm/core/stocks/eas-attestation.mjs). Public by
+    // nature; served whether signing is on or off, so a reader can check an old attestation on a host that stopped.
+    if (sub === '/.well-known/pos-eas-attesters.json') return send(res, 200, easAttesters, undefined, { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' })
     if (sub === '/.well-known/security.txt') return send(res, 200, securityTxt(site, sourceUrl, now()), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     // Where the MCP server is, for an agent that looks there first (owner, 08.12: an agent once concluded we were not in
     // the registry). Our own shape, which says so; server.json is the registry's format, served as published.
@@ -3740,7 +3777,17 @@ export function createStocksWeb ({
       if (signedFields && url.searchParams.get('receipt') === '1') return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }), ...signedFields }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
       if (signedFields) return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body: { ...r.body, list_proof: r.body.list_proof ?? proof, ...signedFields } }, { chain: c }), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'private, no-store' })
       // receipt=1: a receipt of this check to keep (evm/core/stocks/receipt.mjs); scripts/receipt-check.mjs checks it later.
-      if (url.searchParams.get('receipt') === '1') return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }) }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+      // With attestations on (apps/eas-signer.mjs), the receipt also carries its EAS offchain attestation, made over the
+      // receipt's own sha256 and left out of it; off, the answer is exactly what it was.
+      if (url.searchParams.get('receipt') === '1') {
+        const at = now()
+        // A negative verdict rests on every issuer list read on the chain: with signing on, the receipt names each with
+        // when it was read, so the attestation's list age is the oldest one's (evm/core/stocks/eas-attestation.mjs).
+        const checked = new Set(r.body.registries_checked || [])
+        const listsRead = easSigner?.on && !r.body.listed ? verdictListsOf(c).filter((l) => checked.has(`${l.issuer}:${c}`)).map((l) => ({ issuer: l.issuer, read_at: new Date(l.readAtMs).toISOString() })) : undefined
+        const signed = withAttestation(easSigner, makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at, listsRead }), at, clientKey(clientIp(req)), { coverage: r.body.coverage_verdict })
+        return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: signed.receipt, ...signed.extra }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+      }
       const lp = r.body.list_proof ?? proof
       // A minute for every answer, listed or not (outside audit, 06.12): a shared cache held "listed" for 5 minutes after
       // the issuer took a token off, on top of the list's own read interval.
@@ -3756,7 +3803,7 @@ export function createStocksWeb ({
         const pay = payers ? payers.snapshot() : { configured: false }
         product = productBlock({ weeks: weeksOf(productDays({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, today, cache: productCache }), { today, payments: pay.configured && pay.read_at != null ? pay.payments : null, firstParty: pay.configured && pay.read_at != null ? pay.first_party || [] : null }), payers: pay })
       } catch (e) { log(`[stats] product: ${String(e && e.message || e).slice(0, 160)}`) }
-      const html = statsPage({ product, days: dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 14, today: new Date(now()).toISOString().slice(0, 10) }), runs: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, lastRuns(roots[c], 8, now())])), exam: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), ignoring: analytics.ignoring, callers: analytics.callersToday({ checker: isCheckerName }), bot: readBotUsage(process.env.STP_TG_USAGE_SUMMARY || null), oldNames: oldNames.report(), server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()), since: timings.since() }) } catch (_) { return null } })(), restarts: (() => { try { return startsLine(timings.current()) } catch (_) { return '' } })(), lookalikes: (() => { try { return Object.fromEntries(Object.entries(impostorReport().chains).map(([c, v]) => [c, v.bought || null])) } catch (_) { return null } })(), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` } })
+      const html = statsPage({ product, days: dailySummaries({ dir: analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null, days: 14, today: new Date(now()).toISOString().slice(0, 10) }), runs: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, lastRuns(roots[c], 8, now())])), exam: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), ignoring: analytics.ignoring, callers: analytics.callersToday({ checker: isCheckerName }), bot: readBotUsage(process.env.STP_TG_USAGE_SUMMARY || null), oldNames: oldNames.report(), server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()), since: timings.since() }) } catch (_) { return null } })(), restarts: (() => { try { return startsLine(timings.current()) } catch (_) { return '' } })(), lookalikes: (() => { try { return Object.fromEntries(Object.entries(impostorReport().chains).map(([c, v]) => [c, v.bought || null])) } catch (_) { return null } })(), scans: (() => { try { return scanLog.read({ days: 14, rows: 50 }) } catch (_) { return null } })(), now: now(), version: appVersion, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` } })
       return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store, private', 'x-robots-tag': 'noindex, nofollow' })
     }
     // The daily anchors (scripts/stocks/anchor.mjs): the manifests and their OpenTimestamps proofs, as written. Public,
@@ -4308,6 +4355,8 @@ export function createStocksWeb ({
       const d = await drain.stop()
       if (!d.drained) log(`[stocks-web] stopped with ${d.cut} request(s) cut${d.settling ? ` and ${d.settling} settlement(s) still running` : ''} after ${Math.round(d.ms / 1000)} s`)
       clearInterval(timer); clearInterval(sweepTimer); signals.stop(); timings.stop(); limitLog.stop()
+      // The scans' counts are written by a timer: what is left goes to disk now (apps/wallet-scan-log.mjs).
+      await scanLog.stop()
     },
     /** Requests in flight, and whether a stop has begun: for the tests. */
     drainState: () => ({ inFlight: drain.inFlight(), settling: drain.settlingNow(), draining: drain.draining() }),

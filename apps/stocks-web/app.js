@@ -487,7 +487,7 @@
     for (const e of errors) out.append(line((SCAN_CHAIN[e.chain] || e.chain) + ' was not scanned: ' + (e.error === 'busy' ? 'the chain reader is busy' : e.error === 'list_unavailable' ? 'the issuer\'s list or the look-alike list could not be read just now' : 'the chain did not answer') + '; try again in a minute.', 'err'))
     if (s.unread) out.append(line(plural(s.unread, 'token', 'tokens') + ' did not answer the chain read, so ' + (s.unread === 1 ? 'it was' : 'they were') + ' not read.' + (s.unread_lookalikes ? ' A look-alike we flagged is among them: it may be in this wallet.' : ''), 'muted'))
     if (scanned.length) out.append(line('Read ' + s.read + ' contracts on ' + scanned.join(' and ') + ' at one block. A token we have never seen is not read.', 'faint'))
-    out.append(h('div', { class: 'actions' }, go('scan', 'the full view on /scan')), line('The wallet went in the request body only: it is not stored, not logged and not in this page\'s address.', 'faint'))
+    out.append(h('div', { class: 'actions' }, go('scan', 'the full view on /scan')), line('The wallet went in the request body only: the full address is not stored, not logged and not in this page\'s address.', 'faint'))
   }
   /** widget: the snippet /widget shows first, exactly, with its pinned version and SRI hash, and the page itself. */
   function widgetView (input) {
