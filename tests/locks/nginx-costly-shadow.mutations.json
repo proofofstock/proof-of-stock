@@ -1,0 +1,52 @@
+{
+  "_finding": "Review of #721 (C8): the shadow replay must check the zones in nginx's order and charge them only when all pass, or it reports a quiet neighbour of a heavy client as refused (pos_costly_net), the collateral number the shadow is for.",
+  "target": "scripts/ops/nginx-costly-shadow.mjs",
+  "runner": [
+    "node",
+    "scripts/ops/nginx-costly-shadow.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "each zone charged on its own",
+      "find": "    const ok = []\n    for (const z of buckets) {\n      const e = z.b.check(keys[z.key], t)\n      if (e === null) return z.name\n      ok.push([z, e])\n    }\n    for (const [z, e] of ok) z.b.charge(keys[z.key], t, e)\n    return null\n",
+      "replace": "    let first = null\n    for (const z of buckets) {\n      const e = z.b.check(keys[z.key], t)\n      if (e === null) { first = first || z.name; continue }\n      z.b.charge(keys[z.key], t, e)\n    }\n    return first\n",
+      "expect": "FAIL a heavy client and a quiet neighbour in one /24"
+    },
+    {
+      "name": "a refused request charges the zones before it",
+      "find": "      if (e === null) return z.name\n",
+      "replace": "      if (e === null) { for (const [y, f] of ok) y.b.charge(keys[y.key], t, f); return z.name }\n",
+      "expect": "FAIL ...a client over the new zone is refused there"
+    },
+    {
+      "name": "the zone in force dropped from the chain",
+      "find": "  stocks_req56: { rate: 10, burst: 40, key: 'client' },\n",
+      "replace": "",
+      "expect": "FAIL the zone in force is the replay's first"
+    },
+    {
+      "name": "the new zones in the other order",
+      "find": "  pos_costly_ip: { rate: 2, burst: 20, key: 'client' },\n  pos_costly_net: { rate: 6, burst: 60, key: 'net' }\n",
+      "replace": "  pos_costly_net: { rate: 6, burst: 60, key: 'net' },\n  pos_costly_ip: { rate: 2, burst: 20, key: 'client' }\n",
+      "expect": "FAIL the zone in force is the replay's first"
+    },
+    {
+      "name": "a check that charges",
+      "find": "    return excess > burst * 1000 ? null : excess\n",
+      "replace": "    if (excess <= burst * 1000) state.set(key, { excess, last: t })\n    return excess > burst * 1000 ? null : excess\n",
+      "expect": "FAIL ...a check alone charges nothing"
+    },
+    {
+      "name": "an address in the report",
+      "find": "    '  by path, refused/requests: ' + (paths.join(', ') || 'none'),\n",
+      "replace": "    '  by path, refused/requests: ' + (paths.join(', ') || 'none') + ' 192.0.2.1',\n",
+      "expect": "FAIL the report says counts, never an address"
+    },
+    {
+      "name": "a 404 path under them counted",
+      "find": "export const COSTLY = /^\\/api\\/(simulate|check_before_buy|scan|scan_wallet|agent-test(\\/at_[0-9a-f]{32}(\\/answers|\\/hide)?)?)$/",
+      "replace": "export const COSTLY = /^\\/api\\/(simulate|check_before_buy|scan|scan_wallet|agent-test)/",
+      "expect": "FAIL the expensive paths, exact"
+    }
+  ]
+}

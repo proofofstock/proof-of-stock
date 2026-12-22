@@ -1,7 +1,10 @@
 {
   "_finding": "simulate_buy broke several times in the week to 05.12 (a crash on chain=constructor, unread sell-backs, upstream changes) and the host noticed none of it (owner, 05.12): stp-health now asks it live, and these are the conditions its alerts rest on.",
   "target": "scripts/stocks/simulate-probe.mjs",
-  "runner": ["node", "scripts/stocks/health-probe.test.mjs"],
+  "runner": [
+    "node",
+    "scripts/stocks/health-probe.test.mjs"
+  ],
   "mutations": [
     {
       "name": "one failed run alerts",
@@ -119,8 +122,8 @@
     },
     {
       "name": "the key goes over plain http",
-      "find": "return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname))",
-      "replace": "return true",
+      "find": "(u.protocol === 'https:' && KEY_HOSTS.includes(u.hostname) && !u.username && !u.password) || (u.protocol === 'http:' && ",
+      "replace": "(u.protocol === 'https:' && KEY_HOSTS.includes(u.hostname) && !u.username && !u.password) || (u.protocol === 'http:' || ",
       "expect": "FAIL the key goes only over https or to this host itself"
     },
     {

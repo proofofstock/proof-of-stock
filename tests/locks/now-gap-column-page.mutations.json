@@ -1,0 +1,22 @@
+{
+  "_finding": "22.12: /now's Chain vs issuer column was ragged: a session pill on half the rows pushed their numbers left. The session is said once, in a caption; a row keeps only a mark in a fixed slot.",
+  "target": "apps/stocks-now-page.mjs",
+  "runner": [
+    "node",
+    "apps/now-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the pill comes back into the cell",
+      "find": "${gapMarkHtml(rowMarket(r, now))}</td>",
+      "replace": "${gapMarkHtml(rowMarket(r, now))} <span class=\"mk-badge\">closed</span></td>",
+      "expect": "FAIL every row has exactly one mark slot, and no row has a session pill"
+    },
+    {
+      "name": "the session is not said in the caption",
+      "find": "${marked ? '\\n  ' + gapCaptionHtml(marked.session) : ''}",
+      "replace": "",
+      "expect": "FAIL the session is said once, in the table's caption"
+    }
+  ]
+}

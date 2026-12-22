@@ -28,6 +28,10 @@
 //             ⚠ A label is the same every day, so a label only one caller uses would tie that caller's daily
 //             pseudonyms together, which the daily salt exists to prevent (audit, 08.12). A label is written only when
 //             it is a known client (KNOWN_APPS) or already came from two pseudonyms that day; until then it is "other".
+//   arg_rule, arg_field, near_tool, forgiven, chain_inferred, other_chain  (owner, 22.12: why calls are refused) for a
+//             tools/call: a refusal's rule from ARG_RULES and the tool's own field it names; for an unknown tool, the
+//             nearest of OUR tools; the aliases taken, as "alias>field" from ALIAS_NAMES; whether the chain was inferred;
+//             for verify, how many addresses were on the other chain's list. Our names only, never a value sent.
 //   verdicts  for an answer that decides about a token (verify, passport, check_before_buy, simulate): how many
 //             answers fell in each class of VERDICT_CLASSES. The class only, never the token or the answer.
 //
@@ -62,6 +66,8 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { isAnswerCode } from '../evm/core/stocks/answer-codes.mjs'
+import { ARG_RULES } from '../scripts/lib/mcp-args.mjs'
+import { ALIAS_NAMES, FORGIVEN_META_KEY } from './mcp-forgiving.mjs'
 
 export const BOT_UA = /bot|crawl|spider|slurp|preview|curl|wget|python|go-http|headless|httpx|axios|node-fetch|undici|scan|monitor|uptime|facebookexternalhit|whatsapp|telegram|discord|slack|embedly|okhttp|java\/|libwww|zgrab|masscan|nuclei|lighthouse|pingdom/i
 const PAGE = /^\/(|history|status|scan|docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80})$/
@@ -354,6 +360,33 @@ export function mcpCodeOf (json) {
   const j = json && typeof json === 'object' ? json : null
   const c = j?.result?.structuredContent?.code ?? j?.error?.data?.code ?? null
   return isAnswerCode(c) ? c : null
+}
+/**
+ * Why a tools/call went as it did, from our own reply (owner, 22.12): closed names only. A refusal's rule (ARG_RULES) and
+ * the field it names (a schema field's form), the nearest real tool to an unknown one (one of toolNames), the aliases
+ * taken ("alias>field", alias from ALIAS_NAMES), whether the chain was inferred, and for verify the addresses that are
+ * on the other chain's list. {} when there is nothing to say.
+ */
+export function mcpWhyOf (json, toolNames = []) {
+  const j = json && typeof json === 'object' ? json : null
+  const out = {}
+  const d = j?.error?.data
+  if (d && typeof d === 'object') {
+    if (ARG_RULES.includes(d.rule)) out.arg_rule = d.rule
+    if (typeof d.field === 'string' && /^[a-z_]{1,24}$/.test(d.field)) out.arg_field = d.field
+    if (typeof d.did_you_mean === 'string' && toolNames.includes(d.did_you_mean)) out.near_tool = d.did_you_mean
+  }
+  const m = j?.result?._meta?.[FORGIVEN_META_KEY]
+  if (m && typeof m === 'object') {
+    const f = (Array.isArray(m.renamed) ? m.renamed : []).filter((r) => r && ALIAS_NAMES.includes(r.from) && typeof r.to === 'string' && /^[a-z_]{1,24}$/.test(r.to)).slice(0, 6).map((r) => `${r.from}>${r.to}`)
+    if (f.length) out.forgiven = f
+    if (m.chain_inferred === 'base' || m.chain_inferred === 'robinhood') out.chain_inferred = true
+  }
+  const rs = j?.result?.structuredContent?.results
+  // Only another chain than the one asked: a listed_on_other_chain naming the asked chain is not counted (review of #714).
+  const asked = j?.result?.structuredContent?.chain
+  if (Array.isArray(rs)) { const n = rs.slice(0, 500).filter((r) => r && r.listed === false && r.listed_on_other_chain && typeof r.listed_on_other_chain === 'object' && (r.listed_on_other_chain.chain === 'base' || r.listed_on_other_chain.chain === 'robinhood') && r.listed_on_other_chain.chain !== asked).length; if (n) out.other_chain = n }
+  return out
 }
 /** The classes of an MCP tool's reply: its structured answer, unknown for a tool error, null for a protocol error. */
 export function mcpVerdicts (json) {
@@ -768,7 +801,8 @@ export function createAnalytics ({ dir = process.env.STP_ANALYTICS_DIR || null, 
       let net = null
       try { const n = network(ip); net = typeof n === 'string' && NET.test(n) ? n : null } catch { net = null }
       const code = method === 'tools/call' ? mcpCodeOf(reply) : null
-      const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts ? { verdicts } : {}), ...(code ? { code } : {}) }
+      const why = method === 'tools/call' ? mcpWhyOf(reply, toolNames) : {}
+      const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts ? { verdicts } : {}), ...(code ? { code } : {}), ...why }
       hold(row.visitor, ip, net, client, method === 'tools/call')
       write(row)
       // A browser on the MCP endpoint is a page (our demo, the agent-test page), not an agent.

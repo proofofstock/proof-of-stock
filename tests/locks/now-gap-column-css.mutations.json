@@ -1,0 +1,28 @@
+{
+  "_finding": "22.12: every gap on /now ends at the same right edge, at 375, 800 and 1280 px.",
+  "target": "apps/stocks-web/docs.css",
+  "runner": [
+    "node",
+    "apps/now-gap-align-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the mark's slot has no width of its own",
+      "find": ".nw-mk { display: inline-block; width: 1ch;",
+      "replace": ".nw-mk { display: inline;",
+      "expect": "FAIL 1280: every row's gap ends at the same right edge"
+    },
+    {
+      "name": "the phone's gap is left-aligned again",
+      "find": "  .nw-now td.nw-gap { grid-column: 2; grid-row: 2; text-align: right; }",
+      "replace": "  .nw-now td.nw-gap { grid-column: 2; grid-row: 2; text-align: left; }",
+      "expect": "FAIL 375: every row's gap ends at the same right edge"
+    },
+    {
+      "name": "the head ends past the numbers",
+      "find": "@media (min-width: 761px) { .nw-now th.nw-gap-h { padding-right: calc(8px + 1.3ch); } }",
+      "replace": "",
+      "expect": "FAIL 1280: the column's head ends where its numbers do"
+    }
+  ]
+}

@@ -110,7 +110,7 @@
     },
     {
       "name": "the outbox is never written",
-      "find": "    if (!appendPaid(paidOutbox, e)) log(",
+      "find": "    if (!appendPaid(paidOutbox, line)) log(",
       "replace": "    if (false) log(",
       "expect": "FAIL ...each paid pass is one line in the outbox"
     },

@@ -28,6 +28,12 @@ export const ALERT_LEVELS = Object.freeze([
   ['list-unconfirmed:*', 'medium'], // a new listing past its window the chain has not confirmed: no verdict for it
   ['list-burst:*', 'low'], // informational: a burst of new listings is on its longer automatic hold
   ['probe:state', 'medium'], // the probe cannot keep its counts: its own alerts are blind
+  ['mcp-tool:nokey', 'medium'], // the MCP tool watch runs without its key: it calls no tool
+  ['mcp-tool:state', 'medium'], // the MCP tool watch cannot keep its counts: its own alerts are blind
+  ['mcp-tool:*', 'critical'], // an MCP tool failed the probe twice in a row (scripts/stocks/mcp-watch.mjs)
+  ['mcp-usage:error:*', 'critical'], // a real caller got a server error from a tool
+  ['mcp-usage:silent', 'medium'], // no real tool call in a day where a usual day has some
+  ['mcp-usage:*', 'medium'], // a tool refused on most real calls, a spike of unknown tool names
   ['probe:*', 'critical'], // simulate_buy / check_before_buy failed the live probe
   ['faults:simulate', 'critical'], // callers got an error instead of an answer
   ['invariants:*:errors', 'medium'], // the daily live check is blind

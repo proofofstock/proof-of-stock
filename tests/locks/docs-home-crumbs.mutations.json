@@ -1,0 +1,16 @@
+{
+  "_finding": "#709 review: the docs home's trail is two steps, the site and the docs, on the page and in its BreadcrumbList.",
+  "target": "apps/stocks-docs.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the docs home gets a third step",
+      "find": "    if (rel === 'README.md') return trail\n",
+      "replace": "",
+      "expect": "FAIL the docs home carries a two-step BreadcrumbList"
+    }
+  ]
+}

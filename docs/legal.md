@@ -126,7 +126,11 @@ asks no other host for anything. For each visit we keep:
   `PerplexityBot`, `Googlebot`), or `other`. Never its full browser string. These labels are the same for everyone who
   sends them, so they tell nobody apart;
 - for the MCP server, the method and the tool name, and for a tool call the code of its answer from a fixed list
-  (such as `buy_allowed` or `bad_arguments`), never the arguments and never the rest of the answer, and the network the request came from: the
+  (such as `buy_allowed` or `bad_arguments`), never the arguments and never the rest of the answer. For a tool call, also
+  which of the tool's own fields was missing or wrong and how (such as `chain`, `missing`), the nearest of our tools to a
+  tool name we do not have, which of our own aliases were taken for a field (such as `address` for `token`), whether
+  the chain was filled in because only one chain's issuer list has the token, and how many of the tokens asked about
+  are on the other chain's list: names and counts from our own lists, never a value the caller sent. And the network the request came from: the
   number and name of the network's owner (its ASN, such as a cloud or internet provider, "AS64500 EXAMPLE-CLOUD"), looked
   up from the address in a table on our own server while the request is answered. The network is written; the
   address is not. A network holds many addresses, so it cannot be turned back into one, but a small network can be
@@ -249,14 +253,34 @@ node for that one answer, and kept by us nowhere.
 Only if you buy a pass. The server keeps a ledger of passes and payments on disk, so that a restart neither ends your
 pass nor lets someone else reuse your payment: for each payment, the paying wallet and the transaction (both public on
 the chain anyway), when the pass ends, and the client it was granted to as a salted hash, never as an address. A
-payment's record is deleted a day after it settled, a pass's when it ends. The ledger is read by the payment code
-alone, and is not counted, published, sold or shared.
+payment's record in that ledger is deleted a day after it settled, a pass's when it ends. The ledger is read by the
+payment code alone, and is not counted, published, sold or shared.
+
+## What we keep about each payment
+
+Apart from the ledger, for every payment (a pass, a history pass, a 30-day key or a case context call) we keep a short
+record of what it was for, for 360 days, and then delete it: its time, price and kind; the route or tool that asked
+for it, as a fixed name (a path we do not serve is kept as `other`, never as you wrote it); the kind of client it came
+from, as a short name from a fixed list (such as `curl` or `browser`), never the user agent itself; the last four
+characters of the paying wallet; the settlement transaction; and for a pass, how many units it used and how many calls
+it made on which routes. Never your IP address.
+
+The transaction is public, and on the chain it names the paying wallet in full, so this record is a summary of what
+that wallet paid for and how it used it. It is summarised to the owner of this site in a private Telegram message
+when the payment arrives, and in a second one when its pass ends or, for a 30-day key or a case context call, when its
+request was answered and how. Those messages carry the payment's reference, the route, the kind of client and the use
+counts, never a wallet address or the transaction; they stay in that private chat and are not deleted after 360 days.
+The record is not published, sold or shared. The server's encrypted
+backups hold copies of it: a record deleted after 360 days is gone from new backups at once and from old ones as they
+expire, which takes up to twelve months for the monthly backups and thirty days more in the storage bucket.
 
 ## What a 30-day key keeps
 
 Only if you buy one. The same ledger keeps the key's payment for 31 days, so that the paid answer can be asked for again
 (the key itself is never shown twice): the paying wallet and the transaction, and who may ask again, as salted hashes:
-the claim you chose (`X-POS-Claim`) and the client the payment came from, never an address. The key is kept as a
+the claim you chose (`X-POS-Claim`) and the client the payment came from, never an address. Apart from the ledger,
+the key's payment also has the record of [what we keep about each payment](#what-we-keep-about-each-payment), for 360
+days, and that record keeps the settlement transaction as it is, which names the paying wallet on the chain. The key is kept as a
 partner key, as its SHA-256 hash only, never the key, with the payment's reference, when it expires and when you
 confirmed you had it, and the paying wallet as a salted hash. The key works only with a signature from the wallet that
 paid; one active session at a time. A session is started by signing a message of ours (EIP-191 `personal_sign`: it
@@ -291,7 +315,8 @@ these services; each is named so that a reader can check what leaves our host:
 - **Sentry**: our server's own errors, so we see a fault before a user reports it. An error report holds what failed and
   where in our code, the kind of page or call (its path with every address and id replaced by a placeholder), and our
   release; never an address, a query, a request body, a header, an IP or anything else about who asked;
-- **Telegram**: alerts about our own service, to us; and [@ProofofStockBot](https://t.me/ProofofStockBot), which reads
+- **Telegram**: alerts about our own service, to us, among them a message for each payment and when its pass ends
+  (its reference, route, kind of client and use counts, never a wallet address or a transaction); and [@ProofofStockBot](https://t.me/ProofofStockBot), which reads
   the messages sent to it and answers them. It writes no message to disk, and a chat only as a keyed hash for the
   counts above; a chat's number is held in memory only to answer it and to limit how often it is answered.
 

@@ -1,0 +1,22 @@
+{
+  "_finding": "A verify on one chain that found the address on the other chain's list offered check_before_buy on that other chain: a buy decision on a chain the agent never sent (review of #714, 22.12). It now offers a verify there, one address, and no buy step.",
+  "target": "evm/core/stocks/next-steps.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-forgiving.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a buy step on the other chain again",
+      "find": "out.push(step('verify_on_other_chain', { tool: 'verify_stock_tokens', address: a, args: { chain: chainOf(r.listed_on_other_chain.chain), addresses: [a] } }))",
+      "replace": "out.push(step('decide_with_check_before_buy', { tool: 'check_before_buy', address: a, args: { chain: chainOf(r.listed_on_other_chain.chain), token: a } }))",
+      "expect": "FAIL ...and next verifies that address on the chain that lists it"
+    },
+    {
+      "name": "the step loses its address",
+      "find": "if (g.addresses != null) { const t = Array.isArray(g.addresses) && g.addresses.length === 1 ? addrOf(g.addresses[0]) : null; if (!t) return null; a.addresses = [t] }",
+      "replace": "",
+      "expect": "FAIL ...and next verifies that address on the chain that lists it"
+    }
+  ]
+}

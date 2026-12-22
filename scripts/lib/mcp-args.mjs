@@ -13,6 +13,27 @@ export const isIsoTime = (s) => typeof s === 'string' && new RegExp(ISO_TIME_PAT
 // in our error (adversarial pass, 12.12).
 const argName = (k) => (/[0-9a-fA-F]{16,}/.test(String(k)) ? '(a name that looks like a key or an address, not repeated)' : /^[A-Za-z0-9_.-]{1,40}$/.test(String(k)) ? String(k) : '(a name not repeated)')
 
+/**
+ * The first problem as { message, field, rule }, or null. field is a name from the schema (or null for an argument the
+ * schema does not have); rule is one of ARG_RULES. invalid() is its message.
+ */
+export const ARG_RULES = Object.freeze(['not_object', 'missing', 'unknown_arg', 'wrong_type', 'wrong_form', 'not_one_of', 'out_of_range'])
+export function invalidDetail (schema, args) {
+  const m = invalid(schema, args)
+  if (m == null) return null
+  const props = schema.properties || {}
+  if (m === 'arguments must be an object') return { message: m, field: null, rule: 'not_object' }
+  if (m.startsWith('unknown argument ')) return { message: m, field: null, rule: 'unknown_arg' }
+  const k = /^([A-Za-z0-9_]+)/.exec(m)?.[1] ?? null
+  const field = k && Object.hasOwn(props, k) ? k : null
+  const rule = / is required$/.test(m) ? 'missing'
+    : /has the wrong form$/.test(m) ? 'wrong_form'
+      : / must be one of /.test(m) ? 'not_one_of'
+        : / must be (a string|a number|a whole number|true or false|a list)$/.test(m) ? 'wrong_type'
+          : 'out_of_range'
+  return { message: m, field, rule }
+}
+
 export function invalid (schema, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return 'arguments must be an object'
   const props = schema.properties || {}

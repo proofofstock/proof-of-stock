@@ -31,7 +31,8 @@ console.log('the walker, read')
   check('...and decided by the opened descriptor\'s own fstat: the same inode, the same filesystem, one name', /f = os\.fstat\(fd\)/.test(code) && /\(f\.st_ino, f\.st_dev\) == \(st\.st_ino, st\.st_dev\)/.test(code) && /f\.st_dev != dev/.test(code) && /stat\.S_ISREG\(f\.st_mode\) and f\.st_nlink == 1/.test(code))
   check('...the tree itself opened from a parent only root can change', /pst\.st_uid != 0 or pst\.st_mode & 0o022/.test(code) && /tfd = os\.open\(base, O_DIR, dir_fd=pfd\)/.test(code))
   check('...a mode only where the owner is one it gave', /if now not in targets:/.test(code))
-  check('...another filesystem refused before it is opened, an entry it cannot stat a stray, a depth limit', /if st\.st_dev != dev:\n\s*print\('STRAY %s \(another filesystem\)' % p\)\n\s*continue/.test(code) && /st = os\.stat\(name, dir_fd=dfd, follow_symlinks=False\)\n\s*except FileNotFoundError:\n\s*continue\n\s*except OSError as e:\n\s*print\('STRAY %s \(%s\)' % \(p, e\.strerror\)\)/.test(code) && /^MAX_DEPTH = 64$/m.test(code) && /if depth >= MAX_DEPTH:/.test(code))
+  check("...'*' refused anywhere but /var/lib/stp-<name>, and no line to stdout can stop the walk", /if anyone is not None and not star_allowed\(parent, base\):\n\s*die\(/.test(code) && /STAR_NAME = re\.compile\(r'stp-\[a-z0-9\]\[a-z0-9\._-\]\*'\)/.test(code) && /lib = os\.environ\.get\('STP_LIB'\) if os\.environ\.get\('STP_WEB_USER_WALK_TEST'\) == '1' else None/.test(code) && /STAR_NAME\.fullmatch\(base\)/.test(code) && !/^\s*print\('(STRAY|LEFT)/m.test(code) && /except OSError:\n\s*STDOUT_GONE = True/.test(code) && /sys\.stderr\.write\(line \+ '\\n'\)/.test(code) && /sys\.exit\(1 if DROPPED and not rc else rc\)/.test(code))
+  check('...another filesystem refused before it is opened, an entry it cannot stat a stray, a depth limit', /if st\.st_dev != dev:\n\s*out\('STRAY %s \(another filesystem\)' % p\)\n\s*continue/.test(code) && /st = os\.stat\(name, dir_fd=dfd, follow_symlinks=False\)\n\s*except FileNotFoundError:\n\s*continue\n\s*except OSError as e:\n\s*out\('STRAY %s \(%s\)' % \(p, e\.strerror\)\)/.test(code) && /^MAX_DEPTH = 64$/m.test(code) && /if depth >= MAX_DEPTH:/.test(code))
 }
 
 const has = (cmd) => spawnSync('sh', ['-c', `command -v ${cmd}`], { encoding: 'utf8' }).status === 0
@@ -129,10 +130,31 @@ sys.exit(walk.main(sys.argv[5:]))
     // the top; a second name is still a stray.
     fresh()
     fr(`chown sys:sys '${T}/tree/g' && chown 4321:4321 '${T}/tree/sub' && ln '${OUT}/secret' '${T}/tree/h'`)
-    r = run('none', '-', 'true', `'${path.join(T, 'tree')}' --map '*=daemon:daemon' --top-mode 0755 --dir-mode 0750 --file-mode 0600`)
-    check("'*' gives every owner the target, the top and the directories under it their modes, a second name still a stray", r.code === 0 && look(path.join(T, 'tree')) === 'daemon:daemon 755' && look(path.join(T, 'tree/sub')) === 'daemon:daemon 750' && look(path.join(T, 'tree/g')) === 'daemon:daemon 600' && look(path.join(T, 'tree/sub/f')) === 'daemon:daemon 600' && /STRAY .*\/tree\/h/.test(r.out) && look(path.join(OUT, 'secret')) === 'root:root 600', r.out)
-    r = run('none', '-', 'true', `'${path.join(T, 'tree')}' --map '*=daemon:daemon' --map bin:bin=sys:sys`)
+    // '*' only for STP_LIB/stp-<name>: the same tree as lib/tree is refused, untouched, and as lib/stp-restored walked.
+    const starRun = (top, args) => fr(`STP_WEB_USER_WALK_TEST=1 STP_LIB='${T}' python3 -I '${path.join(tmp, 'harness.py')}' '${WALKER}' none - true '${top}' ${args}`)
+    r = starRun(path.join(T, 'tree'), "--map '*=daemon:daemon'")
+    check("'*' on a directory not named /var/lib/stp-<name> is refused, nothing changed", r.code === 2 && /only for a directory/.test(r.out) && look(path.join(T, 'tree/g')) === 'sys:sys 600', r.out)
+    r = fr(`python3 -I '${path.join(tmp, 'harness.py')}' '${WALKER}' none - true '${T}' --map '*=daemon:daemon'`)
+    check("...nor on the parent itself (a /var/lib typo)", r.code === 2 && look(T).startsWith('root:root'), r.out)
+    fr(`mv '${T}/tree' '${T}/stp-restored'`)
+    const R = path.join(T, 'stp-restored')
+    r = starRun(R, '--map \'*=daemon:daemon\' --top-mode 0755 --dir-mode 0750 --file-mode 0600')
+    check("'*' gives every owner the target, the top and the directories under it their modes, a second name still a stray", r.code === 0 && look(R) === 'daemon:daemon 755' && look(path.join(R, 'sub')) === 'daemon:daemon 750' && look(path.join(R, 'g')) === 'daemon:daemon 600' && look(path.join(R, 'sub/f')) === 'daemon:daemon 600' && /STRAY .*\/stp-restored\/h/.test(r.out) && look(path.join(OUT, 'secret')) === 'root:root 600', r.out)
+    r = starRun(R, "--map '*=daemon:daemon' --map bin:bin=sys:sys")
     check("...and '*' with another --map is refused", r.code === 2, r.out)
+    // 12b. The reader of its output gone before its first line: the lines go to stderr, the walk runs to the end (the
+    // entries after the first line given their owner) and exits 0. 'a' (another owner: LEFT) is the first line, 'h' (a
+    // second name: STRAY) the next; sub/f comes after both.
+    const PIPE_RC = path.join(tmp, 'pipe.rc'), PIPE_ERR = path.join(tmp, 'pipe.err')
+    const seed = () => { fresh(); fr(`cd '${T}/tree' && echo a > a && chown sys:sys a && ln '${OUT}/secret' h`) }
+    seed()
+    fr(`{ sleep 0.5; python3 -I '${WALKER}' '${path.join(T, 'tree')}' --map bin:bin=bin:daemon --file-mode 0640 2> '${PIPE_ERR}'; echo "rc=$?" > '${PIPE_RC}'; } | true`)
+    const perr = fs.readFileSync(PIPE_ERR, 'utf8')
+    check('a reader of its output gone: its lines go to stderr, the walk runs to the end, exit 0', /^rc=0$/m.test(fs.readFileSync(PIPE_RC, 'utf8')) && /^LEFT .*\/tree\/a \(sys:sys\)$/m.test(perr) && /^STRAY .*\/tree\/h /m.test(perr) && look(path.join(T, 'tree/sub/f')) === 'bin:daemon 640' && look(path.join(T, 'tree/g')) === 'bin:daemon 640' && look(path.join(OUT, 'secret')) === 'root:root 600', perr)
+    // ...and with stderr gone too: nothing to say them on, the walk still ends, and the exit is 1.
+    seed()
+    fr(`{ sleep 0.5; python3 -I '${WALKER}' '${path.join(T, 'tree')}' --map bin:bin=bin:daemon --file-mode 0640 2>&1; echo "rc=$?" > '${PIPE_RC}'; } | true`)
+    check('...with stderr gone as well: the walk still runs to the end, and exits 1 (lines dropped)', /^rc=1$/m.test(fs.readFileSync(PIPE_RC, 'utf8')) && look(path.join(T, 'tree/sub/f')) === 'bin:daemon 640', fs.readFileSync(PIPE_RC, 'utf8'))
     // 13. Deeper than the limit: named, not walked, and no traceback half way.
     fresh()
     fr(`cd '${T}/tree' && d=.; for i in $(seq 1 70); do d=$d/d; done; mkdir -p "$d" && chown -R bin:bin .`)

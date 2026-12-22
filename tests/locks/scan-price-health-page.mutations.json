@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner 19.12: /scan draws each original's value, premium or discount, reserve date and status, each with its source and time; a number not given is 'Not shown' with the reason, never $0.00 or 0%. Outside review 21.12: the pool figure is against the issuer's price per token and is named so, never a premium to the share; an on-chain pause is said with the contract read's own block and time; the price per token sits beside the value; no machine-readable reserve report is said by the issuer's name. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 6): a finding never hides the other checks: found, clear and not checked are said side by side. Outside review 21.12 (round 7): a partial contract read shows the pause read clear beside the one not checked. Outside review 22.12 (round 8): an empty clear list is never printed; a row judged again is drawn anew. Outside review 22.12 (round 9): restricted transfers are drawn as a finding. Outside review 22.12 (round 10): transfer rules not read are said as not checked. Outside review 22.12 (round 11): the session by name on the page; a ratio under 0.01% said as such. Follow-up review of #683: an earlier restriction is drawn as a warning, not re-read.",
+  "_finding": "Owner 22.12 (replacing the 19.12 grid): each original on /scan is one row, its amount and its dollar value: the issuer's current price, or its last price while the market is closed, said so with the session by name; a dash when there is none, never $0.00 or 'Not shown'. Under it at most one line, red or amber, and only for something found: a halt, a pause on chain or by the issuer, restricted transfers, a pending split, an earlier pause, a pool past the signal feed's deviation line. Sources, times and reasons stay in the Passport and the API. A total of the originals' value sits in the verdict, the rows with no price counted, never as $0. Coordinator review of #723, 22.12: the hover of a last price says a halt is not confirmed while the market is closed, and a date of another year says its year; a frozen pool is an amber line; a mint or burn pause is amber, a transfer pause red; a pause and a restriction an earlier read saw are said together; the total says how many rows are at their last price and is never rounded to $0.00.",
   "target": "apps/stocks-web/scan.js",
   "runner": [
     "node",
@@ -8,172 +8,184 @@
   ],
   "mutations": [
     {
-      "name": "the health block not drawn",
-      "find": "      if (h.health) li.append(healthOf(h.health))\n",
+      "name": "the value not drawn",
+      "find": "      li.append(meta(h, chainTag, [link(h.passport, 'Passport')], val))",
+      "replace": "      li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))",
+      "expect": "FAIL an original shows its value in dollars"
+    },
+    {
+      "name": "the warning line not drawn",
+      "find": "      if (warn) li.append(warn)",
       "replace": "",
-      "expect": "FAIL an original shows its value"
+      "expect": "FAIL a mint pause by the issuer and a pending split"
     },
     {
-      "name": "a missing value drawn as $0.00",
-      "find": "    else item('Value', 'Not shown', why(v.why), true)",
-      "replace": "    else item('Value', usd(0), why(v.why), true)",
-      "expect": "FAIL a passport not read"
+      "name": "the last price not offered",
+      "find": "    } else if (last && last.price_source === 'issuer_last' && Number.isFinite(last.value_usd)) {",
+      "replace": "    } else if (false) {",
+      "expect": "FAIL market closed: the issuer's last price"
     },
     {
-      "name": "the value without its time",
-      "find": "`${v.source} · ${when(v.at)}${sessionWord ? ' · ' + sessionWord : ''}`",
-      "replace": "`${v.source}`",
-      "expect": "FAIL an original shows its value"
+      "name": "the last price not said so",
+      "find": "      s.append(el('span', 'sc-val-note', 'last price, ' +",
+      "replace": "      s.append(el('span', 'sc-val-note', '' +",
+      "expect": "FAIL market closed: the issuer's last price"
     },
     {
-      "name": "a discount said as a premium",
-      "find": "`${pct} ${p.ratio > 0 ? 'above' : 'below'} the issuer's price`",
-      "replace": "`${pct} above the issuer's price`",
-      "expect": "FAIL ...the pool against the issuer's price, named as that"
+      "name": "every session called market closed",
+      "find": "(Object.hasOwn(SESSION_WORD, v.market_session) ? SESSION_WORD[v.market_session] : 'market closed')",
+      "replace": "'market closed'",
+      "expect": "FAIL ...the session by name"
     },
     {
-      "name": "a passport not read: status drawn as if read",
-      "find": "    if (!s.source) item('Status', 'Not shown', why(s.paused_why), true)\n    // A finding never hides the rest",
-      "replace": "    if (false) item('Status', 'Not shown', why(s.paused_why), true)\n    // A finding never hides the rest",
-      "expect": "FAIL ...its status \"not shown\""
+      "name": "dust drawn as $0.00",
+      "find": "  const approx = (n) => (n > 0 && n < 0.01 ? '< $0.01' : '≈ ' + usd(n))",
+      "replace": "  const approx = (n) => '≈ ' + usd(n)",
+      "expect": "FAIL ...the session by name"
     },
     {
-      "name": "a reported status drawn as a gap",
-      "find": "[...unkWhy, sub].join(' · ')); dl.lastChild.classList.add('is-warn') }",
-      "replace": "[...unkWhy, sub].join(' · ')); dl.lastChild.classList.add('is-gap') }",
-      "expect": "FAIL a reported pause or split is drawn as a fact"
+      "name": "no price drawn as $0.00",
+      "find": "      s.textContent = '\\u2014'\n",
+      "replace": "      s.textContent = usd(0)\n",
+      "expect": "FAIL no price at all"
     },
     {
-      "name": "a null time drawn as 1970",
-      "find": "const when = (s) => { const d = typeof s === 'string' ? new Date(s) : NaN;",
-      "replace": "const when = (s) => { const d = new Date(s);",
-      "expect": "FAIL a number with no time says"
+      "name": "a line drawn with nothing found",
+      "find": "    if (!red.length && !amber.length) return null",
+      "replace": "    if (!red.length && !amber.length) return el('p', 'sc-warn is-amber', 'Not checked')",
+      "expect": "FAIL nothing found: no line at all"
     },
     {
-      "name": "a pause not reported said as no pause",
-      "find": "    else { unkL.push('a pause'); unkWhy.push(why(s.paused_why)) }",
-      "replace": "    else clearL.push('pause')",
-      "expect": "FAIL an issuer that reports no pauses"
-    },
-    {
-      "name": "an on-chain pause not drawn",
-      "find": "    if (s.paused_on_chain === true) oc.push('the issuer has paused minting or burning on chain')\n",
-      "replace": "    if (false) oc.push('the issuer has paused minting or burning on chain')\n",
-      "expect": "FAIL a confirmed mint or burn pause"
-    },
-    {
-      "name": "the pool row called a premium again",
-      "find": "item('Pool vs issuer price', p.ratio === 0",
-      "replace": "item(p.ratio >= 0 ? 'Premium' : 'Discount', p.ratio === 0",
-      "expect": "FAIL ...the pool against the issuer's price, named as that"
-    },
-    {
-      "name": "the on-chain pause dated with the list's time",
-      "find": "' · block ' + c.block : ''} · ${when(c.at)}`",
-      "replace": "' · block ' + c.block : ''} · ${when(s.at)}`",
-      "expect": "FAIL ...with the contract read's own source, block and time"
-    },
-    {
-      "name": "no price per token beside the value",
-      "find": "    if (Number.isFinite(v.price_usd)) item('Price per token', usd(v.price_usd), priceSub)\n",
+      "name": "a halt not said",
+      "find": "    if (s.halted === true) red.push('Trading halted by the issuer')",
       "replace": "",
-      "expect": "FAIL ...the price per token beside it"
+      "expect": "FAIL a halt reported by the issuer"
     },
     {
-      "name": "no machine-readable reserve said as a gap",
-      "find": "`No machine-readable reserve report from ${r.issuer}`, '')",
-      "replace": "`No machine-readable reserve report from ${r.issuer}`, '', true)",
-      "expect": "FAIL ...no reserve report: the issuer named"
-    },
-    {
-      "name": "an unread on-chain pause drawn as no pause",
-      "find": "    } else if (!ocUnk.length) item('On chain', 'No pause on chain', read)",
-      "replace": "    } else if (true) item('On chain', 'No pause on chain', read)",
-      "expect": "FAIL a pause the contract read did not answer"
-    },
-    {
-      "name": "an unread halt drawn as clear",
-      "find": "    else { unkL.push('a halt'); unkWhy.push(why(s.halted_why)) }",
-      "replace": "    else clearL.push('halt')",
-      "expect": "FAIL a found pause never hides a halt not checked"
-    },
-    {
-      "name": "a confirmed transfer pause hides the unread mint or burn check",
-      "find": "    else ocUnk.push('a mint or burn pause')\n",
+      "name": "a restriction not said",
+      "find": "    if (s.transfers_restricted === true) red.push('Transfers restricted on chain')",
       "replace": "",
-      "expect": "FAIL a confirmed transfer pause"
+      "expect": "FAIL transfers restricted on chain"
     },
     {
-      "name": "an earlier sighting said without its time",
-      "find": "(${when(e.at)}), not re-read since",
-      "replace": ", not re-read since",
+      "name": "a pending split not said",
+      "find": "    if (Number.isFinite(s.multiplier_pending)) amber.push(",
+      "replace": "    if (false) amber.push(",
+      "expect": "FAIL a mint pause by the issuer and a pending split"
+    },
+    {
+      "name": "a far pool not said",
+      "find": "    if (Number.isFinite(p.ratio) && Math.abs(p.ratio) >= DEVIATION_AT) amber.push(",
+      "replace": "    if (false) amber.push(",
+      "expect": "FAIL a pool past the signal line"
+    },
+    {
+      "name": "a below pool called above",
+      "find": "${p.ratio > 0 ? 'above' : 'below'}",
+      "replace": "${p.ratio > 0 ? 'below' : 'above'}",
+      "expect": "FAIL a pool past the signal line"
+    },
+    {
+      "name": "the deviation line not the signal feed's",
+      "find": "  const DEVIATION_AT = 0.03",
+      "replace": "  const DEVIATION_AT = 0",
+      "expect": "FAIL transfers restricted on chain"
+    },
+    {
+      "name": "unpriced rows not counted",
+      "find": "${unpriced ? `, ${plural(unpriced, 'more', 'more')} not priced` : ''}",
+      "replace": "",
+      "expect": "FAIL the originals' total"
+    },
+    {
+      "name": "a list pause not said",
+      "find": "    if (Array.isArray(s.paused) && s.paused.length) (s.paused",
+      "replace": "    if (false) (s.paused",
+      "expect": "FAIL a mint pause by the issuer and a pending split"
+    },
+    {
+      "name": "a list pause beyond mint or burn drawn amber",
+      "find": "(s.paused.every((f) => MINT_BURN.test(f)) ? amber : red)",
+      "replace": "amber",
+      "expect": "FAIL a pause on the list beyond minting or burning: red"
+    },
+    {
+      "name": "a mint pause on the list drawn red",
+      "find": "(s.paused.every((f) => MINT_BURN.test(f)) ? amber : red)",
+      "replace": "red",
+      "expect": "FAIL a mint pause by the issuer and a pending split"
+    },
+    {
+      "name": "a transfer pause on chain not said",
+      "find": "    if (s.transfers_paused === true) red.push('Transfers paused on chain')\n",
+      "replace": "",
+      "expect": "FAIL a transfer pause on chain"
+    },
+    {
+      "name": "a mint or burn pause on chain drawn red",
+      "find": "    if (s.paused_on_chain === true) amber.push(",
+      "replace": "    if (s.paused_on_chain === true) red.push(",
+      "expect": "FAIL a mint or burn pause on chain and a mint pause on the list"
+    },
+    {
+      "name": "an earlier pause not said",
+      "find": "e.transfers_paused === true || e.paused_on_chain === true ? 'a pause' : null",
+      "replace": "null",
       "expect": "FAIL a pause only an earlier read saw"
     },
     {
-      "name": "the halt dated with the list's time",
-      "find": "`halt: ${s.halted_source} · ${when(s.halted_at)}`",
-      "replace": "`halt: ${s.halted_source} · ${when(s.at)}`",
-      "expect": "FAIL a halt read from the feed is dated"
+      "name": "an earlier restriction hidden beside an earlier pause",
+      "find": "e.transfers_restricted === true ? 'transfers restricted' : null",
+      "replace": "null",
+      "expect": "FAIL a pause and a restriction an earlier read saw"
     },
     {
-      "name": "an unreported split drawn as clear",
-      "find": "    else if (s.source && s.split_why === null) clearL.push('pending split')",
-      "replace": "    else if (s.source) clearL.push('pending split')",
-      "expect": "FAIL a list that does not report splits: \"not checked"
+      "name": "a red finding drawn amber",
+      "find": "'sc-warn ' + (red.length ? 'is-red' : 'is-amber')",
+      "replace": "'sc-warn is-amber'",
+      "expect": "FAIL a transfer pause on chain"
     },
     {
-      "name": "a list finding hides the checks read clear",
-      "find": "[...st, clearL.length ? `no ${clearL.join(' or ')} reported` : ''",
-      "replace": "[...st, ''",
-      "expect": "FAIL a list pause found never hides the checks read clear"
-    },
-    {
-      "name": "an on-chain finding hides the pause read clear",
-      "find": "ocClear.length ? `no ${ocClear.join(' or ')}` : ''",
-      "replace": "''",
-      "expect": "FAIL a confirmed mint or burn pause with transfers read clear"
-    },
-    {
-      "name": "a partial contract read hides the pause read clear",
-      "find": "    else if (ocClear.length) item('On chain',",
-      "replace": "    else if (false) item('On chain',",
-      "expect": "FAIL a partial contract read"
-    },
-    {
-      "name": "an empty clear list printed",
-      "find": "    else item('Status', cap([clearL.length ? `no ${clearL.join(' or ')} reported` : '', notChecked]",
-      "replace": "    else item('Status', cap([`no ${clearL.join(' or ')} reported`, notChecked]",
-      "expect": "FAIL nothing on the list read clear"
-    },
-    {
-      "name": "a restriction not drawn",
-      "find": "    if (s.transfers_restricted === true) oc.push(",
-      "replace": "    if (false) oc.push(",
-      "expect": "FAIL transfers restricted with both pauses read clear"
-    },
-    {
-      "name": "transfer rules not read folded into no pause",
-      "find": "    else if (s.transfers_restricted !== false) ocUnk.push('the transfer rules')\n",
+      "name": "a frozen pool not said",
+      "find": "    if (p.frozen === true) amber.push('The deepest pool has stopped trading')\n",
       "replace": "",
-      "expect": "FAIL a confirmed transfer pause, in a row of its own"
+      "expect": "FAIL a pool that has stopped trading"
     },
     {
-      "name": "every session off regular said as market closed",
-      "find": "Object.hasOwn(SESSION_WORD, v.market_session) ? SESSION_WORD[v.market_session] : ",
+      "name": "the hover hides that a halt is not confirmed",
+      "find": "      const halt = x.status && x.status.halted === true ? '' : '. A halt is not confirmed while the market is closed'",
+      "replace": "      const halt = ''",
+      "expect": "FAIL market closed: the issuer's last price"
+    },
+    {
+      "name": "an old date said without its year",
+      "find": "  const yearOf = (d) => (d.getUTCFullYear() === new Date().getUTCFullYear() ? '' : ' ' + d.getUTCFullYear())",
+      "replace": "  const yearOf = (d) => ''",
+      "expect": "FAIL ...a date of another year says its year"
+    },
+    {
+      "name": "the total not drawn",
+      "find": "    if (priced.length) {\n      // Unrounded",
+      "replace": "    if (false) {\n      // Unrounded",
+      "expect": "FAIL the originals' total"
+    },
+    {
+      "name": "the total hides its last prices",
+      "find": "${atLast ? `, ${atLast} at last price` : ''}",
       "replace": "",
-      "expect": "FAIL an original shows its value"
+      "expect": "FAIL the originals' total"
     },
     {
-      "name": "a tiny ratio said as 0.00%",
-      "find": "Math.abs(p.ratio * 100) < 0.005 ? '<0.01%' : ",
+      "name": "the total rounded before approx",
+      "find": "${approx(total)} in originals",
+      "replace": "${approx(Math.round(total * 100) / 100)} in originals",
+      "expect": "FAIL a dust wallet's total"
+    },
+    {
+      "name": "a row's last price not marked for the total",
+      "find": "      if (val && val.classList.contains('is-last')) li.dataset.last = '1'\n",
       "replace": "",
-      "expect": "FAIL a pool ratio under a hundredth of a percent"
-    },
-    {
-      "name": "an earlier restriction not drawn",
-      "find": "e.transfers_paused === true || e.transfers_restricted === true)\n",
-      "replace": "e.transfers_paused === true)\n",
-      "expect": "FAIL a restriction only an earlier read saw"
+      "expect": "FAIL the originals' total"
     }
   ]
 }

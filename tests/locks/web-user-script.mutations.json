@@ -251,6 +251,22 @@
       "find": "    sysd start \"$u\" 2>/dev/null || say \"START FAILED: $u",
       "replace": "    sysd start $WAS; break; say \"START FAILED: $u",
       "expect": "FAIL ...every output is one that cannot stop the script"
+    },
+    {
+      "name": "SIGPIPE not ignored",
+      "find": "trap '' PIPE\n",
+      "replace": "\n",
+      "expect": "FAIL ...SIGPIPE ignored from the top"
+    },
+    {
+      "name": "SIGPIPE not ignored (behaviour)",
+      "find": "trap '' PIPE\n",
+      "replace": "\n",
+      "expect": "FAIL with the reader of its output gone",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
     }
   ]
 }

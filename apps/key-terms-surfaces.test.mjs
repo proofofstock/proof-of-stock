@@ -3,7 +3,7 @@
 // sale"; with it not on sale, none says the key "is 50 USDC" as if sold. The surfaces, each read from the real server:
 //   /pricing (the #key card), /api/impostors (older), /denylist.json (history), the 403 of /api/history/cases (with_key),
 //   /api/history/cases (older_note), MCP list_recent_impostors (no terms of its own, swept), /impostors, /llms.txt,
-//   /llms-full.txt (the docs, in one file), and /openapi.json, whose text is
+//   /llms-full.txt (the docs, in one file, less the changelog page: see currentDocsOf), and /openapi.json, whose text is
 //   written once at start and so says the terms in a way true in either state (KEY_TERMS_ANY_STATE).
 // All fixtures here are synthetic. Run: node apps/key-terms-surfaces.test.mjs
 import fs from 'node:fs'
@@ -56,6 +56,23 @@ const x402Of = () => () => ({
   purchase: async () => ({ ok: false, status: 402, error: 'nothing is bought in this test' }),
 })
 
+// /llms-full.txt carries every docs page, the changelog among them (docs/changelog.md, from CHANGELOG.md). The
+// changelog is history: its entries say what a surface used to say, the pre-sale words included ("It said 'planned,
+// not on sale yet' after the sale opened"), and the public export folds every changelog.d fragment into it (22.12: the
+// public CI went red on exactly that). The terms as they stand are every other page's: the changelog page is cut, from
+// its marker up to the next page's, and nothing else.
+const CHANGELOG_PAGE = /<!-- [^\n]*\/docs\/changelog\.md -->[\s\S]*?(?=\n---\n\n<!-- |$)/
+const currentDocsOf = (full) => full.replace(CHANGELOG_PAGE, '')
+
+console.log('the changelog page cut from /llms-full.txt, and nothing else')
+{
+  // Synthetic: the changelog between two pages, as it would sit were it not served last.
+  const page = (k, t) => `<!-- https://x.test/stocks/docs/${k} -->\n\n${t}\n`
+  const full = [page('a.md', '# A\nfirst'), page('changelog.md', '# Changelog\n\n---\n\nsaid planned at 50 USDC'), page('b.md', '# B\nuntil it is on sale')].join('\n---\n\n')
+  const cut = currentDocsOf(full)
+  check('a page after the changelog is still swept, and the one before', /# A\nfirst/.test(cut) && /# B\nuntil it is on sale/.test(cut) && !/changelog\.md|planned at/.test(cut), JSON.stringify(cut))
+}
+
 const unesc = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
 const textOf = (html) => unesc(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ')
 
@@ -80,7 +97,9 @@ async function surfaces (onSale) {
     out['MCP list_recent_impostors'] = JSON.stringify(mcp.result?.structuredContent ?? mcp.result ?? mcp)
     out['/impostors'] = textOf(await (await get('/impostors', { accept: 'text/html' })).text())
     out['/llms.txt'] = await (await get('/llms.txt', { accept: 'text/plain' })).text()
-    out['/llms-full.txt'] = await (await get('/llms-full.txt', { accept: 'text/plain' })).text()
+    const full = await (await get('/llms-full.txt', { accept: 'text/plain' })).text()
+    out['/llms-full.txt'] = currentDocsOf(full)
+    out.llmsFullRaw = full
     const oa = await get('/openapi.json')
     out['/openapi.json'] = oa.status === 200 ? await oa.text() : null
     return out
@@ -115,8 +134,11 @@ console.log('on sale: every surface')
   const missing = ['/pricing #key', ...ANSWERS].filter((k) => typeof s[k] !== 'string' || !s[k].includes(ON_TERMS))
   check('every answer that names the key carries the on-sale terms, word for word: /pricing, /api/impostors, /denylist.json, the 403, the history note', missing.length === 0, missing.join(', '))
   check('MCP list_recent_impostors answered (it names no key terms; the sweep below reads it too)', typeof s['MCP list_recent_impostors'] === 'string' && /window_days/.test(s['MCP list_recent_impostors']))
-  const pre = Object.entries(s).filter(([k, v]) => k !== 'pricingHeading' && typeof v === 'string' && PRE.test(v)).map(([k]) => k)
+  const pre = Object.entries(s).filter(([k, v]) => k !== 'pricingHeading' && k !== 'llmsFullRaw' && typeof v === 'string' && PRE.test(v)).map(([k]) => k)
   check('no surface says "planned at" or "until it is on sale" while the key is on sale', pre.length === 0, pre.join(', '))
+  // The cut is the changelog page alone: it was there to cut, and every other page is still swept.
+  const pages = (t) => (t.match(/^<!-- [^\n]*\/docs\/[^\n]*\.md -->$/gm) || []).length
+  check('.../llms-full.txt is swept less its changelog page only: the page was there, and every other page is still read', /\/docs\/changelog\.md -->/.test(s.llmsFullRaw) && !/\/docs\/changelog\.md -->/.test(s['/llms-full.txt']) && pages(s['/llms-full.txt']) === pages(s.llmsFullRaw) - 1 && pages(s['/llms-full.txt']) > 10, `${pages(s['/llms-full.txt'])} of ${pages(s.llmsFullRaw)}`)
   check('/llms.txt says the key is on sale, at its price, in both places it names it', (s['/llms.txt'].match(/on sale: 50 USDC/g) || []).length === 2, (s['/llms.txt'].match(/.{40}30-day key.{60}/g) || []).join(' | '))
   check('/openapi.json is served, with the sale-neutral terms', typeof s['/openapi.json'] === 'string' && JSON.parse(s['/openapi.json']) && s['/openapi.json'].includes(KEY_TERMS_ANY_STATE.replace(/"/g, '\\"')))
 }
@@ -128,7 +150,7 @@ console.log('not on sale: every surface')
   const missing = ['/pricing #key', ...ANSWERS].filter((k) => typeof s[k] !== 'string' || !s[k].includes(EXPECT_OFF))
   check('every answer that names the key carries the not-on-sale terms, word for word: /pricing and the rest', missing.length === 0, missing.join(', '))
   check('/llms.txt says the key is planned and not on sale yet', /30-day key, planned and not on sale yet/.test(s['/llms.txt']) && /planned, 50 USDC, one x402 payment, not on sale yet/.test(s['/llms.txt']) && !/on sale: 50 USDC/.test(s['/llms.txt']))
-  const sold = Object.entries(s).filter(([, v]) => typeof v === 'string' && v.includes(SOLD)).map(([k]) => k)
+  const sold = Object.entries(s).filter(([k, v]) => k !== 'llmsFullRaw' && typeof v === 'string' && v.includes(SOLD)).map(([k]) => k)
   check('no surface says the key is sold at a price while it is not on sale', sold.length === 0, sold.join(', '))
 }
 

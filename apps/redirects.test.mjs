@@ -28,7 +28,7 @@ check('the folders gain their slash, in their own letters', canonicalRedirect('/
 check('/index.html goes home', canonicalRedirect('/index.html') === '/' && canonicalRedirect('/Index.HTML') === '/')
 check('/terminal and /terminal/ go to the home\'s terminal', canonicalRedirect('/terminal') === TERMINAL_TARGET && canonicalRedirect('/terminal/') === TERMINAL_TARGET && TERMINAL_TARGET === '/#terminal')
 check('the query is kept, before the fragment', canonicalRedirect('/scan/', '?wallet=x') === '/scan?wallet=x' && canonicalRedirect('/terminal', '?q=NVDA') === '/?q=NVDA#terminal')
-check('the API, the MCP server, a docs file and a token page are never moved', ['/api/find', '/api/find/', '/API/find', '/mcp', '/mcp/', '/docs/README.md', '/docs/how-to/', '/token/nvda', '/verify/'].every((p) => canonicalRedirect(p) === null))
+check('the API, the MCP server, a docs file and a token page are never moved', ['/api', '/api/', '/API', '/Api/', '/api/find', '/api/find/', '/API/find', '/mcp', '/mcp/', '/docs/README.md', '/docs/how-to/', '/token/nvda', '/verify/'].every((p) => canonicalRedirect(p) === null))
 check('an unknown path and a doubled slash are not guessed at', ['/nope', '/scan//', '//scan', '/scanx', '/terminals', ''].every((p) => canonicalRedirect(p) === null))
 check('no target moves again (one hop, no loop)', [...SLASHLESS_PAGES, ...FOLDER_PAGES, '/'].every((p) => canonicalRedirect(p) === null))
 
@@ -42,7 +42,7 @@ const o = `http://127.0.0.1:${port}/stocks`
 const get = (p) => fetch(o + p, { redirect: 'manual', headers: { accept: 'text/html' } })
 try {
   const moves = [['/scan/', '/scan'], ['/Scan', '/scan'], ['/impostors/', '/impostors'], ['/now/', '/now'], ['/record/', '/record'],
-    ['/api/', '/api'], ['/Docs', '/docs/'], ['/guides', '/guides/'], ['/index.html', '/'], ['/terminal', '/#terminal'], ['/terminal/', '/#terminal'],
+    ['/Docs', '/docs/'], ['/guides', '/guides/'], ['/index.html', '/'], ['/terminal', '/#terminal'], ['/terminal/', '/#terminal'],
     ['/scan/?wallet=0xabc', '/scan?wallet=0xabc']]
   for (const [from, to] of moves) {
     const r = await get(from)
@@ -53,11 +53,24 @@ try {
     check(`${p} answers 200 as it is (the redirect's target does not move again)`, r.status === 200, String(r.status))
   }
   const r = await get('/scan/')
+  check('a move without a query is cached an hour', r.headers.get('cache-control') === 'public, max-age=3600', r.headers.get('cache-control'))
+  check('a move with a query is cached nowhere', (await get('/scan/?wallet=0xabc')).headers.get('cache-control') === 'no-store' && (await get('/terminal?q=NVDA')).headers.get('cache-control') === 'no-store')
+  // The GET/HEAD gate comes before the move (#706 review): a POST to a slashed page is refused, never redirected.
+  for (const p of ['/scan/', '/Scan', '/docs', '/terminal']) {
+    const x = await fetch(o + p, { method: 'POST', redirect: 'manual', headers: { accept: 'text/html', 'content-type': 'application/json' }, body: '{}' })
+    check(`POST ${p} answers 405 and is never moved`, x.status === 405 && !x.headers.get('location'), `${x.status} ${x.headers.get('location')}`)
+  }
   check('a redirect carries tdm-reservation: 1 and the policy', r.headers.get('tdm-reservation') === '1' && /^https:\/\//.test(r.headers.get('tdm-policy') || ''))
   for (const p of ['/api/find/', '/nope/', '/mcp/']) {
     const x = await get(p)
     check(`${p} is not redirected`, x.status !== 301 && x.status !== 308, String(x.status))
   }
+  // An agent that joins a base URL with a slash, or writes it in capitals, keeps the API's JSON 404 (#706 review).
+  for (const p of ['/api/', '/API', '/Api/']) {
+    const x = await fetch(o + p, { redirect: 'manual', headers: { accept: 'application/json' } })
+    check(`${p} answers a JSON 404 to a program, never a 301`, x.status === 404 && /json/.test(x.headers.get('content-type') || ''), `${x.status} ${x.headers.get('content-type')}`)
+  }
+  check('/api, the reference page, still answers 200', (await get('/api')).status === 200)
 } finally {
   await app.stop?.()
   fs.rmSync(root, { recursive: true, force: true })

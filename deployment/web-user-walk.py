@@ -26,7 +26,8 @@
 #   hang the walk (it is then refused by its fstat).
 # ⚠ THE BOUNDARY IS THE OWNER PAIR, NOT THE LINK COUNT. Only an entry whose owner pair is a FROM is given anything, and a
 #   mode is set only where the owner (after the map) is a TO: a file of root or of any other user, however it came into
-#   the tree, is left as it is. The link count is a second line: it refuses a file of pos that has a name elsewhere
+#   the tree, is left as it is. The one exception is '*': it takes every owner, root's included, so it is refused
+#   anywhere but /var/lib/stp-<name>, a tree just restored from a backup (deployment/BACKUP.md). The link count is a second line: it refuses a file of pos that has a name elsewhere
 #   too (the bot's salt linked in), which the owner pair alone would pass. Not a race it closes: a pos process may still
 #   give one of its own files a second name after it was checked here; that names a file pos owns already, and
 #   protected_hardlinks keeps it from linking one it does not own.
@@ -38,12 +39,54 @@
 import grp
 import os
 import pwd
+import re
 import stat
 import sys
 
 O_DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 O_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY | os.O_CLOEXEC
 MAX_DEPTH = 64
+
+
+# Lines to stdout. A reader gone (SIGPIPE is ignored under web-user.sh) is no reason to stop half way, nor to lose a
+# STRAY or LEFT line the operator is told to read (deployment/BACKUP.md): from the first failed write on, the lines go
+# to stderr. A line that cannot go there either is dropped, the walk still finishes, and the exit is 1 (DROPPED).
+STDOUT_GONE = False
+DROPPED = False
+
+
+def out(line):
+    global STDOUT_GONE, DROPPED
+    if not STDOUT_GONE:
+        try:
+            sys.stdout.write(line + '\n')
+            sys.stdout.flush()
+            return
+        except OSError:
+            STDOUT_GONE = True
+            # What is still buffered for the dead reader goes nowhere, so the exit flush cannot fail (nor below, stderr's).
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, 1)
+            os.close(null)
+    try:
+        sys.stderr.write(line + '\n')
+        sys.stderr.flush()
+    except OSError:
+        DROPPED = True
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, 2)
+        os.close(null)
+
+
+# '*' takes every owner, root's included: only for a directory of the units' own, /var/lib/stp-<name> (STP_LIB in place
+# of /var/lib for a test, with STP_WEB_USER_WALK_TEST=1), so a typo cannot hand /var/lib or / to a user.
+STAR_NAME = re.compile(r'stp-[a-z0-9][a-z0-9._-]*')
+
+
+def star_allowed(parent, base):
+    # STP_LIB only for a test (STP_WEB_USER_WALK_TEST=1): on a host, /var/lib whatever the environment says.
+    lib = os.environ.get('STP_LIB') if os.environ.get('STP_WEB_USER_WALK_TEST') == '1' else None
+    return parent == os.path.abspath(lib or '/var/lib') and STAR_NAME.fullmatch(base) is not None
 
 
 def die(msg):
@@ -123,6 +166,8 @@ def main(argv):
     parent, base = os.path.split(top)
     if not base:
         die('TOP is /')
+    if anyone is not None and not star_allowed(parent, base):
+        die("'*' is only for a directory /var/lib/stp-<name>, not %s" % top)
     try:
         pfd = os.open(parent, O_DIR)
     except OSError as e:
@@ -136,12 +181,12 @@ def main(argv):
     except FileNotFoundError:
         return 0
     if not stat.S_ISDIR(lst.st_mode):
-        print('STRAY %s (not a directory)' % top)
+        out('STRAY %s (not a directory)' % top)
         return 0
     try:
         tfd = os.open(base, O_DIR, dir_fd=pfd)
     except OSError as e:
-        print('STRAY %s (%s)' % (top, e.strerror))
+        out('STRAY %s (%s)' % (top, e.strerror))
         return 0
     os.close(pfd)
     tst = os.fstat(tfd)
@@ -156,7 +201,7 @@ def main(argv):
             os.fchown(fd, new[0], new[1])
         now = new if new is not None else pair
         if now not in targets:
-            print('LEFT %s (%s)' % (path, name_of(pair)))
+            out('LEFT %s (%s)' % (path, name_of(pair)))
             return
         if is_top and top_mode is not None:
             os.fchmod(fd, top_mode)
@@ -169,7 +214,7 @@ def main(argv):
         try:
             names = sorted(os.listdir(dfd))
         except OSError as e:
-            print('STRAY %s (cannot be listed: %s)' % (path, e.strerror))
+            out('STRAY %s (cannot be listed: %s)' % (path, e.strerror))
             return
         for name in names:
             p = path + '/' + name
@@ -178,45 +223,45 @@ def main(argv):
             except FileNotFoundError:
                 continue
             except OSError as e:
-                print('STRAY %s (%s)' % (p, e.strerror))
+                out('STRAY %s (%s)' % (p, e.strerror))
                 continue
             if st.st_dev != dev:
-                print('STRAY %s (another filesystem)' % p)
+                out('STRAY %s (another filesystem)' % p)
                 continue
             if stat.S_ISDIR(st.st_mode):
                 if depth >= MAX_DEPTH:
-                    print('STRAY %s (deeper than %d levels: not walked)' % (p, MAX_DEPTH))
+                    out('STRAY %s (deeper than %d levels: not walked)' % (p, MAX_DEPTH))
                     continue
                 flags = O_DIR
             elif stat.S_ISREG(st.st_mode):
                 if st.st_nlink != 1:
-                    print('STRAY %s (a second name: %d links)' % (p, st.st_nlink))
+                    out('STRAY %s (a second name: %d links)' % (p, st.st_nlink))
                     continue
                 flags = O_FILE
             else:
-                print('STRAY %s (not a regular file or a directory)' % p)
+                out('STRAY %s (not a regular file or a directory)' % p)
                 continue
             try:
                 fd = os.open(name, flags, dir_fd=dfd)
             except FileNotFoundError:
                 continue
             except OSError as e:
-                print('STRAY %s (%s)' % (p, e.strerror))
+                out('STRAY %s (%s)' % (p, e.strerror))
                 continue
             try:
                 f = os.fstat(fd)
                 same = (f.st_ino, f.st_dev) == (st.st_ino, st.st_dev)
                 if not same:
-                    print('STRAY %s (swapped while it was read)' % p)
+                    out('STRAY %s (swapped while it was read)' % p)
                 elif f.st_dev != dev:
-                    print('STRAY %s (another filesystem)' % p)
+                    out('STRAY %s (another filesystem)' % p)
                 elif stat.S_ISDIR(f.st_mode):
                     act(fd, f, p, True, False)
                     walk(fd, p, depth + 1)
                 elif stat.S_ISREG(f.st_mode) and f.st_nlink == 1:
                     act(fd, f, p, False, False)
                 else:
-                    print('STRAY %s (not a regular file with one name)' % p)
+                    out('STRAY %s (not a regular file with one name)' % p)
             finally:
                 os.close(fd)
 
@@ -227,4 +272,5 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    rc = main(sys.argv[1:])
+    sys.exit(1 if DROPPED and not rc else rc)

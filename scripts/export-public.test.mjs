@@ -60,6 +60,8 @@ const DENY = 'scripts/public-deny.txt'
 const OWN_FRAGMENT = 'changelog.d/zz-export-fold-check.md'
 // The company logos (apps/stocks-logos.mjs): in the private repository only.
 const LOGOS = 'apps/stocks-web/logos'
+// The lock on the private workflow's closing run: in the private repository only (the public workflow has no closing run).
+const CLOSING_LOCK = 'tests/locks/ci-closing-run.mutations.json'
 
 try {
   // A temp clone of the committed tree, with this working tree's export script (so the script under test is this one).
@@ -84,6 +86,15 @@ try {
     check('it stops before git init', !fs.existsSync(path.join(r.dest, '.git')))
     check('the deny list is not exported', !fs.existsSync(path.join(r.dest, DENY)))
     check('the company logos are not exported, and the export says nothing of the folder it dropped', !fs.existsSync(path.join(r.dest, LOGOS)) && !r.out.includes(LOGOS))
+    // Every mutation of every exported lock must find its line in the exported tree (run-locks.test runs there): the
+    // closing-run lock names lines only the private workflow has.
+    check('the closing-run lock of the private workflow is not exported', !fs.existsSync(path.join(r.dest, CLOSING_LOCK)))
+    const pubCi = fs.readFileSync(path.join(r.dest, '.github/workflows/ci.yml'), 'utf8')
+    const strayLocks = fs.readdirSync(path.join(r.dest, 'tests/locks')).filter((f) => f.endsWith('.mutations.json')).filter((f) => {
+      const j = JSON.parse(fs.readFileSync(path.join(r.dest, 'tests/locks', f), 'utf8'))
+      return (j.mutations || []).some((m) => (m.target || j.target) === '.github/workflows/ci.yml' && !pubCi.replace(/\r\n/g, '\n').includes(String(m.find)))
+    })
+    check('...and every exported lock on the CI file finds its lines in the public workflow', strayLocks.length === 0, strayLocks.join(', '))
     const ci = fs.readFileSync(path.join(r.dest, '.github/workflows/ci.yml'), 'utf8')
     // A tag can be moved to other code; a commit cannot. Both CIs name every action by its commit.
     const usesOf = (y) => [...y.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1])
@@ -140,7 +151,7 @@ try {
     // The changelog fragments are a planned absence too: their text is folded into CHANGELOG.md (owner, 20.12).
     const isFragment = (f) => /^changelog\.d\/[^/]+\.md$/.test(f) && f !== 'changelog.d/README.md'
     const all = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter(Boolean)
-    const tree = all.filter((f) => f !== DENY && !f.startsWith(LOGOS + '/') && !isFragment(f))
+    const tree = all.filter((f) => f !== DENY && f !== CLOSING_LOCK && !f.startsWith(LOGOS + '/') && !isFragment(f))
     check('the private tree carries the logos the export drops, and the public commit none of them',
       all.some((f) => f.startsWith(LOGOS + '/')) && ![...committed].some((f) => f.startsWith(LOGOS + '/')))
     const lost = tree.filter((f) => !committed.has(f))

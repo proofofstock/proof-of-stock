@@ -1,0 +1,34 @@
+{
+  "_finding": "Review of #708, round 3: Legal's 30-day key section said the key payment's wallet and transaction are kept only as salted hashes, while the payment record keeps the transaction as it is; and the Telegram copy of a payment was not described. These mutations take each of those sentences out of Legal and the test must turn red.",
+  "target": "docs/legal.md",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the key section does not name the payment record",
+      "find": "Apart from the ledger,\nthe key's payment also has the record of [what we keep about each payment](#what-we-keep-about-each-payment), for 360\ndays, and that record keeps the settlement transaction as it is, which names the paying wallet on the chain. ",
+      "replace": "",
+      "expect": "FAIL Legal's 30-day key section points to the payment record and says it keeps the transaction"
+    },
+    {
+      "name": "the Telegram copy is not described",
+      "find": "never a wallet address or the transaction; they stay in that private chat and are not deleted after 360 days.",
+      "replace": "never a wallet address or the transaction.",
+      "expect": "FAIL ...and the Telegram copy carries no wallet or transaction and is not deleted at 360 days, on both texts"
+    },
+    {
+      "name": "the key30 and case line is not named",
+      "find": "for a 30-day key or a case context call, when its\nrequest was answered and how",
+      "replace": "for a key, when it is bought",
+      "expect": "FAIL ...and the Telegram copy carries no wallet or transaction and is not deleted at 360 days, on both texts"
+    },
+    {
+      "name": "the Telegram entry of the list leaves the payment messages out",
+      "find": "- **Telegram**: alerts about our own service, to us, among them a message for each payment and when its pass ends\n  (its reference, route, kind of client and use counts, never a wallet address or a transaction); and",
+      "replace": "- **Telegram**: alerts about our own service, to us; and",
+      "expect": "FAIL ...and the Telegram copy carries no wallet or transaction and is not deleted at 360 days, on both texts"
+    }
+  ]
+}

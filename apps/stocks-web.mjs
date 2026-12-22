@@ -44,9 +44,11 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { notFoundHtml, prefersHtml, machinePath, rootFrom } from './stocks-404-page.mjs'
 import { canonicalRedirect } from './stocks-redirects.mjs'
 import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
 import { createErrorReporter, releaseOf } from './error-report.mjs'
+import { createPaymentContext, routeOfPath, MCP_METHODS, MCP_TOOLS } from './payment-context.mjs'
 import { installRpcUsage } from '../scripts/lib/rpc-usage.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import { validMirror, caughtUp as mirrorCaughtUp } from '../scripts/stocks/issuer-mirror.mjs'
@@ -74,7 +76,7 @@ import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/readings-window.mjs'
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
-import { robotsTxt, securityTxt, sitemapFiles, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd, guideJsonLd } from './stocks-seo.mjs'
+import { robotsTxt, securityTxt, sitemapFiles, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd, guideJsonLd, notAfter } from './stocks-seo.mjs'
 import { GUIDES, guideOf, guidePage, guidesIndexPage, guideSitemapEntries, GUIDES_INDEX } from './stocks-guides.mjs'
 import { tokenChangedAt, tokenFingerprint, createChangeClock, dayOf, sliceByTicker, dateEach } from './stocks-token-lastmod.mjs'
 import { widgetScript, widgetModel, widgetFrame, widgetArgs, lookalikeCount, WIDGET_FRAME_CSP, WIDGET_PER_MIN, WIDGET_FRAME_PATH, WIDGET_JSON_PATH, WIDGET_SCRIPT_PATHS, WIDGET_RATE_LIMITED } from './stocks-widget.mjs'
@@ -82,8 +84,8 @@ import { widgetPage, widgetSnippet, DEMO_TICKER } from './stocks-widget-page.mjs
 import { privacyPage, LOG_DAYS } from './stocks-privacy-page.mjs'
 import { caseRecord, anchorOfEvent, createRunLog, listFreshnessOf, siteRecordOf, accuracyOf, createListVersions, buildImpostorList, impostorListProblems, historyRecordPart, statusRecordPart, recordBlocks, recordPage, RECORD_PATH, IMPOSTOR_LIST_PATH, IMPOSTOR_TAG } from './stocks-record.mjs'
 import { pricingPage, paidRoutesOf } from './stocks-pricing-page.mjs'
-import { termsPage } from './stocks-terms-page.mjs'
-import { securityPage, loadSecurityDoc, SECURITY_DOC } from './stocks-security-page.mjs'
+import { termsPage, TERMS_NAME } from './stocks-terms-page.mjs'
+import { securityPage, loadSecurityDoc, SECURITY_DOC, SECURITY_NAME } from './stocks-security-page.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, withSignedArgs, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
 import { siteBar, siteFootCols, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
@@ -115,7 +117,8 @@ import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS
 import { archiveAt } from './stocks-archive.mjs'
 import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
 import { createKey30Sessions, hasPayer, NO_PAYER_ERROR, SESSION_PATH as KEY30_SESSION_PATH, SESSION_MS as KEY30_SESSION_MS } from './stocks-key-session.mjs'
-import { isBoundKey, readKeysFile } from './partner-keys.mjs'
+import { isBoundKey, readKeysFile, SOLD_UNITS_PER_MINUTE } from './partner-keys.mjs'
+import { PAID_VERIFY_BATCH, keySeriesUntil, KEY_SERIES_WINDOW_MIN, KEY_OPENS_PASS, KEY_SERIES_SPENT } from './key-opens.mjs'
 import { KEY30_PATH, KEY30_CLAIM_HEADER, KEY30_RECEIVED_HEADER, KEY30_REISSUE_HEADER, issueKey30, markKey30Delivered, confirmKey30Received, keysDirWritable, keysFileReads, key30Answer, key30NotWritten, freezeKey30, key30ReissueHeld, KEY30_HOW_TO_USE } from './stocks-key-sale.mjs'
 import { readDecimalsFile, decimalsGap } from '../scripts/stocks/impostor-decimals.mjs'
 import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
@@ -212,12 +215,8 @@ export const X402_MISSING_LINE = '[x402] THE HOST NAMES A PAYEE OR A KEY FILE AN
 /** How many matrix rows the MCP tool returns when no share is named. */
 export const MATRIX_MCP_TOP = 20
 
-/**
- * The biggest /verify batch, served only with a pass (passGate): 150 addresses, 15 units. Not more, because the batch
- * is a GET: 150 addresses are about 6.5 KB of request line, under nginx's default 8 KB buffer, and the proxy refuses
- * any other method. 500 was the first idea; its 21 KB URL never reached the app (a 431 from Node itself, measured).
- */
-export const PAID_VERIFY_BATCH = 150
+/** The biggest /verify batch, served only with a pass or a key: apps/key-opens.mjs, re-exported under its old name. */
+export { PAID_VERIFY_BATCH }
 /** The address a bare /verify shows in its example: SNDKc on Base, the token the docs' own examples use. */
 export const VERIFY_EXAMPLE_ADDRESS = '0xb200000000000000000000397293cb8cda9a10c5'
 /** Failed purchases a client may make on passGate in PASS_FAIL_WINDOW_MS before it is refused with a 429. */
@@ -526,7 +525,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     `- [Scan a wallet](${origin}/scan): what a wallet holds in tokenized stocks, and whether any of it is a look-alike; for a program, POST ${origin}/api/scan_wallet with {"wallet":"0x…","chain":"base"} as a JSON body, or the MCP tool scan_wallet: wallet_verdict, and per holding the ticker, listed true or false and a look-alike's real address. The wallet goes in the body only, and the full address is not stored or logged`,
     `- [Impostor Report](${origin}/impostors): the counts of every look-alike, and those first seen in the last ${PUBLIC_WINDOW_DAYS} days by name, ranked and dated, each beside the issuer's real contract; how many wallets bought look-alikes and, of them, how many likely real buyers (no round trip within an hour, no bot pattern, not the creator's) paid how many dollars, as totals per chain (the same in /api/impostors \`bought\`; never per look-alike, never an address); older cases need a 30-day key (${keySale ? `on sale: ${keySale.usd} USDC, one x402 payment` : 'planned, 50 USDC, one x402 payment, not on sale yet'}) and the per-look-alike fields stay ours; a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
     `- [Agent test](${origin}/agent-test): POST ${origin}/api/agent-test (no body needed) for six buying tasks graded against the issuers' own lists, with a result page and a badge; nothing is bought` + (docs.has('how-to/test-your-agent.md') ? `; how: ${origin}/docs/how-to/test-your-agent.md` : ''),
-    `- [Pricing](${origin}/pricing): free at ${FREE_PER_MINUTE} units a minute per caller; past it, paid per call in USDC on Base over x402 (each paid call and its price as /openapi.json lists them); ${keySale ? `the 30-day key, on sale: ${keySale.usd} USDC once, one x402 payment` : 'the 30-day key, planned and not on sale yet'}`,
+    `- [Pricing](${origin}/pricing): free at ${FREE_PER_MINUTE} units a minute per caller; past it, paid per call in USDC on Base over x402 (each paid call and its price as /openapi.json lists them); ${keySale ? `the 30-day key, on sale: ${keySale.usd} USDC once, one x402 payment` : 'the 30-day key, planned and not on sale yet'}. ${KEY_OPENS_PASS}`,
     `- [Terms](${origin}/terms): the terms of use, privacy and data use, the same text as ${origin}/docs/legal.md`,
     `- [Privacy](${origin}/privacy): what the site keeps about a visitor and for how long: no cookies, no third-party scripts, a web server log of ${LOG_DAYS} days, a full wallet address sent for a scan or a simulated buy never kept`,
     docs.has(SECURITY_DOC) ? `- [Security](${origin}/security): how to report a vulnerability, the penetration tests, what no one outside has audited, how answers treat a stranger's text (data, never instructions) and where a wallet you send goes; the same text as SECURITY.md and ${origin}/docs/security.md` : null,
@@ -801,6 +800,13 @@ export function createStocksWeb ({
     } catch (_) { return null }
   })()
   const released = releasedIso ? new Date(releasedIso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'unreleased'
+  // The day a docs page says it was updated, in its <time> and its JSON-LD dateModified: the release day, never after
+  // the server's today, as the sitemap's lastmod (notAfter). A CHANGELOG dated ahead must not put a future day on a page
+  // (#709 review). Judged on every request, as the sitemap is: a server started the day before a release dated ahead
+  // moves to the release day once it comes, and the pages built with the old day are built again (#710 review).
+  const docsDayOf = () => notAfter(releasedIso, new Date(now()).toISOString().slice(0, 10))
+  const dayWords = (d) => (d ? new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : released)
+  let docsDay = docsDayOf()
   // Each docs page opens with its version, and it is filled in here from package.json, where the page footer's comes
   // from. Written by hand it went stale a release later: on 13.11 every page named the release before while the
   // server, server.json and llms.txt named the current one, and the HTML page showed both at once. One source, or
@@ -837,13 +843,47 @@ export function createStocksWeb ({
   // One line per ref in this process (outside audit, 15.12): the module calls the hook once per grant, and this does not
   // rest on it; a replayed payment can never grow the file at request rate.
   const paidWritten = new Set()
+  // What each payment was for (apps/payment-context.mjs, owner, 22.12): the trigger, the client family, how a pass was
+  // used, and a second line when it ends. Kept beside the payment ledger (STP_X402_STATE's directory, or
+  // STP_X402_PAYMENTS), never an IP, a client key, a User-Agent or a full address. Without either, memory only.
+  const paymentsFile = x402Opts.paymentsFile !== undefined ? x402Opts.paymentsFile
+    : process.env.STP_X402_PAYMENTS || (process.env.STP_X402_STATE ? path.join(path.dirname(process.env.STP_X402_STATE), 'payments.json') : null)
+  // `paymentContext` replaces the factory in a test (one that throws, to show a payment never depends on it).
+  const payments = (x402Opts.paymentContext || createPaymentContext)({ file: x402Module ? paymentsFile : null, outbox: paidOutbox, own: FIRST_PARTY_PAYERS.map((p) => p.wallet), now, log, timers: x402Opts.paymentTimers !== false,
+    refOfTx: (tx) => (typeof x402?.refOfTransaction === 'function' ? x402.refOfTransaction(tx) : null) })
   const onPaid = (e) => {
+    // Trigger and client go on the line from the purchase this process is running (never thrown: a payment is granted).
+    let line = e
+    try { line = payments.onPaid(e) } catch (err) { log(`[payments] the payment context failed: ${String(err && err.message || err).slice(0, 80)}`) }
     if (!paidOutbox) return
     const ref = String(e && e.ref || '')
     if (paidWritten.has(ref)) return
     if (paidWritten.size >= 10_000) paidWritten.delete(paidWritten.values().next().value)
     paidWritten.add(ref)
-    if (!appendPaid(paidOutbox, e)) log(`[x402] ALERT the payment alert outbox could not be written: ref ${String(e && e.ref || '').slice(0, 32)}`)
+    if (!appendPaid(paidOutbox, line)) log(`[x402] ALERT the payment alert outbox could not be written: ref ${String(e && e.ref || '').slice(0, 32)}`)
+  }
+  // A request's route as a payment's trigger and a pass's use counts it: the MCP tool once the message is read
+  // (routeMcp), else the router's own route for the path (routeOfPath: a closed list, anything else `other`), never the
+// path, the query or a value the caller chose.
+  const PAY_ROUTE = Symbol('payRoute')
+  const payRouteOf = (req) => {
+    if (req[PAY_ROUTE]) return req[PAY_ROUTE]
+    let p = '/'
+    try { p = new URL(req.url, 'http://x').pathname } catch (_) {}
+    return routeOfPath(p.startsWith(BASE_PATH + '/') ? p.slice(BASE_PATH.length) : p)
+  }
+  const passUntilOf = (key) => { try { return typeof x402.passUntil === 'function' ? x402.passUntil(key) : null } catch (_) { return null } }
+  // Units charged to a caller with a live pass, counted for its record when the answer is over (by then an MCP request
+  // knows its tool). Counted once per request, whatever number of gates charged it.
+  const PAY_USE = Symbol('payUse')
+  function noteUse (req, res, key, units) {
+    try {
+      if (!x402.enabled || !x402.passActive(key)) return
+      if (req[PAY_USE]) { req[PAY_USE].units += units; return }
+      const u = req[PAY_USE] = { units }
+      // 'close', not 'finish': a request whose client went away was still charged its units.
+      res.once('close', () => { try { payments.use(key, payRouteOf(req), u.units, passUntilOf(key)) } catch (_) { /* counting never breaks an answer */ } })
+    } catch (_) { /* counting never breaks an answer */ }
   }
   const x402 = x402Module
     ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log, onPaid })
@@ -859,7 +899,7 @@ export function createStocksWeb ({
   const RESTARTING = 'the server is restarting; this payment was not taken: send it again in a few seconds'
   const RESTART_RETRY_S = 5
   let purchaseUnknownSeq = 0
-  async function purchaseOrUnknown (header, key, opts, route) {
+  async function purchaseOrUnknown (header, key, opts, route, req = null, res = null) {
     // A stop that is over waits for nothing more: the process is about to exit. A payment not yet taken is refused, not
     // started under it (outside audit of PR 657, 18.12); nothing has moved, so sending it again to the next process is safe.
     if (drain.stopped()) {
@@ -869,7 +909,24 @@ export function createStocksWeb ({
     try {
       // Held by the drain (apps/graceful-stop.mjs) as a settlement: a stop waits for it even if its client has gone away.
       // `drain` is made with the server, below, before any request can reach here.
-      const result = await drain.settle(() => x402.purchase(header, key, opts))
+      // Run with what the payment is for: the module's onPaid, called inside, reads the trigger and client family back.
+      const buy = async () => {
+        const result = await drain.settle(() => x402.purchase(header, key, opts))
+        try {
+          if (result?.ok === true) {
+            const rec = payments.settled(result, { until: passUntilOf(key) })
+            // A key30 or case payment has no window: its end line says how the paid request was answered.
+            if (rec && (rec.kind === 'key30' || rec.kind === 'case') && res) res.once('finish', () => { try { payments.answered(rec.ref, res.statusCode) } catch (_) {} })
+          } else if (result?.pending) payments.pending(result)
+        } catch (_) { /* the context never breaks a payment */ }
+        return result
+      }
+      // The purchase runs with what the payment is for, so the module's onPaid reads it back. A context that throws runs
+      // the purchase without it, and never twice.
+      let bought = false
+      const once = () => { bought = true; return buy() }
+      let result
+      try { result = await payments.run({ trigger: req ? payRouteOf(req) : null, ua: req ? req.headers['user-agent'] : null, key }, once) } catch (e) { if (bought) throw e; result = await buy() }
       if (result?.ok === false && result.code === 'payment_unknown') {
         const requestId = crypto.randomBytes(8).toString('hex')
         log('[x402] payment outcome unknown on ' + route + ' (request id ' + requestId + ')')
@@ -912,6 +969,8 @@ export function createStocksWeb ({
     return { usd: x402.offers.key30.usd, payTo: x402.payTo, testnet: Boolean(x402.network?.testnet), chainId: x402.network?.chainId ?? null, usdc: String(x402.network?.usdc || ''), path: KEY30_PATH }
   }
   const SERIES_BAZAAR = x402.enabled ? seriesBazaar() : null
+  // A key opens what a pass opens on the key's own rate (apps/key-opens.mjs): a pass set to another rate is said apart.
+  if (x402.enabled && Number.isFinite(x402.passRate) && x402.passRate !== SOLD_UNITS_PER_MINUTE) log(`[x402] ALERT the pass runs at ${x402.passRate} units a minute and a 30-day key at ${SOLD_UNITS_PER_MINUTE}: a key opens what a pass opens, at its own rate`)
   const KEY30_BAZAAR = x402.enabled ? key30Bazaar() : null
   const openApi = x402.enabled ? openApiOf({ origin: publicOrigin + publicPath, priceUsd: x402.priceUsd, passMinutes: x402.passMinutes, passRate: x402.passRate, freeRate: FREE_PER_MINUTE, version: appVersion }) : null
   const passLine = x402.enabled
@@ -957,7 +1016,7 @@ export function createStocksWeb ({
   static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="flow.js"', `src="flow.js?v=${version('/flow.js')}"`).replace('src="motion.js"', `src="motion.js?v=${version('/motion.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
-    .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', released)
+    .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', dayWords(docsDay))
     // The footer's four columns and its line (apps/stocks-nav.mjs), the same every other page has; written first, so the
     // exam chip's placeholder they carry after Status is filled by the line below.
     .replace('<!--site-foot-cols-->', () => siteFootCols({ root: './', landing: true })).replace('<!--site-foot-line-->', () => siteFootLine())
@@ -986,7 +1045,8 @@ export function createStocksWeb ({
   const registryAuth = (() => { try { const t = fs.readFileSync(new URL('../deployment/mcp-registry-auth', import.meta.url), 'utf8').trim(); return MCP_REGISTRY_AUTH_RE.test(t) ? t + '\n' : null } catch (_) { return null } })()
   // Only a well-formed claim is served, so a truncated or mistyped one answers 404 rather than a wrong claim.
   const claim = GLAMA_CLAIM_RE.test(String(glamaClaim || '').trim()) ? String(glamaClaim).trim() : null
-  docsPages = createDocsRenderer({ docs, version: appVersion, released, releasedIso, sourceUrl, base: publicPath, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, docsJs: `docs.js?v=${version('/docs.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })
+  const docsRendererFor = (day) => createDocsRenderer({ docs, version: appVersion, released: dayWords(day), releasedIso: day, sourceUrl, base: publicPath, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, docsJs: `docs.js?v=${version('/docs.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })
+  docsPages = docsRendererFor(docsDay)
 
   // ⚠ A RAW ERROR NEVER REACHES A RESPONSE. A file system or fetch error can carry an internal path or a piece of a file;
   //   what is public is a fixed sentence, the original goes to the journal (once per change, not every refresh).
@@ -1504,14 +1564,36 @@ export function createStocksWeb ({
     return Buffer.from(withPriceExample(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingPrice()))
   }
 
-  // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once.
+  // An address with no page (SEO T3, 22.12, apps/stocks-404-page.mjs): a browser gets a page with the way on, a program
+  // the JSON it always got. The API, /mcp and /verify answer JSON whatever the Accept. 404, noindex and no-store both ways.
+  let notFoundAssets = null
+  // Off the machine paths the same address answers a page or JSON by Accept, so both answers say Vary: Accept (as the
+  // docs route does); a machine path is JSON whatever is asked, and varies by nothing.
+  function notFound (req, res, sub, body = { error: 'not found' }) {
+    if (machinePath(sub)) return send(res, 404, body)
+    // ?format=md asks for the markdown, as on a docs page: never the HTML page, whatever the Accept.
+    const md = /[?&]format=md(&|$)/.test(String(req.url || ''))
+    if (md || !prefersHtml(req.headers.accept)) return send(res, 404, body, undefined, { vary: 'Accept' })
+    notFoundAssets ??= { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}` }
+    return send(res, 404, notFoundHtml({ root: rootFrom(sub), assets: notFoundAssets }), 'text/html; charset=utf-8', { 'x-robots-tag': 'noindex', vary: 'Accept' })
+  }
+
+  // /terms and /security sit at the site's root, not in the docs: their trail is the site and the page (ownTrail).
+  const ownCrumbs = (name, url) => [{ name: 'Proof of Stock', url: `${site}/` }, { name, url }]
+  // A docs page with its canonical link, preview and JSON-LD. The docs are fixed at start, so each page is built once
+  // per docs day: when the day moves (docsDayOf), the renderer and every page built with the old day are dropped.
   const docPages = new Map()
+  function settleDocsDay () {
+    const d = docsDayOf()
+    if (d === docsDay) return
+    docsDay = d; docsPages = docsRendererFor(d); docPages.clear(); termsHtml = null; securityHtml = null
+  }
   function docPage (rel) {
     if (!docPages.has(rel)) {
       const html = docsPages.render(rel), url = docUrl(site, rel), { title, description } = headOf(html)
       // The day it changed is the release's, the same as its sitemap lastmod; the trail is the one the page shows.
       const crumbs = docsPages.crumbsOf(rel).map((c) => ({ name: c.name, url: `${site}/${c.path}` }))
-      docPages.set(rel, withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: releasedIso, crumbs, ...seo }) }))
+      docPages.set(rel, withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: docsDay, crumbs, ...seo }) }))
     }
     return docPages.get(rel)
   }
@@ -2993,10 +3075,12 @@ export function createStocksWeb ({
   // (a partner, the limit with no payment, a live pass, the failed-payment cap) and otherwise returns a function that takes
   // the payment when called, so the route can check its request first and still have counted it (pentest, 14.12; outside
   // audit of the fix: /mcp meters before it reads the body, and pays only for a request it will answer).
-  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null, payLater = false } = {}) {
+  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null, payLater = false, keyRead } = {}) {
     // A partner key is charged to its own minute (apps/partner-keys.mjs), never to the address; a key this server does
     // not hold is refused with the reason, never quietly served on the free minute.
-    const pk = signals.keys.fromRequest(req)
+    // `keyRead`: the key as the route already resolved it, before a payment it may have taken (coordinator review of
+    // #713, 22.12): a key revoked while that payment settled does not turn a paid request into a 401.
+    const pk = keyRead !== undefined ? keyRead : signals.keys.fromRequest(req)
     if (pk) {
       if (pk.ok && signals.keys.charge(pk.key, units)) { limitLog.partnerServed(pk.key, units); if (who) who.partner = true; return false }
       // A partner refused for its rate is counted (stp-health tells the owner within the hour); a wrong key is a 401, not a limit.
@@ -3006,7 +3090,7 @@ export function createStocksWeb ({
       return true
     }
     const ip = clientIp(req)
-    if (!limited(ip, units, charge)) return false
+    if (!limited(ip, units, charge)) { noteUse(req, res, clientKey(ip), units); return false }
     const key = clientKey(ip)
     const noStore = { 'cache-control': 'no-store' }
     if (!x402.enabled) { limitLog.freeRefused(key, units, RATE.perMinute); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '60' }); return true }
@@ -3050,7 +3134,7 @@ export function createStocksWeb ({
   async function limitBuy (req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore }) {
     // The route it was paid on goes to the facilitator with the payment (30.11, the x402 Bazaar). The free routes carry no
     // Bazaar extension: they answer 200 to a stranger, and the Bazaar lists only a route that answers a stranger with 402.
-    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')
+    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit', req, res)
     if (!r.ok) {
       if (!r.pending && !r.restarting) failNoted(key)
       // The code beside the text (evm/core/stocks/answer-codes.mjs): payment_unknown with its request id, so an agent
@@ -3064,7 +3148,31 @@ export function createStocksWeb ({
     passFails.delete(key)
     for (const [h, v] of Object.entries({ ...PAY_EXPOSE, ...receiptHeaders(r, pay.version) })) res.setHeader(h, v)
     if (limited(ip, units, charge)) { limitLog.passRefused(key, units, x402.passRate); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '10' }); return true }
+    noteUse(req, res, key, units)
     return false
+  }
+
+  /**
+   * The key a request carries when it is one that opens what a pass opens (owner, 22.12): a session of a 30-day key, or
+   * a partner key the owner issued with --opens-pass (apps/partner-keys.mjs opensPass), valid now, resolved as limitGate
+   * resolves it. Null for none, and for a valid key without the opt-in: that one goes on as before (the pass, or the
+   * pass's 402, its units on the key's own minute). A key that is sent and refused never reaches here: keyRefused
+   * answers it first.
+   */
+  function keyOpening (req, k = signals.keys.fromRequest(req)) {
+    return k && k.ok && k.key.opens_pass === true ? k.key : null
+  }
+
+  /**
+   * ⚠ A KEY SENT AND REFUSED IS ANSWERED BEFORE ANY 402 (coordinator review of #713, 22.12). A 30-day key with no
+   * session, an expired session, a revoked or frozen key: limitGate would refuse every later request that carries it,
+   * so the pass's 402 here would sell a pass the client can never use (an x402 client pays on its own). Its own 401 or
+   * 403, with the reason and key_status, and no payment taken. Returns true when it has answered.
+   */
+  function keyRefused (req, res, cors, k = signals.keys.fromRequest(req)) {
+    if (!k || k.ok) return false
+    send(res, k.status, { error: k.error, ...(k.key_status ? { key_status: k.key_status } : {}) }, undefined, { ...cors, 'cache-control': 'no-store' })
+    return true
   }
 
   /**
@@ -3115,7 +3223,7 @@ export function createStocksWeb ({
     const release = drain.hold()
     try {
       // The route and its Bazaar extension go to the facilitator with the payment, the same ones its 402 named (30.11).
-      const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions }, named || 'pass')
+      const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions }, named || 'pass', req, res)
       if (!r.ok) {
         if (!r.pending && !r.restarting) failNoted(key)
         send(res, r.status || 402, { error: r.error, ...(r.pending ? { pending: true } : {}), ...codeFields(isErrorCode(r.code) ? r.code : r.status === 429 ? 'rate_limited' : 'refused'), ...(r.requestId ? { request_id: r.requestId } : {}) }, undefined, { ...cors, ...noStore, ...PAY_EXPOSE, ...receiptHeaders(r, pay.version), ...(r.retryAfterS ? { 'retry-after': String(r.retryAfterS) } : {}) })
@@ -3168,7 +3276,7 @@ export function createStocksWeb ({
     // A claim sent and malformed is refused before any payment is read: sold without it, the buyer would lose the right
     // to ask again from another address without knowing (coordinator audit, 18.12, second round).
     if (claimSent && !claim) return send(res, 400, { error: 'X-POS-Claim must be 64 hex characters (32 random bytes of your own); nothing was taken', ...codeFields('bad_arguments') }, undefined, noStore)
-    if (await passGate(req, res, { cors, why: `a 30-day key for exactly ${sale.usd} USDC, bound to the paying wallet`, named: 'key30', extensions: KEY30_BAZAAR, paid, spent: () => true, claim, bodyMore: { how_to_use: KEY30_HOW_TO_USE } })) return
+    if (await passGate(req, res, { cors, why: `a 30-day key for exactly ${sale.usd} USDC, bound to the paying wallet`, named: 'key30', extensions: KEY30_BAZAAR, paid, spent: () => true, claim, bodyMore: { opens: KEY_OPENS_PASS, how_to_use: KEY30_HOW_TO_USE } })) return
     const r = paid.r
     // A module that settled something else is never answered with a key (a pass header on this route never gets here:
     // its amount is refused first).
@@ -3301,6 +3409,9 @@ export function createStocksWeb ({
     const noStore = { ...cors, 'cache-control': 'private, no-store' }
     // Credits belong to a pass by its end time: a payment module that cannot say when a pass ends cannot sell them.
     if (!x402.enabled || typeof x402.passUntil !== 'function') return send(res, 404, { error: 'the history series is sold with paid passes, which are not enabled on this server' }, undefined, cors)
+    // A key sent and refused: its 401 or 403 before any offer or payment (keyRefused). Resolved once for the route.
+    const sentKey = signals.keys.fromRequest(req)
+    if (keyRefused(req, res, cors, sentKey)) return
     const parsed = parseSeriesQuery(url.searchParams, { chains: Object.keys(CHAINS), now: now() })
     if (parsed.status) {
       // An x402 catalogue (x402scan, 17.12) probes a paid route with no query at all and lists it only if the 402 comes
@@ -3310,18 +3421,29 @@ export function createStocksWeb ({
       // passGate lets a live pass through, and with offerOnly it takes no payment: a pass holder or a payer gets the 400.
       // Only the bare probe (no query parameter at all) gets the offer: a question that is asked and malformed gets its
       // 400 first, so no client pays for a request that could only ever be refused (outside review, 17.12).
-      if ([...url.searchParams.keys()].length === 0 && await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits (token-days); ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
+      if ([...url.searchParams.keys()].length === 0 && !keyOpening(req, sentKey) && await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits (token-days); ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
       return send(res, parsed.status, { error: parsed.error }, undefined, cors)
     }
     const pre = series.precheck(parsed)
     if (pre.status) return send(res, pre.status, { error: pre.error }, undefined, { ...cors, ...(pre.status === 503 ? { 'retry-after': '300' } : {}) })
     const q = { ...parsed, cost: pre.cost }
-    const key = clientKey(clientIp(req))
-    const until = () => x402.passUntil(key)
-    const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys for ${x402.priceUsd} USDC`
-    // Its 402 carries the Bazaar description of the call, as /api/pass's does: /openapi.json lists it as paid.
-    if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
-    if (await limitGate(req, res, { units: SERIES_UNITS, cors })) return
+    // A key opens History as a pass does (owner, 22.12): the same credits, named by the key and a window on the clock
+    // (apps/key-opens.mjs), not by an address and a pass's end. The window is fixed for this request, so its check and its
+    // spend name the same credits. A valid key without the opt-in goes the pass's way; a refused one was answered above.
+    // The credits live in this process: a restart fills a key's window again, as it does a pass's (accepted, 22.12).
+    const opener = keyOpening(req, sentKey)
+    const keyUntil = opener ? keySeriesUntil(now()) : 0
+    const key = opener ? `key:${opener.id}` : clientKey(clientIp(req))
+    const until = () => (opener ? keyUntil : x402.passUntil(key))
+    if (opener) {
+      // Its credits for this window are spent: wait for the next, never a pass's 402 (a pass would not add to them).
+      if (!seriesBudget.has(key, keyUntil, q.cost)) return send(res, 429, { error: `this key's History credits for these ${KEY_SERIES_WINDOW_MIN} minutes are spent; they come again at ${new Date(keyUntil).toISOString()}`, ...codeFields('rate_limited') }, undefined, { ...noStore, 'access-control-expose-headers': 'retry-after', 'retry-after': String(Math.max(1, Math.ceil((keyUntil - now()) / 1000))) })
+    } else {
+      const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys for ${x402.priceUsd} USDC`
+      // Its 402 carries the Bazaar description of the call, as /api/pass's does: /openapi.json lists it as paid.
+      if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
+    }
+    if (await limitGate(req, res, { units: SERIES_UNITS, cors, keyRead: sentKey })) return
     // Built before the credits are spent: an answer that fails to build costs none of them.
     let body
     try { body = await seriesAnswer({ store: series, history, anchorOf, query: q, now: now() }) } catch (e) {
@@ -3329,7 +3451,10 @@ export function createStocksWeb ({
       return send(res, 503, { error: 'the series could not be read; no credits were spent' }, undefined, { ...noStore, 'retry-after': '60' })
     }
     // Two requests of one client at once may both pass the gate; only one spends the last credits.
-    if (!seriesBudget.take(key, until(), q.cost)) return send(res, 429, { error: PASS_NO_CREDITS, ...codeFields('pass_no_credits') }, undefined, { ...noStore, 'retry-after': '1' })
+    // A key whose window ran out while its answer was built: its own words, never the pass's (coordinator review, 22.12).
+    if (!seriesBudget.take(key, until(), q.cost)) return opener
+      ? send(res, 429, { error: KEY_SERIES_SPENT, ...codeFields('rate_limited') }, undefined, { ...noStore, 'access-control-expose-headers': 'retry-after', 'retry-after': '1' })
+      : send(res, 429, { error: PASS_NO_CREDITS, ...codeFields('pass_no_credits') }, undefined, { ...noStore, 'retry-after': '1' })
     body.credits = { cost: q.cost, left: seriesBudget.left(key, until()), per_pass: seriesBudget.perPass }
     // Paid: never shared by a cache, at the edge or anywhere else.
     return send(res, 200, body, undefined, noStore)
@@ -3368,6 +3493,11 @@ export function createStocksWeb ({
     const shape = parsed.shape
     if (shape) return send(res, shape.status, shape.json, undefined, MCP_HEADERS)
     const msg = parsed.msg
+    // The payment's trigger and the pass's use name the tool, never its arguments: a tool this server has, else `other`.
+    if (msg && typeof msg.method === 'string') {
+      const tool = msg.method === 'tools/call' ? canonicalTool(msg.params?.name) : null
+      req[PAY_ROUTE] = msg.method === 'tools/call' ? 'mcp:' + (MCP_TOOLS.includes(tool) ? tool : 'other') : MCP_METHODS.includes(msg.method) ? 'mcp:' + msg.method : 'mcp:other'
+    }
     // A tool call refused whatever happens (an unknown tool, arguments its schema refuses) is answered before a held
     // payment is taken: nobody pays to be told the call was wrong (outside review, 15.12).
     if (typeof gate === 'function') {
@@ -3546,9 +3676,12 @@ export function createStocksWeb ({
       const n = useRoute === 'verify' && url.searchParams.get('addresses') ? url.searchParams.get('addresses').split(',').map((s) => s.trim()).filter(Boolean).length : 1
       countUse(req, res, useRoute, n)
     }
-    // One address per page (apps/stocks-redirects.mjs): /scan/, /Scan, /index.html and /terminal move in one 301.
+    // One address per page (apps/stocks-redirects.mjs): /scan/, /Scan, /index.html and /terminal move in one 301, and
+    // /docs and /guides gain their slash (their index's links are relative, and from /docs they would resolve one level
+    // up). After the GET/HEAD gate above: a POST to /scan/ is refused, never moved. A move that carries a query is kept
+    // by no cache: the query is the caller's own, and a shared cache has no business holding it.
     const moved = canonicalRedirect(sub, url.search)
-    if (moved) { res.writeHead(301, { location: publicPath + moved, 'cache-control': 'public, max-age=3600' }); return res.end() }
+    if (moved) { res.writeHead(301, { location: publicPath + moved, 'cache-control': url.search ? 'no-store' : 'public, max-age=3600' }); return res.end() }
     if (sub === '/') { if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/', req.url); return send(res, 200, pageFor(url), STATIC['/'][1], { 'cache-control': 'no-cache' }) }
     // The guard's files at their version: kept for good, since another version is another address. Any other version is gone.
     const gv = /^\/guard\/([0-9a-f]{12})(\/.+)$/.exec(sub)
@@ -3660,12 +3793,10 @@ export function createStocksWeb ({
     }
     if (sub === '/llms.txt') return send(res, 200, llmsOf(keySale()), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
     if (sub === '/llms-full.txt') return send(res, 200, llmsFull, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
-    // /docs without its slash moves to /docs/: the index's links are relative (./how-to/...), and from /docs they would
-    // resolve one level up, to pages that do not exist. The query goes along (?format=md).
-    if (sub === '/docs') { res.writeHead(301, { location: publicPath + '/docs/' + url.search, 'cache-control': 'public, max-age=3600' }); return res.end() }
     if (sub === '/docs/' || sub.startsWith('/docs/')) {
+      settleDocsDay()
       const rel = sub === '/docs/' ? 'README.md' : sub.slice('/docs/'.length)
-      if (!docs.has(rel)) return send(res, 404, { error: 'no such page', index: publicOrigin + publicPath + '/docs/' })
+      if (!docs.has(rel)) return notFound(req, res, sub, { error: 'no such page', index: publicOrigin + publicPath + '/docs/' })
       // A browser gets the page; an agent, curl or ?format=md gets the markdown. Varies by Accept, so it is not shared-cached.
       const wantsHtml = rel.endsWith('.md') && url.searchParams.get('format') !== 'md' && /text\/html/.test(String(req.headers.accept || ''))
       if (wantsHtml) analytics.load(clientIp(req), req.headers, '/docs/' + rel, req.url)
@@ -3727,14 +3858,16 @@ export function createStocksWeb ({
     // The terms (apps/stocks-terms-page.mjs): docs/legal.md as it is, under its own address. /legal moves there.
     if (sub === '/legal') { res.writeHead(301, { location: publicPath + '/terms', 'cache-control': 'public, max-age=3600' }); return res.end() }
     if (sub === '/terms' && docs.has('legal.md')) {
+      settleDocsDay()
       analytics.load(clientIp(req), req.headers, '/terms', req.url)
-      termsHtml ??= (() => { const html = termsPage(docsPages.render('legal.md')), url = site + '/terms', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: releasedIso, ...seo }) }) })()
+      termsHtml ??= (() => { const html = termsPage(docsPages.render('legal.md')), url = site + '/terms', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: docsDay, crumbs: ownCrumbs(TERMS_NAME, url), ...seo }) }) })()
       return send(res, 200, termsHtml, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // The security policy (apps/stocks-security-page.mjs): SECURITY.md as it is, the docs' own page, under its own address.
     if (sub === '/security' && docs.has(SECURITY_DOC)) {
+      settleDocsDay()
       analytics.load(clientIp(req), req.headers, '/security', req.url)
-      securityHtml ??= (() => { const html = securityPage(docsPages.render(SECURITY_DOC)), url = site + '/security', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: releasedIso, ...seo }) }) })()
+      securityHtml ??= (() => { const html = securityPage(docsPages.render(SECURITY_DOC)), url = site + '/security', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: docsDay, crumbs: ownCrumbs(SECURITY_NAME, url), ...seo }) }) })()
       return send(res, 200, securityHtml, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // The privacy policy (apps/stocks-privacy-page.mjs; each fact on it tied to its source by apps/privacy-page.test.mjs).
@@ -3787,7 +3920,12 @@ export function createStocksWeb ({
         const list = many.split(',').map((s) => s.trim()).filter(Boolean)
         if (!list.length) return send(res, 400, { error: 'addresses needs at least one address' }, undefined, cors)
         const big = list.length > MAX_VERIFY_BATCH
-        if (big && (!x402.enabled || list.length > PAID_VERIFY_BATCH)) return send(res, 400, { error: x402.enabled ? `addresses takes at most ${PAID_VERIFY_BATCH} (more than ${MAX_VERIFY_BATCH} with a pass)` : `addresses takes at most ${MAX_VERIFY_BATCH}` }, undefined, cors)
+        // A key sent and refused: its 401 or 403 before any 402 (keyRefused), never a pass it could not use.
+        const sentKey = signals.keys.fromRequest(req)
+        if (big && keyRefused(req, res, cors, sentKey)) return
+        // A key opens the big batch as a pass does (owner, 22.12), on a server with or without passes.
+        const keyed = big ? keyOpening(req, sentKey) : null
+        if (big && (!(x402.enabled || keyed) || list.length > PAID_VERIFY_BATCH)) return send(res, 400, { error: x402.enabled || keyed ? `addresses takes at most ${PAID_VERIFY_BATCH} (more than ${MAX_VERIFY_BATCH} with a pass or a key)` : `addresses takes at most ${MAX_VERIFY_BATCH}` }, undefined, cors)
         const bad = list.findIndex((a) => !/^0x[0-9a-fA-F]{40}$/.test(a))
         if (bad >= 0) return send(res, 400, bodyWithFix('verify_stock_tokens', 400, { error: `addresses[${bad}] must be 0x followed by 40 hex characters` }), undefined, cors)
         // Every check that can refuse the request runs before passGate: a payment is never taken for an answer that
@@ -3799,8 +3937,8 @@ export function createStocksWeb ({
         const sa = signedAskOf(url.searchParams, signedVerdicts.on)
         if (sa.error) return send(res, 400, sa.error, undefined, cors)
         const signedAsk = sa.ask, nonce = sa.nonce
-        if (big && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass` })) return
-        if (await limitGate(req, res, { units: Math.ceil(list.length / 10), cors })) return
+        if (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key` })) return
+        if (await limitGate(req, res, { units: Math.ceil(list.length / 10), cors, keyRead: sentKey })) return
         // One registry snapshot for the whole batch and its one proof.
         const reg = registries.get(c)
         const results = []
@@ -3890,11 +4028,10 @@ export function createStocksWeb ({
     // /now (owner, 07.12): every issuer token with a current reading, from overview() with no row limit, and the count of
     // look-alikes flagged for each. Built at most every PAGE_CACHE_MS and kept by a browser no longer than /api/overview.
     // The guides (apps/stocks-guides.mjs): fixed text, built once on first request like the docs.
-    if (sub === '/guides') { res.writeHead(301, { location: publicPath + '/guides/' + url.search, 'cache-control': 'public, max-age=3600' }); return res.end() }
     if (sub === '/guides/' || sub.startsWith('/guides/')) {
       const slug = sub.slice('/guides/'.length)
       const g = slug ? guideOf(slug) : null
-      if (slug && !g) return send(res, 404, { error: 'no such guide', index: site + '/guides/' })
+      if (slug && !g) return notFound(req, res, sub, { error: 'no such guide', index: site + '/guides/' })
       if (req.method === 'GET') analytics.load(clientIp(req), req.headers, sub, req.url)
       return send(res, 200, guideHtml(slug, g), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
@@ -4100,7 +4237,7 @@ export function createStocksWeb ({
         assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, labCss: `lab/lab.css?v=${labCssV}` } })
       return send(res, 200, html, 'text/html; charset=utf-8', hidden)
     }
-    if (!sub.startsWith('/api/')) return send(res, 404, { error: 'not found' })
+    if (!sub.startsWith('/api/')) return notFound(req, res, sub)
 
     // The payment state is for monitoring: stp-health reads it every 15 minutes, and a monitor that met the free
     // minute's 402 instead of the state would miss the very alert it is for (pentest, 22.11). It costs no unit;
@@ -4160,6 +4297,8 @@ export function createStocksWeb ({
     if (sub === '/api/pass') {
       const cors = { 'access-control-allow-origin': '*' }
       if (!x402.enabled) return send(res, 404, { error: 'paid passes are not enabled on this server' }, undefined, cors)
+      // A key sent and refused: its 401 or 403, never a pass bought beside it that its requests could not use (keyRefused).
+      if (keyRefused(req, res, cors)) return
       if (await passGate(req, res, { cors, why: 'a pass is sold here', extensions: PASS_BAZAAR, v2Body: true })) return
       const until = typeof x402.passUntil === 'function' ? x402.passUntil(clientKey(clientIp(req))) : 0
       return send(res, 200, { pass: { active: true, until: until ? new Date(until).toISOString() : null, minutes: x402.passMinutes, units_per_minute: x402.passRate } }, undefined, { ...cors, 'cache-control': 'no-store' })
@@ -4401,6 +4540,7 @@ export function createStocksWeb ({
       sweepTimer = setInterval(() => { try { agentTest.sweep() } catch (e) { log(`[agent-test] sweep: ${e.message}`) } }, 3600e3); sweepTimer.unref()
       signals.start()
       limitLog.start()
+      try { payments.start() } catch (_) { /* the payment context never stops the site */ }
       await new Promise((resolve) => (fd != null ? server.listen({ fd }, resolve) : server.listen(port, host, resolve)))
       return server.address()
     },
@@ -4413,6 +4553,8 @@ export function createStocksWeb ({
     signals,
     // The refusal counts, for the tests (apps/limit-refusals.mjs).
     limitLog,
+    // What each payment was for (apps/payment-context.mjs), for the tests.
+    payments,
     // The requests in flight first (each still counted, its timing kept), then the timers, then the day's files written.
     async stop () {
       const d = await drain.stop()
@@ -4420,6 +4562,8 @@ export function createStocksWeb ({
       clearInterval(timer); clearInterval(sweepTimer); signals.stop(); timings.stop(); limitLog.stop()
       // The scans' counts are written by a timer: what is left goes to disk now (apps/wallet-scan-log.mjs).
       await scanLog.stop()
+      // The passes' counters, with the clean mark: a pass still live is not called partial after the restart.
+      try { payments.stop() } catch (_) {}
     },
     /** Requests in flight, and whether a stop has begun: for the tests. */
     drainState: () => ({ inFlight: drain.inFlight(), settling: drain.settlingNow(), draining: drain.draining() }),

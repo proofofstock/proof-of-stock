@@ -21,7 +21,21 @@ export function relinkDocPage (html, rel) {
     })
 }
 
+/** The name of /terms in its trail and its BreadcrumbList. */
+export const TERMS_NAME = 'Terms'
+
+/**
+ * A page moved out of the docs to the site's root keeps no docs trail (#709 review: /terms showed Docs › Legal › Legal,
+ * linking into /docs/): its trail is the site, then the page, the same two steps its JSON-LD names.
+ * @param {string} html  a relinked page (relinkDocPage)
+ * @param {string} name
+ */
+export function ownTrail (html, name) {
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  return String(html).replace(/<ol class="dx-trail">[\s\S]*?<\/ol>/, `<ol class="dx-trail"><li><a href="./">Proof of Stock</a></li><li aria-current="page">${esc(name)}</li></ol>`)
+}
+
 /** The rendered legal.md page, its relative links written for /terms. */
 export function termsPage (html) {
-  return relinkDocPage(html, 'legal.md').replace(/<title>[^<]*<\/title>/, '<title>Terms · Proof of Stock</title>')
+  return ownTrail(relinkDocPage(html, 'legal.md'), TERMS_NAME).replace(/<title>[^<]*<\/title>/, '<title>Terms · Proof of Stock</title>')
 }

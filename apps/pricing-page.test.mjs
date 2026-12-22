@@ -88,7 +88,8 @@ try {
     const r = await fetch(b + '/terms', { headers: { accept: 'text/html' } })
     const page = await r.text()
     const doc = await (await fetch(b + '/docs/legal.md', { headers: { accept: 'text/html' } })).text()
-    const body = (h) => text((h.match(/<main[\s\S]*<\/main>/) || [''])[0])
+    // The trail differs on purpose (#709 review): the page's own (the site, then the page), not the docs'. The rest is the same.
+    const body = (h) => text((h.match(/<main[\s\S]*<\/main>/) || [''])[0].replace(/<ol class="dx-trail">[\s\S]*?<\/ol>/, ''))
     check('GET /terms is a page: 200, text/html', r.status === 200 && /text\/html/.test(r.headers.get('content-type')))
     check('its text is the docs page of legal.md, word for word: no claim of its own', body(page).length > 2000 && body(page) === body(doc), `${body(page).length} vs ${body(doc).length}`)
     check('its canonical address is /terms', page.includes('<link rel="canonical" href="https://proofofstock.com/terms">'))

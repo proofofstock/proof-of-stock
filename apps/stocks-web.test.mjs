@@ -1202,7 +1202,8 @@ console.log('the public MCP endpoint')
   const hArg = (await (await rpc({ jsonrpc: '2.0', id: 35, method: 'tools/call', params: { name: 'list_stock_tokens', arguments: { chain: 'base', [hostile]: 1 } } })).json()).error?.message || ''
   check('...and none of a name with a line break or a direction override: tool, method, argument', [hTool, hMethod, hArg].every((m) => m && !/SYSTEM|\u202E|\n/.test(m)), JSON.stringify([hTool, hMethod, hArg]))
   const plain = (await (await rpc({ jsonrpc: '2.0', id: 36, method: 'tools/call', params: { name: 'no_such_tool' } })).json()).error?.message || ''
-  check('...while a plain unknown tool name is still named', plain === 'unknown tool: no_such_tool', plain)
+  // The caller's name is never said back, plain or not (review of #714): our own words only.
+  check('...nor a plain unknown tool name', plain.startsWith('unknown tool.') && !plain.includes('no_such_tool'), plain)
   check('a batch is refused', (await rpc([{ jsonrpc: '2.0', id: 7, method: 'ping' }])).status === 400)
   check('junk is a parse error', (await (await rpc('{nope')).json()).error.code === -32700)
   check('a body over 16 KB is 413', (await rpc({ jsonrpc: '2.0', id: 8, method: 'ping', pad: 'x'.repeat(20000) })).status === 413)

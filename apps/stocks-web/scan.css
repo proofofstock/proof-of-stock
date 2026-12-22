@@ -108,14 +108,15 @@
 .sc-tag { padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); font: 500 var(--fs-2xs)/1.2 var(--mono); }
 .sc-amt { color: var(--dim); font-variant-numeric: tabular-nums; }
 .sc-amt::after { content: ' held'; color: var(--faint); }
-/* An original's price and health (scan.js healthOf): every number with its source and time, a gap said in words. */
-.sc-health { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 18px; margin: 10px 0 0; padding: 12px 0 0; border-top: 1px dashed var(--line); }
-.sc-h { display: grid; gap: 3px; min-width: 0; }
-.sc-h-k { color: var(--faint); font: 500 var(--fs-2xs)/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-.sc-h-v { display: grid; gap: 3px; margin: 0; color: var(--text); font: 600 var(--fs-sm)/1.35 var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.sc-h.is-gap .sc-h-v { color: var(--dim); font-weight: 500; }
-.sc-h.is-warn .sc-h-v { color: var(--warn); }
-.sc-h-s { color: var(--faint); font: var(--fs-2xs)/1.4 var(--mono); }
+/* An original's dollar value (scan.js valueOf): the issuer's price, its last price said so, or a dash. */
+.sc-val { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sc-val.is-none { color: var(--faint); font-weight: 500; }
+.sc-val-note { margin-left: 6px; color: var(--faint); font: 500 var(--fs-2xs)/1 var(--mono); }
+/* At most one line under an original, and only for something found (scan.js warnOf). */
+.sc-warn { grid-column: 2 / -1; margin: 6px 0 0; font: 600 var(--fs-xs)/1.4 var(--sans); overflow-wrap: anywhere; }
+.sc-warn.is-red { color: var(--bad); }
+.sc-warn.is-amber { color: var(--warn); }
+.sc-verdict-total { margin: 6px 0 0; color: var(--text); font: 600 var(--fs-sm)/1.4 var(--sans); font-variant-numeric: tabular-nums; }
 .sc-link { color: var(--accent-hi); text-decoration: none; }
 .sc-link::after { content: ' ↗'; }
 .sc-link:hover, .sc-link:focus-visible { text-decoration: underline; outline: none; }
@@ -184,7 +185,7 @@
   .sc-seal { width: 44px; height: 44px; }
   .sc-verdict-t { font-size: var(--fs-h3); }
   .sc-row { grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "mark main" "mark state" "meta meta"; padding: 14px; gap: 6px 12px; }
-  .sc-health { grid-column: 1 / -1; }
+  .sc-warn { grid-column: 1 / -1; margin: 0; }
   .sc-row-mark, .sc-mark, .sc-spin { width: 34px; height: 34px; }
   .sc-row-state { justify-items: start; text-align: left; }
   .sc-scope { grid-template-columns: minmax(0, 1fr); }

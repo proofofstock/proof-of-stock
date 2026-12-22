@@ -44,7 +44,12 @@ console.log('the rows: issuer tokens, with their own numbers')
 {
   const rows = rowsOf(page)
   check('one row per priced issuer token, in the order overview() ranked them (largest gap first)', rows.map((r) => r.ticker).join() === 'AAAc,BBBc,CCCc', rows.map((r) => r.ticker).join())
-  check('the gap is the reading\'s premium, signed, to two decimals', /<td class="n nw-gap" data-label="Chain vs issuer">\+3\.10%(?: <span class="mk-badge"[^>]*>[^<]*<\/span>)?<\/td>/.test(rows[0].html) && /<td class="n nw-gap" data-label="Chain vs issuer">-1\.20%(?: <span class="mk-badge"[^>]*>[^<]*<\/span>)?<\/td>/.test(rows[1].html))
+  check('the gap is the reading\'s premium, signed, to two decimals, then the mark\'s slot', /<td class="n nw-gap" data-label="Chain vs issuer"><span class="nw-pct">\+3\.10%<\/span><span class="nw-mk"[^>]*>(?:<span aria-hidden="true">\*<\/span><span class="sr-only">[^<]*<\/span>)?<\/span><\/td>/.test(rows[0].html) && /<td class="n nw-gap" data-label="Chain vs issuer"><span class="nw-pct">-1\.20%<\/span><span class="nw-mk"[^>]*>(?:<span aria-hidden="true">\*<\/span><span class="sr-only">[^<]*<\/span>)?<\/span><\/td>/.test(rows[1].html))
+  // Owner, 22.12: the column "does not look good". No pill in a row: every row has the mark's slot, "*" when its issuer
+  // price is held since the close, empty otherwise, and the session is said once, in the table's caption.
+  check('every row has exactly one mark slot, and no row has a session pill', rows.every((r) => (r.html.match(/class="nw-mk"/g) || []).length === 1) && !/mk-badge/.test(page))
+  check('a row held since the close is marked "*"; one the issuer quoted ten minutes ago is not', /<span class="nw-mk" data-session="closed"[^>]*><span aria-hidden="true">\*<\/span>/.test(rows[0].html) && /<span class="nw-mk" aria-hidden="true"><\/span>/.test(rows.find((r) => r.ticker === 'CCCc').html))
+  check('the session is said once, in the table\'s caption, and only where a row is marked', (page.match(/<caption class="nw-cap">/g) || []).length === 1 && /<caption class="nw-cap"><span class="nw-mk" aria-hidden="true">\*<\/span> Market closed: /.test(page))
   check('both prices are the reading\'s own', rows[0].html.includes('$100.00') && rows[0].html.includes('$101.50'))
   check('a depth that is not a number sorts as 0 and never reaches the page as written', rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('Q', A1, 0.01, { liquidity_usd: '"><script>' })] } }, market: {}, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0]?.depth === '0')
   check('pool depth is the reading\'s liquidity', rows[0].html.includes('$2.5M') && rows[1].html.includes('$40K'))
@@ -102,7 +107,8 @@ console.log('the table fits its box (owner, 08.12)')
   // own 1 px border. Every cell's longest unbreakable line, summed, has to fit, with the largest numbers we print.
   const CH = 7.6, SUB = 11 / 12.5
   const worst = rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('BRK.BCDEFGHI', A1, -9.9999, { dex_price_usd: 9876543.21, reference_price_usd: 9876543.21, reference_age_s: 99 * 86400, liquidity_usd: 999.9e6 })] } }, market: { session: 'closed' }, impostors: { base: Array.from({ length: 999 }, () => ({ registry_address: A1 })) }, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0].html
-  const cells = [...worst.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1])
+  // A screen reader's words (.sr-only) take no room on screen, so they are not measured.
+  const cells = [...worst.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<span class="sr-only">[^<]*<\/span>/g, ''))
   const lineWidth = (html) => Math.max(...html.split(/(?=<span class="nw-(?:sub|addr)[ "])|(?=<a class="nw-out")/).map((part) => part.replace(/<[^>]+>/g, '').length * CH * (/^<span class="nw-(sub|addr)/.test(part) ? SUB : 1) + (/nw-tag/.test(part) ? 20 : 0)))
   const headWidth = (t) => Math.max(...t.split(' · ').map((x) => x.length)) * CH + 16
   const widths = cells.map((c, i) => Math.max(lineWidth(c), headWidth(['Token', 'Chain vs issuer ↓', 'issuer price under it · Read', 'Pool depth', 'Open in', 'Look-alikes'][i])) + 16)
@@ -129,7 +135,7 @@ console.log('sorting, in the browser only')
   // A CSS escape that lost its backslash drew a missing glyph and "93" beside the sorted column (07.12).
   const css = read('./stocks-web/docs.css')
   check('the sorted column shows an arrow down, or up when ascending, as CSS escapes', css.includes(".nw-table th[aria-sort] button::after { content: ' \\2193';") && css.includes(".nw-table th[aria-sort=\"ascending\"] button::after { content: ' \\2191'; }") && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(css))
-  check('the sort buttons name gap, depth, ticker and time, the gap one marked as the order sent', ['gap', 'depth', 'ticker', 'time'].every((k) => page.includes(`data-sort="${k}"`)) && /<th scope="col" class="n" aria-sort="descending"><button type="button" data-sort="gap">/.test(page))
+  check('the sort buttons name gap, depth, ticker and time, the gap one marked as the order sent', ['gap', 'depth', 'ticker', 'time'].every((k) => page.includes(`data-sort="${k}"`)) && /<th scope="col" class="n nw-gap-h" aria-sort="descending"><button type="button" data-sort="gap">/.test(page))
 }
 
 console.log('served')

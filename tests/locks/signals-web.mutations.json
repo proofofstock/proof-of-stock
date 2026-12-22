@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "the limit gate ignores keys",
-      "find": "    const pk = signals.keys.fromRequest(req)\n    if (pk) {",
+      "find": "    const pk = keyRead !== undefined ? keyRead : signals.keys.fromRequest(req)\n    if (pk) {",
       "replace": "    const pk = null\n    if (pk) {",
       "expect": "FAIL ...on every limited route"
     },

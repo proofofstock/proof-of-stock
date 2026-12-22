@@ -1,0 +1,76 @@
+{
+  "_finding": "22.12 (owner, from a week of MCP counts): check_before_buy was refused as bad_arguments on almost every call, and most callers never came back. The tools now take the names agents use (address for token, network for chain, Base for base, one address as a string) and say what they took. The danger is a rename that overwrites a field the caller did give, picks one of two names, turns a value into one the schema does not take, guesses a chain, or suggests a tool by a bad match.",
+  "target": "apps/mcp-forgiving.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-forgiving.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an alias overwrites the field the caller gave",
+      "find": "    if (given(out, to)) continue\n",
+      "replace": "",
+      "expect": "FAIL an alias beside the tool's own field is left for the schema to refuse"
+    },
+    {
+      "name": "a second alias for one field replaces the first",
+      "find": "    if (given(out, to)) continue\n",
+      "replace": "    if (given(out, to) && !renamed.length) continue\n",
+      "expect": "FAIL two aliases for one field: the first moves"
+    },
+    {
+      "name": "a chain word outside the enum is taken",
+      "find": "  return c && allowed.includes(c) ? c : null",
+      "replace": "  return c",
+      "expect": "FAIL ...never into a value the schema does not take"
+    },
+    {
+      "name": "a chain given is replaced by the inference",
+      "find": "!given(out, 'chain') && typeof inferChain === 'function'",
+      "replace": "typeof inferChain === 'function'",
+      "expect": "FAIL a chain given is never replaced"
+    },
+    {
+      "name": "an inferred chain off the enum is used",
+      "find": "    if (c && (!props.chain.enum || props.chain.enum.includes(c))) { out.chain = c; chainInferred = c }",
+      "replace": "    if (c) { out.chain = c; chainInferred = c }",
+      "expect": "FAIL an inferred chain outside the enum fills nothing"
+    },
+    {
+      "name": "any word in a passport address is taken as a ticker",
+      "find": "const TICKERISH = /^[A-Z][A-Z0-9.]{0,9}[a-z]?$/",
+      "replace": "const TICKERISH = /^[A-Za-z0-9.]{1,16}$/",
+      "expect": "FAIL ...a ticker sent as address is the ticker, but only in a ticker's form"
+    },
+    {
+      "name": "usd text of any form becomes a number",
+      "find": "typeof out.usd === 'string' && /^\\s*\\d{1,9}(\\.\\d{1,2})?\\s*$/.test(out.usd)",
+      "replace": "typeof out.usd === 'string'",
+      "expect": "FAIL usd as text with the form of an amount is the number"
+    },
+    {
+      "name": "a required field sent empty is dropped",
+      "find": "has(k) && !(schema.required || []).includes(k) && (out[k] === '' || out[k] === null)",
+      "replace": "has(k) && (out[k] === '' || out[k] === null)",
+      "expect": "FAIL an optional field sent empty is not sent; a required one is left to be refused"
+    },
+    {
+      "name": "a far-off name is matched to a tool",
+      "find": "return topN >= 2 || (topN === 1 && topSpecific) ? top : null",
+      "replace": "return top || names[0]",
+      "expect": "FAIL a name with nothing in common gets none"
+    },
+    {
+      "name": "the guess table is not read",
+      "find": "  if (Object.hasOwn(TOOL_GUESSES, n) && names.includes(TOOL_GUESSES[n])) return TOOL_GUESSES[n]\n",
+      "replace": "",
+      "expect": "FAIL a likely guess gets the tool it meant"
+    },
+    {
+      "name": "one generic shared word is enough",
+      "find": "return topN >= 2 || (topN === 1 && topSpecific) ? top : null",
+      "replace": "return topN >= 1 ? top : null",
+      "expect": "FAIL a name that shares only a word every tool has gets none"
+    }
+  ]
+}

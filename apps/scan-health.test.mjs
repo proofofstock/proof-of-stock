@@ -10,11 +10,12 @@
 //
 // Run: node apps/scan-health.test.mjs
 import { PEG_REFUSALS } from '../evm/core/stocks/peg.mjs'
+import { PREMIUM_SIGNAL_AT } from '../evm/core/stocks/signals.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { holdingHealth, tokensOf, HEALTH_WHY, REFUSAL_WHY } from './scan-health.mjs'
+import { holdingHealth, tokensOf, HEALTH_WHY, REFUSAL_WHY, LAST_MAX_AGE_S } from './scan-health.mjs'
 import { FUTURE_SKEW_S } from '../evm/core/stocks/chainlink.mjs'
 import { buildPassport, NOTE_CODES, RECORDER_CADENCE_S } from '../evm/core/stocks/passport.mjs'
 
@@ -86,11 +87,26 @@ console.log('the passport\'s freshness rule')
   // Round 9 (outside review 22.12): a price held while the market is closed cannot give the halt, so it gives no value
   // either: never a dollar figure beside "halt not checked". Its time is kept, to say how old it is.
   check('market closed, the issuer price held: no value, no price, no pool figure, reference_closed, its time kept', closed.value.usd === null && closed.value.price_usd === null && closed.value.why === 'reference_closed' && closed.pool_vs_issuer.why === 'reference_closed' && closed.value.market_open === false && closed.value.at != null && closed.value.age_s === null, JSON.stringify(closed.value))
+  // The last price, apart and named (owner, 22.12): a person sees a dollar figure while the market is closed.
+  check('...the issuer\'s last price given apart: issuer_last, its value, its price, its own time', closed.value.last != null && closed.value.last.price_source === 'issuer_last' && closed.value.last.price_usd === passport().reference.price_usd && closed.value.last.value_usd === Math.round(2 * passport().reference.price_usd * 100) / 100 && closed.value.last.as_of === closed.value.at, JSON.stringify(closed.value.last))
+  check('...never for a price held while the market is open', held.value.last === null, JSON.stringify(held.value.last))
+  const closedUndated = holdingHealth(passport({ notes: ['reference_held_market_closed'], reference: { ...passport().reference, updated_at: null }, market_now: { session: 'closed' } }), { raw: TWO, decimals: 18, now: NOW })
+  check('...nor for a last price with no time', closedUndated.value.last === null, JSON.stringify(closedUndated.value))
+  const closedAhead = holdingHealth(passport({ notes: ['reference_held_market_closed'], reference: { ...passport().reference, updated_at: new Date(NOW + 3600e3).toISOString() }, market_now: { session: 'closed' } }), { raw: TWO, decimals: 18, now: NOW })
+  check('...nor for one dated ahead of our clock', closedAhead.value.last === null, JSON.stringify(closedAhead.value))
+  const closedNoAmount = holdingHealth(passport({ notes: ['reference_held_market_closed'], market_now: { session: 'closed' } }), { raw: /** @type {bigint} */ (/** @type {unknown} */ (undefined)), decimals: 18, now: NOW })
+  check('...nor with no amount to value', closedNoAmount.value.last === null, JSON.stringify(closedNoAmount.value))
+  const at = (/** @type {number} */ ms) => holdingHealth(passport({ notes: ['reference_held_market_closed'], reference: { ...passport().reference, updated_at: new Date(ms).toISOString() }, market_now: { session: 'closed' } }), { raw: TWO, decimals: 18, now: NOW })
+  check(`...a last price up to ${LAST_MAX_AGE_S / 86400} days old is given; an older one is a feed that stopped, never given`, at(NOW - LAST_MAX_AGE_S * 1000).value.last != null && at(NOW - LAST_MAX_AGE_S * 1000 - 1000).value.last === null, JSON.stringify(at(NOW - LAST_MAX_AGE_S * 1000 - 1000).value))
+  check('...and an open market gives no last price beside its current one', holdingHealth(passport(), { raw: TWO, decimals: 18, now: NOW }).value.last === null)
   const closedHalt = holdingHealth(passport({ notes: ['reference_held_market_closed', 'trading_halted'], market_now: { session: 'closed' } }), { raw: TWO, decimals: 18, now: NOW })
   check('...a halt that held feed reports is still said, with that feed\'s time', closedHalt.status.halted === true && closedHalt.status.halted_at === closedHalt.value.at && /price feed/.test(String(closedHalt.status.halted_source)), JSON.stringify(closedHalt.status))
   const closedNot = holdingHealth(passport({ notes: ['reference_held_market_closed'], reference: { ...passport().reference, halted: false }, market_now: { session: 'closed' } }), { raw: TWO, decimals: 18, now: NOW })
   check('...but never "not halted" from it: null, halt_not_current', closedNot.status.halted === null && closedNot.status.halted_why === 'halt_not_current', JSON.stringify(closedNot.status))
   // A pool note beats a number beside it; a restricted contract is a finding (round 9).
+  const frozenClosed = holdingHealth(passport({ notes: ['reference_held_market_closed', 'pool_frozen'], market_now: { session: 'closed' } }), { raw: TWO, decimals: 18, now: NOW })
+  check('a frozen pool is said as frozen even when a closed market gives no ratio; a pool not frozen is false', frozenClosed.pool_vs_issuer.frozen === true && frozenClosed.pool_vs_issuer.why === 'reference_closed' && holdingHealth(passport(), { raw: TWO, decimals: 18, now: NOW }).pool_vs_issuer.frozen === false, JSON.stringify(frozenClosed.pool_vs_issuer))
+  check('...and no passport read: frozen not known, null', holdingHealth(null, { raw: TWO, decimals: 18, now: NOW }).pool_vs_issuer.frozen === null)
   for (const note of ['pool_frozen', 'pool_inactive']) {
     const r = holdingHealth(passport({ notes: [note] }), { raw: TWO, decimals: 18, now: NOW })
     check(`a finite premium beside the note ${note}: no ratio, the note as the reason`, r.pool_vs_issuer.ratio === null && r.pool_vs_issuer.why === note, JSON.stringify(r.pool_vs_issuer))
@@ -348,13 +364,14 @@ console.log('against real passports (evm/core/stocks/passport.mjs buildPassport)
   check('every note read is one the passport emits', read.length >= 7 && read.every((n) => NOTE_CODES.includes(n)), read.filter((n) => !NOTE_CODES.includes(n)).join(','))
 }
 
-console.log('the page\'s copy of the reasons')
+console.log('the page and the reasons')
 {
-  // /scan's script is a plain file with a copy of HEALTH_WHY: every reason in it, word for word, and no other.
+  // /scan's card says no reason (owner, 22.12: one row, a line only for something found): the reasons stay in the
+  // Passport and the API. Its deviation line is the signal feed's own, word for word.
   const js = fs.readFileSync(new URL('./stocks-web/scan.js', import.meta.url), 'utf8')
-  const block = (js.match(/const HEALTH_WHY = \{([\s\S]*?)\n  \}/) || [])[1] || ''
-  const copy = Object.fromEntries([...block.matchAll(/^\s*([a-z_]+): '((?:[^'\\]|\\.)*)',?$/gm)].map((m) => [m[1], m[2].replace(/\\'/g, "'")]))
-  check('scan.js carries every reason with the module\'s words, and no other', JSON.stringify(copy) === JSON.stringify(HEALTH_WHY), JSON.stringify(copy).slice(0, 300))
+  check('scan.js carries no copy of the reasons', !/HEALTH_WHY|healthOf/.test(js))
+  const at = Number((js.match(/const DEVIATION_AT = ([0-9.]+)/) || [])[1])
+  check('the card\'s deviation line is the signal feed\'s (PREMIUM_SIGNAL_AT)', at === PREMIUM_SIGNAL_AT, String(at))
   // The API reference lists the closed reasons word for word, no more and no fewer (outside review 21.12, round 7).
   const apiDoc = fs.readFileSync(new URL('../docs/reference/http-api.md', import.meta.url), 'utf8')
   const listed = ((apiDoc.match(/a reason from a closed list \(([^)]*)\)/) || [])[1] || '').split(',').map((x) => x.trim().replace(/`/g, ''))

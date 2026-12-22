@@ -1,0 +1,124 @@
+{
+  "_finding": "Owner, 22.12: per-payment context for x402 passes (apps/payment-context.mjs). The ways it goes wrong: a raw User-Agent, a client key or more than four hex characters of the payer kept; a pass's end line said twice or not at all across a restart; a line sent before its record is written; an unreadable file overwritten; records kept past 360 days.",
+  "target": "apps/payment-context.mjs",
+  "runner": [
+    "node",
+    "apps/payment-context.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the run keeps the raw User-Agent",
+      "find": "client: clientFamily(info?.ua)",
+      "replace": "client: info?.ua",
+      "expect": "FAIL the payment line gains the trigger and the client family"
+    },
+    {
+      "name": "a record takes any client string",
+      "find": "client: CLIENT_FAMILIES.includes(r.client) ? r.client : null,",
+      "replace": "client: r.client ?? null,",
+      "expect": "FAIL recordOf keeps no raw User-Agent as a client"
+    },
+    {
+      "name": "a record keeps every field it is handed (a key, an ip, a ua)",
+      "find": "  const o = {\n    ref: r.ref,",
+      "replace": "  const o = {\n    ...r,\n    ref: r.ref,",
+      "expect": "FAIL recordOf drops any field it does not know"
+    },
+    {
+      "name": "six hex characters of the payer kept",
+      "find": "x.slice(-4) : null }",
+      "replace": "x.slice(-6) : null }",
+      "expect": "FAIL the record keeps time, price, kind, trigger, family, payer last four and the transaction"
+    },
+    {
+      "name": "a record takes a payer tail longer than four",
+      "find": "const TAIL_RE = /^[0-9a-f]{4}$/",
+      "replace": "const TAIL_RE = /^[0-9a-f]{4,40}$/",
+      "expect": "FAIL recordOf keeps no payer tail longer than four"
+    },
+    {
+      "name": "an ended pass is not marked sent",
+      "find": "r.end = 'sent'; r.ended_at",
+      "replace": "r.ended_at",
+      "expect": "FAIL a pass's end line is sent once"
+    },
+    {
+      "name": "the line goes even when its record cannot be written",
+      "find": "    if (!save()) {\n      due.forEach",
+      "replace": "    if (false) {\n      due.forEach",
+      "expect": "FAIL with the record unwritable, no end line goes out"
+    },
+    {
+      "name": "a pass that ended during a restart waits for a tick",
+      "find": "    endAll(over, t, { partial: partialOnLoad })\n",
+      "replace": "",
+      "expect": "FAIL a pass that ended during an unclean restart gets its line on start"
+    },
+    {
+      "name": "an unclean restart is not marked partial",
+      "find": "partialOnLoad = !clean",
+      "replace": "partialOnLoad = false",
+      "expect": "FAIL a pass that ended during an unclean restart gets its line on start"
+    },
+    {
+      "name": "a refused end line is tried again",
+      "find": "r.end = 'unsent'; refused++;",
+      "replace": "r.end = 'open'; refused++;",
+      "expect": "FAIL an outbox that refuses the end line"
+    },
+    {
+      "name": "a key30 answer not seen before a restart stays open",
+      "find": "} else { r.end = 'lost'; dirty = true; log(",
+      "replace": "} else { dirty = true; log(",
+      "expect": "FAIL one whose answer was not seen before a restart is marked lost"
+    },
+    {
+      "name": "records are kept past 360 days",
+      "find": "if (Date.parse(r.at) < cut)",
+      "replace": "if (false)",
+      "expect": "FAIL a record older than"
+    },
+    {
+      "name": "a live pass is not found again after a restart",
+      "find": "r.until === until &&",
+      "replace": "r.until === until + 1 &&",
+      "expect": "FAIL after a clean restart a live pass is found again"
+    },
+    {
+      "name": "an unreadable file is overwritten",
+      "find": "      readOnly = true\n      log('[payments] ALERT the payment context file could not be read",
+      "replace": "      log('[payments] ALERT the payment context file could not be read",
+      "expect": "FAIL an unreadable file is left as it is"
+    },
+    {
+      "name": "a payment is written on the request path",
+      "find": "if (r) { byRef.set(ref, r); dirty = true }",
+      "replace": "if (r) { byRef.set(ref, r); save() }",
+      "expect": "FAIL a new file is written once on start, not clean, and the paid request itself writes nothing"
+    },
+    {
+      "name": "the start leaves a clean mark standing",
+      "find": "    // Written once on start whatever was found: the file now says clean:false until the next clean stop.\n    save()\n",
+      "replace": "    if (dirty) save()\n",
+      "expect": "FAIL a file left by a clean stop is marked not clean"
+    },
+    {
+      "name": "a key30 answer is written and said on the request path",
+      "find": "answeredDue.add(r.ref); dirty = true\n      return true",
+      "replace": "endAll([r], now())\n      return true",
+      "expect": "FAIL ...its answer writes and says nothing on the request path"
+    },
+    {
+      "name": "a late settlement loses its trigger",
+      "find": "if (hit === ref) { store = {",
+      "replace": "if (false) { store = {",
+      "expect": "FAIL a late history-series settlement is labelled history"
+    },
+    {
+      "name": "each ending record is written on its own",
+      "find": "    if (due.length) endAll(due, t)\n",
+      "replace": "    for (const r of due) endAll([r], t)\n",
+      "expect": "FAIL five passes ending together are written once and said once each"
+    }
+  ]
+}

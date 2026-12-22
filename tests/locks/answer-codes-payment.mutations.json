@@ -26,25 +26,25 @@
     },
     {
       "name": "a paid route settles around the one path",
-      "find": "    const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions }, named || 'pass')\n",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions }, named || 'pass', req, res)\n",
       "replace": "    const r = await x402.purchase(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions })\n",
       "expect": "FAIL the payment module's purchase is reached at one place in all route files"
     },
     {
       "name": "a paid route settles through a bound purchase",
-      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')\n",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit', req, res)\n",
       "replace": "    const r = await x402.purchase.bind(x402)(pay.header, key, { resource: resourceOf(req), extensions: null })\n",
       "expect": "FAIL the payment module's purchase is reached at one place in all route files"
     },
     {
       "name": "a paid route settles through an alias of purchase",
-      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')\n",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit', req, res)\n",
       "replace": "    const { purchase: settle } = x402\n    const r = await settle(pay.header, key, { resource: resourceOf(req), extensions: null })\n",
       "expect": "FAIL the payment module's purchase is reached at one place in all route files"
     },
     {
       "name": "a paid route settles through a bracketed purchase",
-      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')\n",
+      "find": "    const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit', req, res)\n",
       "replace": "    const r = await x402['purchase'](pay.header, key, { resource: resourceOf(req), extensions: null })\n",
       "expect": "FAIL the payment module's purchase is reached at one place in all route files"
     },

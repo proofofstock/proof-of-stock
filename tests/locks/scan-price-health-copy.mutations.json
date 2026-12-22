@@ -1,5 +1,5 @@
 {
-  "_finding": "Outside review of the price-and-health change, 19.12: /scan's script carries a copy of HEALTH_WHY (apps/scan-health.mjs); apps/scan-health.test.mjs holds it word for word.",
+  "_finding": "Outside review of the price-and-health change, 19.12, kept the page's copy of HEALTH_WHY word for word. Owner, 22.12: the card says no reason any more (one row, a line only for something found), so the page carries no copy of the reasons, and its one figure, the pool deviation line, is the signal feed's PREMIUM_SIGNAL_AT; apps/scan-health.test.mjs holds both.",
   "target": "apps/stocks-web/scan.js",
   "runner": [
     "node",
@@ -7,16 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "a reason reworded on the page",
-      "find": "    pool_frozen: 'the deepest pool has stopped trading',",
-      "replace": "    pool_frozen: 'the pool has stopped',",
-      "expect": "FAIL scan.js carries every reason"
+      "name": "a copy of the reasons comes back to the page",
+      "find": "  const DEVIATION_AT = 0.03\n",
+      "replace": "  const HEALTH_WHY = {}\n  const DEVIATION_AT = 0.03\n",
+      "expect": "FAIL scan.js carries no copy of the reasons"
     },
     {
-      "name": "a reason missing on the page",
-      "find": "    no_premium: 'the last pool reading gave no comparison with the issuer\\'s price',\n",
-      "replace": "",
-      "expect": "FAIL scan.js carries every reason"
+      "name": "the page's deviation line drifts from the signal feed's",
+      "find": "  const DEVIATION_AT = 0.03\n",
+      "replace": "  const DEVIATION_AT = 0.05\n",
+      "expect": "FAIL the card's deviation line is the signal feed's"
     }
   ]
 }

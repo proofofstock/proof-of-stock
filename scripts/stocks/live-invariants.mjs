@@ -5,7 +5,7 @@
 //   node scripts/stocks/live-invariants.mjs [--chain base|robinhood|all] [--usd 50] [--limit N] [--site https://proofofstock.com] [--alert]
 //
 // The key, if any, comes from STP_INVARIANTS_KEY, else STP_PROBE_KEY (a partner key, sent as X-POS-Key so the run is not
-// rate limited); it is never printed, and it is sent only over https or to this host itself (keyAllowed), never after a
+// rate limited); it is never printed, and it is sent only to our own site over https or to this host (keyAllowed), never after a
 // redirect. On the host it runs daily (deployment/systemd/stp-invariants.timer) against the
 // site itself, with --alert: each chain's broken invariants, and a share of tokens that got no answer at all, are told to
 // the owner (scripts/lib/alert.mjs; invariantChecks below), and cleared by the next run that finds none while checking enough. Paced: one request every --pace-ms (default 1500), so the site and the aggregators behind simulate_buy

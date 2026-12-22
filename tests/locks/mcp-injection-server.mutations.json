@@ -44,8 +44,8 @@
     },
     {
       "name": "an unknown tool name is echoed",
-      "find": "/^[A-Za-z0-9_.-]{1,60}$/.test(p.name) ? `unknown tool: ${p.name}` : 'unknown tool'",
-      "replace": "`unknown tool: ${String(p.name).slice(0, 60)}`",
+      "find": ": `unknown tool. tools/list names all ${tools.length}.`",
+      "replace": ": `unknown tool: ${String(p.name).slice(0, 60)}. tools/list names all ${tools.length}.`",
       "expect": "FAIL no caller string with a break or an override comes back"
     },
     {

@@ -57,6 +57,9 @@ umask 022
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
+# A reader of the output gone (apply | tee, and tee killed): SIGPIPE would end sh with no EXIT trap, the site left
+# stopped. Ignored, a write to it fails instead, and say lets that pass (review of #702).
+trap '' PIPE
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 REL=${STP_RELEASE:-/opt/stp/current}

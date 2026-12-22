@@ -18,7 +18,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { walletLinks, COINBASE_NOTE, ROBINHOOD_NO_LINK } from './stocks-wallet-links.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
-import { gapBadgeHtml } from './stocks-gap-badge.mjs'
+import { gapMarkHtml, gapMarked, gapCaptionHtml } from './stocks-gap-badge.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 const CHAIN = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
@@ -46,6 +46,9 @@ export function lookalikeCounts (items) {
 }
 
 /** One table row: only the issuer's ticker and address, and numbers from the reading. */
+/** The market block a row's gap is measured under: its own reference time decides whether that is frozen. */
+const rowMarket = (r, now) => { const refAge = r.reference_age_s ?? null; return marketBlock(now, { referenceUpdatedAt: refAge != null ? new Date(now - refAge * 1000).toISOString() : null }) }
+
 function rowOf (chain, r, { now, session, lookalikes }) {
   const address = String(r.address).toLowerCase()
   const refAge = r.reference_age_s ?? null
@@ -55,7 +58,7 @@ function rowOf (chain, r, { now, session, lookalikes }) {
   const link = `./?${encodeURIComponent(chain)}=${encodeURIComponent(r.symbol)}`
   return `<tr data-gap="${Math.abs(r.premium)}" data-depth="${Number.isFinite(r.liquidity_usd) ? r.liquidity_usd : 0}" data-ticker="${esc(r.symbol)}" data-time="${Number.isFinite(seen) ? seen : 0}">
   <td class="nw-tok"><a href="${esc(link)}"><b>${esc(r.symbol)}</b></a><span class="nw-addr" title="${esc(address)}">${esc(address.slice(0, 6) + '…' + address.slice(-4))}</span><span class="nw-tag ok">Issuer-listed</span></td>
-  <td class="n nw-gap" data-label="Chain vs issuer">${esc(pct(r.premium))}${gapBadgeHtml(marketBlock(now, { referenceUpdatedAt: refAge != null ? new Date(now - refAge * 1000).toISOString() : null }))}</td>
+  <td class="n nw-gap" data-label="Chain vs issuer"><span class="nw-pct">${esc(pct(r.premium))}</span>${gapMarkHtml(rowMarket(r, now))}</td>
   <td class="n nw-px" data-label="On-chain price"><span class="nw-on">${esc(usd(r.dex_price_usd))}</span><span class="nw-sub">read <span class="nw-time" data-at="${Number.isFinite(seen) ? seen : ''}">${esc(ago(Number.isFinite(seen) ? (now - seen) / 1000 : null))}</span></span><span class="nw-sub nw-ref">issuer ${esc(usd(r.reference_price_usd))} · ${held ? 'held, ' : ''}${esc(ago(refAge))}</span></td>
   <td class="n" data-label="Pool depth">${esc(depth(r.liquidity_usd))}</td>
   <td class="nw-open" data-label="Open in">${openCell(chain, address)}</td>
@@ -114,9 +117,11 @@ export function nowPage ({ chains, market, impostors = {}, sources = {}, dexSour
     const issuer = ISSUER[(o && o.issuer) || CHAIN_ISSUER[chain]] || (o && o.issuer) || 'issuer'
     const rows = (o && Array.isArray(o.rows) ? o.rows : []).filter((r) => r && Number.isFinite(r.premium) && ADDRESS.test(String(r.address).toLowerCase()))
     const notShown = o ? (o.unpriced || 0) + (o.stale || 0) : 0
+    // The session once, for the table, and only when a row's gap is against a held price (its mark says which rows).
+    const marked = rows.map((r) => rowMarket(r, now)).find(gapMarked)
     const body = rows.length
-      ? `<div class="nw-wrap"><table class="nw-table nw-now" data-sortable>
-  <thead><tr><th scope="col"><button type="button" data-sort="ticker">Token</button></th><th scope="col" class="n" aria-sort="descending"><button type="button" data-sort="gap">Chain vs issuer</button></th><th scope="col" class="n"><span class="nw-th-t">On-chain price</span><span class="nw-sub"><span class="nw-th-t">issuer price under it · </span><button type="button" data-sort="time" title="Sort by when the on-chain price was read">Read</button></span></th><th scope="col" class="n"><button type="button" data-sort="depth">Pool depth</button></th><th scope="col" class="nw-nosort">Open in</th><th scope="col" class="nw-nosort" title="Contracts we flagged for copying this token's symbol or name">Look-alikes</th></tr></thead>
+      ? `<div class="nw-wrap"><table class="nw-table nw-now" data-sortable>${marked ? '\n  ' + gapCaptionHtml(marked.session) : ''}
+  <thead><tr><th scope="col"><button type="button" data-sort="ticker">Token</button></th><th scope="col" class="n nw-gap-h" aria-sort="descending"><button type="button" data-sort="gap">Chain vs issuer</button></th><th scope="col" class="n"><span class="nw-th-t">On-chain price</span><span class="nw-sub"><span class="nw-th-t">issuer price under it · </span><button type="button" data-sort="time" title="Sort by when the on-chain price was read">Read</button></span></th><th scope="col" class="n"><button type="button" data-sort="depth">Pool depth</button></th><th scope="col" class="nw-nosort">Open in</th><th scope="col" class="nw-nosort" title="Contracts we flagged for copying this token's symbol or name">Look-alikes</th></tr></thead>
   <tbody>
 ${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
   </tbody>

@@ -1,0 +1,22 @@
+{
+  "_finding": "#709 review: /terms and /security showed the docs trail (Docs › Legal ...) linking into /docs/. Each page at the site's root shows its own trail: the site, then the page.",
+  "target": "apps/stocks-terms-page.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the docs trail stays on /terms",
+      "find": "  return ownTrail(relinkDocPage(html, 'legal.md'), TERMS_NAME)",
+      "replace": "  return (relinkDocPage(html, 'legal.md'))",
+      "expect": "FAIL /terms has its own trail"
+    },
+    {
+      "name": "the trail does not lead home",
+      "find": "<li><a href=\"./\">Proof of Stock</a></li><li aria-current=\"page\">${esc(name)}</li>",
+      "replace": "<li><a href=\"./docs/\">Proof of Stock</a></li><li aria-current=\"page\">${esc(name)}</li>",
+      "expect": "FAIL /terms has its own trail"
+    }
+  ]
+}

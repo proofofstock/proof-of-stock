@@ -153,12 +153,12 @@ const SCANS = {
         reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
         status: { paused: ['MINT'], paused_why: null, halted: false, halted_why: null, halted_source: 'Coinbase\'s price feed', halted_at: '2026-12-18T15:00:00Z', split_why: null, paused_on_chain: true, transfers_paused: false, transfers_restricted: false, restricted_why: null, chain_why: null, chain_earlier: null, multiplier: 1, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: { source: 'the token contract, read from Base', block: 4300, at: '2026-12-18T15:10:00Z' } } } },
     { t: 'holding', chain: 'base', address: '0x' + '99'.repeat(20), state: 'original', symbol: 'GOOGc', name: 'Alphabet', issuer: 'Coinbase', passport: './', amount: '1',
-      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, market_session: 'closed', why: 'reference_closed', last: { value_usd: 175.5, price_usd: 175.5, price_source: 'issuer_last', as_of: '2026-12-18T21:00:00Z' } },
         pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
         reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
         status: { paused: [], paused_why: null, halted: false, halted_why: null, split_why: null, paused_on_chain: null, transfers_paused: false, transfers_restricted: null, restricted_why: 'chain_not_read', chain_why: 'chain_not_read', chain_earlier: null, multiplier: 1, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: { source: 'the token contract, read from Base', block: 4400, at: '2026-12-18T15:12:00Z' } } } },
     { t: 'holding', chain: 'base', address: '0x' + 'aa'.repeat(20), state: 'original', symbol: 'METAc', name: 'Meta', issuer: 'Coinbase', passport: './', amount: '1',
-      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, market_session: 'pre', why: 'reference_closed', last: { value_usd: 0.004, price_usd: 0.004, price_source: 'issuer_last', as_of: '2025-12-18T21:00:00Z' } },
         pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
         reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
         status: { paused: null, paused_why: 'pause_not_reported', halted: null, halted_why: 'halt_not_reported', halted_source: null, halted_at: null, split_why: 'split_not_reported', paused_on_chain: null, transfers_paused: null, transfers_restricted: null, restricted_why: 'chain_not_read', chain_why: 'chain_not_read', chain_earlier: { transfers_paused: false, paused_on_chain: false, transfers_restricted: true, at: '2026-12-18T09:00:00Z' }, multiplier: null, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: null } } },
@@ -310,44 +310,55 @@ try {
   const tall = await scan(W('b1'))
   check('...and on a screen where the results are already in view, the page does not move', /Everything here is original/.test(tall.verdict) && tall.y === 0 && tall.moves === 0, JSON.stringify(tall))
 
-  console.log('price and health per original')
+  console.log('one row per original: its dollar value, and a line only for something found')
   const ph = await scan(W('e1'))
-  const hp = await js(`[...document.querySelectorAll('#sc-rows .sc-row')].map((r) => { const h = r.querySelector('.sc-health'); return h ? [...h.querySelectorAll('.sc-h')].map((d) => ({ k: d.querySelector('.sc-h-k').textContent, v: d.querySelector('.sc-h-v').childNodes[0].textContent, s: (d.querySelector('.sc-h-s') || {}).textContent || '', gap: d.classList.contains('is-gap') })) : null })`)
-  const [full, gaps, undated, ondo, onchain, earlier, minted, partial, nothing, restricted] = hp
-  const get = (rows, k) => (rows || []).find((x) => x.k === k) || {}
-  check('an original shows its value, with the issuer price it rests on and its time', get(full, 'Value').v === '$360.00' && /Coinbase: net asset value/.test(get(full, 'Value').s) && /14:50 UTC, 18 Dec/.test(get(full, 'Value').s) && /after hours/.test(get(full, 'Value').s), JSON.stringify(full))
-  check('...the session by name: after hours, never "market closed" outside the closed session', !/market closed/.test(get(full, 'Value').s), get(full, 'Value').s)
-  check('...the price per token beside it, with the same source and time', get(full, 'Price per token').v === '$180.00' && /Coinbase: net asset value/.test(get(full, 'Price per token').s) && /14:50 UTC, 18 Dec/.test(get(full, 'Price per token').s), JSON.stringify(full))
-  check('...the pool against the issuer\'s price, named as that and never "premium", with its source and time', get(full, 'Pool vs issuer price').v === "1.23% below the issuer's price" && /deepest pool/.test(get(full, 'Pool vs issuer price').s) && /14:45 UTC/.test(get(full, 'Pool vs issuer price').s) && !full.some((x) => /premium|discount/i.test(x.k)), JSON.stringify(full))
-  check('...no reserve report: the issuer named, never a date, and not drawn as a gap', get(full, 'Reserve report').v === 'No machine-readable reserve report from Coinbase' && get(full, 'Reserve report').gap === false, JSON.stringify(get(full, 'Reserve report')))
-  check('...a pause and a pending split, from the issuer\'s list, with its time', /paused by the issuer: mint/i.test(get(full, 'Status').v) && /one token will stand for 8 shares from 14:30 UTC, 22 Dec/.test(get(full, 'Status').v) && /Coinbase's own list · 14:58 UTC/.test(get(full, 'Status').s), JSON.stringify(get(full, 'Status')))
-  check('a passport not read: every number "not shown" with the reason, never $0.00 or 0%', ['Value', 'Pool vs issuer price'].every((k) => get(gaps, k).v === 'Not shown' && /passport could not be read/.test(get(gaps, k).s) && get(gaps, k).gap) && !JSON.stringify(gaps).includes('$0.00') && !/\b0(\.0+)?%/.test(JSON.stringify(gaps)), JSON.stringify(gaps))
-  check('...its status "not shown", never "no pause" and never a source that was not read', get(gaps, 'Status').v === 'Not shown' && get(gaps, 'Status').gap && !/issuer's list|own list/.test(get(gaps, 'Status').s), JSON.stringify(get(gaps, 'Status')))
-  check('an issuer that reports no pauses: what was read said as clear, the pause "not checked", never "no pause"', get(ondo, 'Status').v === 'No halt reported; not checked: a pause or a pending split' && get(ondo, 'Status').gap === true && /does not report pauses/.test(get(ondo, 'Status').s) && !/^No pause/.test(get(ondo, 'Status').v), JSON.stringify(get(ondo, 'Status')))
-  // Fail closed (outside review, 21.12, round 3): a halt the feed does not report is "not checked", even beside a found pause.
-  check('a found pause never hides a halt not checked', /not checked: a halt/.test(get(full, 'Status').v) && /does not say whether trading is halted/.test(get(full, 'Status').s), JSON.stringify(get(full, 'Status')))
-  check('"No pause, halt or pending split" only when every one was read', get(undated, 'Status').v === 'No pause, halt or pending split' && get(full, 'Status').v !== 'No pause, halt or pending split', JSON.stringify(get(undated, 'Status')))
-  // Round 4 (outside review, 21.12): the halt with its feed's own time, never the list's; a split clear only where reported.
-  check('a halt read from the feed is dated with the feed\'s own time, beside the list\'s', /halt: Coinbase's price feed · 14:40 UTC, 18 Dec/.test(get(undated, 'Status').s), JSON.stringify(get(undated, 'Status')))
-  check('a list that does not report splits: "not checked: a pending split", never clear', get(onchain, 'Status').v === 'No halt or pause reported; not checked: a pending split' && /does not report pending splits/.test(get(onchain, 'Status').s) && get(onchain, 'Status').gap === true, JSON.stringify(get(onchain, 'Status')))
-  check('a confirmed transfer pause, in a row of its own, never hides the mint or burn check not read', /^Transfers of the token are paused; not checked: a mint or burn pause or the transfer rules$/.test(get(onchain, 'On chain').v) && /could not be read/.test(get(onchain, 'On chain').s) && get(onchain, 'On chain').gap === false && !/on chain|transfers/.test(get(onchain, 'Status').v), JSON.stringify(onchain))
-  check('a pause only an earlier read saw: a warning, its own time, "not re-read", never a current pause', /^An earlier read saw transfers paused \(09:00 UTC, 18 Dec\), not re-read since; not checked: a mint or burn pause or a transfer pause or the transfer rules$/.test(get(earlier, 'On chain').v) && get(earlier, 'On chain').gap === false && !/^Transfers of the token are paused/.test(get(earlier, 'On chain').v), JSON.stringify(get(earlier, 'On chain')))
-  check('a confirmed mint or burn pause with transfers read clear: both said, side by side, with the read\'s block and time', get(minted, 'On chain').v === 'The issuer has paused minting or burning on chain; no transfer pause' && /block 4300/.test(get(minted, 'On chain').s) && /15:10 UTC/.test(get(minted, 'On chain').s) && get(minted, 'On chain').gap === false, JSON.stringify(get(minted, 'On chain')))
-  check('a list pause found never hides the checks read clear: said beside it', get(minted, 'Status').v === 'Paused by the issuer: mint; no halt or pending split reported' && get(minted, 'Status').gap === false, JSON.stringify(get(minted, 'Status')))
-  check('a partial contract read: the transfer pause read clear said beside the mint or burn pause not checked', get(partial, 'On chain').v === 'No transfer pause; not checked: a mint or burn pause or the transfer rules' && /could not be read/.test(get(partial, 'On chain').s) && /block 4400/.test(get(partial, 'On chain').s), JSON.stringify(get(partial, 'On chain')))
-  check('nothing on the list read clear: "Not checked" alone, never an empty "No  reported"', get(nothing, 'Status').v === 'Not checked: a halt or a pause or a pending split' && get(nothing, 'Status').gap === true && !/No\s+reported/.test(get(nothing, 'Status').v), JSON.stringify(get(nothing, 'Status')))
-  check('a restriction only an earlier read saw: a warning, its own time, "not re-read", never a current refusal', /^An earlier read saw transfer rules refusing an ordinary wallet or a venue \(09:00 UTC, 18 Dec\), not re-read since/.test(get(nothing, 'On chain').v), JSON.stringify(get(nothing, 'On chain')))
-  check('transfers restricted with both pauses read clear: the restriction said, never "No pause on chain" alone', get(restricted, 'On chain').v === 'The token\'s transfer rules refuse an ordinary wallet or a venue; no mint or burn pause or transfer pause' && /block 4500/.test(get(restricted, 'On chain').s), JSON.stringify(get(restricted, 'On chain')))
-  check('a pool ratio under a hundredth of a percent: "<0.01% above", never "0.00% above"', get(restricted, 'Pool vs issuer price').v === "<0.01% above the issuer's price", JSON.stringify(get(restricted, 'Pool vs issuer price')))
-  check('...rules not read on a read that answered the pauses: "not checked: the transfer rules" with its own reason', get(onchain, 'On chain').s.includes('could not be read just now') && /the transfer rules/.test(get(onchain, 'On chain').v), JSON.stringify(get(onchain, 'On chain')))
-  check('...with the contract read\'s own source, block and time, never the list\'s', /token contract/.test(get(onchain, 'On chain').s) && /block 4242/.test(get(onchain, 'On chain').s) && /15:07 UTC/.test(get(onchain, 'On chain').s) && !/own list|14:58/.test(get(onchain, 'On chain').s), JSON.stringify(get(onchain, 'On chain')))
-  // Fail closed (outside review, 21.12): an unread contract pause is "Not checked" with its reason, never "no pause".
-  check('a pause the contract read did not answer: "Not checked", as a gap, with the reason, never "no pause"', get(full, 'On chain').v === 'Not checked' && get(full, 'On chain').gap === true && /could not be read/.test(get(full, 'On chain').s) && !/no pause/i.test(get(full, 'On chain').v), JSON.stringify(get(full, 'On chain')))
-  check('...a passport not read: "Not checked" too', get(gaps, 'On chain').v === 'Not checked' && /passport could not be read/.test(get(gaps, 'On chain').s), JSON.stringify(get(gaps, 'On chain')))
-  check('...a chain we read no pause on: "Not checked", said why', get(ondo, 'On chain').v === 'Not checked' && /do not read a pause/.test(get(ondo, 'On chain').s), JSON.stringify(get(ondo, 'On chain')))
-  check('a current read that said no pause: "No pause on chain", with its block and time', get(undated, 'On chain').v === 'No pause on chain' && /block 4100/.test(get(undated, 'On chain').s) && /15:01 UTC/.test(get(undated, 'On chain').s) && get(undated, 'On chain').gap === false, JSON.stringify(get(undated, 'On chain')))
-  check('a reported pause or split is drawn as a fact, not in the muted look of a gap', get(full, 'Status').gap === false && (await js(`document.querySelector('#sc-rows .sc-row .sc-health .sc-h.is-warn') != null`)))
-  check('a number with no time says "time not known", never 1 Jan 1970', /time not known/.test(get(undated, 'Value').s) && !/1 Jan/.test(JSON.stringify(undated)), JSON.stringify(undated))
+  const hp = await js(`[...document.querySelectorAll('#sc-rows .sc-row')].map((r) => ({ val: (r.querySelector('.sc-val') || {}).textContent || null, note: (r.querySelector('.sc-val-note') || {}).textContent || '', title: (r.querySelector('.sc-val') || {}).title || '', none: !!r.querySelector('.sc-val.is-none'), warn: [...r.querySelectorAll('.sc-warn')].map((w) => w.className + ' | ' + w.textContent), text: r.textContent }))`)
+  const [full, gaps, undated, ondo, onchain, earlier, minted, closed, pre, restricted] = hp
+  check('an original shows its value in dollars, from the issuer\'s current price', full.val === '≈ $360.00' && undated.val === '≈ $200.00' && !full.note && !undated.note, JSON.stringify([full.val, undated.val]))
+  check('market closed: the issuer\'s last price, said so, its price and time on hover', closed.val === '≈ $175.50last price, market closed' && closed.note === 'last price, market closed' && /\$175\.50 a token/.test(closed.title) && /21:00 UTC, 18 Dec( 2026)?\. A halt is not confirmed while the market is closed$/.test(closed.title), JSON.stringify(closed))
+  check('...a date of another year says its year', /18 Dec 2025/.test(pre.title), pre.title)
+  check('...the session by name: pre-market, never "market closed" outside the closed session; dust is "< $0.01", never $0.00', pre.val === '< $0.01last price, pre-market' && !/\$0\.00/.test(pre.text), JSON.stringify(pre))
+  check('no price at all: a dash, never "Not shown", never $0.00', gaps.val === '\u2014' && gaps.none && ondo.val === '\u2014' && !hp.some((r) => /Not shown|\$0\.00/.test(r.text)), JSON.stringify([gaps.val, ondo.val]))
+  check('the grid is gone: no reserve report, no "not checked", no block numbers or sources on the card', (await js(`document.querySelector('.sc-health, .sc-h') == null`)) && !hp.some((r) => /reserve|not checked|Not checked|block \d|own list|price feed|net asset value|premium/i.test(r.text)), JSON.stringify(hp.map((r) => r.text)))
+  check('nothing found: no line at all', [gaps, undated, ondo, closed].every((r) => r.warn.length === 0), JSON.stringify([gaps.warn, undated.warn, ondo.warn, closed.warn]))
+  check('at most one line under any original', hp.every((r) => r.warn.length <= 1), JSON.stringify(hp.map((r) => r.warn)))
+  check('a mint pause by the issuer and a pending split: one amber line with both (minting stopped, transfers open)', full.warn[0] === 'sc-warn is-amber | Paused by the issuer: mint · Split pending: 1 token = 8 shares from 22 Dec', JSON.stringify(full.warn))
+  check('a transfer pause on chain: red', onchain.warn[0] === 'sc-warn is-red | Transfers paused on chain', JSON.stringify(onchain.warn))
+  check('a pause only an earlier read saw: amber, with that read\'s day', earlier.warn[0] === 'sc-warn is-amber | An earlier read saw a pause on chain (18 Dec)', JSON.stringify(earlier.warn))
+  check('a mint or burn pause on chain and a mint pause on the list: one amber line with both', minted.warn[0] === 'sc-warn is-amber | Minting or burning paused on chain · Paused by the issuer: mint', JSON.stringify(minted.warn))
+  check('a restriction only an earlier read saw: amber, said as a restriction', pre.warn[0] === 'sc-warn is-amber | An earlier read saw transfers restricted on chain (18 Dec)', JSON.stringify(pre.warn))
+  check('transfers restricted on chain: red; a pool a hair off the issuer\'s price says nothing', restricted.warn[0] === 'sc-warn is-red | Transfers restricted on chain', JSON.stringify(restricted.warn))
+  check('the originals\' total at the top of the result, the rows with no price counted, never as $0', /≈ \$735\.50 in originals, 2 at last price, 6 more not priced/.test(ph.verdict), ph.verdict)
+  {
+    // A pool far off the issuer's price, and a halt: the two other findings (owner, 22.12).
+    const one = (o) => ({ t: 'holding', chain: 'base', address: '0x' + 'cc'.repeat(20), state: 'original', symbol: 'NVDAc', name: 'NVIDIA', issuer: 'Coinbase', passport: './', amount: '2', health: o })
+    const base = JSON.parse(SCANS[W('e1')].body.split('\n')[2]).health
+    const far = { ...base, pool_vs_issuer: { ...base.pool_vs_issuer, ratio: 0.0412 }, status: { ...base.status, paused: [], multiplier_pending: null } }
+    const halt = { ...base, status: { ...base.status, paused: [], multiplier_pending: null, halted: true } }
+    const frozen = { ...base, pool_vs_issuer: { ...base.pool_vs_issuer, ratio: null, why: 'reference_closed', frozen: true }, status: { ...base.status, paused: [], multiplier_pending: null } }
+    const both = { ...base, status: { ...base.status, paused: ['TRANSFER'], multiplier_pending: null } }
+    const earlyBoth = { ...base, status: { ...base.status, paused: [], multiplier_pending: null, chain_earlier: { transfers_paused: true, paused_on_chain: false, transfers_restricted: true, at: '2026-12-18T09:00:00Z' } } }
+    const dust = { ...base, value: { ...base.value, usd: 0.003 }, status: { ...base.status, paused: [], multiplier_pending: null } }
+    SCANS[W('e3')] = { status: 200, type: 'application/x-ndjson', body: [{ t: 'chain', chain: 'base', targets: 1 }, one(far), one(halt), one(frozen), one(both), one(earlyBoth), { t: 'done', original: 5, lookalike: 0, unlisted: 0, unknown: 0, read: 1, unread: 0, unread_lookalikes: 0, chains: { base: { targets: 1, read: 1, held: 5, unread: 0 } } }].map((l) => JSON.stringify(l)).join('\n') + '\n' }
+    await scan(W('e3'))
+    const w = await js(`[...document.querySelectorAll('#sc-rows .sc-row')].map((r) => [...r.querySelectorAll('.sc-warn')].map((x) => x.className + ' | ' + x.textContent).join())`)
+    check('a pool past the signal line: amber, how far and which way', w[0] === "sc-warn is-amber | Pool 4.1% above the issuer's price", JSON.stringify(w))
+    check('a halt reported by the issuer: red', w[1] === 'sc-warn is-red | Trading halted by the issuer', JSON.stringify(w))
+    check('a pool that has stopped trading: amber, even with no ratio', w[2] === 'sc-warn is-amber | The deepest pool has stopped trading', JSON.stringify(w))
+    check('a pause on the list beyond minting or burning: red', w[3] === 'sc-warn is-red | Paused by the issuer: transfer', JSON.stringify(w))
+    check('a pause and a restriction an earlier read saw: both said', w[4] === 'sc-warn is-amber | An earlier read saw a pause and transfers restricted on chain (18 Dec)', JSON.stringify(w))
+    SCANS[W('e4')] = { status: 200, type: 'application/x-ndjson', body: [{ t: 'chain', chain: 'base', targets: 1 }, one(dust), one(dust), { t: 'done', original: 2, lookalike: 0, unlisted: 0, unknown: 0, read: 1, unread: 0, unread_lookalikes: 0, chains: { base: { targets: 1, read: 1, held: 2, unread: 0 } } }].map((l) => JSON.stringify(l)).join('\n') + '\n' }
+    const d = await scan(W('e4'))
+    check('a dust wallet\'s total: "< $0.01 in originals", never "$0.00"', /< \$0\.01 in originals/.test(d.verdict) && !/\$0\.00/.test(d.verdict), d.verdict)
+  }
+  for (const [width, most] of [[1280, 140], [375, 230]]) {
+    // Compact (owner, 22.12): an original card stays a row, warning line and all, on a wide screen and a phone.
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 1600, deviceScaleFactor: 1, mobile: width < 768 })
+    await load()
+    await scan(W('e1'))
+    const hs = await js(`[...document.querySelectorAll('#sc-rows .sc-row')].map((r) => Math.round(r.getBoundingClientRect().height))`)
+    check(`at ${width} px every original card stays compact (under ${most} px tall)`, hs.length === 10 && hs.every((h) => h > 0 && h < most), JSON.stringify(hs))
+  }
   console.log('company logos')
   {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 2400, deviceScaleFactor: 1, mobile: false })

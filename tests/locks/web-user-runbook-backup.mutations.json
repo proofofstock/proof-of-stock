@@ -23,6 +23,12 @@
       "find": "--top-mode 0755 --dir-mode 0700 --file-mode 0600\n",
       "replace": "--top-mode 0755\n",
       "expect": "FAIL ...BACKUP.md gives the restored trees their owners with the walker"
+    },
+    {
+      "name": "restore with '*' on /var/lib",
+      "find": "   sudo python3 -I $W /var/lib/stp-x402 --map '*=stp-web:stp-web' --top-mode 0700\n",
+      "replace": "   sudo python3 -I $W /var/lib --map '*=stp-web:stp-web' --top-mode 0700\n",
+      "expect": "FAIL ...BACKUP.md gives the restored trees their owners with the walker"
     }
   ]
 }

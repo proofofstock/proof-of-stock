@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "the key's how-to is dropped from the 402 body",
-      "find": ", bodyMore: { how_to_use: KEY30_HOW_TO_USE } })",
+      "find": ", bodyMore: { opens: KEY_OPENS_PASS, how_to_use: KEY30_HOW_TO_USE } })",
       "replace": " })",
       "expect": "FAIL the 402 body says how to use the key"
     },

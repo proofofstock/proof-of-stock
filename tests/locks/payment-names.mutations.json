@@ -1,0 +1,34 @@
+{
+  "_finding": "Review of #708, round 3: every sink of a payment's trigger and routes (the site's record and the owner's alert) takes only the names of scripts/lib/payment-names.mjs, so a path or a name a caller chose is never kept or said.",
+  "target": "scripts/lib/payment-names.mjs",
+  "runner": [
+    "node",
+    "apps/payment-context.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a path the router does not serve is kept as written",
+      "find": "  return 'other'\n}\n/** The MCP methods",
+      "replace": "  return x\n}\n/** The MCP methods",
+      "expect": "FAIL a path the router does not serve is `other`"
+    },
+    {
+      "name": "any mcp name passes",
+      "find": "  return MCP_METHODS.includes(n) || MCP_TOOLS.includes(n)\n",
+      "replace": "  return true\n",
+      "expect": "FAIL a name off the list is refused by every check"
+    },
+    {
+      "name": "any path passes",
+      "find": "  if (!t.startsWith('mcp:')) return false\n",
+      "replace": "  if (!t.startsWith('mcp:')) return true\n",
+      "expect": "FAIL a name off the list is refused by every check"
+    },
+    {
+      "name": "logging/setLevel is not on the list",
+      "find": ", 'logging/setLevel'])",
+      "replace": "])",
+      "expect": "FAIL our routes, families, MCP methods and tools pass"
+    }
+  ]
+}

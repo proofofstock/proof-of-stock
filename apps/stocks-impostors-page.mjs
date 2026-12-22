@@ -24,6 +24,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { cashtag, copiesWords, stamp } from './stocks-impostor-card.mjs'
 import { usdWords, REAL_BUYERS_NOTE, boughtFew, boughtSumShown, BOUGHT_MIN_LOOKALIKES } from './stocks-impostor-buyers.mjs'
+import { KEY_OPENS_PASS } from './key-opens.mjs'
 import { PUBLIC_WINDOW_DAYS, KEY_CONTACT, KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -262,6 +263,7 @@ function keyBuyBox (sale, pageUrl) {
     <summary class="ir-key-offer-open">Older look-alikes: get a 30-day key, ${esc(String(sale.usd))} USDC</summary>
     ${KEY_BOX_HEAD.replace(' id="key30"', '')}
       <p>Names and cases older than ${PUBLIC_WINDOW_DAYS} days, for 30 days</p>
+      <p class="ir-key-opens">${esc(KEY_OPENS_PASS)}</p>
       ${sale.testnet ? '<p class="ir-testnet">Test network: Base Sepolia, test USDC only. Nothing here costs real money.</p>' : ''}
       <div class="ir-order-checkout">
         <div class="ir-order">

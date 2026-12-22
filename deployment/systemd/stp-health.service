@@ -5,7 +5,8 @@
 # look-alike list is built from, and the backup of /var/lib/pos (deployment/BACKUP.md).
 # And it asks simulate_buy and check_before_buy three live questions a run (scripts/stocks/simulate-probe.mjs) with a
 # partner key of its own, STP_PROBE_KEY, from /etc/pos/probe.env (root 0600, the owner's; read by systemd, never sourced,
-# never printed).
+# never printed). The same key, and the same user agent the visit counter never writes, carry the MCP tool watch
+# (scripts/stocks/mcp-watch.mjs): every tool over the public endpoint each run, and the real callers' calls once an hour.
 [Unit]
 Description=Proof of Stock: health check and alerts
 After=network-online.target
@@ -30,6 +31,9 @@ Environment=STOCKS_ROOT_ROBINHOOD=/var/lib/pos/robinhood
 Environment=POS_TOKEN_DATASET_BASE=/var/lib/stp/base
 Environment=POS_TOKEN_DATASET_ROBINHOOD=/var/lib/stp/robinhood
 Environment=POS_BACKUP_STATUS=/var/lib/pos-backup/status.json
+# The visit counter's rows, read once an hour for the real callers' MCP calls, counts only (scripts/stocks/mcp-watch.mjs),
+# through the capability below, like stp-analytics/limits.
+Environment=STP_ANALYTICS_DIR=/var/lib/stp-analytics
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
 # A URL is never logged or shown: only its operator's name (scripts/stocks/rpc-operators.mjs).
@@ -37,7 +41,9 @@ EnvironmentFile=-/etc/pos/rpc.env
 ExecStart=/usr/bin/node scripts/stocks/health-check.mjs
 # The dedicated user pos, never root. It holds one capability, to READ past file permissions, for one thing: the age of
 # the newest token-static file in the other project's directories (root 0700, the collector's user 0750), which POS must not
-# re-permission. It reads no row of them, and writes only its alert state.
+# re-permission. It reads no row of them, and writes only its alert state. The one set of rows it reads is the visit
+# counter's (hits-*.jsonl in STP_ANALYTICS_DIR, hourly, scripts/stocks/mcp-watch.mjs readUsageRows): of each MCP tool call it
+# keeps the time, and the tool, answer code, schema field and rule from closed lists, never a visitor, country or value.
 User=pos
 Group=pos
 NoNewPrivileges=true
@@ -77,5 +83,6 @@ SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
 ReadWritePaths=/var/lib/stp-alerts
 StateDirectory=stp-alerts
-# The live probe is three calls of up to 30 s each, beside the B20 budget of 60 s.
-TimeoutStartSec=5min
+# The live probe is three calls of up to 30 s each, beside the B20 budget of 60 s, and the MCP tool watch's two minutes
+# (scripts/stocks/mcp-watch.mjs TOOL_PROBE_BUDGET_MS).
+TimeoutStartSec=8min

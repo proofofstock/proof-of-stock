@@ -1,10 +1,13 @@
 // scripts/stocks/partner-key.mjs: the owner issues, lists and revokes partner keys (apps/partner-keys.mjs). Runs on the
 // host as the site's user (stp-web, deployment/WEB-USER.md), against the site's own state directory:
 //
-//   sudo -u stp-web node scripts/stocks/partner-key.mjs issue --name "<partner>" [--units 600] [--webhooks 3] [--days 90]
+//   sudo -u stp-web node scripts/stocks/partner-key.mjs issue --name "<partner>" [--units 600] [--webhooks 3] [--days 90] [--opens-pass]
 //   sudo -u stp-web node scripts/stocks/partner-key.mjs list
 //   sudo -u stp-web node scripts/stocks/partner-key.mjs revoke <id>
 //   sudo -u stp-web node scripts/stocks/partner-key.mjs thaw <id>      (a 30-day key frozen for fought-over sessions)
+//
+// --opens-pass: the key also opens what a pass opens (the batch of up to 150 addresses and History). Off unless given:
+// a partner gets it only when the owner means it. A sold 30-day key always has it.
 //
 // The directory is STP_PARTNER_KEYS_DIR (on the host /var/lib/stp-partner-keys, which the site reads and cannot write),
 // else STP_SIGNALS_DIR, or --dir. The site reads the file again within seconds: no restart.
@@ -17,7 +20,7 @@
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { newKey, readKeysFile, writeKeysFile, withKeysLock, DEFAULT_UNITS_PER_MINUTE, DEFAULT_WEBHOOKS_MAX } from '../../apps/partner-keys.mjs'
 
-export const USAGE = 'usage: partner-key.mjs issue --name <partner> [--units N] [--webhooks N] [--days N] | list | revoke <id> | thaw <id>   [--dir <STP_PARTNER_KEYS_DIR>] [--key30-dir <STP_KEY30_KEYS_DIR>]'
+export const USAGE = 'usage: partner-key.mjs issue --name <partner> [--units N] [--webhooks N] [--days N] [--opens-pass] | list | revoke <id> | thaw <id>   [--dir <STP_PARTNER_KEYS_DIR>] [--key30-dir <STP_KEY30_KEYS_DIR>]'
 
 function argOf (args, name) { const i = args.indexOf('--' + name); return i >= 0 ? args[i + 1] : undefined }
 function readOrEmpty (dir) { try { return readKeysFile(dir) } catch (e) { if (e && e.code === 'ENOENT') return { keys: [] }; throw e } }
@@ -58,19 +61,20 @@ function runLocked (args, dir, now) {
     if (!Number.isInteger(units) || units < 1 || units > 6000) return { code: 2, out: '--units must be a whole number from 1 to 6000' }
     if (!Number.isInteger(webhooks) || webhooks < 0 || webhooks > 20) return { code: 2, out: '--webhooks must be a whole number from 0 to 20' }
     if (days != null && (!Number.isInteger(days) || days < 1 || days > 3660)) return { code: 2, out: '--days must be a whole number from 1 to 3660' }
+    const opens = args.includes('--opens-pass')
     const j = readOrEmpty(dir)
-    let made = newKey({ name, unitsPerMinute: units, webhooksMax: webhooks, expiresAt: days ? new Date(now + days * 86400e3).toISOString() : null, now })
+    let made = newKey({ name, unitsPerMinute: units, webhooksMax: webhooks, expiresAt: days ? new Date(now + days * 86400e3).toISOString() : null, now, opensPass: opens })
     // Ids are 8 hex characters: a clash is unlikely, and would shadow a live key, so it is drawn again.
-    while (j.keys.some((k) => k.id === made.record.id)) made = newKey({ name, unitsPerMinute: units, webhooksMax: webhooks, expiresAt: made.record.expires_at, now })
+    while (j.keys.some((k) => k.id === made.record.id)) made = newKey({ name, unitsPerMinute: units, webhooksMax: webhooks, expiresAt: made.record.expires_at, now, opensPass: opens })
     const { key, record } = made
     j.keys.push(record)
     writeKeysFile(dir, j)
-    return { code: 0, out: `issued ${record.id} for ${record.name}: ${units} units a minute, ${webhooks} webhooks${record.expires_at ? ', until ' + record.expires_at : ''}\n\n${key}\n\nThe key is shown once and stored nowhere. The partner sends it in the X-POS-Key header.` }
+    return { code: 0, out: `issued ${record.id} for ${record.name}: ${units} units a minute, ${webhooks} webhooks${opens ? ', opens what a pass opens' : ''}${record.expires_at ? ', until ' + record.expires_at : ''}\n\n${key}\n\nThe key is shown once and stored nowhere. The partner sends it in the X-POS-Key header.` }
   }
   if (cmd === 'list') {
     const j = readOrEmpty(dir)
     if (!j.keys.length) return { code: 0, out: 'no keys' }
-    return { code: 0, out: j.keys.map((k) => `${k.id}  ${k.revoked_at ? 'revoked ' + k.revoked_at : k.frozen_at ? 'frozen ' + k.frozen_at : k.expires_at && Date.parse(k.expires_at) <= now ? 'expired ' + k.expires_at : 'active'}  ${k.units_per_minute}/min  ${k.webhooks_max} webhooks  ${k.name}  (since ${k.created_at})`).join('\n') }
+    return { code: 0, out: j.keys.map((k) => `${k.id}  ${k.revoked_at ? 'revoked ' + k.revoked_at : k.frozen_at ? 'frozen ' + k.frozen_at : k.expires_at && Date.parse(k.expires_at) <= now ? 'expired ' + k.expires_at : 'active'}  ${k.units_per_minute}/min  ${k.webhooks_max} webhooks${k.opens_pass === true || k.source === 'x402' ? '  opens pass' : ''}  ${k.name}  (since ${k.created_at})`).join('\n') }
   }
   if (cmd === 'revoke') {
     const id = args[1]

@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "tool arguments are not checked against the schema",
-      "find": "    if (problem) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))\n",
-      "replace": "",
+      "find": "const problem = invalidDetail(tool.inputSchema, f.args)",
+      "replace": "const problem = null",
       "expect": "FAIL hours out of range is refused, not silently clamped"
     },
     {

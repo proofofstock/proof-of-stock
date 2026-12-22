@@ -42,7 +42,10 @@ export const CHAINS = Object.freeze(['base', 'robinhood'])
 
 /**
  * One chain as /api/impostors gives it; only these fields are read.
- * @typedef {{ generated_at?: string, listed?: number, window_days?: number, in_window?: number, error?: string,
+ * The week's count is new_last_7_days, which the site gives per chain; an answer without it (an older site) still counts
+ * by window_days and in_window when that window is 7 days. scripts/outreach/impostor-digest-contract.test.mjs pins these
+ * names against the route itself: an issue printed "n/a" for the week when only the old names were read (22.12).
+ * @typedef {{ generated_at?: string, listed?: number, new_last_7_days?: number, window_days?: number, in_window?: number, error?: string,
  *   bought?: { buyers?: number, buyers_distinct?: boolean, usd_spent?: number, likely_real_buyers?: number, likely_real_usd?: number, likely_real_pending?: number, as_of?: string } | null }} ChainAnswer
  */
 /**
@@ -53,7 +56,7 @@ export const CHAINS = Object.freeze(['base', 'robinhood'])
  * @property {string[]} read          chains whose list was read
  * @property {string[]} unread        chains whose list was not
  * @property {number} listed          look-alikes on the list
- * @property {number | null} week     flagged in the last 7 days; null when the site's window is not 7 days
+ * @property {number | null} week     flagged in the last 7 days (new_last_7_days); null when the answer gives no 7-day count
  * @property {number | null} buyers   wallets that bought one, on the chain with the most (a lower bound, never a sum)
  * @property {boolean} buyersDistinct false: some chain counts buys, not wallets; then realBuyers is null
  * @property {string} [buyersMethod] how buyers were counted (BUYERS_METHOD); an issue without it summed chains
@@ -91,7 +94,7 @@ export function digestOf (api, top, now, { builtAt = Date.now(), chains: expecte
     generatedAt: gen.length ? /** @type {string} */ (gen[0]) : null,
     read, unread,
     listed: sum((x) => num(x.listed)) ?? 0,
-    week: sum((x) => (x.window_days === 7 ? num(x.in_window) : null)),
+    week: sum((x) => num(x.new_last_7_days) ?? (x.window_days === 7 ? num(x.in_window) : null)),
     buyers: distinct ? most((x) => num(x.bought && x.bought.buyers)) : null,
     buyersDistinct: distinct,
     buyersMethod: BUYERS_METHOD,

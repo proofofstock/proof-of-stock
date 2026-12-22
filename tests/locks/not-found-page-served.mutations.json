@@ -1,0 +1,58 @@
+{
+  "_finding": "SEO T3 (22.12): the server answers an unknown page path, a missing doc and a missing guide with the 404 page for a browser, noindex, and the old JSON for a program. Both answers at a page path say Vary: Accept (#710 review).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/not-found-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the catch-all answers JSON to a browser",
+      "find": "    if (!sub.startsWith('/api/')) return notFound(req, res, sub)",
+      "replace": "    if (!sub.startsWith('/api/')) return send(res, 404, { error: 'not found' })",
+      "expect": "FAIL a browser at /nope gets 404 and a page"
+    },
+    {
+      "name": "a missing doc answers JSON to a browser",
+      "find": "      if (!docs.has(rel)) return notFound(req, res, sub, {",
+      "replace": "      if (!docs.has(rel)) return send(res, 404, {",
+      "expect": "FAIL a docs page that does not exist gets the page"
+    },
+    {
+      "name": "a missing guide answers JSON to a browser",
+      "find": "      if (slug && !g) return notFound(req, res, sub, {",
+      "replace": "      if (slug && !g) return send(res, 404, {",
+      "expect": "FAIL a guide that does not exist gets the page"
+    },
+    {
+      "name": "the page is indexable",
+      "find": "'text/html; charset=utf-8', { 'x-robots-tag': 'noindex', vary: 'Accept' })",
+      "replace": "'text/html; charset=utf-8', { vary: 'Accept' })",
+      "expect": "FAIL ...noindex, no-store"
+    },
+    {
+      "name": "the page goes to programs too",
+      "find": "    if (md || !prefersHtml(req.headers.accept)) return send(res, 404, body, undefined, { vary: 'Accept' })\n",
+      "replace": "",
+      "expect": "FAIL a program (no Accept) gets the JSON as before, byte for byte"
+    },
+    {
+      "name": "the page does not vary by Accept",
+      "find": "'text/html; charset=utf-8', { 'x-robots-tag': 'noindex', vary: 'Accept' })",
+      "replace": "'text/html; charset=utf-8', { 'x-robots-tag': 'noindex' })",
+      "expect": "FAIL both answers at a page path say Vary: Accept"
+    },
+    {
+      "name": "the JSON does not vary by Accept",
+      "find": "return send(res, 404, body, undefined, { vary: 'Accept' })",
+      "replace": "return send(res, 404, body)",
+      "expect": "FAIL both answers at a page path say Vary: Accept"
+    },
+    {
+      "name": "?format=md gets the page",
+      "find": "    if (md || !prefersHtml(req.headers.accept)) return",
+      "replace": "    if (!prefersHtml(req.headers.accept)) return",
+      "expect": "FAIL ?format=md asks for the markdown"
+    }
+  ]
+}

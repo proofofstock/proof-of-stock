@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner 19.12: /scan shows each original's value and premium with their source and time, the issuer's reserve date and any pause or pending split; a value not given says why and is never 0. apps/scan-health.mjs reads the token's passport and its freshness rule. Outside review 21.12: the pool figure is pool_vs_issuer (against the issuer's price per token, not a premium to the share); an on-chain pause carries the contract read's own block and time (status.chain), never the list's. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 5): a feed dated past FUTURE_SKEW_S ahead is not current; a split is clear only when this token's own record carried the field. Outside review 21.12 (round 6): a feed past FUTURE_SKEW_S is not current for any use (value, price, pool figure, halt); a split is clear only on the list's own '' for none, never on 0. Outside review 21.12 (round 7): a pool reading dated past the skew is not used. Outside review 22.12 (round 8): a reading's time before its refusal; no age on a refused price; an earlier note only where no current read answers. Outside review 22.12 (round 9): a frozen or idle pool gives no ratio; restricted transfers are a finding; a price held while closed gives no value, a halt it reports still said; a future pool reading carries no time. Outside review 22.12 (round 10): a pause is false only from a read whose state is known; transfer rules not read always say why. Outside review 22.12 (round 11): a price with no age of its own gives no value and no false halt; only a priced current feed says not halted; a co-issuer's unread chain is chain_not_supported; the session by name. Follow-up review of #683: a reported halt always said, not halted only from a priced current feed; restricted from the read's own state, a note alone an earlier sighting; an undated price carries no time; the Coinbase branch of chain_why.",
+  "_finding": "Owner 19.12: /scan shows each original's value and premium with their source and time, the issuer's reserve date and any pause or pending split; a value not given says why and is never 0. apps/scan-health.mjs reads the token's passport and its freshness rule. Outside review 21.12: the pool figure is pool_vs_issuer (against the issuer's price per token, not a premium to the share); an on-chain pause carries the contract read's own block and time (status.chain), never the list's. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 5): a feed dated past FUTURE_SKEW_S ahead is not current; a split is clear only when this token's own record carried the field. Outside review 21.12 (round 6): a feed past FUTURE_SKEW_S is not current for any use (value, price, pool figure, halt); a split is clear only on the list's own '' for none, never on 0. Outside review 21.12 (round 7): a pool reading dated past the skew is not used. Outside review 22.12 (round 8): a reading's time before its refusal; no age on a refused price; an earlier note only where no current read answers. Outside review 22.12 (round 9): a frozen or idle pool gives no ratio; restricted transfers are a finding; a price held while closed gives no value, a halt it reports still said; a future pool reading carries no time. Outside review 22.12 (round 10): a pause is false only from a read whose state is known; transfer rules not read always say why. Outside review 22.12 (round 11): a price with no age of its own gives no value and no false halt; only a priced current feed says not halted; a co-issuer's unread chain is chain_not_supported; the session by name. Follow-up review of #683: a reported halt always said, not halted only from a priced current feed; restricted from the read's own state, a note alone an earlier sighting; an undated price carries no time; the Coinbase branch of chain_why. Owner 22.12: while the market is closed the issuer's last price is given apart, as value.last (issuer_last, its own time), never in usd; never for a price held while the market is open, an undated one or one dated ahead. Coordinator review of #723, 22.12: a last price is given only up to LAST_MAX_AGE_S old; pool_vs_issuer.frozen says a frozen pool whatever stops the ratio, null with no passport.",
   "target": "apps/scan-health.mjs",
   "runner": [
     "node",
@@ -353,6 +353,42 @@
       "find": "    at: refFuture || refWhy === 'reference_age_unknown' ? null : refAt,",
       "replace": "    at: refFuture ? null : refAt,",
       "expect": "FAIL ...and the undated price carries no time or source"
+    },
+    {
+      "name": "no last price while the market is closed",
+      "find": "    last: refWhy === 'reference_closed' && price != null",
+      "replace": "    last: false && price != null",
+      "expect": "FAIL ...the issuer's last price given apart"
+    },
+    {
+      "name": "a last price while the market is open",
+      "find": "    last: refWhy === 'reference_closed' && price != null",
+      "replace": "    last: (refWhy === 'reference_closed' || refWhy === 'reference_stale') && price != null",
+      "expect": "FAIL ...never for a price held while the market is open"
+    },
+    {
+      "name": "a last price dated ahead",
+      "find": "price != null && refAt != null && !refFuture && tokens != null",
+      "replace": "price != null && refAt != null && tokens != null",
+      "expect": "FAIL ...nor for one dated ahead of our clock"
+    },
+    {
+      "name": "a last price of any age",
+      "find": "tokens != null && now - Date.parse(refAt) <= LAST_MAX_AGE_S * 1000",
+      "replace": "tokens != null",
+      "expect": "FAIL ...a last price up to 4 days old is given"
+    },
+    {
+      "name": "a frozen pool hidden behind a closed market",
+      "find": "    frozen: has('pool_frozen'),",
+      "replace": "    frozen: premWhy === 'pool_frozen',",
+      "expect": "FAIL a frozen pool is said as frozen"
+    },
+    {
+      "name": "a frozen pool said with no passport",
+      "find": "pool: null, at: null, why, frozen: null },",
+      "replace": "pool: null, at: null, why, frozen: false },",
+      "expect": "FAIL ...and no passport read: frozen not known, null"
     }
   ]
 }

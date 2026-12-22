@@ -1,0 +1,130 @@
+{
+  "_finding": "22.12 (owner): the MCP server runs a tool with the arguments forgive() made, fills the chain only when one issuer list has the token, refuses with the field, the rule and a working example, answers an unknown tool with the closest real one, and says why an address is not listed. The danger is a server that refuses the forgiven call anyway, infers a chain from a token on both lists, loses the field or example from a refusal, or drops the other-chain sentence.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-forgiving.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "tools/call runs with the raw arguments again",
+      "find": "        const args = f.args\n",
+      "replace": "        const args = p.arguments === undefined ? {} : p.arguments\n",
+      "expect": "FAIL over MCP, an address on one chain's list alone is checked on that chain"
+    },
+    {
+      "name": "a token on both lists is given a chain",
+      "find": "chain: !unsure && candidates.length === 1 ? candidates[0] : null",
+      "replace": "chain: !unsure && candidates.length >= 1 ? candidates[0] : null",
+      "expect": "FAIL an address on both lists, on neither, or a ticker on both"
+    },
+    {
+      "name": "a batch partly on no list is given a chain",
+      "find": "v.every((y) => y === 'yes') ? 'yes'",
+      "replace": "v.includes('yes') ? 'yes'",
+      "expect": "FAIL a batch whose addresses sit on different chains, or partly on none, is not given one"
+    },
+    {
+      "name": "a refusal loses its field and rule",
+      "find": "rule: problem.rule, ...(problem.field ? { field: problem.field } : {}), ...(candidate",
+      "replace": "...(candidate",
+      "expect": "FAIL a missing field: its name, the rule, a working example"
+    },
+    {
+      "name": "an unknown tool gets no suggestion",
+      "find": "      const near = closestTool(p.name, tools.map((t) => t.name))",
+      "replace": "      const near = null",
+      "expect": "FAIL over MCP: unknown tool, did you mean"
+    },
+    {
+      "name": "the other-chain sentence is gone",
+      "find": "        if (elsewhere.length) {",
+      "replace": "        if (false) {",
+      "expect": "FAIL an address on the other chain's list is said to be there"
+    },
+    {
+      "name": "what was forgiven is not said",
+      "find": "return reply(withForgiven(withDeprecation(",
+      "replace": "return reply(((r) => r)(withDeprecation(",
+      "expect": "FAIL _meta names the alias and the field to send next time"
+    },
+    {
+      "name": "a list that does not answer counts as a no",
+      "find": "if (!b || b.coverage_verdict !== 'definite' || b.list_stale === true) return 'unsure'",
+      "replace": "if (!b) return 'no'; if (b.coverage_verdict !== 'definite' || b.list_stale === true) return 'unsure'",
+      "expect": "FAIL Base's list unavailable: a Robinhood Chain address is not inferred"
+    },
+    {
+      "name": "a throw counts as a no",
+      "find": "catch (_) { return [c, 'unsure'] }",
+      "replace": "catch (_) { return [c, 'no'] }",
+      "expect": "FAIL Base's list throw: a Robinhood Chain address is not inferred"
+    },
+    {
+      "name": "an ambiguous ticker counts as a no",
+      "find": "r && r.refusal === 'ticker_not_exact' ? 'no' : 'unsure'",
+      "replace": "r && r.refusal ? 'no' : 'unsure'",
+      "expect": "FAIL a ticker ambiguous on the other chain: nothing inferred"
+    },
+    {
+      "name": "a held ticker counts as a yes",
+      "find": "r && !r.refusal && r.address && !r.held ? 'yes'",
+      "replace": "r && !r.refusal && r.address ? 'yes'",
+      "expect": "FAIL Base's list held: a ticker is not inferred either"
+    },
+    {
+      "name": "one yes is enough, whatever the other chain says",
+      "find": "chain: !unsure && candidates.length === 1",
+      "replace": "chain: candidates.length === 1",
+      "expect": "FAIL the OTHER chain unreadable"
+    },
+    {
+      "name": "a buy decision runs on an inferred chain",
+      "find": "return DECISION_TOOLS.includes(name) ? null : where.chain }",
+      "replace": "return where.chain }",
+      "expect": "FAIL check_before_buy without a chain is never inferred"
+    },
+    {
+      "name": "the candidate chain is not named",
+      "find": "const candidate = where && where.chain ? where.chain : null",
+      "replace": "const candidate = null",
+      "expect": "FAIL ...the refusal names the one candidate chain"
+    },
+    {
+      "name": "the chain worked out again for the call",
+      "find": "    if (msg && typeof msg === 'object' && forgivenOf.has(msg)) return forgivenOf.get(msg)\n",
+      "replace": "",
+      "expect": "FAIL the chain is worked out once a message"
+    },
+    {
+      "name": "a plain unknown name is said back",
+      "find": ": `unknown tool. tools/list names all ${tools.length}.`",
+      "replace": ": `unknown tool: ${p.name}. tools/list names all ${tools.length}.`",
+      "expect": "FAIL no caller's tool name is ever said back"
+    },
+    {
+      "name": "a stale copy is taken as an answer",
+      "find": "if (!b || b.coverage_verdict !== 'definite' || b.list_stale === true) return 'unsure'",
+      "replace": "if (!b) return 'unsure'",
+      "expect": "FAIL Base answering from a last good copy"
+    },
+    {
+      "name": "a stale copy is taken as an answer, stale flag only",
+      "find": " || b.list_stale === true) return 'unsure'",
+      "replace": ") return 'unsure'",
+      "expect": "FAIL ...and list_stale alone, beside a definite verdict, is no answer either"
+    },
+    {
+      "name": "one address's no hides another's unsure",
+      "find": "return v.includes('unsure') ? 'unsure' : v.every((y) => y === 'yes') ? 'yes' : 'no'",
+      "replace": "return v.every((y) => y === 'yes') ? 'yes' : v.includes('no') ? 'no' : 'unsure'",
+      "expect": "FAIL a batch with one address unsure on Base and one not on it"
+    },
+    {
+      "name": "a batch past the cap fans out",
+      "find": "addrs.length > MAX_VERIFY_BATCH || ",
+      "replace": "",
+      "expect": "FAIL a batch past the cap is never looked up"
+    }
+  ]
+}

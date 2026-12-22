@@ -1,0 +1,16 @@
+{
+  "_finding": "The probes' partner key went wherever https went (review of #715, 22.12): a mis-set site or a redirect could carry it to another host. It now goes only to our own site over https or to this host over loopback, and no probe follows a redirect.",
+  "target": "scripts/stocks/simulate-probe.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/mcp-watch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any https host takes the key",
+      "find": "(u.protocol === 'https:' && KEY_HOSTS.includes(u.hostname) && !u.username && !u.password)",
+      "replace": "u.protocol === 'https:'",
+      "expect": "FAIL over https to a host not ours the key is never sent either"
+    }
+  ]
+}

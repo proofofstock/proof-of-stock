@@ -20,8 +20,8 @@
     },
     {
       "name": "an event carries whatever the module handed over",
-      "find": "  return { ref, atomic, passMinutes, passRate, via, at }",
-      "replace": "  return { ...e, ref, atomic, passMinutes, passRate, via, at }",
+      "find": "  return { ref, atomic, passMinutes, passRate, via, at, ...contextOf(e) }",
+      "replace": "  return { ...e, ref, atomic, passMinutes, passRate, via, at, ...contextOf(e) }",
       "expect": "FAIL an event keeps its six fields and drops any other"
     },
     {

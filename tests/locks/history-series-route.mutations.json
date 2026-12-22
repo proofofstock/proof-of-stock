@@ -50,7 +50,7 @@
     },
     {
       "name": "every malformed question offered the 402",
-      "find": "if ([...url.searchParams.keys()].length === 0 && await passGate(",
+      "find": "if ([...url.searchParams.keys()].length === 0 && !keyOpening(req, sentKey) && await passGate(",
       "replace": "if (await passGate(",
       "expect": "FAIL an unpaid malformed question"
     },

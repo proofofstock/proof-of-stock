@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the pass purchase reaches the settle without its Bazaar extension",
-      "find": ": { resource: resourceOf(req), extensions }, named || 'pass')",
-      "replace": ": { resource: resourceOf(req), extensions: null }, named || 'pass')",
+      "find": ": { resource: resourceOf(req), extensions }, named || 'pass', req, res)",
+      "replace": ": { resource: resourceOf(req), extensions: null }, named || 'pass', req, res)",
       "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
     },
     {
       "name": "the pass purchase does not name its route",
-      "find": ": { resource: resourceOf(req), extensions }, named || 'pass')",
-      "replace": ": {}, named || 'pass')",
+      "find": ": { resource: resourceOf(req), extensions }, named || 'pass', req, res)",
+      "replace": ": {}, named || 'pass', req, res)",
       "expect": "FAIL a v2 payment on /api/pass hands the purchase this route and the same Bazaar extension its 402 named, for the settle"
     },
     {
@@ -26,8 +26,8 @@
     },
     {
       "name": "a free route's purchase claims the pass's Bazaar extension",
-      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit')",
-      "replace": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: PASS_BAZAAR }, 'limit')",
+      "find": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: null }, 'limit', req, res)",
+      "replace": "const r = await purchaseOrUnknown(pay.header, key, { resource: resourceOf(req), extensions: PASS_BAZAAR }, 'limit', req, res)",
       "expect": "FAIL ...and a payment past the free minute hands it that route and no Bazaar extension: a route free to a stranger cannot be listed"
     }
   ]

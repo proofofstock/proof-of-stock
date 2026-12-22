@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 22.12: the site hands each payment its trigger and client family and counts a live pass's use (apps/stocks-web.mjs). The ways it goes wrong: the outbox gets the module's bare event, an MCP tool name the caller made up is kept as a route, a pass's calls are not counted. Round 3: what a route or MCP name may be is closed at every sink (scripts/lib/payment-names.mjs, tests/locks/payment-names.mutations.json), so the site's own mapping of a path or a tool to a name is no longer the only guard and has no lock of its own here.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/payment-context.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the outbox gets the bare event",
+      "find": "if (!appendPaid(paidOutbox, line))",
+      "replace": "if (!appendPaid(paidOutbox, e))",
+      "expect": "FAIL the payment line names the route template and the client family"
+    },
+    {
+      "name": "a live pass's calls are not counted",
+      "find": "if (!limited(ip, units, charge)) { noteUse(req, res, clientKey(ip), units); return false }",
+      "replace": "if (!limited(ip, units, charge)) return false",
+      "expect": "FAIL the pass counts its calls per route"
+    },
+    {
+      "name": "a context that throws stops the purchase",
+      "find": "catch (e) { if (bought) throw e; result = await buy() }",
+      "replace": "catch (e) { throw e }",
+      "expect": "FAIL run throws: the payment is taken once"
+    },
+    {
+      "name": "a receipt hook that throws breaks the payment",
+      "find": "        } catch (_) { /* the context never breaks a payment */ }\n        return result",
+      "replace": "        } finally {}\n        return result",
+      "expect": "FAIL every hook throws: the payment is taken once"
+    },
+    {
+      "name": "an onPaid context that throws loses the payment line",
+      "find": "try { line = payments.onPaid(e) } catch (err) {",
+      "replace": "{ line = payments.onPaid(e) } if (false) {",
+      "expect": "FAIL every hook throws: the payment is taken once"
+    }
+  ]
+}

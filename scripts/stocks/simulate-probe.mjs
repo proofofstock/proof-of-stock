@@ -58,8 +58,10 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 
 /** The partner key goes only over https, or to this host itself: never in clear text across a network. */
+/** The hosts the probe key may go to over https: our own site only (review of #715: https alone let a mis-set site carry it off). */
+export const KEY_HOSTS = Object.freeze(['proofofstock.com', 'www.proofofstock.com'])
 export function keyAllowed (site) {
-  try { const u = new URL(site); return u.protocol === 'https:' || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) } catch (_) { return false }
+  try { const u = new URL(site); return (u.protocol === 'https:' && KEY_HOSTS.includes(u.hostname) && !u.username && !u.password) || (u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) } catch (_) { return false }
 }
 
 /** The `unknown` reasons that are an outage of the source (or of our read of it): the line did not answer. */

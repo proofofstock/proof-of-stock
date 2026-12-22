@@ -14,6 +14,9 @@
 //   - the B20 transfer-rule changes in the site's outbox (/api/status/b20/events, docs/b20-transfers-tz.md §5), read
 //     with a cursor kept beside the alert state and told in batches (sendB20Events below); and whether the B20 reader is
 //     blind (evaluate). The site holds no bot token; this job does.
+//   - every MCP tool over the public endpoint, and once an hour the real callers' tool calls in the visit counter's rows
+//     (scripts/stocks/mcp-watch.mjs, owner 22.12): a tool that fails twice in a row, a server error a real caller got,
+//     a tool refused on most of its calls, a spike of unknown tool names, a day with no real call.
 //   - every stp-*/pos-* timer's last firing against its own schedule (scripts/stocks/timer-checks.mjs).
 //   - how many ticker pages the last sitemap build left without a lastmod (/api/status/sitemap, sitemapChecks below).
 // At the end of every pass it writes the time into a small heartbeat file (writeHeartbeat below), which the site serves
@@ -38,6 +41,7 @@ import { changeText } from '../../evm/core/stocks/b20.mjs'
 import { SCAN_COST_ALERT_SHARE } from '../../apps/stocks-wallet-scan.mjs'
 import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 import { runDigest, digestFile } from './alert-digest.mjs'
+import { runToolProbe, probeKeyed, toolProbeChecks, toolProbeLine, readUsageRows, usageChecks, usageDue, slowDue, toolStateFile, readToolState, writeToolState, TOOL_PROBE_SITE } from './mcp-watch.mjs'
 import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, writeProbeState, faultChecks, faultCounts } from './simulate-probe.mjs'
 import { auditDue, auditAll } from './peg-audit.mjs'
 import { redactUrls } from './rpc-operators.mjs'
@@ -1330,6 +1334,27 @@ if (isEntryPoint(import.meta.url)) {
       if (results.some((r) => r.skipped)) notChecked.push('check_before_buy live (simulate_buy resolved no address for it)')
     }
   } catch (e) { notChecked.push('the live probe (it threw ' + String(e && e.name || 'an error') + ')') }
+  // Every MCP tool, and the real callers' calls (scripts/stocks/mcp-watch.mjs). The probe asks the public site, so it runs
+  // even while the local status read failed: an endpoint down for agents is what it is there to tell. A bug of its own
+  // never costs the checks after it.
+  try {
+    const wFile = toolStateFile()
+    const ws = readToolState(wFile)
+    const t = Date.now()
+    const slow = slowDue(ws, t)
+    const wSite = process.env.STP_TOOL_PROBE_SITE || TOOL_PROBE_SITE
+    const wKey = process.env.STP_PROBE_KEY || null
+    const results = await runToolProbe({ site: wSite, key: wKey, slowDue: slow })
+    console.log(toolProbeLine(results))
+    const wc = toolProbeChecks({ results, state: ws, now: t, keyed: probeKeyed(wSite, wKey) })
+    checks.push(...wc.checks)
+    let next = { ...wc.state, ...(slow ? { slowAt: t } : {}) }
+    if (usageDue(ws, t)) {
+      try { checks.push(...usageChecks({ rows: readUsageRows({ now: t }), now: t })); next = { ...next, usageAt: t } } catch (e) { notChecked.push('the real MCP calls (' + String(e && e.name || 'error') + ')') }
+    }
+    const kept = writeToolState(wFile, next)
+    checks.push({ key: 'mcp-tool:state', bad: !kept, text: kept ? 'The MCP tool watch keeps its state again.' : `The MCP tool watch cannot write its state (${wFile}): its "two runs in a row" alerts cannot fire until it can.` })
+  } catch (e) { notChecked.push('the MCP tool watch (it threw ' + String(e && e.name || 'an error') + ')') }
   let faultsAnswer = null
   try { const r = await fetch(site + '/api/status/faults', { signal: AbortSignal.timeout(10_000) }); if (r.ok) faultsAnswer = await r.json() } catch (_) { /* the site check says it is down */ }
   const fc = faultChecks({ faults: faultsAnswer, prev: pst.faults, now: Date.now() })

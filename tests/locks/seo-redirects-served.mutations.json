@@ -1,5 +1,5 @@
 {
-  "_finding": "SEO T2 (22.12): the server answers the canonical redirect before any page, in one 301 with the location under the public path.",
+  "_finding": "SEO T2 (22.12): the server answers the canonical redirect before any page, in one 301 with the location under the public path. After the GET/HEAD gate (a POST to /scan/ is refused, never moved), and a move with a query is cached nowhere (#706 review).",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "the redirect is not wired",
-      "find": "    if (moved) { res.writeHead(301, { location: publicPath + moved, 'cache-control': 'public, max-age=3600' }); return res.end() }\n",
+      "find": "    if (moved) { res.writeHead(301, { location: publicPath + moved, 'cache-control': url.search ? 'no-store' : 'public, max-age=3600' }); return res.end() }\n",
       "replace": "",
       "expect": "FAIL /scan/ answers 301 to /scan"
     },
@@ -17,6 +17,18 @@
       "find": "    if (moved) { res.writeHead(301, ",
       "replace": "    if (moved) { res.writeHead(302, ",
       "expect": "FAIL /Scan answers 301 to /scan"
+    },
+    {
+      "name": "the move comes before the GET/HEAD gate",
+      "find": "SERVER_CARD_HEADERS)\n    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405,",
+      "replace": "SERVER_CARD_HEADERS)\n    { const early = canonicalRedirect(url.pathname.slice(BASE_PATH.length), url.search); if (early) { res.writeHead(301, { location: publicPath + early }); return res.end() } }\n    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405,",
+      "expect": "FAIL POST /scan/ answers 405 and is never moved"
+    },
+    {
+      "name": "a move with a query is cached an hour",
+      "find": "'cache-control': url.search ? 'no-store' : 'public, max-age=3600' }",
+      "replace": "'cache-control': 'public, max-age=3600' }",
+      "expect": "FAIL a move with a query is cached nowhere"
     }
   ]
 }

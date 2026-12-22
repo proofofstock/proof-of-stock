@@ -22,6 +22,11 @@
 //   5. The outbox is trimmed once its lines are sent or past MAX_AGE_MS: it holds only what is still to be said. It is
 //      renamed aside first, so a line stp-web appends meanwhile is never lost.
 //
+//   6. Each line may also name what the payment was for (apps/payment-context.mjs, owner, 22.12): the route template or
+//      MCP tool that asked for it and a client family from a closed list, never a query or a User-Agent. A pass gets a
+//      second line when it ends (kind payment_end, its own ref): units used and its top routes; a key30 or case payment
+//      one line on how its request was answered.
+//
 // Its own kind, not an alarm: the key x402:paid:<ref> has the level `paid` (💵) in scripts/lib/severity.mjs.
 // ⚠ NEVER IN THE TEXT: the payer's address or the transaction hash. The ref is the one the reconcile record shows
 //   (scripts/stocks/x402-ref.mjs <ref> finds the payment on the host).
@@ -30,6 +35,7 @@ import path from 'node:path'
 import { sendTelegram } from '../lib/alert.mjs'
 import { emojiOf } from '../lib/severity.mjs'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { isPayName } from '../lib/payment-names.mjs'
 
 export const REF_RE = /^[0-9a-f]{32}$/
 export const PAID_VIA = Object.freeze({ own: 'our own settlement', cdp: 'settled by the CDP facilitator', found: 'found on chain', late: 'a late settlement, reconciled', unknown: 'by a route the payment module did not name' })
@@ -47,9 +53,35 @@ const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 /** The named offers the payment module settles beside the pass (owner, 17.12 and 18.12), as the message names them. */
 export const PAID_OFFER = Object.freeze({ key30: 'a 30-day key', case: 'a case context call' })
 
+/**
+ * What each payment was for (apps/payment-context.mjs, owner, 22.12): the trigger is a name of
+ * scripts/lib/payment-names.mjs (a route of ours, a family's template, an MCP method or tool), the client a family from
+ * a closed list kept here, so this script, which runs apart from stp-web, never imports the site to check a line.
+ */
+export const CLIENT_FAMILIES = Object.freeze(['x402-fetch', 'x402-axios', 'x402-python', 'x402-other', 'mcp-client', 'python-httpx', 'python-requests', 'python-aiohttp', 'python-other', 'node-fetch', 'axios', 'go-http', 'curl', 'wget', 'bot', 'browser', 'none', 'other'])
+export const END_OFFERS = Object.freeze({ pass: 'Pass', history: 'History pass', key30: '30-day key payment', case: 'Case context payment' })
+const contextOf = (e) => ({
+  ...(e.trigger !== undefined && isPayName(e.trigger) ? { trigger: String(e.trigger) } : {}),
+  ...(e.client !== undefined && CLIENT_FAMILIES.includes(e.client) ? { client: e.client } : {}),
+})
+const count = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 1e12
+/** A payment's end line (apps/payment-context.mjs): its own ref, the payment's ref, counts and route templates only. */
+function endEvent (e) {
+  const ref = String(e.ref ?? ''), paidRef = String(e.paid_ref ?? ''), at = String(e.at ?? '')
+  if (!REF_RE.test(ref) || !REF_RE.test(paidRef) || ref === paidRef || !ISO_RE.test(at) || !Number.isFinite(Date.parse(at)) || !Object.hasOwn(END_OFFERS, e.offer)) return null
+  const o = { kind: 'payment_end', ref, paid_ref: paidRef, at, offer: e.offer, ...(CLIENT_FAMILIES.includes(e.client) ? { client: e.client } : {}), ...(e.own === true ? { own: true } : {}) }
+  if (e.offer === 'pass' || e.offer === 'history') {
+    if (!count(e.used) || !count(e.calls) || (e.total !== undefined && !(count(e.total) && e.total > 0))) return null
+    const routes = Array.isArray(e.routes) ? e.routes.slice(0, 5).filter((x) => Array.isArray(x) && x.length === 2 && isPayName(x[0]) && count(x[1]) && x[1] > 0).map(([k, v]) => [String(k), v]) : []
+    return { ...o, used: e.used, ...(e.total !== undefined ? { total: e.total } : {}), calls: e.calls, routes, ...(e.partial === true ? { partial: true } : {}) }
+  }
+  return { ...o, ...(Number.isInteger(e.status) && e.status >= 100 && e.status <= 599 ? { status: e.status } : {}) }
+}
+
 /** The event as it may be written and sent: these fields only, each checked, or null. */
 export function paidEvent (e) {
   if (!e || typeof e !== 'object') return null
+  if (e.kind === 'payment_end') return endEvent(e)
   // A 30-day key frozen (apps/stocks-key-session.mjs, owner, 19.12): its own ref (so the payment's own message is not
   // taken for it), the key's id and its payment's ref. No payer, no address, no amount.
   if (e.kind !== undefined) {
@@ -65,9 +97,9 @@ export function paidEvent (e) {
   if (!REF_RE.test(ref) || (atomic !== null && (!/^[0-9]{1,30}$/.test(atomic) || BigInt(atomic) <= 0n))) return null
   if (!Object.hasOwn(PAID_VIA, via) || !ISO_RE.test(at) || !Number.isFinite(Date.parse(at))) return null
   // A named offer carries its name and no pass terms; a pass carries its terms and no name, exactly as before.
-  if (e.offer !== undefined) return Object.hasOwn(PAID_OFFER, e.offer) && e.passMinutes === undefined && e.passRate === undefined ? { ref, atomic, offer: e.offer, via, at } : null
+  if (e.offer !== undefined) return Object.hasOwn(PAID_OFFER, e.offer) && e.passMinutes === undefined && e.passRate === undefined ? { ref, atomic, offer: e.offer, via, at, ...contextOf(e) } : null
   if (!Number.isSafeInteger(passMinutes) || passMinutes <= 0 || !Number.isSafeInteger(passRate) || passRate <= 0) return null
-  return { ref, atomic, passMinutes, passRate, via, at }
+  return { ref, atomic, passMinutes, passRate, via, at, ...contextOf(e) }
 }
 
 /** USDC from its six-decimal integer: at least two decimals, no trailing zeros past them ("0.01", "0.10", "1.234567"). */
@@ -78,15 +110,32 @@ export function formatUsdc (atomic) {
   return `${whole}.${frac}`
 }
 
-export const paidKey = (e) => (e.kind === 'key30_frozen' ? `key30:frozen:${e.ref}` : `x402:paid:${e.ref}`)
+export const paidKey = (e) => (e.kind === 'key30_frozen' ? `key30:frozen:${e.ref}` : `x402:paid:${e.ref}`) // a payment_end line is paid too
 
-/** The message: the amount, what was bought, how it was settled, the ref. Nothing else. */
+/** A route template as the end line names it: `/api/simulate` as `simulate`, `mcp:scan_wallet` as `mcp scan_wallet`. */
+export const routeLabel = (t) => (t.startsWith('mcp:') ? 'mcp ' + t.slice(4) : t.startsWith('/api/') ? t.slice(5) : t)
+const contextText = (e) => (e.trigger ? `. Trigger: ${e.trigger}` : '') + (e.client ? `. Client: ${e.client}` : '')
+
+/** A payment's end line: what the pass was used for, or how a key30 or case request was answered. */
+export function endText (e) {
+  const coin = emojiOf(paidKey(e))
+  const client = `Client: ${e.client || 'unknown'}${e.own ? ', our own wallet' : ''}`
+  if (e.offer === 'pass' || e.offer === 'history') {
+    const routes = e.routes.length ? ': ' + e.routes.map(([k, v]) => `${v} ${routeLabel(k)}`).join(', ') : ''
+    const partial = e.partial ? ' (counted up to a restart: the last minute before it may be missing)' : ''
+    return `${coin} ${END_OFFERS[e.offer]} ended: used ${e.used}${e.total ? ` of ${e.total}` : ''} units over ${e.calls} call${e.calls === 1 ? '' : 's'}${routes}${partial}. ${client}. Payment ref ${e.paid_ref}`
+  }
+  return `${coin} ${END_OFFERS[e.offer]}: the paid request was answered ${e.status ? e.status : 'with a status not known'}. ${client}. Payment ref ${e.paid_ref}`
+}
+
+/** The message: the amount, what was bought, how it was settled, the ref, and what triggered it. Nothing else. */
 export function paidText (e) {
+  if (e.kind === 'payment_end') return endText(e)
   if (e.kind === 'key30_frozen') return `${emojiOf(paidKey(e))} 30-day key ${e.id} frozen: its session was replaced too often within an hour, as if two consumers shared it. Payment ref ${e.paid_ref}. It stays frozen until its frozen_at is cleared in partner-keys.json.${e.written === false ? '. The freeze could not be written to its record: only the running server holds it, and it retries the write; a restart before that ends it' : ''}`
   const coin = emojiOf(paidKey(e))
   const amount = `${e.atomic === null ? 'amount unknown (not read from the chain)' : formatUsdc(e.atomic) + ' USDC'}`
-  if (e.offer) return `${coin}${coin}${coin} Payment received: ${amount}, ${PAID_OFFER[e.offer]}, ${PAID_VIA[e.via]}, ref ${e.ref}`
-  return `${coin}${coin}${coin} Payment received: ${amount}, a ${e.passMinutes}-minute pass (${e.passRate} units a minute), ${PAID_VIA[e.via]}, ref ${e.ref}`
+  if (e.offer) return `${coin}${coin}${coin} Payment received: ${amount}, ${PAID_OFFER[e.offer]}, ${PAID_VIA[e.via]}, ref ${e.ref}${contextText(e)}`
+  return `${coin}${coin}${coin} Payment received: ${amount}, a ${e.passMinutes}-minute pass (${e.passRate} units a minute), ${PAID_VIA[e.via]}, ref ${e.ref}${contextText(e)}`
 }
 
 // The outbox is written by two users (deployment/WEB-USER.md): stp-web appends and stp-paid-alert (pos) trims, which
@@ -248,7 +297,10 @@ export async function sendPaid ({ outbox, state = DEFAULT_STATE, now = Date.now,
   const t = now()
   for (const [ref, at] of Object.entries(rec.sent)) if (!REF_RE.test(ref) || !Number.isFinite(at) || t - at > KEEP_SENT_MS) delete rec.sent[ref]
   const write = () => { try { writeImpl(state, rec); return null } catch (err) { return String(err && err.code || err && err.message || err).slice(0, 40) } }
-  const pending = events.filter((e) => rec.sent[e.ref] == null)
+  // Payment lines first, a pass's end line after them (review of #708): the run's MAX_PER_RUN is spent on payments, and
+  // an end line waits a minute rather than a payment.
+  const unsent = events.filter((e) => rec.sent[e.ref] == null)
+  const pending = [...unsent.filter((e) => e.kind !== 'payment_end'), ...unsent.filter((e) => e.kind === 'payment_end')]
   if (pending.length) {
     const why = write()
     if (why) return { ...res, error: `the sent record ${state} cannot be written (${why}): nothing sent, so nothing is said every minute` }

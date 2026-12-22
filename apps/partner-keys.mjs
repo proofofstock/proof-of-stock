@@ -45,11 +45,11 @@ const WINDOW_S = 60
 export const hashKey = (key) => 'sha256:' + crypto.createHash('sha256').update(String(key), 'utf8').digest('hex')
 
 /** A new key and the record the host keeps of it (the key itself is in neither file nor log). */
-export function newKey ({ name, unitsPerMinute = DEFAULT_UNITS_PER_MINUTE, webhooksMax = DEFAULT_WEBHOOKS_MAX, expiresAt = null, now = Date.now(), source = 'owner', id: keepId = null }) {
+export function newKey ({ name, unitsPerMinute = DEFAULT_UNITS_PER_MINUTE, webhooksMax = DEFAULT_WEBHOOKS_MAX, expiresAt = null, now = Date.now(), source = 'owner', id: keepId = null, opensPass = false }) {
   // `id`: a new secret under an id already on file (a 30-day key replaced: its sessions and freeze stay its own).
   const id = /^[0-9a-f]{8}$/.test(String(keepId || '')) ? String(keepId) : crypto.randomBytes(4).toString('hex')
   const key = `pos_pk_${id}_${crypto.randomBytes(32).toString('base64url')}`
-  return { key, record: { id, hash: hashKey(key), name: String(name || '').slice(0, 80), created_at: new Date(now).toISOString(), units_per_minute: unitsPerMinute, webhooks_max: webhooksMax, expires_at: expiresAt, revoked_at: null, source } }
+  return { key, record: { id, hash: hashKey(key), name: String(name || '').slice(0, 80), created_at: new Date(now).toISOString(), units_per_minute: unitsPerMinute, webhooks_max: webhooksMax, expires_at: expiresAt, revoked_at: null, source, opens_pass: source === 'x402' || opensPass === true } }
 }
 
 /**
@@ -84,6 +84,12 @@ export function writeKeysFile (dir, j) { fs.mkdirSync(dir, { recursive: true });
  */
 /** A key sold over x402 (apps/stocks-key-sale.mjs) works only through a session from the wallet that paid for it. */
 export const isBoundKey = (rec) => Boolean(rec) && rec.source === 'x402'
+/**
+ * Whether a key opens what a pass opens (the batch of up to 150 addresses, History; apps/key-opens.mjs). ⚠ AN OPT-IN
+ * (coordinator review of #713, 22.12): every sold 30-day key does, through its session; an owner's partner key only
+ * when the owner issued it with --opens-pass, so the free keys already given to integrators do not pull the archive.
+ */
+export const opensPass = (rec) => Boolean(rec) && (isBoundKey(rec) || rec.opens_pass === true)
 export const BOUND_KEY_ERROR = 'this key works only with a signature from the wallet that paid for it: start a session at POST /api/key30/session and send its token in X-POS-Key'
 
 /**
@@ -208,7 +214,7 @@ export function createPartnerKeys ({ dir = null, soldDir = null, now = () => Dat
     if (rec.revoked_at) return { ok: false, status: 401, error: 'this key was revoked; ask hello@proofofstock.com' }
     // An expiry that does not read as a time is taken as passed: a key never outlives a date nobody can read.
     if (rec.expires_at != null && !(Date.parse(rec.expires_at) > now())) return { ok: false, status: 401, error: `this key expired at ${rec.expires_at}; ask hello@proofofstock.com` }
-    return { ok: true, key: { id: rec.id, name: rec.name, units_per_minute: Number.isInteger(rec.units_per_minute) && rec.units_per_minute > 0 ? rec.units_per_minute : DEFAULT_UNITS_PER_MINUTE, webhooks_max: Number.isInteger(rec.webhooks_max) && rec.webhooks_max >= 0 ? rec.webhooks_max : DEFAULT_WEBHOOKS_MAX } }
+    return { ok: true, key: { id: rec.id, name: rec.name, units_per_minute: Number.isInteger(rec.units_per_minute) && rec.units_per_minute > 0 ? rec.units_per_minute : DEFAULT_UNITS_PER_MINUTE, webhooks_max: Number.isInteger(rec.webhooks_max) && rec.webhooks_max >= 0 ? rec.webhooks_max : DEFAULT_WEBHOOKS_MAX, opens_pass: opensPass(rec) } }
   }
 
   /** Charges `units` to a key's own sliding minute; false when the key is over its rate (nothing is charged then). */

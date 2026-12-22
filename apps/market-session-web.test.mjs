@@ -12,7 +12,7 @@ import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { receiptHash } from '../evm/core/stocks/receipt.mjs'
-import { gapBadgeHtml, BADGE_WORDS } from './stocks-gap-badge.mjs'
+import { gapBadgeHtml, BADGE_WORDS, gapMarkHtml, gapCaptionHtml, GAP_MARK, GAP_MARK_SPOKEN, SESSION_LABEL } from './stocks-gap-badge.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { passportLead, gapsLead } from './stocks-mcp-http.mjs'
 import { tokenPage } from './stocks-token-page.mjs'
@@ -30,6 +30,10 @@ console.log('the badge')
   check('no badge with no reference time of its own: frozen is per token, never per clock', gapBadgeHtml(marketBlock(Date.parse('2026-12-12T15:00:00Z'))) === '' && marketBlock(Date.parse('2026-12-12T15:00:00Z')).reference_frozen_since === null)
   check('no badge in the session, nor against a reference the issuer is still quoting', gapBadgeHtml(tue) === '' && gapBadgeHtml(marketBlock(Date.parse('2026-12-09T06:00:00Z'), { referenceUpdatedAt: '2026-12-09T05:59:30Z' })) === '')
   check('the badge words are after-hours, pre-market and closed', BADGE_WORDS.post === 'after-hours' && BADGE_WORDS.pre === 'pre-market' && BADGE_WORDS.closed === 'closed')
+  check('/now\'s mark: "*" on a gap against a frozen reference, the same slot empty otherwise, never the value in words', gapMarkHtml(sat).includes('<span aria-hidden="true">*</span>') && gapMarkHtml(sat).includes('data-session="closed"') && gapMarkHtml(tue) === '<span class="nw-mk" aria-hidden="true"></span>' && GAP_MARK === '*')
+  check('/now\'s mark is read out as words, "(issuer price held)", in visually hidden text, and the "*" itself is hidden from screen readers', GAP_MARK_SPOKEN === '(issuer price held)' && gapMarkHtml(sat).endsWith(`<span aria-hidden="true">*</span><span class="sr-only"> ${GAP_MARK_SPOKEN}</span></span>`) && !/aria-label/.test(gapMarkHtml(sat)) && /\.sr-only \{ position: absolute; width: 1px; height: 1px;[^}]*clip: rect\(0 0 0 0\)/.test(fs.readFileSync(new URL('./stocks-web/docs.css', import.meta.url), 'utf8')))
+  check('/now\'s caption says the held price is the issuer\'s last quote, as the market block does', gapCaptionHtml('closed').includes("the issuer's price is its last quote, held while the pool trades on"))
+  check('/now\'s caption names the session once, and none for a session it has no word for', gapCaptionHtml('pre').includes('> Pre-market: ') && gapCaptionHtml('post').includes('> After hours: ') && gapCaptionHtml('regular') === '' && SESSION_LABEL.closed === 'Market closed')
 }
 
 console.log('the token page and /now')
@@ -44,7 +48,10 @@ console.log('the token page and /now')
   check('a Tuesday in the session: no badge', !tue.includes('mk-badge'))
   const row = { symbol: 'NVDAc', address: v.address, premium: 0.02, reference_age_s: 64800, observed_at: '2026-12-12T14:55:00Z', liquidity_usd: 1e6, dex_price_usd: 183.6, reference_price_usd: 180 }
   const now = nowPage({ chains: { base: { issuer: 'coinbase', rows: [row], listed: 1 } }, market: { session: 'closed' }, now: Date.parse('2026-12-12T15:00:00Z'), assets: { css: 'a', docsCss: 'b' } })
-  check('/now: the gap carries the closed badge on a Saturday', /data-label="Chain vs issuer">\+2\.00% <span class="mk-badge" data-session="closed"/.test(now))
+  // /now says the session once, in the table's caption, and marks the row (owner, 22.12): never a pill in the cell.
+  check('/now: on a Saturday the gap carries the mark, and the caption says the market is closed', /data-label="Chain vs issuer"><span class="nw-pct">\+2\.00%<\/span><span class="nw-mk" data-session="closed"[^>]*><span aria-hidden="true">\*<\/span><span class="sr-only"> \(issuer price held\)<\/span><\/span>/.test(now) && /<caption class="nw-cap">[\s\S]*Market closed: /.test(now) && !now.includes('mk-badge'))
+  const nowTue = nowPage({ chains: { base: { issuer: 'coinbase', rows: [{ ...row, reference_age_s: 60, observed_at: '2026-12-08T14:59:00Z' }], listed: 1 } }, market: { session: 'regular' }, now: Date.parse('2026-12-08T15:00:00Z'), assets: { css: 'a', docsCss: 'b' } })
+  check('/now: a Tuesday in the session: no mark, no caption, the slot still there', !nowTue.includes('nw-cap') && /<span class="nw-pct">[^<]*<\/span><span class="nw-mk" aria-hidden="true"><\/span>/.test(nowTue))
 }
 
 console.log('the summaries')

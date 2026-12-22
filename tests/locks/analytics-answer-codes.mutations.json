@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the code is not written",
-      "find": "...(verdicts ? { verdicts } : {}), ...(code ? { code } : {}) }",
-      "replace": "...(verdicts ? { verdicts } : {}) }",
+      "find": "...(verdicts ? { verdicts } : {}), ...(code ? { code } : {}), ...why }",
+      "replace": "...(verdicts ? { verdicts } : {}), ...why }",
       "expect": "FAIL a tool call keeps its answer code"
     },
     {

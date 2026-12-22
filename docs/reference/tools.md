@@ -89,6 +89,7 @@ set (`evm/core/stocks/next-steps.mjs`). An agent that reads no sentence still kn
 | `call_again_with_address` | a ticker or search that named several tokens | pick one of `candidates` |
 | `find_address` | no token could be named | call `find_stock_token` |
 | `decide_with_check_before_buy` | an issuer-listed token | `check_before_buy` with `args` decides a purchase of it |
+| `verify_on_other_chain` | a token verified on one chain that the other chain's issuer list names | `verify_stock_tokens` with `args` (that chain, that one address). No buy step is ever offered on a chain the caller did not name: the decision comes from that answer's own `next` |
 
 Every step is ours. Its action and tool come from the closed set. An address in it is a contract taken from our own
 answer, and `args` holds only that address, the chain and the amount, in their checked form. No token's own text ever

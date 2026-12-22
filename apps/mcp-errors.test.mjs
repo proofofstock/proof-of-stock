@@ -69,6 +69,7 @@ const HTTP_ONLY = new Set([
   '`webhooks need a partner key in the ${KEY_HEADER} header; ask hello@proofofstock.com`', // /api/signals/webhooks
   "'pass address or ticker, not both'", "'ticker must be 1 to 16 letters, digits, dots or dashes (TSLA, TSLAc or an ISIN); with a company name, ask /api/find for the address'", // /api/passport?ticker= (the MCP tool says its own)
   "'date must be YYYY-MM-DD'", // history.registry: the archive tool checks the date first
+  '`this key\'s History credits for these ${KEY_SERIES_WINDOW_MIN} minutes are spent; they come again at ${new Date(keyUntil).toISOString()}`', // /api/history/series with a key (no MCP tool sells History)
   // The wallet scan's routes (/api/scan for the page, /api/scan_wallet for programs): the MCP tool scan_wallet says its own.
   "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body'", "'send the wallet in a JSON body, with nothing in the URL'", "'a scan reads the chain for you, and a few a minute are free; wait a minute and scan again'", "'scan_failed'", "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body; chain may be base, robinhood or both'", "'the scan failed; try again in a minute'",
 ])

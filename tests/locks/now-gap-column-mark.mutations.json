@@ -1,0 +1,34 @@
+{
+  "_finding": "22.12: the mark's slot is on every row, filled only when the gap is against a frozen reference.",
+  "target": "apps/stocks-gap-badge.mjs",
+  "runner": [
+    "node",
+    "apps/market-session-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unmarked row loses the slot",
+      "find": "if (!gapMarked(m)) return '<span class=\"nw-mk\" aria-hidden=\"true\"></span>'",
+      "replace": "if (!gapMarked(m)) return ''",
+      "expect": "FAIL /now's mark"
+    },
+    {
+      "name": "every row marked, frozen or not",
+      "find": "export const gapMarked = (m) => isFrozen(m) && Boolean(BADGE_WORDS[m.session])",
+      "replace": "export const gapMarked = (m) => Boolean(m)",
+      "expect": "FAIL /now: a Tuesday in the session"
+    },
+    {
+      "name": "the mark read only from an aria-label",
+      "find": "<span aria-hidden=\"true\">${GAP_MARK}</span><span class=\"sr-only\"> ${GAP_MARK_SPOKEN}</span></span>`",
+      "replace": "${GAP_MARK}</span>`",
+      "expect": "FAIL /now's mark is read out as words"
+    },
+    {
+      "name": "the caption back to \"last close\"",
+      "find": "the issuer's price is its last quote, held while",
+      "replace": "the issuer's price is its last close, held while",
+      "expect": "FAIL /now's caption says the held price is the issuer's last quote"
+    }
+  ]
+}

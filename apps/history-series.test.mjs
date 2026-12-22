@@ -282,7 +282,8 @@ console.log('the series in the x402 catalogues (outside audit, 07.12)')
 console.log('the hooks and the page')
 {
   const server = read('./stocks-web.mjs')
-  const route = server.slice(server.indexOf('async function routeSeries'), server.indexOf('async function routeSeries') + 4000)
+  // The whole function, to the next one: a fixed length cut the route short once the key's branch was added (22.12).
+  const route = server.slice(server.indexOf('async function routeSeries'), server.indexOf('async function routeMcp'))
   // The gate that takes a payment comes after both checks; the one before them (the 402 a catalogue's bare probe needs)
   // is called with offerOnly, so it can only offer, never take.
   const paidGate = route.indexOf('passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent:')
@@ -291,7 +292,7 @@ console.log('the hooks and the page')
   const offerAt = route.indexOf('offerOnly: true', early)
   check('...and its only earlier gate only offers (offerOnly), never takes', early === paidGate || (offerAt > early && offerAt < paidGate && route.indexOf('passGate(', early + 1) === paidGate))
   check('...spends credits only after the answer is built', route.indexOf('seriesAnswer(') < route.indexOf('seriesBudget.take('))
-  check(`...and charges ${SERIES_UNITS} units of the rate beside the credits`, /limitGate\(req, res, \{ units: SERIES_UNITS, cors \}\)/.test(route))
+  check(`...and charges ${SERIES_UNITS} units of the rate beside the credits`, /limitGate\(req, res, \{ units: SERIES_UNITS, cors(, keyRead: sentKey)? \}\)/.test(route))
   check('the series is routed before the generic 1-unit gate', server.indexOf("if (sub === '/api/history/series') return routeSeries") < server.indexOf("if (await limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1 })) return"))
   const page = apiPage({ origin: 'https://proofofstock.com', version: '0', assets: { css: 'a', docsCss: 'b' }, tools: [], limits: { perMinute: 60, passportUnits: 3, freeBatch: 50, paidBatch: 150 }, pass: { priceUsd: 0.01, passMinutes: 10, passRate: 600 } })
   const card = (page.match(/<article class="[^"]*" id="r-series">[\s\S]*?<\/article>/) || [''])[0]

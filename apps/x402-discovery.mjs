@@ -20,6 +20,7 @@
 // <meta name="description">, scraped from the origin at registration (evm/core/stocks/page-meta.mjs).
 
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
+import { PAID_VERIFY_BATCH, KEY_SERIES_WINDOW_MIN, KEY_OPENS_PASS } from './key-opens.mjs'
 import { KEY_TERMS_ANY_STATE, KEY_CONTACT, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 
 /** The one public contact, the address on every page and in security.txt. */
@@ -175,7 +176,7 @@ const freeGet = ({ operationId, summary, description, parameters, docs }) => ({
  * the server's own configuration: the price, the pass and the free rate.
  */
 export function infraDescription ({ origin, priceUsd, passMinutes, passRate, freeRate }) {
-  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and with it History: ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth (GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. The API: ${origin}/docs/reference/http-api.md.`
+  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and with it History: ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth (GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. ${KEY_OPENS_PASS} The API: ${origin}/docs/reference/http-api.md.`
 }
 
 /** The x-guidance line: which route first, and when to pay. */
@@ -211,7 +212,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         parameters: [
           CHAIN_PARAM,
           { name: 'address', in: 'query', schema: ADDRESS, example: EXAMPLE_TOKEN, description: 'one address; or addresses' },
-          { name: 'addresses', in: 'query', schema: { type: 'string' }, description: 'up to 50 comma-separated addresses, free' },
+          { name: 'addresses', in: 'query', schema: { type: 'string' }, description: `up to 50 comma-separated addresses, free; up to ${PAID_VERIFY_BATCH} with a pass or a key that opens what a pass opens (X-POS-Key)` },
           { name: 'receipt', in: 'query', schema: { type: 'string', enum: ['1'] }, description: 'with address: add a receipt to keep' },
         ],
         docs: `${origin}/docs/reference/http-api.md#route-verify`,
@@ -304,7 +305,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
           operationId: 'historySeries',
           summary: `History: ${SERIES_CREDITS_PER_PASS} token-days of one tokenized stock's (RWA) recorded premium and depth, by day or by hour, for ${priceUsd} USDC`,
           tags: ['RWA', 'Verification'],
-          description: `Without a live pass this answers 402 with the x402 offer of a pass (${priceUsd} USDC on Base), a bare request with no query included, so a catalogue's probe sees the offer. A pass buys ${SERIES_CREDITS_PER_PASS} series credits beside its rate, a day costing 1 by the day or 4 by the hour. A request that carries a payment or holds a pass gets 400 for bad input, and nothing is taken for it.`,
+          description: `Without a live pass this answers 402 with the x402 offer of a pass (${priceUsd} USDC on Base), a bare request with no query included, so a catalogue's probe sees the offer. A pass buys ${SERIES_CREDITS_PER_PASS} series credits beside its rate, a day costing 1 by the day or 4 by the hour. A request that carries a payment or holds a pass gets 400 for bad input, and nothing is taken for it. A key in X-POS-Key (a partner key, or a 30-day key's session) needs no pass: it gets ${SERIES_CREDITS_PER_PASS} credits every ${KEY_SERIES_WINDOW_MIN} minutes, and the request is charged to the key's own minute.`,
           externalDocs: { url: `${origin}/docs/reference/http-api.md#route-series` },
           parameters: [
             CHAIN_PARAM,

@@ -1,0 +1,22 @@
+{
+  "_finding": "22.12: the digest read only window_days === 7 and in_window while /api/impostors answers new_last_7_days per chain (the public window is 14 days), and an issue printed n/a for the week. A contract test serves the real route to digestOf.",
+  "target": "scripts/outreach/impostor-digest.mjs",
+  "runner": [
+    "node",
+    "scripts/outreach/impostor-digest-contract.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the old field names only",
+      "find": "    week: sum((x) => num(x.new_last_7_days) ?? (x.window_days === 7 ? num(x.in_window) : null)),",
+      "replace": "    week: sum((x) => (x.window_days === 7 ? num(x.in_window) : null)),",
+      "expect": "FAIL the week is a number, never \"n/a\""
+    },
+    {
+      "name": "the public window counted as the week",
+      "find": "    week: sum((x) => num(x.new_last_7_days) ?? (x.window_days === 7 ? num(x.in_window) : null)),",
+      "replace": "    week: sum((x) => num(x.in_window)),",
+      "expect": "FAIL the week is a number, never \"n/a\""
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "_finding": "SEO T4 (22.12): the server hands each docs page its release day and its trail; the day is never the server's start day.",
+  "_finding": "SEO T4 (22.12): the server hands each docs page its release day and its trail; the day is never the server's start day and never after its today (#709 review). /terms and /security get their own two-step trail.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -8,15 +8,51 @@
   "mutations": [
     {
       "name": "the day the server started",
-      "find": "version: appVersion, dateModified: releasedIso, crumbs, ...seo",
+      "find": "version: appVersion, dateModified: docsDay, crumbs, ...seo",
       "replace": "version: appVersion, dateModified: new Date().toISOString().slice(0, 10), crumbs, ...seo",
       "expect": "FAIL its TechArticle carries dateModified"
     },
     {
       "name": "no trail handed in",
-      "find": "version: appVersion, dateModified: releasedIso, crumbs, ...seo",
+      "find": "version: appVersion, dateModified: docsDay, crumbs, ...seo",
       "replace": "version: appVersion, dateModified: releasedIso, ...seo",
       "expect": "FAIL its JSON-LD carries a BreadcrumbList"
+    },
+    {
+      "name": "a CHANGELOG dated ahead goes on the page",
+      "find": "const docsDayOf = () => notAfter(releasedIso, new Date(now()).toISOString().slice(0, 10))",
+      "replace": "const docsDayOf = () => releasedIso",
+      "expect": "FAIL its TechArticle carries dateModified"
+    },
+    {
+      "name": "the visible day is not clamped",
+      "find": "released: dayWords(day), releasedIso: day,",
+      "replace": "released, releasedIso: day,",
+      "expect": "FAIL ...and says it in words, the same day"
+    },
+    {
+      "name": "/terms has no BreadcrumbList",
+      "find": "crumbs: ownCrumbs(TERMS_NAME, url), ",
+      "replace": "",
+      "expect": "FAIL ...and the same two steps in its BreadcrumbList"
+    },
+    {
+      "name": "/security keeps the docs trail in its JSON-LD",
+      "find": "crumbs: ownCrumbs(SECURITY_NAME, url), ",
+      "replace": "crumbs: docsPages.crumbsOf(SECURITY_DOC).map((c) => ({ name: c.name, url: `${site}/${c.path}` })), ",
+      "expect": "FAIL ...and the same two steps in its BreadcrumbList"
+    },
+    {
+      "name": "the docs day fixed at start",
+      "find": "    if (d === docsDay) return\n",
+      "replace": "    return\n",
+      "expect": "FAIL after the release day, a docs page already built says the release day"
+    },
+    {
+      "name": "/terms keeps the page built with the old day",
+      "find": "docPages.clear(); termsHtml = null; securityHtml = null",
+      "replace": "docPages.clear(); securityHtml = null",
+      "expect": "FAIL ...and /terms the same"
     }
   ]
 }

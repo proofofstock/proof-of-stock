@@ -20,8 +20,8 @@
     },
     {
       "name": "its links are left as written for the docs page",
-      "find": "  return relinkDocPage(html, SECURITY_DOC)",
-      "replace": "  return String(html)",
+      "find": "  return ownTrail(relinkDocPage(html, SECURITY_DOC), SECURITY_NAME)",
+      "replace": "  return ownTrail(String(html), SECURITY_NAME)",
       "expect": "FAIL each of its links opens from /security"
     }
   ]

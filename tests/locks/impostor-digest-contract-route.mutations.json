@@ -1,0 +1,16 @@
+{
+  "_finding": "22.12: the other side of the digest's contract: /api/impostors keeps the field the digest reads for the week.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "scripts/outreach/impostor-digest-contract.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the route renames the week's field",
+      "find": "          new_last_7_days: items.filter(",
+      "replace": "          new_7d: items.filter(",
+      "expect": "FAIL base: generated_at, listed and new_last_7_days are there"
+    }
+  ]
+}

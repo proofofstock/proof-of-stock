@@ -68,8 +68,8 @@
     },
     {
       "name": "the catalogue text sells the old case archive with the pass",
-      "find": "(GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. The API:",
-      "replace": "(GET /api/history/series), and the impostor case archive older than 30 days. The API:",
+      "find": "(GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. ${KEY_OPENS_PASS} The API:",
+      "replace": "(GET /api/history/series), and the impostor case archive older than 30 days. ${KEY_OPENS_PASS} The API:",
       "expect": "FAIL ...older impostor case events: a 30-day key, never sold with the pass, in the description and the guidance"
     },
     {
@@ -80,8 +80,8 @@
     },
     {
       "name": "the description gives no way to get the key",
-      "find": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. The API:",
-      "replace": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key. The pass does not open them. The API:",
+      "find": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. ${KEY_OPENS_PASS} The API:",
+      "replace": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key. The pass does not open them. ${KEY_OPENS_PASS} The API:",
       "expect": "FAIL ...and how to get one: the X-POS-Key header and the address to ask, in both; the sentence sells nothing with a pass"
     },
     {

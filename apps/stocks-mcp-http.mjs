@@ -14,7 +14,8 @@
 
 import fs from 'node:fs'
 import { TOOLS, EXAMPLE_TOKEN } from '../scripts/stocks/passport-mcp.mjs'
-import { invalid, ISO_TIME_PATTERN, isIsoTime } from '../scripts/lib/mcp-args.mjs'
+import { invalidDetail, ISO_TIME_PATTERN, isIsoTime } from '../scripts/lib/mcp-args.mjs'
+import { forgive, withForgiven, closestTool } from './mcp-forgiving.mjs'
 import { canonicalTool, withDeprecation, TOOL_ALIASES } from '../scripts/lib/mcp-tool-aliases.mjs'
 import { LIMITS, judge, extraParts } from './stocks-status.mjs'
 import { TYPE_NAMES as SIGNAL_TYPE_NAMES, PREMIUM_SIGNAL_AT } from '../evm/core/stocks/signals.mjs'
@@ -90,7 +91,7 @@ export const SCAN_EXAMPLE_WALLET = '0x000000000000000000000000000000000000dead'
 export const SAFETY_TOOLS = Object.freeze([
   {
     name: 'verify_stock_tokens',
-    description: 'Call before buying, quoting or listing a tokenized stock whose contract address you hold: is each address the issuer\'s real token, or a look-alike? Returns per address listed true or false, the real address when it is an impostor, and the issuer list it was checked against. The lists: Base, Coinbase\'s; robinhood, Robinhood\'s and Ondo\'s own list there too. Up to 50 addresses per call. An address on Ondo\'s list is listed with issuer ondo on that list alone (no factory check for it yet); registries_checked names every list an answer was decided against. listed=true needs the exact address on the issuer\'s list and the chain backing it: the issuer\'s factory created it (finalized blocks; on Base also a second RPC and Coinbase\'s pinned address prefix). A listed record the chain does not back yet, or contradicts, gets no verdict: the call fails, naming the address and its reason, and a brand-new listing turns listed some minutes after its creation. listed=false means "not in this issuer\'s registry", not "fake" (it may be another issuer\'s token); impostor is set only when the token copies a listed symbol or the issuer\'s naming, and then listed_address is the real one. If the registry cannot be read the call fails rather than answering false. Use it when you already hold addresses; to get the official address from a ticker or company name use find_stock_token, and for one address in depth (prices, premium, its case) get_stock_passport. An address of the wrong form refuses the whole call before any is checked. Costs one unit of the rate limit per ten addresses. Each answer carries valid_until (at most 5 minutes ahead): ask again after it, never buy on an older answer. A listed token\x27s answer also carries code_fingerprint, read at checked_block: keccak256 of the token\x27s runtime code and, for a proxy, the slot that names its target (EIP-1967, its beacon, EIP-1822 or the legacy OpenZeppelin slot), the implementation and keccak256 of its code. Before you sign, send one JSON-RPC batch to your own node: eth_getCode(token), eth_getStorageAt(token, code_fingerprint.slot), for a beacon eth_call implementation() on code_fingerprint.beacon, and eth_getCode(implementation); keccak256 each code and compare. Any difference means the contract changed since this check: do not sign, check again. code_fingerprint_status is read, unavailable or off: with no fingerprint the answer is not bound to the code, so read eth_getCode yourself or check again right before signing. A proxy of "unknown" delegates through no slot followed here: its fingerprint covers the proxy\x27s own code only. Facts, not advice.',
+    description: 'Call before buying, quoting or listing a tokenized stock whose contract address you hold: is each address the issuer\'s real token, or a look-alike? Returns per address listed true or false, the real address when it is an impostor, and the issuer list it was checked against. The lists: Base, Coinbase\'s; robinhood, Robinhood\'s and Ondo\'s own list there too. Up to 50 addresses per call, for example {"chain": "' + EXAMPLE_TOKEN.chain + '", "addresses": ["' + EXAMPLE_TOKEN.address + '"]}. An address on Ondo\'s list is listed with issuer ondo on that list alone (no factory check for it yet); registries_checked names every list an answer was decided against. listed=true needs the exact address on the issuer\'s list and the chain backing it: the issuer\'s factory created it (finalized blocks; on Base also a second RPC and Coinbase\'s pinned address prefix). A listed record the chain does not back yet, or contradicts, gets no verdict: the call fails, naming the address and its reason, and a brand-new listing turns listed some minutes after its creation. listed=false means "not in this issuer\'s registry", not "fake" (it may be another issuer\'s token); impostor is set only when the token copies a listed symbol or the issuer\'s naming, and then listed_address is the real one. If the registry cannot be read the call fails rather than answering false. Use it when you already hold addresses; to get the official address from a ticker or company name use find_stock_token, and for one address in depth (prices, premium, its case) get_stock_passport. An address of the wrong form refuses the whole call before any is checked. Costs one unit of the rate limit per ten addresses. Each answer carries valid_until (at most 5 minutes ahead): ask again after it, never buy on an older answer. A listed token\x27s answer also carries code_fingerprint, read at checked_block: keccak256 of the token\x27s runtime code and, for a proxy, the slot that names its target (EIP-1967, its beacon, EIP-1822 or the legacy OpenZeppelin slot), the implementation and keccak256 of its code. Before you sign, send one JSON-RPC batch to your own node: eth_getCode(token), eth_getStorageAt(token, code_fingerprint.slot), for a beacon eth_call implementation() on code_fingerprint.beacon, and eth_getCode(implementation); keccak256 each code and compare. Any difference means the contract changed since this check: do not sign, check again. code_fingerprint_status is read, unavailable or off: with no fingerprint the answer is not bound to the code, so read eth_getCode yourself or check again right before signing. A proxy of "unknown" delegates through no slot followed here: its fingerprint covers the proxy\x27s own code only. Facts, not advice.',
     inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain: Robinhood\'s list, and Ondo\'s own list there)' }, addresses: { type: 'array', minItems: 1, maxItems: MAX_VERIFY_BATCH, items: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, description: 'the token contract addresses to check, 1 to 50, each 0x and 40 hex digits' } }, required: ['chain', 'addresses'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, addresses: [EXAMPLE_TOKEN.address] }] },
     annotations: { title: 'Verify stock token addresses', ...READ_ONLY },
   },
@@ -99,7 +100,7 @@ export const SAFETY_TOOLS = Object.freeze([
   // its last four hex characters are counted, for /stats (apps/wallet-scan-log.mjs).
   {
     name: 'scan_wallet',
-    description: 'Call with wallet, a 0x address (resolve ENS first), to learn what it holds in tokenized stocks: is any of it a look-alike, or is each the issuer\'s own token? Returns wallet_verdict (clean, lookalike, mixed, empty or incomplete) and per holding the ticker, token_address, listed true or false and, for a look-alike, real_address. Each original also carries health: its value at the issuer\'s price, the pool against that price, a halt, and a pause on the issuer\'s list and on chain, each with its source and time, or null with a why when it was not checked. Reads at one block the wallet\'s balance of every stock token on the issuers\' own lists and every look-alike we have flagged, on Base, Robinhood Chain or both. clean and empty are about the tokens we know: a token we have never seen, or a look-alike flagged after the scan, is not read, and each balance is that token\'s own contract\'s answer. incomplete: a chain asked for, or a token on it, could not be read, or an issuer list was past its last successful read (list_stale) or changed during the scan (inventory_changed), so no clean or empty is given. A holding with list_stale: true is not a current confirmation, whatever its code says. Read-only: nothing to sign, no key; the full wallet address is not stored, logged or said back. A claim about lists, not advice. Costs 15 units of the free minute.',
+    description: 'Call with wallet, a 0x address (resolve ENS first), to learn what it holds in tokenized stocks: is any of it a look-alike, or is each the issuer\'s own token? Returns wallet_verdict (clean, lookalike, mixed, empty or incomplete) and per holding the ticker, token_address, listed true or false and, for a look-alike, real_address. Each original also carries health: its value at the issuer\'s price, the pool against that price, a halt, and a pause on the issuer\'s list and on chain, each with its source and time, or null with a why when it was not checked; while the market is closed, value.usd is null and value.last gives the issuer\'s last price apart (price_source issuer_last, as_of). Reads at one block the wallet\'s balance of every stock token on the issuers\' own lists and every look-alike we have flagged, on Base, Robinhood Chain or both. clean and empty are about the tokens we know: a token we have never seen, or a look-alike flagged after the scan, is not read, and each balance is that token\'s own contract\'s answer. incomplete: a chain asked for, or a token on it, could not be read, or an issuer list was past its last successful read (list_stale) or changed during the scan (inventory_changed), so no clean or empty is given. A holding with list_stale: true is not a current confirmation, whatever its code says. Read-only: nothing to sign, no key; the full wallet address is not stored, logged or said back. A claim about lists, not advice. Costs 15 units of the free minute.',
     inputSchema: { type: 'object', properties: { wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the wallet address to scan: 0x followed by 40 hex characters (not an ENS name)' }, chain: { type: 'string', enum: [...CHAINS_ENUM, 'both'], description: 'which chain to scan: base, robinhood or both (the default)' } }, required: ['wallet'], additionalProperties: false, examples: [{ wallet: SCAN_EXAMPLE_WALLET, chain: 'base' }] },
     annotations: { title: 'Scan a wallet for look-alike stock tokens', ...READ_ONLY },
   },
@@ -252,6 +253,8 @@ const STALE_WORDS = ' (issuer list read failed; from last good copy)'
 export const coverOf = (n) => (typeof n === 'string' && n.length <= 400 && COVERAGE_NOTES.some((re) => re.test(n)) ? n : null)
 
 const CHAIN_LONG = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
+/** The tools that decide or price a buy: a chain is never inferred for them (review of #714). */
+const DECISION_TOOLS = Object.freeze(['check_before_buy', 'simulate_buy'])
 const r0issuer = (results) => ((results[0] && results[0].registries_checked && results[0].registries_checked[0]) || '').split(':').map((x, i) => (i === 0 ? ISSUER_NAME[x] || null : null)).filter(Boolean)[0] || 'issuer'
 
 /**
@@ -674,6 +677,15 @@ export function createMcpHttp (data) {
         // The rest have a definite answer: not on the lists read. Its note is quoted only in a form coverage.mjs writes.
         const defNote = results.filter((r) => !r.listed && !r.impostor && !unreadOf(r).length && !noVerdictOf(r)).map((r) => coverOf(r.coverage_note)).find((c) => c && !/^No verdict/.test(c))
         if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} not listed. ${defNote || `Not on the ${r0issuer(results)} registry; another issuer's token would not be either.`}`)
+        // Why, with what to do (owner, 22.12: not_listed alone left agents guessing). An address on the other chain's
+        // list is said to be there, by address and chain only; for the rest, where the issuer's address comes from.
+        const defs = results.filter((r) => !r.listed && !r.impostor && !unreadOf(r).length && !noVerdictOf(r))
+        const elsewhere = defs.filter((r) => r.listed_on_other_chain && CHAIN_NAME[r.listed_on_other_chain.chain] && r.listed_on_other_chain.chain !== args.chain)
+        if (elsewhere.length) {
+          const by = [...new Set(elsewhere.map((r) => r.listed_on_other_chain.chain))]
+          parts.push(by.map((c) => { const xs = elsewhere.filter((r) => r.listed_on_other_chain.chain === c); return `${xs.map((r) => addr(r.address)).join(', ')} ${xs.length === 1 ? 'is' : 'are'} on the ${CHAIN_NAME[c]} issuer list, not ${chain}'s: ask again with chain ${c}.` }).join(' '))
+        }
+        if (defs.length > elsewhere.length) parts.push(`If you meant a stock by its ticker or company name, find_stock_token gives the issuer's own address on ${chain}.`)
         // An address that starts like the issuer's own is said to be not the issuer's, by address (22.11, $BINT).
         const alike = results.filter((r) => !r.listed && r.issuer_like_address && !noVerdictOf(r) && !unreadOf(r).length)
         if (alike.length) parts.push(`${alike.map((r) => addr(r.address)).join(', ')} ${alike.length === 1 ? 'starts' : 'start'} like the addresses on the issuer's list but ${alike.length === 1 ? 'is' : 'are'} not on it: not the issuer's stock token${alike.length === 1 ? '' : 's'}. The start of an address proves nothing.`)
@@ -792,8 +804,14 @@ export function createMcpHttp (data) {
     if (!p || typeof p !== 'object' || Array.isArray(p) || typeof p.name !== 'string') return error(-32602, 'params must be an object with a tool name')
     // An old name (before 08.12.2026) runs its new tool, unlisted, and says so in _meta (scripts/lib/mcp-tool-aliases.mjs).
     const tool = tools.find((t) => t.name === canonicalTool(p.name))
-    // The caller's string is said back only when it has the form of a tool name (adversarial pass, 12.12).
-    if (!tool) return error(-32602, /^[A-Za-z0-9_.-]{1,60}$/.test(p.name) ? `unknown tool: ${p.name}` : 'unknown tool')
+    // The caller's string is never said back (adversarial pass, 12.12; review of #714). The closest real tool is named,
+    // ours only (owner, 22.12: a wrong name used to end the session).
+    if (!tool) {
+      const near = closestTool(p.name, tools.map((t) => t.name))
+      // Our own words only: the caller's name is never said back (review of #714), the closest of ours is.
+      const words = near ? `unknown tool. Did you mean ${near}? Arguments that work: ${exampleOf(near)}. tools/list names all ${tools.length}.` : `unknown tool. tools/list names all ${tools.length}.`
+      return { status: 200, json: { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: words, data: { ...codeFields('bad_arguments'), ...(near ? { did_you_mean: near } : {}) } } } }
+    }
     const args = p.arguments === undefined ? {} : p.arguments
     // A signed verdict's two arguments (apps/signed-verdicts.mjs), before the schema's own check and before any charge:
     // asked of a server that does not sign now, the refusal names signing_off rather than an unknown argument; a nonce
@@ -811,9 +829,90 @@ export function createMcpHttp (data) {
     const keyArgs = offered && Object.hasOwn(args, 'nonce') ? (({ nonce: _n, ...rest }) => rest)(args) : args
     if (tool.name === 'simulate_buy' && looksLikeKey(args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
     if (tool.name === 'check_before_buy' && keyIn(keyArgs)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
-    const problem = invalid(tool.inputSchema, args)
-    if (problem) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))
+    // The arguments as the tool takes them (apps/mcp-forgiving.mjs): an alias renamed, a chain written the schema's way,
+    // the chain filled in when exactly one issuer list has the token. Checked again for a key after the renaming.
+    const f = forgiven(tool, args, msg)
+    if (tool.name === 'simulate_buy' && looksLikeKey(f.args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
+    if (tool.name === 'check_before_buy' && keyIn(offered && Object.hasOwn(f.args, 'nonce') ? (({ nonce: _n, ...rest }) => rest)(f.args) : f.args)) return error(-32602, `invalid arguments for ${tool.name}: ${KEY_WARNING}`)
+    const problem = invalidDetail(tool.inputSchema, f.args)
+    if (problem) {
+      // The field and the rule by name, and a call that works, so the next try is right (owner, 22.12).
+      const noChain = problem.field === 'chain' && problem.rule === 'missing' && f.tokenGiven
+      const where = noChain ? f.where : null
+      // A buy decision is never made on a chain we picked: the one chain is named for the caller to send (owner, 22.12).
+      const candidate = where && where.chain ? where.chain : null
+      const missingChain = !noChain ? ''
+        : candidate ? ` No chain was given. The token is on ${CHAIN_LONG[candidate]}'s issuer list only: ask again with chain ${candidate}${DECISION_TOOLS.includes(tool.name) ? ' (a buy decision is never made on a chain this server picked)' : ''}`
+        : where && where.unsure ? ' No chain was given, and an issuer list could not be read just now (or the token is in its listing hold), so none was assumed'
+        : ' No chain was given, and the token is not on exactly one chain\'s issuer list (on neither, or on both), so none was assumed'
+      const example = candidate ? { ...(tool.inputSchema.examples?.[0] ?? {}), chain: candidate } : tool.inputSchema.examples?.[0] ?? null
+      // The fix line stays last, where it always was (apps/next-steps-web.mjs messageWithFix).
+      const message = messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem.message}${missingChain ? '.' + missingChain : ''}. Arguments that work: ${JSON.stringify(example ?? {})}`)
+      return { status: 200, json: { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message, data: { ...codeFields('bad_arguments'), rule: problem.rule, ...(problem.field ? { field: problem.field } : {}), ...(candidate ? { chain_candidates: [candidate] } : where && where.candidates.length > 1 ? { chain_candidates: where.candidates } : {}), example } } } }
+    }
     return null
+  }
+
+  /** A tool's first example, as JSON, for an error to show: ours, never the caller's. */
+  function exampleOf (name) {
+    const t = tools.find((x) => x.name === name)
+    return JSON.stringify(t?.inputSchema?.examples?.[0] ?? {})
+  }
+
+  /**
+   * Where the token the arguments name is listed: { chain, candidates, unsure }. ⚠ FAILS CLOSED (review of #714): a
+   * chain counts against the token only on a definite answer, the list read and the token not on it (verify: status ok
+   * and listed false; a ticker: the refusal ticker_not_exact). A throw, a list that could not be read, a held record,
+   * an ambiguous ticker or any other answer is `unsure`, and then no chain is named, whatever the other chain says:
+   * a stale Base list must never make a Base token read as Robinhood Chain's. `chain` is set only when exactly one
+   * chain says yes and every other says a definite no. Memory only; a server without the lists infers nothing.
+   */
+  function chainFor (toolName, a) {
+    const none = { chain: null, candidates: [], unsure: false }
+    const chains = Array.isArray(data.chains) && data.chains.length ? data.chains.filter((c) => c === 'base' || c === 'robinhood') : ['base', 'robinhood']
+    const addrs = Array.isArray(a.addresses) ? a.addresses : [a.token, a.address].filter((x) => typeof x === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x))
+    let answer = null
+    if (addrs.length) {
+      // A batch past the tool's own cap infers nothing: one refused call never fans out into lookups (review of #714).
+      if (typeof data.verify !== 'function' || addrs.length > MAX_VERIFY_BATCH || !addrs.every((x) => typeof x === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x))) return none
+      // ⚠ A VERDICT ONLY ON A FRESH, DEFINITE READ (review of #714, r3). verifyOf answers status ok from a last good copy
+      //   or with a co-issuer's list unread, then with coverage_verdict none and list_stale true: that is no answer either
+      //   way. Yes and no both need coverage_verdict definite and the list not stale.
+      const one = (c, x) => {
+        const r = data.verify(c, x.toLowerCase())
+        const b = r && r.status === 'ok' && r.body && typeof r.body === 'object' ? r.body : null
+        if (!b || b.coverage_verdict !== 'definite' || b.list_stale === true) return 'unsure'
+        return b.listed === true ? 'yes' : b.listed === false ? 'no' : 'unsure'
+      }
+      // A batch: unsure when any address is (checked first: one address's no never hides another's unsure), yes when
+      // every address is listed there, no when one definitely is not.
+      answer = (c) => { const v = addrs.map((x) => one(c, x)); return v.includes('unsure') ? 'unsure' : v.every((y) => y === 'yes') ? 'yes' : 'no' }
+    } else {
+      const t = [a.token, a.ticker, toolName === 'find_stock_token' ? a.query : null].find((x) => typeof x === 'string' && TICKER.test(x))
+      if (!t || typeof data.resolveTicker !== 'function') return none
+      answer = (c) => { const r = data.resolveTicker(c, t); return r && !r.refusal && r.address && !r.held ? 'yes' : r && r.refusal === 'ticker_not_exact' ? 'no' : 'unsure' }
+    }
+    const said = chains.map((c) => { try { return [c, answer(c)] } catch (_) { return [c, 'unsure'] } })
+    const candidates = said.filter(([, v]) => v === 'yes').map(([c]) => c)
+    const unsure = said.some(([, v]) => v === 'unsure')
+    return { chain: !unsure && candidates.length === 1 ? candidates[0] : null, candidates, unsure }
+  }
+  // One message's forgiven arguments, worked out once and shared by precheck and the call (review of #714).
+  const forgivenOf = new WeakMap()
+  /**
+   * forgive(), with this server's chain inference, and whether a token was named at all (for the error's words). The
+   * chain is filled in only for a tool that decides nothing; for check_before_buy and simulate_buy it is never
+   * inferred: the refusal names the one candidate chain instead (`where`).
+   */
+  function forgiven (tool, args, msg = null) {
+    if (msg && typeof msg === 'object' && forgivenOf.has(msg)) return forgivenOf.get(msg)
+    let where = null
+    const inferChain = (name, a) => { where = chainFor(name, a); return DECISION_TOOLS.includes(name) ? null : where.chain }
+    const f = forgive(tool.name, args, { schema: tool.inputSchema, inferChain })
+    const a = f.args && typeof f.args === 'object' ? f.args : {}
+    const out = { ...f, where, tokenGiven: ['token', 'address', 'ticker', 'addresses', 'query'].some((k) => a[k] != null && a[k] !== '') }
+    if (msg && typeof msg === 'object') forgivenOf.set(msg, out)
+    return out
   }
 
   /** One POST body → { status, json|null }. `ctx.msg`: the message the site already parsed with mcpMessage. */
@@ -845,12 +944,13 @@ export function createMcpHttp (data) {
         if (refused) return refused
         const p = msg.params
         const tool = tools.find((t) => t.name === canonicalTool(p.name))
-        const args = p.arguments === undefined ? {} : p.arguments
+        const f = forgiven(tool, p.arguments === undefined ? {} : p.arguments, msg)
+        const args = f.args
         // A call by an old name is counted, by name and day only, once its arguments are valid: a working client that
         // would break if the name went (apps/stocks-old-tool-names.mjs). An invalid call is not counted, so a stream of
         // cheap bad calls cannot keep an old name from ever going quiet (pre-merge audit, 08.12).
         if (tool.name !== p.name && data.oldName) data.oldName(p.name)
-        return reply(withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name))
+        return reply(withForgiven(withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name), f))
       }
       // Cut like the two echoes above it: the method is the caller's string, and an error of ours should not grow to
       // the size of whatever was sent. Found in the security review of 13.11, the one echo in this file left uncut.
@@ -859,5 +959,11 @@ export function createMcpHttp (data) {
   }
   // The old names too, so the visit counter shows them beside the new ones (the removal rule counts on its own,
   // in apps/stocks-old-tool-names.mjs).
-  return { handle, precheck, toolNames: [...tools.map((t) => t.name), ...Object.keys(TOOL_ALIASES)] }
+  /** The arguments a tools/call runs with, after forgive(): for the stdio server, which fetches the tool's data itself. */
+  function argumentsOf (msg) {
+    const p = msg && msg.params
+    const tool = p && tools.find((t) => t.name === canonicalTool(p.name))
+    return tool ? forgiven(tool, p.arguments === undefined ? {} : p.arguments, msg).args : (p && p.arguments) || {}
+  }
+  return { handle, precheck, argumentsOf, toolNames: [...tools.map((t) => t.name), ...Object.keys(TOOL_ALIASES)] }
 }

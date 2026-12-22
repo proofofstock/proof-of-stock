@@ -1,0 +1,88 @@
+{
+  "_finding": "Owner 22.12, option 1: a key opens what a pass opens. passGate saw only the address's pass, so a 30-day key got the pass's 402 on the big batch and on History. Coordinator review of #713, 22.12: a key sent and refused is its own 401 or 403 before any 402, so no pass is sold that the key's later requests could never use; a partner key opens the pass's features only with the owner's opt-in (opens_pass), a sold 30-day key always.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-opens-pass.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the big batch is not opened by a key",
+      "find": "if (big && !keyed && await passGate(",
+      "replace": "if (big && await passGate(",
+      "expect": "FAIL a partner key: a batch of 150 answers 200"
+    },
+    {
+      "name": "History is not opened by a key",
+      "find": "const opener = keyOpening(req, sentKey)",
+      "replace": "const opener = null",
+      "expect": "FAIL a partner key: History answers 200"
+    },
+    {
+      "name": "a key without the opt-in opens anyway",
+      "find": "return k && k.ok && k.key.opens_pass === true ? k.key : null",
+      "replace": "return k && k.ok ? k.key : null",
+      "expect": "FAIL the big batch and History are the pass's 402, as before the key could open them"
+    },
+    {
+      "name": "a key's History credits are not checked before the answer",
+      "find": "if (!seriesBudget.has(key, keyUntil, q.cost)) return send(res, 429",
+      "replace": "if (false) return send(res, 429",
+      "expect": "FAIL 6 requests of 5 credits answer"
+    },
+    {
+      "name": "a key's batch is not charged to its minute",
+      "find": "if (await limitGate(req, res, { units: Math.ceil(list.length / 10), cors, keyRead: sentKey })) return",
+      "replace": "if (!keyed && await limitGate(req, res, { units: Math.ceil(list.length / 10), cors, keyRead: sentKey })) return",
+      "expect": "FAIL a key at 20 units a minute"
+    },
+    {
+      "name": "a key's History window never comes round again",
+      "find": "const keyUntil = opener ? keySeriesUntil(now()) : 0",
+      "replace": "const keyUntil = opener ? keySeriesUntil(0) + 4e12 : 0",
+      "expect": "FAIL 6 requests of 5 credits answer"
+    },
+    {
+      "name": "the key30 402 body does not say what the key opens",
+      "find": "bodyMore: { opens: KEY_OPENS_PASS, how_to_use",
+      "replace": "bodyMore: { how_to_use",
+      "expect": "FAIL the key30 402 body carries it"
+    },
+    {
+      "name": "a refused key falls through to the 402 on the batch",
+      "find": "        if (big && keyRefused(req, res, cors, sentKey)) return\n        // A key opens the big batch as a pass does",
+      "replace": "        // A key opens the big batch as a pass does",
+      "expect": "FAIL a revoked key"
+    },
+    {
+      "name": "a refused key falls through to the 402 on History",
+      "find": "    const sentKey = signals.keys.fromRequest(req)\n    if (keyRefused(req, res, cors, sentKey)) return\n    const parsed = parseSeriesQuery(",
+      "replace": "    const sentKey = signals.keys.fromRequest(req)\n    const parsed = parseSeriesQuery(",
+      "expect": "FAIL a revoked key"
+    },
+    {
+      "name": "a refused key answered without its key_status",
+      "find": "send(res, k.status, { error: k.error, ...(k.key_status ? { key_status: k.key_status } : {}) }",
+      "replace": "send(res, k.status, { error: k.error }",
+      "expect": "FAIL a 30-day key without its session"
+    },
+    {
+      "name": "a key window ending mid-answer says the pass's words",
+      "find": "    if (!seriesBudget.take(key, until(), q.cost)) return opener\n",
+      "replace": "    if (!seriesBudget.take(key, until(), q.cost)) return false\n",
+      "expect": "FAIL a key window running out mid-answer has its own words"
+    },
+    {
+      "name": "/api/pass sells a pass beside a refused key",
+      "find": "      if (keyRefused(req, res, cors)) return\n      if (await passGate(req, res, { cors, why: 'a pass is sold here',",
+      "replace": "      if (await passGate(req, res, { cors, why: 'a pass is sold here',",
+      "expect": "FAIL /api/pass, a revoked key"
+    },
+    {
+      "name": "limitGate reads the key again after a payment",
+      "find": "    const pk = keyRead !== undefined ? keyRead : signals.keys.fromRequest(req)",
+      "replace": "    const pk = signals.keys.fromRequest(req)",
+      "expect": "FAIL the batch and History resolve the key once"
+    }
+  ]
+}

@@ -6,12 +6,13 @@
 //   - the two folders (/docs/, /guides/): /Docs and /GUIDES/ go to the folder, the slash added;
 //   - /index.html goes home, and /terminal (with or without the slash) goes to the home's terminal, /#terminal: the
 //     terminal has no page of its own (owner, 19.12), but a link to /terminal should not be a dead end.
-// Only these known paths move. /api/... and /mcp are never touched (their slash means something to a client), a docs
-// file keeps its own letters, and a token page already moves to its upper-case ticker by itself.
+// Only these known paths move. /api, /api/... and /mcp are never touched: a client that joins a base URL with a slash
+// (/api/) or writes it in capitals gets the API's JSON 404 as before, never a 301 to an HTML page. A docs file keeps
+// its own letters, and a token page already moves to its upper-case ticker by itself.
 
 /** The pages a person reads that have no trailing slash. Each also answers with one (/scan/), by a 301 here. */
 export const SLASHLESS_PAGES = Object.freeze([
-  '/scan', '/impostors', '/now', '/demo', '/api', '/history', '/status', '/record',
+  '/scan', '/impostors', '/now', '/demo', '/history', '/status', '/record',
   '/pricing', '/terms', '/privacy', '/security', '/agent-test', '/widget',
 ])
 

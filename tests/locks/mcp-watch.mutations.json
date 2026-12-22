@@ -1,0 +1,220 @@
+{
+  "_finding": "The owner asked on 22.12 to hear in Telegram at once when an MCP tool breaks. stp-health asks every tool over the public endpoint and reads the real callers' calls hourly; these are the conditions its alerts rest on, and the first-party marks that keep the probe out of the visit counter and on its own key.",
+  "target": "scripts/stocks/mcp-watch.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/mcp-watch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one failed run alerts",
+      "find": "export const TOOL_FAILED_IN_A_ROW = 2",
+      "replace": "export const TOOL_FAILED_IN_A_ROW = 1",
+      "expect": "FAIL one failed run tells nothing"
+    },
+    {
+      "name": "a passing run does not clear the count",
+      "find": "if (r.ok) { delete tools[r.name]; continue }",
+      "replace": "if (r.ok) { continue }",
+      "expect": "FAIL a passing run clears it: recovered"
+    },
+    {
+      "name": "a skipped call counts as a pass",
+      "find": "    if (r.skipped) continue\n",
+      "replace": "",
+      "expect": "FAIL a skipped call changes nothing"
+    },
+    {
+      "name": "no collapse: one message per tool however many",
+      "find": "const many = failing.length > MAX_TOOL_ALERTS ||",
+      "replace": "const many = false &&",
+      "expect": "FAIL more than 4 failing at once: one message"
+    },
+    {
+      "name": "the probe user agent is dropped",
+      "find": "'user-agent': PROBE_UA, ...(keyed",
+      "replace": "...(keyed",
+      "expect": "FAIL every request carries the probe user agent"
+    },
+    {
+      "name": "the key goes over any scheme",
+      "find": "const keyed = probeKeyed(base, key)",
+      "replace": "const keyed = Boolean(key)",
+      "expect": "FAIL over plain http to another host the key is never sent"
+    },
+    {
+      "name": "the key is never sent",
+      "find": "...(keyed ? { 'x-pos-key': key } : {})",
+      "replace": "...{}",
+      "expect": "FAIL over https every request carries the probe key"
+    },
+    {
+      "name": "a tool missing from tools/list passes",
+      "find": "if (!t) { out.push({ name: `tool:${name}`, ok: false, why: 'missing_from_list' }); continue }",
+      "replace": "if (!t) continue",
+      "expect": "FAIL a tool missing from tools/list fails"
+    },
+    {
+      "name": "an error code inside a normal answer passes",
+      "find": "if (c && ERROR_CODES.includes(c)) return { why: 'code', code: c }",
+      "replace": "",
+      "expect": "FAIL an error code in a normal answer fails"
+    },
+    {
+      "name": "a wrong verdict passes",
+      "find": "if (Object.hasOwn(EXPECT, tool) && !EXPECT[tool].includes(c))",
+      "replace": "if (false)",
+      "expect": "FAIL not_listed for the issuer's own token is a wrong verdict"
+    },
+    {
+      "name": "a tool error passes",
+      "find": "if (res.isError) return { why: 'tool_error', code: c }",
+      "replace": "",
+      "expect": "FAIL a tool error fails with its answer code"
+    },
+    {
+      "name": "a JSON-RPC answer without jsonrpc passes",
+      "find": "json.jsonrpc !== '2.0' || ",
+      "replace": "",
+      "expect": "FAIL classifyCall: no jsonrpc is malformed"
+    },
+    {
+      "name": "the REST verdict is not read",
+      "find": "out.push(right(r.json) ? { name, ok: true, ms: r.ms }",
+      "replace": "out.push(true ? { name, ok: true, ms: r.ms }",
+      "expect": "FAIL REST verify saying not listed is a wrong verdict"
+    },
+    {
+      "name": "slow tools asked every run",
+      "find": "if (SLOW_TOOLS.includes(name) && !slowDue) continue",
+      "replace": "",
+      "expect": "FAIL slow tools are not asked when not due"
+    },
+    {
+      "name": "a reason off the closed list is stored",
+      "find": "why: PROBE_WHY.includes(r.why) ? r.why : 'malformed'",
+      "replace": "why: r.why",
+      "expect": "FAIL a reason or code off the closed lists is never stored"
+    },
+    {
+      "name": "a crawler counts as real",
+      "find": "real: r.ua_class !== 'bot' && ",
+      "replace": "real: ",
+      "expect": "FAIL a crawler is not real"
+    },
+    {
+      "name": "a caller's field text is read",
+      "find": "arg_field: typeof r.arg_field === 'string' && /^[a-z_]{1,24}$/.test(r.arg_field) ? r.arg_field : null,",
+      "replace": "arg_field: typeof r.arg_field === 'string' ? r.arg_field : null,",
+      "expect": "FAIL a field that is not a schema name is never read"
+    },
+    {
+      "name": "a tool name not ours is read as it is",
+      "find": "tool: toolNames.includes(r.tool) ? r.tool : 'other',",
+      "replace": "tool: r.tool,",
+      "expect": "FAIL a tool name not ours is read as other"
+    },
+    {
+      "name": "rate_limited counts as a server error",
+      "find": "export const SERVER_CODES = Object.freeze(['unavailable', 'simulation_timeout'])",
+      "replace": "export const SERVER_CODES = Object.freeze(['unavailable', 'simulation_timeout', 'rate_limited'])",
+      "expect": "FAIL rate_limited is not a server error"
+    },
+    {
+      "name": "server errors read over a day, not the hour",
+      "find": "const errs = within(ERROR_WINDOW_MS)",
+      "replace": "const errs = within(24 * ERROR_WINDOW_MS)",
+      "expect": "FAIL a server error older than an hour: quiet"
+    },
+    {
+      "name": "the bad-arguments floor dropped",
+      "find": "const fire = mine.length >= BAD_ARGS_MIN_CALLS && ",
+      "replace": "const fire = mine.length >= 1 && ",
+      "expect": "FAIL fewer than 3 calls: quiet"
+    },
+    {
+      "name": "the bad-arguments share strict",
+      "find": "bad.length / mine.length >= BAD_ARGS_SHARE",
+      "replace": "bad.length / mine.length > BAD_ARGS_SHARE",
+      "expect": "FAIL exactly 80% refused: alert"
+    },
+    {
+      "name": "the unknown-tool spike ignores the usual",
+      "find": "unk.length >= UNKNOWN_SPIKE * Math.max(usual, 1)",
+      "replace": "true",
+      "expect": "FAIL no spike over a busy usual: quiet"
+    },
+    {
+      "name": "silence alerts on a thin week",
+      "find": "last === 0 && med >= SILENT_MEDIAN_MIN",
+      "replace": "last === 0",
+      "expect": "FAIL a usual day under 5: quiet"
+    },
+    {
+      "name": "silence counts crawlers",
+      "find": "const real = rows.filter((r) => r.real && r.t <= now)",
+      "replace": "const real = rows.filter((r) => r.t <= now)",
+      "expect": "FAIL only a crawler in the last day still counts as silent"
+    },
+    {
+      "name": "usage asked every run",
+      "find": "export const usageDue = (state, now) => !Number.isFinite(state?.usageAt) || now - state.usageAt >= USAGE_EVERY_MS - 5 * 60e3",
+      "replace": "export const usageDue = () => true",
+      "expect": "FAIL usage is not due 15 minutes after the last"
+    },
+    {
+      "name": "tools called without the key",
+      "find": "  if (!keyed) return out\n",
+      "replace": "",
+      "expect": "FAIL no key: initialize and tools/list only"
+    },
+    {
+      "name": "no warning without the key",
+      "find": "const checks = [keyed\n",
+      "replace": "const checks = [true\n",
+      "expect": "FAIL no key: mcp-tool:nokey is told"
+    },
+    {
+      "name": "scan_wallet asked every run",
+      "find": "export const SLOW_TOOLS = Object.freeze(['simulate_buy', 'check_before_buy', 'scan_wallet'])",
+      "replace": "export const SLOW_TOOLS = Object.freeze(['simulate_buy', 'check_before_buy'])",
+      "expect": "FAIL scan_wallet reaches the node: asked hourly"
+    },
+    {
+      "name": "many is not sticky",
+      "find": "|| (state.many === true && failing.length > 0)",
+      "replace": "",
+      "expect": "FAIL many stays the one message until none fails"
+    },
+    {
+      "name": "per-tool lines beside many",
+      "find": "    return { checks, state: { ...state, tools, many: true } }\n",
+      "replace": "",
+      "expect": "FAIL while many stands, no tool has a line of its own"
+    },
+    {
+      "name": "one server error pages",
+      "find": "export const ERROR_MIN = 2",
+      "replace": "export const ERROR_MIN = 1",
+      "expect": "FAIL one server error alone in two hours"
+    },
+    {
+      "name": "the hour before is not read",
+      "find": "|| (mine.length && before.some((r) => r.tool === tool))",
+      "replace": "",
+      "expect": "FAIL one now and one the hour before"
+    },
+    {
+      "name": "the hour before counts any tool",
+      "find": "before.some((r) => r.tool === tool)",
+      "replace": "before.length > 0",
+      "expect": "FAIL the hour before counts only for the same tool"
+    },
+    {
+      "name": "a redirect is followed",
+      "find": "{ ...init, redirect: 'manual', signal:",
+      "replace": "{ ...init, signal:",
+      "expect": "FAIL a redirect is never followed: the key never reaches a second host"
+    }
+  ]
+}

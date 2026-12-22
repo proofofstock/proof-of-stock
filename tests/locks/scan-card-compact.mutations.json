@@ -1,0 +1,23 @@
+{
+  "_finding": "Owner, 22.12: an original on /scan is one compact row, its warning line included, at 1280 and 375; the grid that made a card several hundred pixels tall must not come back. Coordinator review of #723, 22.12: the height check is locked.",
+  "target": "apps/stocks-web/scan.css",
+  "runner": [
+    "node",
+    "apps/scan-page-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "the card grows tall again (the grid restored in spirit)",
+      "find": ".sc-warn { grid-column: 2 / -1; margin: 6px 0 0;",
+      "replace": ".sc-warn { grid-column: 2 / -1; margin: 6px 0 0; min-height: 240px;",
+      "expect": "FAIL at 1280 px every original card stays compact"
+    },
+    {
+      "name": "the phone card grows tall again",
+      "find": "  .sc-warn { grid-column: 1 / -1; margin: 0; }",
+      "replace": "  .sc-warn { grid-column: 1 / -1; margin: 0; min-height: 240px; }",
+      "expect": "FAIL at 375 px every original card stays compact"
+    }
+  ]
+}

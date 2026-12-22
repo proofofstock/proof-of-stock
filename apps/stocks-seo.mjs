@@ -223,7 +223,7 @@ export const SITEMAP_DOCS = Object.freeze([
 ])
 
 /** A YYYY-MM-DD no later than `today`: a lastmod in the future is a bug, and a search engine learns to ignore the field. */
-const notAfter = (d, today) => (d && today && d > today ? today : d || null)
+export const notAfter = (d, today) => (d && today && d > today ? today : d || null)
 
 /**
  * Every page worth a search result: the site's sections first (MAIN_SECTIONS, each with a lastmod), the other pages,

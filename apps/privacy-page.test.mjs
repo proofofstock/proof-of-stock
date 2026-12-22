@@ -24,6 +24,7 @@ import { readKeysFile } from './partner-keys.mjs'
 import { DEMO_HOSTS } from './stocks-demo-page.mjs'
 import { FOOT_COLUMNS } from './stocks-nav.mjs'
 import { SECURITY_HEADERS } from './stocks-web.mjs'
+import { KEEP_DAYS as PAYMENT_KEEP_DAYS } from './payment-context.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -202,7 +203,8 @@ console.log('counts, the bot, keys, payments and errors, against their modules')
   const made = newKey({ name: 'Partner', now: Date.parse('2026-12-18T00:00:00Z') })
   const rec = made.record
   check('a partner key\'s record holds its SHA-256, never the key, and the fields the page names', !JSON.stringify(rec).includes(made.key.split('_').slice(3).join('_')) && /^sha256:[0-9a-f]{64}$/.test(rec.hash) &&
-    ['id', 'hash', 'name', 'created_at', 'units_per_minute', 'webhooks_max', 'expires_at', 'revoked_at', 'source'].join() === Object.keys(rec).join(), Object.keys(rec).join())
+    // opens_pass (22.12) is one of the limits a key is issued under, which the page names.
+    ['id', 'hash', 'name', 'created_at', 'units_per_minute', 'webhooks_max', 'expires_at', 'revoked_at', 'source', 'opens_pass'].join() === Object.keys(rec).join(), Object.keys(rec).join())
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-keys-'))
   try {
     writeKeysFile(dir, { keys: [rec] })
@@ -320,6 +322,16 @@ try {
   const legal = read('../docs/legal.md').replace(/\n/g, ' ')
   check('Legal says once what the scan keeps: the last four characters, day, source and chain, 360 days; never the full address', TAIL_CHARS === 4 && SCANS_KEEP_DAYS === 360 && legal.includes('we keep the last four characters of a scanned address, its day, source and chain, for 360 days to count use') && legal.includes('The full address is never stored.'))
   check('...and the page: the full address used for that one answer, never kept', unq(sectionOf('wallets')).includes('The full address is used for that one answer and then dropped: never kept and never published.'))
+  // What each payment keeps (apps/payment-context.mjs, owner 22.12): the page and Legal name the same retention, the
+  // module's own constant, and both say the transaction names the paying wallet (review of #708).
+  const paySec = unq(sectionOf('keys'))
+  check('the page and Legal say the same retention for a payment\'s record, the module\'s own', paySec.includes(`For each payment we keep, for ${PAYMENT_KEEP_DAYS} days:`) && legal.includes(`we keep a short record of what it was for, for ${PAYMENT_KEEP_DAYS} days, and then delete it`), String(PAYMENT_KEEP_DAYS))
+  check('...and both say the transaction names the paying wallet and where the record goes', paySec.includes('The transaction names the paying wallet on the chain') && paySec.includes('private Telegram message') && legal.includes('on the chain it names the paying wallet in full') && legal.includes('private Telegram message') && !/payment's record is deleted a day after it settled, a pass's when it ends\. The ledger/.test(legal))
+  // Review of #708, round 3: the 30-day key's section names the payment record and its transaction, and the Telegram
+  // copy is said, on both, to carry no wallet and no transaction and to outlive the 360 days.
+  const keySec = legal.slice(legal.indexOf('## What a 30-day key keeps'), legal.indexOf('## Who our servers talk to'))
+  check('Legal\'s 30-day key section points to the payment record and says it keeps the transaction', keySec.includes('(#what-we-keep-about-each-payment), for 360 days, and that record keeps the settlement transaction as it is') && keySec.includes(`for ${PAYMENT_KEEP_DAYS} days`))
+  check('...and the Telegram copy carries no wallet or transaction and is not deleted at 360 days, on both texts', legal.includes('never a wallet address or the transaction; they stay in that private chat and are not deleted after 360 days') && paySec.includes('That message carries no wallet address and no transaction, and stays in that chat after the 360 days') && legal.includes('for a 30-day key or a case context call, when its request was answered and how') && /\*\*Telegram\*\*: alerts about our own service, to us, among them a message for each payment/.test(legal))
   const scanPage = unq(await (await get('/scan')).text())
   const tools = await (await get('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json()
   const said = {

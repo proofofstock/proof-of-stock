@@ -20,8 +20,8 @@
     },
     {
       "name": "a schema refusal says no fix",
-      "find": "error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem}`))",
-      "replace": "error(-32602, `invalid arguments for ${tool.name}: ${problem}`)",
+      "find": "const message = messageWithFix(tool.name, `invalid arguments for ${tool.name}: ",
+      "replace": "const message = ((_t, m) => m)(tool.name, `invalid arguments for ${tool.name}: ",
       "expect": "FAIL a schema refusal (-32602) says it too"
     }
   ]

@@ -1,0 +1,64 @@
+{
+  "_finding": "SEO T3 (22.12): every unknown path answered raw JSON to a browser. A browser gets a 404 page with the way on; a program, the API, /mcp and /verify keep the JSON.",
+  "target": "apps/stocks-404-page.mjs",
+  "runner": [
+    "node",
+    "apps/not-found-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "*/* counts as a browser",
+      "find": "  return html != null && html > 0 && (json == null || html > json)",
+      "replace": "  return (html != null && html > 0 && (json == null || html > json)) || /\\*\\/\\*/.test(String(accept))",
+      "expect": "FAIL no Accept, */* or JSON first is a program"
+    },
+    {
+      "name": "a weight of zero still counts",
+      "find": "html != null && html > 0 &&",
+      "replace": "html != null &&",
+      "expect": "FAIL text/html at weight zero is refused, not preferred"
+    },
+    {
+      "name": "the MCP server gets the page",
+      "find": "/^\\/(api|mcp|verify)(\\/|$)/i",
+      "replace": "/^\\/(api|verify)(\\/|$)/i",
+      "expect": "FAIL the API, the MCP server, /verify and dot-paths are machine paths"
+    },
+    {
+      "name": "links from the wrong depth",
+      "find": "const up = Math.max(0, String(sub).split('/').length - 2)",
+      "replace": "const up = 0",
+      "expect": "FAIL the root is seen from the path's own depth"
+    },
+    {
+      "name": "no noindex",
+      "find": "  <meta name=\"robots\" content=\"noindex\">\n  <meta name=\"theme-color\" content=\"#08090c\" media",
+      "replace": "  <meta name=\"theme-color\" content=\"#08090c\" media",
+      "expect": "FAIL the page has its title, its heading and noindex"
+    },
+    {
+      "name": "the scan is not offered",
+      "find": "  Object.freeze({ href: 'scan', label: 'Scan a wallet',",
+      "replace": "  Object.freeze({ href: 'docs/how-to/check-us.md', label: 'Scan a wallet',",
+      "expect": "FAIL it links each main page from its root"
+    },
+    {
+      "name": "a tie goes to the page",
+      "find": "(json == null || html > json)",
+      "replace": "(json == null || html >= json)",
+      "expect": "FAIL text/html and application/json at the same weight is a program"
+    },
+    {
+      "name": "the API in capitals gets the page",
+      "find": "/^\\/(api|mcp|verify)(\\/|$)/i.test(sub)",
+      "replace": "/^\\/(api|mcp|verify)(\\/|$)/.test(sub)",
+      "expect": "FAIL the API, the MCP server and /verify in any case are machine paths"
+    },
+    {
+      "name": "a weight with spaces is not read",
+      "find": "const p = params.map((x) => x.split('=').map((y) => y.trim())).find(([k]) => k === 'q')",
+      "replace": "const p = params.map((x) => x.split('=')).find(([k]) => k === 'q')",
+      "expect": "FAIL a weight written with spaces"
+    }
+  ]
+}

@@ -26,8 +26,8 @@
     },
     {
       "name": "the address is written into the MCP row as well",
-      "find": "const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts ? { verdicts } : {}), ...(code ? { code } : {}) }",
-      "replace": "const row = { kind: 'mcp', ...b, method, tool, client, app, net, ip, ...(verdicts ? { verdicts } : {}), ...(code ? { code } : {}) }",
+      "find": "const row = { kind: 'mcp', ...b, method, tool, client, app, net, ...(verdicts",
+      "replace": "const row = { kind: 'mcp', ...b, method, tool, client, app, net, ip, ...(verdicts",
       "expect": "FAIL ...and no address reaches a file or a log line"
     },
     {

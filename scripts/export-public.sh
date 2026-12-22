@@ -61,6 +61,10 @@ rm -f "$DEST/scripts/public-deny.txt"
 # Company logos for /scan (apps/stocks-logos.mjs): the marks belong to their owners and stay in the private repository
 # (coordinator, 20.12). The public site runs without the folder, every card in its plain look.
 rm -rf "$DEST/apps/stocks-web/logos"
+# The lock on the private workflow's closing run (a closed PR cancels its branch's run on our own runner): the public
+# workflow written below has no closing run, so the lock's lines are not there to find (22.12: they turned the public
+# lock shards red). run-locks.test checks the closing run only where the workflow is self-hosted.
+rm -f "$DEST/tests/locks/ci-closing-run.mutations.json"
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
 # its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each

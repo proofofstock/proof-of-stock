@@ -355,7 +355,9 @@ export function createStdioServer ({ client = createClient() } = {}) {
     const refused = base.precheck(msg)
     if (refused) return refused.json
     const name = canonicalTool(msg.params.name)
-    const args = msg.params.arguments === undefined ? {} : msg.params.arguments
+    // The arguments as the site's tool takes them (apps/mcp-forgiving.mjs: an alias renamed, a chain written its way), so
+    // the route asked here gets the same fields the HTTP server's tool would run with.
+    const args = base.argumentsOf(msg)
     if (VIA_MCP.includes(name)) {
       const r = await client.mcp({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: msg.params })
       if (GATE_STATUSES.includes(r.status)) return gateResult(msg.id, r, { hasKey: client.hasKey })

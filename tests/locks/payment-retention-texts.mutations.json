@@ -1,0 +1,16 @@
+{
+  "_finding": "Review of #708: docs/legal.md said a payment's record is deleted a day after it settled, while payments.json keeps one for 360 days. The page and Legal must name the payment context's own retention, and both must say the transaction names the paying wallet.",
+  "target": "apps/payment-context.mjs",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the retention changes and Legal is not told",
+      "find": "export const KEEP_DAYS = 360\n",
+      "replace": "export const KEEP_DAYS = 180\n",
+      "expect": "FAIL the page and Legal say the same retention for a payment's record, the module's own"
+    }
+  ]
+}

@@ -132,15 +132,79 @@
     },
     {
       "name": "another filesystem opened before it is checked",
-      "find": "            if st.st_dev != dev:\n                print('STRAY %s (another filesystem)' % p)\n                continue\n",
+      "find": "            if st.st_dev != dev:\n                out('STRAY %s (another filesystem)' % p)\n                continue\n",
       "replace": "",
       "expect": "FAIL ...another filesystem refused before it is opened"
     },
     {
       "name": "an entry it cannot stat crashes the walk",
-      "find": "            except OSError as e:\n                print('STRAY %s (%s)' % (p, e.strerror))\n                continue\n            if st.st_dev",
+      "find": "            except OSError as e:\n                out('STRAY %s (%s)' % (p, e.strerror))\n                continue\n            if st.st_dev",
       "replace": "            if st.st_dev",
       "expect": "FAIL ...another filesystem refused before it is opened"
+    },
+    {
+      "name": "'*' anywhere",
+      "find": "    if anyone is not None and not star_allowed(parent, base):\n",
+      "replace": "    if False:\n",
+      "expect": "FAIL ...'*' refused anywhere but"
+    },
+    {
+      "name": "'*' anywhere (behaviour)",
+      "find": "    if anyone is not None and not star_allowed(parent, base):\n",
+      "replace": "    if False:\n",
+      "expect": "FAIL '*' on a directory not named",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "a closed pipe stops the walk (behaviour)",
+      "find": "        except OSError:\n            STDOUT_GONE = True\n",
+      "replace": "        except ValueError:\n            STDOUT_GONE = True\n",
+      "expect": "FAIL a reader of its output gone",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "lines after a dead reader go to /dev/null (behaviour)",
+      "find": "        sys.stderr.write(line + '\\n')\n",
+      "replace": "        pass\n",
+      "expect": "FAIL a reader of its output gone",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "lines dropped, exit 0 (behaviour)",
+      "find": "    sys.exit(1 if DROPPED and not rc else rc)",
+      "replace": "    sys.exit(rc)",
+      "expect": "FAIL ...with stderr gone as well",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "lines dropped, exit 0",
+      "find": "    sys.exit(1 if DROPPED and not rc else rc)",
+      "replace": "    sys.exit(rc)",
+      "expect": "FAIL ...'*' refused anywhere but"
+    },
+    {
+      "name": "a name that only starts like stp-",
+      "find": "STAR_NAME.fullmatch(base) is not None",
+      "replace": "STAR_NAME.match(base) is not None",
+      "expect": "FAIL ...'*' refused anywhere but"
+    },
+    {
+      "name": "STP_LIB honoured on a host",
+      "find": " if os.environ.get('STP_WEB_USER_WALK_TEST') == '1' else None",
+      "replace": " if True else None",
+      "expect": "FAIL ...'*' refused anywhere but"
     }
   ]
 }

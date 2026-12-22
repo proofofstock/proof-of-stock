@@ -1,0 +1,40 @@
+{
+  "_finding": "22.12 (owner): the week's counts could not say why calls were refused, because a row never holds an argument. It now holds our own names for it: the rule and field of a refusal, the nearest tool to an unknown one, the aliases taken, a chain inferred, addresses on the other chain. The danger is a caller's value reaching the row.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/mcp-forgiving.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any rule is written",
+      "find": "    if (ARG_RULES.includes(d.rule)) out.arg_rule = d.rule",
+      "replace": "    if (d.rule) out.arg_rule = d.rule",
+      "expect": "FAIL ...anything off the closed lists is dropped"
+    },
+    {
+      "name": "any field text is written",
+      "find": "    if (typeof d.field === 'string' && /^[a-z_]{1,24}$/.test(d.field)) out.arg_field = d.field",
+      "replace": "    if (typeof d.field === 'string') out.arg_field = d.field",
+      "expect": "FAIL ...anything off the closed lists is dropped"
+    },
+    {
+      "name": "a tool name off our list is written",
+      "find": "typeof d.did_you_mean === 'string' && toolNames.includes(d.did_you_mean)",
+      "replace": "typeof d.did_you_mean === 'string'",
+      "expect": "FAIL ...anything off the closed lists is dropped"
+    },
+    {
+      "name": "an alias off our list is written",
+      "find": ".filter((r) => r && ALIAS_NAMES.includes(r.from) && typeof r.to === 'string'",
+      "replace": ".filter((r) => r && typeof r.to === 'string'",
+      "expect": "FAIL aliases as alias>field from our list only"
+    },
+    {
+      "name": "the chain asked counts as the other chain",
+      "find": " && r.listed_on_other_chain.chain !== asked",
+      "replace": "",
+      "expect": "FAIL other_chain never counts the chain asked"
+    }
+  ]
+}

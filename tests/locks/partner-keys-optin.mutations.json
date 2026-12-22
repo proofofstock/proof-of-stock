@@ -1,0 +1,34 @@
+{
+  "_finding": "Coordinator review of #713, 22.12: the free partner keys given to integrators must not open the pass's features (History credits every 10 minutes would pull the archive in days). opens_pass is an opt-in: true on every sold 30-day key, false on an owner's key unless issued with --opens-pass, and only the boolean true counts.",
+  "target": "apps/partner-keys.mjs",
+  "runner": [
+    "node",
+    "apps/key-opens-pass.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every key opens",
+      "find": "export const opensPass = (rec) => Boolean(rec) && (isBoundKey(rec) || rec.opens_pass === true)",
+      "replace": "export const opensPass = (rec) => Boolean(rec)",
+      "expect": "FAIL an owner's partner key does not by default"
+    },
+    {
+      "name": "a truthy value opens",
+      "find": "rec.opens_pass === true)",
+      "replace": "Boolean(rec.opens_pass))",
+      "expect": "FAIL ...only when the owner sets it, as true and nothing else"
+    },
+    {
+      "name": "a sold key does not open",
+      "find": "export const opensPass = (rec) => Boolean(rec) && (isBoundKey(rec) || rec.opens_pass === true)",
+      "replace": "export const opensPass = (rec) => Boolean(rec) && rec.opens_pass === true && !isBoundKey(rec)",
+      "expect": "FAIL a sold 30-day key always does"
+    },
+    {
+      "name": "the route never learns the opt-in",
+      "find": ", opens_pass: opensPass(rec) } }",
+      "replace": " } }",
+      "expect": "FAIL a partner key: a batch of 150 answers 200"
+    }
+  ]
+}

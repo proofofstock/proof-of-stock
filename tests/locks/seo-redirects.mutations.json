@@ -47,6 +47,12 @@
       "find": "const bare = sub.endsWith('/') ? sub.slice(0, -1) : sub",
       "replace": "const bare = sub.replace(/\\/+$/, '')",
       "expect": "FAIL an unknown path and a doubled slash are not guessed at"
+    },
+    {
+      "name": "/api is moved again",
+      "find": "  '/scan', '/impostors', '/now', '/demo', '/history',",
+      "replace": "  '/scan', '/impostors', '/now', '/demo', '/api', '/history',",
+      "expect": "FAIL the API, the MCP server, a docs file and a token page are never moved"
     }
   ]
 }

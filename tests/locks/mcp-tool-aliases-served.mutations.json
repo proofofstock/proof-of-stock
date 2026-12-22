@@ -20,8 +20,8 @@
     },
     {
       "name": "an old name's answer goes out without the note",
-      "find": "        return reply(withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name))",
-      "replace": "        return reply(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))))",
+      "find": "return reply(withForgiven(withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name), f))",
+      "replace": "return reply(withForgiven(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), f))",
       "expect": "FAIL ...and its _meta names get_stock_passport and the date"
     },
     {

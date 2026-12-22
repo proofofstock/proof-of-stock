@@ -35,24 +35,6 @@
       "find": "['1/14', '2/14', '3/14', '4/14', '5/14', '6/14', '7/14', '8/14', '9/14', '10/14', '11/14', '12/14', '13/14', '14/14']",
       "replace": "['1/10', '2/10', '3/10', '4/10', '5/10', '6/10', '7/10', '8/10', '9/10', '10/10']",
       "expect": "FAIL this repository's CI: its largest shard, by the measured weights, fits the limit"
-    },
-    {
-      "name": "a closed PR starts no run, so its branch's run goes on",
-      "find": "    types: [opened, synchronize, reopened, closed]",
-      "replace": "    types: [opened, synchronize, reopened]",
-      "expect": "FAIL this repository's CI starts a run when a PR closes"
-    },
-    {
-      "name": "the closing run runs the tests",
-      "find": "  test:\n    if: github.event.action != 'closed'\n",
-      "replace": "  test:\n",
-      "expect": "FAIL ...and every job of that closing run is skipped"
-    },
-    {
-      "name": "the closing run runs the locks",
-      "find": "    needs: test\n    if: github.event.action != 'closed'\n",
-      "replace": "    needs: test\n",
-      "expect": "FAIL ...and every job of that closing run is skipped"
     }
   ]
 }

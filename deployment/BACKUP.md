@@ -11,7 +11,7 @@ Five paths go into the copy, named by `POS_BACKUP_SOURCE` in the unit, absolute 
 | `/var/lib/pos` | the price readings, run rows, pool book, look-alike files and the append-only `history/`: the archive itself, which nothing else holds |
 | `/var/lib/stp-anchors` | the daily manifests and their OpenTimestamps proofs ([anchor.mjs](../scripts/stocks/anchor.mjs)). A manifest can be rebuilt from the data; a proof cannot. One made later attests the day it was made, not the day it covers, so this directory is the only evidence of **when** the archive existed in this form |
 | `/var/lib/stp-agent-test` | the published agent tests (since 27.11): people link their result page and badge for 30 days, and nothing else holds them |
-| `/var/lib/stp-x402` | the ledger of paid passes (since 27.11): a pass someone paid for must survive the host. Client addresses in it are salted hashes. The settlement key is not here and stays in no backup ([PUBLISHING.md](./PUBLISHING.md)) |
+| `/var/lib/stp-x402` | the ledger of paid passes (since 27.11): a pass someone paid for must survive the host. Client addresses in it are salted hashes. Beside it, `payments.json` (apps/payment-context.mjs): what each payment was for, the payer's last four hex characters, no IP or client key, pruned at 360 days on the host. A pruned record stays in older snapshots until `restic forget` drops them under the retention below (the monthly ones for 12 months, then 30 days of the bucket's deleted-file window); docs/legal.md says so. The settlement key is not here and stays in no backup ([PUBLISHING.md](./PUBLISHING.md)) |
 | `/var/lib/stp-impostor-buyers` | who bought the look-alikes (since 09.12): each chain's private state (the salt, the keyed hashes of buyers, the cursors) and its purchase ledger, which holds the buyers' addresses read from the public chain. The owner's call: kept with no set end date, and a lost host must not lose it. Never published; [legal.md](../docs/legal.md) says it is here |
 
 Everything else on the host is somewhere else already: the units and the nginx vhost are in git, the release is a
@@ -230,7 +230,9 @@ On the new host:
    sudo python3 -I $W /var/lib/stp-impostor-buyers --map '*=pos:pos' --top-mode 0755 --dir-mode 0700 --file-mode 0600
    ```
 
-   (`stp-impostor-buyers` stays 0755, each chain's directory in it 0700, its files 0600: `stp-impostors.service`.) A
+   (`stp-impostor-buyers` stays 0755; `--dir-mode` gives every directory below it 0700, each chain's directory and any
+   deeper one, and `--file-mode` every file 0600: `stp-impostors.service`. `*` is refused anywhere but
+   `/var/lib/stp-<name>`, so a mistyped path cannot hand `/var/lib` to a user.) A
    `STRAY` line is a link or a second name that came back from the snapshot: look at it before starting the units.
 
 4. **Check that the paths came back, and do not trust `latest` blindly.** `latest` is one snapshot, and a snapshot

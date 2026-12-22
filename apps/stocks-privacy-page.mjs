@@ -15,6 +15,7 @@ import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { KEEP_DAYS as VISIT_KEEP_DAYS } from './stocks-analytics.mjs'
 import { SET_DAYS as BOT_HASH_DAYS, KEEP_DAYS as BOT_COUNT_DAYS } from '../scripts/stocks/tg-bot-usage.mjs'
 import { KEY_HEADER } from './partner-keys.mjs'
+import { KEEP_DAYS as PAYMENT_KEEP_DAYS } from './payment-context.mjs'
 import { DEMO_HOSTS } from './stocks-demo-page.mjs'
 
 /** How long the web server's two logs are kept, in days: logrotate's `daily` with `rotate 2` (the live file and two). */
@@ -82,6 +83,7 @@ ${sec('keys', 'Partner keys and paid passes', [
   p(`A partner key travels in the <code>${header}</code> header, and the server reads it from that header only, never from a URL. We store only the key's SHA-256 hash, never the key, with the name and limits it was issued under and when it was made, expires or was revoked. A webhook subscription keeps the URL it delivers to, the chain, tokens and signal types it asked for, its signing secret and the state of its deliveries.`),
   p('A 30-day key bought here is a partner key like any other, kept as its hash only, and its record also keeps the payment\'s reference, when you confirmed you had the key, and the paying wallet as a salted hash. The key works only with a signature from the wallet that paid; one active session at a time.'),
   p('A paid pass is paid in USDC on Base, so the payment, its wallet and its transaction are public on the chain. The paying wallets counted on our stats are read from the chain; our own wallets are labelled and never counted as outside payers.'),
+  p(`For each payment we keep, for ${PAYMENT_KEEP_DAYS} days: its time, price and kind, the route or tool that asked for it, the kind of client it came from (a short name such as curl or browser, never the user agent itself), the last four characters of the paying wallet, the public transaction, and for a pass how many units it used on which routes. Never your IP address. The transaction names the paying wallet on the chain, so this is a record of what that wallet paid for, a 30-day key's payment included; it goes to the site's owner in a private Telegram message and is not published. That message carries no wallet address and no transaction, and stays in that chat after the 360 days.${more('what-we-keep-about-each-payment', 'What we keep about each payment.')}`),
 ].join('\n      '))}
 ${sec('others', 'Who else is involved', [
   p('Cloudflare serves the site, so your requests pass through it. Our server\'s own errors go to Sentry, only when the host is set up for it, with every address, IP, link and e-mail address replaced by a placeholder, and never a request body, query, header or IP. To do its work the server reads from the issuers, market data, the chains and a few other services; apart from a wallet you send for a scan or a simulated buy, which goes to the chain\'s node and the swap aggregator for that one answer, it sends them nothing about you.' + more('who-our-servers-talk-to', 'Who our servers talk to.')),

@@ -1,0 +1,40 @@
+{
+  "_finding": "The MCP tool watch runs inside stp-health (no timer of its own, owner 22.12); these pin that it is called, its checks reach the alert path, and the unit gives it the rows and the time.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/mcp-watch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the probe checks are dropped",
+      "find": "checks.push(...wc.checks)",
+      "replace": "void wc.checks",
+      "expect": "FAIL stp-health pushes the probe's checks"
+    },
+    {
+      "name": "the probe goes without its key",
+      "find": "const wKey = process.env.STP_PROBE_KEY || null",
+      "replace": "const wKey = null",
+      "expect": "FAIL stp-health runs the tool probe with the probe key"
+    },
+    {
+      "name": "usage read every run",
+      "find": "if (usageDue(ws, t)) {",
+      "replace": "if (true) {",
+      "expect": "FAIL stp-health reads real usage only when due"
+    },
+    {
+      "name": "state never kept",
+      "find": "const kept = writeToolState(wFile, next)",
+      "replace": "const kept = true",
+      "expect": "FAIL stp-health keeps the watch's state"
+    },
+    {
+      "name": "the watch always thinks it has its key",
+      "find": "keyed: probeKeyed(wSite, wKey) })",
+      "replace": "keyed: true })",
+      "expect": "FAIL stp-health runs the tool probe with the probe key"
+    }
+  ]
+}

@@ -24,6 +24,8 @@ const check = (label, cond, detail) => {
 }
 
 const NOW = Date.parse('2026-11-08T14:00:00Z')
+// The server's clock, moved past the release below to see the docs day follow it per request (#710 review).
+let clock = NOW
 const SITE = 'https://proofofstock.com'
 const A = '0x' + 'aa'.repeat(20), R = '0x' + 'cc'.repeat(20)
 const UNESCAPE = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': '\'' }
@@ -45,7 +47,7 @@ const fetchImpl = async (url) => {
   if (u.startsWith(ROBINHOOD_PRICES_URL)) return ok({ quotes: [] })
   return { ok: false, status: 404, json: async () => ({}) }
 }
-const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
+const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, b20: { enabled: false } })
 const { port } = await app.start(0, '127.0.0.1')
 const local = (loc) => `http://127.0.0.1:${port}/stocks${loc.slice(SITE.length)}`
 const get = (loc) => fetch(local(loc), { redirect: 'manual', headers: { accept: 'text/html' } })
@@ -139,11 +141,21 @@ try {
     return { p, art, bl, shown, time }
   })
   const where = (f) => facts.filter((x) => !f(x)).map((x) => x.p.loc.slice(SITE.length)).join(' ')
-  const fDate = (x) => relDay ? x.art.dateModified === relDay : !('dateModified' in x.art)
-  check('its TechArticle carries dateModified: the release day, never the server\'s start day (none when unreleased)', facts.every(fDate), where(fDate))
+  // The day, as the sitemap's lastmod: the release day, never after the server's today (#709 review). The fixture's
+  // clock (2026-11-08) is before any release of this repository, so here a CHANGELOG dated ahead of the server is the
+  // case under test: the page must say the server's today, not the future day.
+  const TODAY = '2026-11-08'
+  const docDay = relDay && relDay > TODAY ? TODAY : relDay
+  check('the case under test is a release dated after the server\'s today', !relDay || relDay > TODAY, relDay)
+  const fDate = (x) => docDay ? x.art.dateModified === docDay && urls.find((u) => u.loc === x.p.loc)?.lastmod === docDay : !('dateModified' in x.art)
+  check('its TechArticle carries dateModified: the release day, never after the server\'s today, the same as its sitemap lastmod (none when unreleased)', facts.every(fDate), where(fDate))
   check('...no later than today, and no datePublished made up', facts.every((x) => (!x.art.dateModified || x.art.dateModified <= new Date().toISOString().slice(0, 10)) && !('datePublished' in x.art)), where((x) => !('datePublished' in x.art)))
-  const fTime = (x) => relDay ? x.time === relDay : x.time === null
+  const fTime = (x) => docDay ? x.time === docDay : x.time === null
   check('the page shows the same day, as a <time>', facts.every(fTime), where(fTime))
+  // The words in the <time> are that day too, never the release day the CHANGELOG names ahead of it.
+  const words = docDay ? new Date(docDay + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : null
+  const fWords = (x) => !words || x.p.html.includes(`<time datetime="${docDay}">${words}</time>`)
+  check('...and says it in words, the same day', facts.every(fWords), where(fWords))
   const fBl = (x) => x.bl && x.bl.itemListElement.length >= 3 && x.bl.itemListElement.every((e, i) => e['@type'] === 'ListItem' && e.position === i + 1 && e.name && /^https:\/\//.test(e.item))
   check('its JSON-LD carries a BreadcrumbList: the site, the docs, ..., the page', facts.every(fBl) && facts.every((x) => x.bl.itemListElement[0].item === SITE + '/' && x.bl.itemListElement[1].item === SITE + '/docs/' && x.bl.itemListElement.at(-1).item === x.p.loc), where(fBl))
   const fSame = (x) => x.bl && JSON.stringify(x.shown) === JSON.stringify(x.bl.itemListElement.map((e) => ({ name: e.name, url: e.item })))
@@ -151,6 +163,33 @@ try {
   const docsHome = pages.find((p) => p.loc === SITE + '/docs/')?.html || ''
   const fCat = (x) => x.shown.length < 4 || (/\/docs\/#[a-z-]+$/.test(x.shown[2].url) && docsHome.includes(`<section class="cat" id="${x.shown[2].url.split('#')[1]}">`))
   check('the catalog step links to its own catalog on the docs home, which carries that id', facts.every(fCat) && facts.some((x) => x.shown.length === 4), where(fCat))
+  // The docs home: two steps, the site and the docs, the same on the page and in its JSON-LD (#709 review).
+  const homeBl = graphOf(docsHome).find((n) => n['@type'] === 'BreadcrumbList')
+  const homeTrail = (docsHome.match(/<ol class="dx-trail">([\s\S]*?)<\/ol>/) || [])[1] || ''
+  check('the docs home carries a two-step BreadcrumbList: the site, then the docs', homeBl && homeBl.itemListElement.length === 2 && homeBl.itemListElement[0].item === SITE + '/' && homeBl.itemListElement[1].item === SITE + '/docs/' && homeBl.itemListElement[1].name === 'Docs', JSON.stringify(homeBl))
+  check('...and shows the same two steps, the docs as the page itself', /^<li><a href="[^"]*">Proof of Stock<\/a><\/li><li aria-current="page">Docs<\/li>$/.test(homeTrail), homeTrail)
+  // /terms and /security sit at the site's root: their trail is the site and the page, never a step into /docs/.
+  for (const [path, name] of [['/terms', 'Terms'], ['/security', 'Security']]) {
+    const p = pages.find((x) => x.loc === SITE + path)
+    if (!p) { check(`${path} is in the sitemap`, false); continue }
+    const bl = graphOf(p.html).find((n) => n['@type'] === 'BreadcrumbList')
+    const trail = (p.html.match(/<ol class="dx-trail">([\s\S]*?)<\/ol>/) || [])[1] || ''
+    check(`${path} has its own trail: Proof of Stock, then ${name}, with no step into the docs`, trail === `<li><a href="./">Proof of Stock</a></li><li aria-current="page">${name}</li>`, trail)
+    check(`...and the same two steps in its BreadcrumbList`, bl && JSON.stringify(bl.itemListElement.map((e) => [e.position, e.name, e.item])) === JSON.stringify([[1, 'Proof of Stock', SITE + '/'], [2, name, SITE + path]]), JSON.stringify(bl))
+    check(`...and dateModified the same day as the docs`, graphOf(p.html).find((n) => n['@type'] === 'TechArticle')?.dateModified === (docDay || undefined))
+  }
+  // The docs day is judged on every request, as the sitemap's lastmod is: once the server's clock passes the release
+  // day, a page built before with the clamped day says the release day, without a restart.
+  if (relDay) {
+    clock = Date.parse(relDay + 'T12:00:00Z') + 86400e3
+    const after = async (path) => (await fetch(`http://127.0.0.1:${port}/stocks${path}`, { headers: { accept: 'text/html' } })).text()
+    const doc = facts[0] ? await after(facts[0].p.loc.slice(SITE.length)) : ''
+    const terms = await after('/terms')
+    const dayOf = (h) => graphOf(h).find((n) => n['@type'] === 'TechArticle')?.dateModified
+    check('after the release day, a docs page already built says the release day, in its JSON-LD and its <time>', dayOf(doc) === relDay && doc.includes(`<time datetime="${relDay}">`), dayOf(doc))
+    check('...and /terms the same', dayOf(terms) === relDay, dayOf(terms))
+    clock = NOW
+  }
 } finally {
   await app.stop?.()
   fs.rmSync(root, { recursive: true, force: true })

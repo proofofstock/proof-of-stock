@@ -7,7 +7,7 @@
 //   - the page's tab title names it Security.
 // Pure: handed the markdown or the rendered page, each returns text.
 import fs from 'node:fs'
-import { relinkDocPage } from './stocks-terms-page.mjs'
+import { relinkDocPage, ownTrail } from './stocks-terms-page.mjs'
 
 /** Where the docs carry SECURITY.md. */
 export const SECURITY_DOC = 'security.md'
@@ -26,6 +26,9 @@ export function loadSecurityDoc (file = new URL('../SECURITY.md', import.meta.ur
 export const SECURITY_PAGE_ON = loadSecurityDoc() != null
 
 /** The rendered docs/security.md page, its relative links written for /security. */
+/** The name of /security in its trail and its BreadcrumbList. */
+export const SECURITY_NAME = 'Security'
+
 export function securityPage (html) {
-  return relinkDocPage(html, SECURITY_DOC).replace(/<title>[^<]*<\/title>/, '<title>Security · Proof of Stock</title>')
+  return ownTrail(relinkDocPage(html, SECURITY_DOC), SECURITY_NAME).replace(/<title>[^<]*<\/title>/, '<title>Security · Proof of Stock</title>')
 }

@@ -1,0 +1,22 @@
+{
+  "_finding": "22.12: /llms-full.txt carries the changelog page, and the public export folds every changelog.d fragment into it; history says what a surface used to say, the pre-sale words included, and turned the key-terms sweep red in the public CI. The sweep cuts that one page and checks the cut takes nothing else. Each mutation sweeps less than every other page.",
+  "target": "apps/key-terms-surfaces.test.mjs",
+  "runner": [
+    "node",
+    "apps/key-terms-surfaces.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the whole file is cut",
+      "find": "const currentDocsOf = (full) => full.replace(CHANGELOG_PAGE, '')",
+      "replace": "const currentDocsOf = (full) => ''",
+      "expect": "FAIL .../llms-full.txt is swept less its changelog page only"
+    },
+    {
+      "name": "the cut runs to the end of the file",
+      "find": "[\\s\\S]*?(?=\\n---\\n\\n<!-- |$)/",
+      "replace": "[\\s\\S]*/",
+      "expect": "FAIL a page after the changelog is still swept"
+    }
+  ]
+}

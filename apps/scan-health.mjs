@@ -95,6 +95,14 @@ const own = (t, k) => (typeof k === 'string' && Object.hasOwn(t, k) ? t[k] : und
  * @property {boolean|null} market_open whether the US market was in its regular session then
  * @property {string|null} market_session the US market session then: regular, pre, post, closed or unknown
  * @property {HealthWhy|null} why
+ * @property {HealthLast|null} last  the issuer's last price while the market is closed (why reference_closed): the value
+ *                                    a person can be shown beside "market closed", never `usd`, which stays null
+ *
+ * @typedef {object} HealthLast
+ * @property {number} value_usd       the amount times that last price, in dollars
+ * @property {number} price_usd       the issuer's last price per token
+ * @property {'issuer_last'} price_source  always issuer_last: the price the issuer held when the market closed
+ * @property {string} as_of           when the issuer set that price (ISO)
  *
  * @typedef {object} HealthPoolVsIssuer
  * @property {number|null} ratio      the pool price over the issuer price per token, minus one: 0.004 is 0.4% above; null
@@ -103,6 +111,8 @@ const own = (t, k) => (typeof k === 'string' && Object.hasOwn(t, k) ? t[k] : und
  * @property {string|null} pool       the pool it was read from
  * @property {string|null} at         when it was read (ISO)
  * @property {HealthWhy|null} why
+ * @property {boolean|null} frozen   the passport says the deepest pool has stopped trading, whatever else stops the
+ *                                    ratio (a closed market, a stale reading); null when no passport was read
  *
  * @typedef {object} HealthReserve
  * @property {string|null} attested_at
@@ -177,6 +187,9 @@ export function tokensOf (raw, decimals) {
   return Number(raw / base) + Number(raw % base) / Number(base)
 }
 
+/** The oldest issuer price given as the last price while the market is closed: four days, a holiday weekend and a bit. */
+export const LAST_MAX_AGE_S = 4 * 86400
+
 /**
  * The health of one original holding, from its passport.
  * @param {any} passport   the passport body (apps/stocks-web.mjs passportOf, status 200), or null when it was not read
@@ -186,8 +199,8 @@ export function tokensOf (raw, decimals) {
 export function holdingHealth (passport, { raw, decimals, now, outOfTime = false, skip = null }) {
   /** @param {HealthWhy} why @returns {HoldingHealth} */
   const none = (why) => ({
-    value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: null, market_session: null, why },
-    pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why },
+    value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: null, market_session: null, why, last: null },
+    pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why, frozen: null },
     reserve: { attested_at: null, source: null, issuer: null, why },
     status: { paused: null, paused_why: why, halted: null, halted_why: why, halted_source: null, halted_at: null, split_why: why, paused_on_chain: null, transfers_paused: null, transfers_restricted: null, restricted_why: why, chain_why: why, chain_earlier: null, multiplier: null, multiplier_pending: null, multiplier_pending_at: null, source: null, at: null, chain: null },
   })
@@ -237,6 +250,14 @@ export function holdingHealth (passport, { raw, decimals, now, outOfTime = false
     market_open: marketOpen,
     market_session: session,
     why: valueWhy,
+    // ⚠ THE LAST PRICE, NAMED AS THAT (owner, 22.12: a dollar figure on every original). While the market is closed the
+    //   issuer holds its price, so `usd` stays null (it cannot say "not halted"), and the last price is given apart, as
+    //   issuer_last with its own time: a dated, priced, current-clock feed and a known amount only. Never for a price held
+    //   while the market is open (reference_stale), one dated ahead of our clock, one with no time, or one older than
+    //   LAST_MAX_AGE_S (the longest closed stretch is a holiday weekend; an older price is a feed that stopped).
+    last: refWhy === 'reference_closed' && price != null && refAt != null && !refFuture && tokens != null && now - Date.parse(refAt) <= LAST_MAX_AGE_S * 1000
+      ? { value_usd: cents(tokens * price), price_usd: price, price_source: 'issuer_last', as_of: refAt }
+      : null,
   }
 
   // ---- the pool against the issuer's price (not a premium to the share) ----
@@ -262,6 +283,8 @@ export function holdingHealth (passport, { raw, decimals, now, outOfTime = false
     pool: latest && premWhy !== 'reading_future' && typeof latest.dex_pool === 'string' ? latest.dex_pool : null,
     at: latest && premWhy !== 'reading_future' ? iso(latest.observed_at) : null,
     why: premWhy,
+    // A finding for a holder who wants to sell, said even when a closed market or a stale reading gives no ratio.
+    frozen: has('pool_frozen'),
   }
 
   // ---- reserve ----

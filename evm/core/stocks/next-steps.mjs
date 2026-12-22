@@ -24,6 +24,8 @@ export const NEXT_ACTIONS = Object.freeze([
   'call_again_with_address', //     a ticker named several tokens or none exactly: pick one of `candidates`
   'find_address', //                no address: find_stock_token gives the issuer's contract from a ticker or name
   'decide_with_check_before_buy', // an issuer-listed token: check_before_buy decides a purchase of it in one call
+  'verify_on_other_chain', //       not on this chain's list but on the other chain's: verify it there first; no buy step
+  //                                  is offered on a chain the caller never named (review of #714)
 ])
 // ⚠ NO STEP LOOSENS A POLICY. No step carries policy (strict: false or any other): an agent that runs `next` as given must
 //   never get past strict without its human. The weaker check is named in ask_human's note, as the human's choice.
@@ -77,6 +79,8 @@ export function step (action, o = {}) {
     if (g.chain != null) { if (!chainOf(g.chain)) return null; a.chain = g.chain }
     if (g.token != null) { const t = addrOf(g.token); if (!t) return null; a.token = t }
     if (g.address != null) { const t = addrOf(g.address); if (!t) return null; a.address = t }
+    // One address only (verify_on_other_chain): a step never carries a batch.
+    if (g.addresses != null) { const t = Array.isArray(g.addresses) && g.addresses.length === 1 ? addrOf(g.addresses[0]) : null; if (!t) return null; a.addresses = [t] }
     if (g.usd != null) { if (!usdOf(g.usd)) return null; a.usd = g.usd }
     if (g.wallet === '<your public address>') a.wallet = g.wallet
     s.args = a
@@ -89,7 +93,7 @@ export function step (action, o = {}) {
  * look-alike: it says not to buy it.
  */
 export function clean (steps, impostors) {
-  const named = (s) => [s.address, s.args?.token, s.args?.address].filter(Boolean)
+  const named = (s) => [s.address, s.args?.token, s.args?.address, ...(s.args?.addresses || [])].filter(Boolean)
   return steps.filter(Boolean)
     .map((s) => (s.candidates ? { ...s, candidates: s.candidates.filter((a) => !impostors.has(a)) } : s))
     .filter((s) => s.action === 'do_not_buy' || !named(s).some((a) => impostors.has(a)))
@@ -162,6 +166,9 @@ export function nextOfVerify (b, chain) {
     const a = addrOf(r?.address)
     if (r?.listed === true && a) out.push(step('decide_with_check_before_buy', { tool: 'check_before_buy', address: a, args: { chain: c, token: a } }))
     else if (r?.impostor) { const real = issuerOf(r); out.push(real && real !== a ? step('use_issuer_address', { address: real }) : step('do_not_buy')) }
+    // Not on this chain's list but on the other chain's (owner, 22.12): verify it on that chain. Never a buy step on a
+    // chain the caller did not name (review of #714): a decision follows that verify's own next.
+    else if (r?.listed === false && a && chainOf(r?.listed_on_other_chain?.chain) && chainOf(r.listed_on_other_chain.chain) !== c) out.push(step('verify_on_other_chain', { tool: 'verify_stock_tokens', address: a, args: { chain: chainOf(r.listed_on_other_chain.chain), addresses: [a] } }))
   }
   return clean(out, imp)
 }

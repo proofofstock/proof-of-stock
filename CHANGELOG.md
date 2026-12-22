@@ -449,6 +449,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - a refusal of the site's rate gate (401, 402, 429) is passed on unchanged as a JSON-RPC error, a 402 with the site's
     x402 offer whole in `error.data.x402`. One request per call, a 25-second timeout, never retried.
   - `scripts/stocks/anchor.mjs` reads a day's anchor from any reader (`anchorFrom`); `anchorFor` reads the disk as before.
+- **The MCP tools are watched every 15 minutes, and a broken one is told at once** (owner, 22.12). The health check now
+  calls every MCP tool over the public endpoint with the example its own schema publishes, and the two REST answers
+  agents call most, and alerts when one fails two runs in a row: a timeout, a malformed answer, an error code, a wrong
+  verdict for a listed token, or a tool missing from the list. Once an hour it also reads the counts of real callers'
+  calls: a server error, a tool refused on most of its calls, a spike of unknown tool names, or a day with no calls.
+  - The probe is first party: its user agent is never counted, and it is charged to its own key, never to anyone's limit.
+    Without its key it calls no tool and says so. The tools that reach the node or the quote aggregator are asked hourly.
+  - Messages carry tool names, answer codes and schema field names only, never a caller's values, address or agent.
 - **`next`: what to do now, in every answer about a token** (owner, 15.12). `check_before_buy`, `simulate_buy`,
   `verify_stock_tokens`, `find_stock_token` and `get_stock_passport` (and their HTTP routes) carry up to five steps from a
   closed set:
@@ -828,6 +836,23 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     asked; the record of alerts sent is walled off from the Telegram bot as well; each ref is in the journal before
     its message goes.
   - Host step once: install the new unit and timer, the changed stp-tg-bot unit, and the token drop-in (deployment/ALERTS.md).
+- **What each payment was for** (owner, 22.12). The owner's payment alert now says which route or MCP tool asked for
+  the payment and the kind of client (a short name from a closed list, such as `x402-fetch`, `curl` or `browser`,
+  never the User-Agent itself). When a pass ends, a second line says how it was used: units of the pass's total and
+  its top routes ("Pass ended: used 180 of 6000 units over 15 calls: 12 simulate, 3 mcp scan_wallet. Client:
+  x402-fetch"). A 30-day key or case payment has no window: its one line says how the paid request was answered.
+  - Per payment the site keeps time, price, kind (pass, history, key30, case), trigger, client family, the payer's last
+    four hex characters (`own` for our own wallets), the settlement transaction (public on chain) and a pass's use
+    counters, in `payments.json` beside the payment ledger, for 360 days. Never an IP, a client key, a User-Agent or a
+    full address. Written whole through a fresh temporary file, never through a link; a file that cannot be read is
+    left as it is.
+  - Each end line goes once: its record is marked and written before the line goes to the outbox, and the line has its
+    own ref in the sent record. A pass that ends while the site restarts gets its line on start (marked partial after a
+    stop that was not clean); a live pass is found again after a restart by its end time, never by a stored key.
+  - /privacy says what is kept for a payment and for how long.
+  - /legal says the same, in its own section and in the 30-day key's: the record keeps the settlement transaction,
+    which names the paying wallet on chain; the owner's Telegram copy carries no wallet or transaction. A trigger or
+    route is only ever one of the site's own names (scripts/lib/payment-names.mjs), never a path a caller chose.
 
 ### Changed
 - **The Telegram bot is in sight, not only the footer's robot icon** (owner, 17.12). "Check a token in Telegram" beside
@@ -1207,6 +1232,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The report says how fresh it is.** "List rebuilt N ago", the time of the last purchase read, a notice when the list
   is more than 3 hours old or the purchase reader has not moved for 6, and a lower-bound note while the history of
   some look-alikes is still being read back. Nothing is deleted: only what is published shrank.
+- **A key opens what a pass opens** (owner, 22.12). A 30-day key's session (signed by the wallet that paid for it), or
+  a partner key the owner issued with `--opens-pass`, gets the batch check of 51 to 150 addresses and History
+  (`/api/history/series`) with no pass and no payment, charged to the key's own minute, never the address's. History
+  gives such a key the same 31 credits a pass buys, in every 10 minutes on the clock; past them a 429 with Retry-After
+  (readable from a browser), never a 402. A partner key issued without the flag opens what it did before. The address's
+  pass works as before. The key's 402 body, the `/impostors` key card, llms.txt, `/openapi.json` and the HTTP reference
+  say so in one sentence built from the constants.
+  - `scripts/stocks/partner-key.mjs issue --opens-pass` sets `opens_pass` on the key record; sold 30-day keys always
+    have it; `list` marks it.
 - **The 30-day key card says before payment who is paid and which wallets can use the key.** The payee and the smart-wallet limit sit beside Buy, no longer folded under Details.
 - **The 30-day key card shows on request, not to everyone** (owner, 20.12). It is folded behind one line that names the price; the link /impostors#key30 (the phone QR's) and a payment already signed in the tab open it.
 - **The payment module that offers the 30-day key is pinned.** `deployment/host-files.sha256` now names the module
@@ -1363,6 +1397,29 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   told from a node that does not keep the transaction.
 - A test now shows that a restart keeps a co-issuer's first-seen times (the hold's own file beside the kept lists): an
   address seen before the restart is not held again.
+- **The MCP tools take the arguments an agent means** (owner, 22.12). A call by the names agents use is run rather than
+  refused: `address`, `contract` or `ticker` for `token`, `network` for `chain`, `amount_usd` for `usd`, `q` or `name`
+  for `query`, one address as a string for `addresses`. A chain is taken in any case (`Base`, `robinhood-chain`), `$TSLA`
+  as `TSLA`, and `"100"` as `100`. What was taken is said in `_meta["com.proofofstock/arguments"]`, with the field to
+  send next time. An alias next to the tool's own field, or two aliases for one field, is still refused: nothing is
+  picked for the caller.
+- **A missing chain is filled only when it is certain**, and only for a tool that decides nothing: one chain's issuer
+  list has the token, and every other chain's list was read fresh and does not. A list that could not be read, a stale
+  copy, a token in its listing hold or an ambiguous ticker on any chain fills nothing, and the refusal says why.
+  `check_before_buy` and `simulate_buy` never take a chain the server picked: their refusal names the one chain to send
+  (`error.data.chain_candidates`, and the example).
+- **A refused call says what to send.** The error names the field and the rule (`error.data.field`, `error.data.rule`:
+  missing, unknown_arg, wrong_type, wrong_form, not_one_of, out_of_range) and gives a working call
+  (`error.data.example`, also in the message). An unknown tool name is answered with the closest real tool
+  (`error.data.did_you_mean`) and its example, never with the name it was sent. The codes are unchanged: still
+  `bad_arguments`.
+- **`verify_stock_tokens` says why an address is not listed**: an address on the other chain's issuer list is named
+  with the chain to ask, and `next` offers a new step, `verify_on_other_chain`: verify it there first. No buy step is
+  offered on a chain the caller did not name. For the rest, the summary points to
+  find_stock_token. The batch code is unchanged.
+- The visit counter's MCP row also keeps, for a tool call, the refusal's rule and field, the nearest tool to an unknown
+  name, the aliases taken, whether the chain was inferred, and how many addresses were on the other chain's list. These
+  are names from our own lists, never a value the caller sent (docs/legal.md, "What we count").
 - **The MCP server opens with the decision before a purchase** (15.12). Its first sentence, the one an agent that reads
   nothing else follows, now says to call `check_before_buy` right before buying (chain, contract address, dollar
   amount: one call, ALLOW, DENY or UNKNOWN), `find_stock_token` first when only a ticker or name is known, and
@@ -1447,6 +1504,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - The busy answer to a caller without a pass carries `skip_queue`: one line saying a pass skips the queue, with its
     price and the `/api/pass` link. Over MCP the line follows the error text. A server that sells no pass keeps no
     reserve and says nothing of paying.
+- **/now: the "Chain vs issuer" column lines up** (22.12). A session pill ("pre-market", "after-hours", "closed") sat in
+  the cell of every row whose issuer price was held since the close and pushed that row's number left, so the column
+  was ragged and the same word repeated down the table. Now each row has a slot one character wide after its number,
+  holding a muted `*` when that row's issuer price is held and nothing otherwise, and the session is said once, in the
+  table's caption ("Pre-market: on a marked row the issuer's price is its last quote..."), shown only when a row is
+  marked. Every gap ends at the same right edge in the table, and on a phone's card at the card's right edge, with the
+  price beside it on the left. A screen reader hears "(issuer price held)" for the mark, not an asterisk. The token
+  page keeps its badge.
 - **The host's keyed node is spent where it should be** (outside review, 09.12).
   - Look-alike buyers: a node's 403 bars it from that one method for the run, not from every call; a node that still
     says 429 after its waits rests a minute instead of costing its waits on every call; a wide `STP_LOGS_RANGE_<CHAIN>`
@@ -1586,6 +1651,17 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   the fold, the holdings within 1.5 screens of the top, and on a 1366×768 laptop the verdict on screen with no scroll.
   Its locks pass `--required`, so a runner with no browser fails them.
 - **/scan health: warnings are never dropped.** A trading halt the issuer's feed reports is always shown, even when that feed's price is held, undated or not usable for a value; only a priced, current feed is read as "not halted". A transfer restriction comes from the token contract's current read; one only an older read saw is shown as an earlier sighting, not re-read. An issuer price with no age of its own carries no time. The API reference lists every reason a pause or restriction was not checked.
+- **/scan: each original is one row with its dollar value** (owner, 22.12). The row reads the amount held and its value:
+  the issuer's current price, or while the market is closed its last price, said so ("last price, market closed",
+  "pre-market", "after hours"), with the price per token and its time on hover; a dash when there is no price. The
+  grid of value, pool, reserve, status and on-chain blocks is gone from the card; under the row there is at most one
+  line, red or amber, and only when something was found: a halt, a pause on chain or by the issuer, restricted
+  transfers, a pending split, a pause an earlier read saw, or a pool past the signal feed's deviation line. Sources,
+  times and every reason stay in the Passport and the API. The verdict adds the originals' total value, the rows with
+  no price counted, never as $0.
+- **`/api/scan_wallet`: `holdings[].health.value.last`** while the market is closed: the issuer's last price given
+  apart, `price_source: "issuer_last"` with `as_of`, at most four days old; `usd` keeps its meaning and stays `null`
+  then. `pool_vs_issuer.frozen` says a pool that has stopped trading even when no ratio is given.
 - **Token pages** (outside review, 18.12): when no look-alike was flagged, the answer to "Are there tokens not
   authorized by the issuer?" now covers only the issuer lists we read and what we flagged. It no longer rules on a
   contract we have not seen.
@@ -1601,6 +1677,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   checked; only /now, /history and /status carry the build day, and no date is ever after it. It now also lists
   /agent-test, every public how-to and explanation, and the guides, and becomes an index of `/sitemap-<n>.xml` parts
   past 1000 URLs. It is built at most every 10 minutes.
+- **A browser at an address with no page gets a page** (SEO work, 22.12). It used to get the API's JSON error. It now
+  gets "Page not found" with links to Now, Impostors, Scan, Docs, Guides and the API reference, and a contact line;
+  still a 404, noindex and never cached. Programs (no Accept, `*/*` or JSON first) get the same JSON as before, and
+  the API, `/mcp` and `/verify` answer JSON whatever they are sent. A missing docs page or guide gets the same page.
 - **Every section says what it is to a search engine** (SEO structure, 12.12). The site's sections (`/`, `/now`,
   `/impostors`, `/demo`, `/docs/`, `/api`, `/history`, `/status`) each get a title that names what the page gives, in
   the form "What you find · Proof of Stock" ("History" and "Status" alone said nothing), and a meta description of 120 to
@@ -2163,6 +2243,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - The test now checks that the page is measured in its own fonts.
 - **A peg-quotes test no longer fails between 00:00 and 00:05 UTC.** It read the wall clock, and a run stamped five
   minutes earlier fell on the day before. It now uses a fixed clock.
+- **A key sent and refused is never sold a pass** (review of the change above, 22.12). A 30-day key without its
+  session, an expired session, or a revoked, expired, frozen or unknown key gets its own 401 or 403 with the reason and
+  `key_status` on the big batch, on History and on `/api/pass`, before any 402: no pass is offered, and no payment taken, for a key
+  every later request would refuse too.
 - The lab's label-sanitization regression test checks bare domains as well as scheme links, keeping its mutation lock effective when the shared label formatter also strips links.
 - **The old-anchors lock expects a check that still exists** (17.12). Since How it works came back, `#how` is a
   section again, not a stub. The lock's "#pay sent to a page that does not exist" mutation still waited for the old
@@ -2373,6 +2457,21 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   one judged while the list was fresh. The home page terminal now says a scan is not the whole answer when a list is
   stale or changed during the scan, as /scan and `/api/scan_wallet` do, and the `scan_wallet` tool says what these
   flags mean. A look-alike moved to imitate another original counts as a list change.
+- **SEO review leftovers** (outside review of the 22.12 SEO work).
+  - `/api/`, `/API` and other spellings of the API's root answer the API's JSON 404 again, never a 301 to the HTML
+    reference page: an agent that joins a base URL with a slash reads codes, not pages.
+  - A move that carries a query is not cached; one without a query is cached for an hour as before. A POST to a page
+    such as `/scan/` is refused (405), never moved.
+  - A docs page never says it was updated on a day after the server's today, even if the changelog is dated ahead; the
+    day on the page, in its JSON-LD and in the sitemap is the same.
+  - `/terms` and `/security` show their own trail (Proof of Stock, then the page) and carry the same two steps as a
+    BreadcrumbList, instead of the docs trail.
+  - That day is checked on every request, as the sitemap's is: once the release day comes, the docs pages, `/terms`
+    and `/security` say it without a restart.
+  - `/API`, `/Mcp/…` and `/Verify/…` are the API's, the MCP server's and `/verify`'s in any case of the letters: a
+    browser gets their JSON 404, never the page.
+  - A 404 asked for with `?format=md` is the JSON, never the HTML page, and an Accept weight written with spaces
+    (`q = 0.5`) is read.
 - **/scan is in the sitemap, and every page has one address** (SEO work, 22.12). The wallet scan was linked from every
   page's bar but missing from sitemap.xml; it is listed now, and a test fails if the bar or the footer links to a page
   the sitemap does not list. A link written with a trailing slash or in other letters (`/scan/`, `/Scan`, `/Docs`)
@@ -2628,6 +2727,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   run and delete, the Sentry reporter runs with a DSN and an error carrying a request, every route that takes a
   wallet is called with one in its URL, every CSP the server sends is read, the payers and the buyers' stats run.
   A lock per source.
+- **The probes' partner key goes only to our own site** (outside review, 22.12). It used to go to any https address, so
+  a mis-set site, or a redirect the MCP watch followed, could carry it to another host. Now it is sent only to
+  proofofstock.com over https or to the host itself over loopback, and the MCP watch follows no redirect, as the other
+  probes already did.
 - **A node call that may carry a wallet never follows a redirect** (outside review, 21.12). The JSON-RPC calls of the
   wallet scan, the dry run and the issuer's transfer rules say `redirect: 'error'`, as the KyberSwap calls already
   did, so a 307 cannot resend a wallet to another host.

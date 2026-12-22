@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 22.12: the payment alert line gains a trigger and a client family, and a pass gets an end line (scripts/stocks/paid-alert.mjs). The ways it goes wrong: a query, an address or a raw User-Agent reaches Telegram through those fields; an end line that shares its payment's ref hides the first line in the sent record.",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "apps/payment-context.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any trigger is said",
+      "find": "e.trigger !== undefined && isPayName(e.trigger)",
+      "replace": "e.trigger !== undefined",
+      "expect": "FAIL a query in the trigger and a raw UA as client are both dropped"
+    },
+    {
+      "name": "any client is said",
+      "find": "e.client !== undefined && CLIENT_FAMILIES.includes(e.client)",
+      "replace": "e.client !== undefined",
+      "expect": "FAIL a query in the trigger and a raw UA as client are both dropped"
+    },
+    {
+      "name": "an end line may carry its payment's ref",
+      "find": "|| ref === paidRef ",
+      "replace": "",
+      "expect": "FAIL an end line with the payment's own ref"
+    },
+    {
+      "name": "end lines take the run before payments",
+      "find": "const pending = [...unsent.filter((e) => e.kind !== 'payment_end'), ...unsent.filter((e) => e.kind === 'payment_end')]",
+      "replace": "const pending = unsent",
+      "expect": "FAIL a full run sends the waiting payments first"
+    }
+  ]
+}
