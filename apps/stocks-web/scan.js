@@ -139,6 +139,7 @@
       state.textContent = ''
       state.append(el('span', 'sc-state-word', 'Original'), el('span', 'sc-state-sub', `on ${h.issuer || ISSUER_OF[h.chain]}'s list`))
       li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))
+      if (h.health) li.append(healthOf(h.health))
     } else if (h.state === 'lookalike') {
       mark.innerHTML = CROSS
       const t = el('span', 'sc-row-t'); t.append(el('b', 'sc-tick', h.imitates ? 'Imitates ' + h.imitates : 'Copies an issuer\'s naming'))
@@ -166,6 +167,133 @@
     // Asked of every card, so the one rule that decides is logoOf's: original only.
     const logo = logoOf(h), head = main.querySelector('.sc-row-t')
     if (logo && head) head.prepend(logo)
+  }
+  // ---- an original's price and health (apps/scan-health.mjs) ------------------------------------------------------
+  // Every number with its source and time; a number not given says why, never 0. HEALTH_WHY is a copy of the module's
+  // words, held equal to it by apps/scan-health.test.mjs.
+  const HEALTH_WHY = {
+    passport_unavailable: 'the token\'s passport could not be read just now',
+    scan_out_of_time: 'the scan ran out of time before this token\'s passport was read',
+    scan_health_cap: 'this scan already read as many passports as one scan may, so this one was not read',
+    judged_late: 'the token was confirmed on the issuer\'s list only at the scan\'s final check, after the passports were read',
+    amount_unknown: 'the token did not say how many decimals it has, so the amount is not known',
+    not_minted: 'the issuer has not minted this token yet',
+    no_reference: 'the issuer gives no price for this token',
+    reference_stale: 'the issuer\'s price has not moved for too long while the market is open',
+    reference_future: 'the issuer\'s price is dated ahead of our clock, so it is not used',
+    no_reading: 'no pool price has been read for this token',
+    reading_stale: 'the last pool reading is too old',
+    reading_future: 'the last pool reading is dated ahead of our clock, so it is not used',
+    pool_inactive: 'the pool has barely traded lately, so its price is not compared',
+    reference_age_unknown: 'the issuer\'s price has no age of its own we can check, so it is not used',
+    chain_not_supported: 'no on-chain pause is read for this issuer\'s tokens',
+    reference_closed: 'the issuer\'s price is held while the market is closed, so no value is given from it; a halt it reports is still said',
+    no_dex_price: 'no pool deep enough to price it',
+    reference_spread_wide: 'the issuer\'s bid and ask are too far apart to measure against',
+    sources_disagree: 'two price sources for the pool disagree',
+    pools_disagree: 'its pools disagree on the price',
+    pool_price_implausible: 'the pool price is too far from the issuer\'s to be this token\'s',
+    pool_frozen: 'the deepest pool has stopped trading',
+    not_published: 'the issuer publishes no machine-readable reserve report',
+    pause_not_reported: 'the issuer\'s list does not report pauses',
+    time_unknown: 'it came with no time, so it is not shown',
+    chain_not_read: 'the token contract\'s pause could not be read just now',
+    restricted_not_read: 'the token\'s transfer rules were not read past its pause',
+    chain_not_read_here: 'we do not read a pause from the token contract on this chain',
+    halt_not_reported: 'the issuer\'s price feed does not say whether trading is halted',
+    halt_not_current: 'the issuer\'s price feed is not current, so its halt flag is not used',
+    split_not_reported: 'the issuer\'s list does not report pending splits',
+    no_premium: 'the last pool reading gave no comparison with the issuer\'s price',
+    no_reference_at_reading: 'the last pool reading had no issuer price to measure against',
+  }
+  const why = (w) => (typeof w === 'string' && Object.hasOwn(HEALTH_WHY, w) ? HEALTH_WHY[w] : 'not known just now')
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+  const pad = (n) => String(n).padStart(2, '0')
+  const when = (s) => { const d = typeof s === 'string' ? new Date(s) : NaN; return isNaN(d) ? 'time not known' : `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC, ${d.getUTCDate()} ${MON[d.getUTCMonth()]}` }
+  const day = (s) => { const d = typeof s === 'string' ? new Date(s) : NaN; return isNaN(d) ? 'date not known' : `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}` }
+  const usd = (n) => n > 0 && n < 0.01 ? 'under $0.01' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  function healthOf (x) {
+    const dl = el('dl', 'sc-health')
+    const item = (k, v, sub, gap = false) => {
+      const d = el('div', 'sc-h' + (gap ? ' is-gap' : ''))
+      const dd = el('dd', 'sc-h-v', v)
+      if (sub) dd.append(el('span', 'sc-h-s', sub))
+      d.append(el('dt', 'sc-h-k', k), dd)
+      dl.append(d)
+    }
+    const v = x.value || {}, p = x.pool_vs_issuer || {}, r = x.reserve || {}, s = x.status || {}
+    // The session by name: pre-market and after hours are not "market closed" (round 11).
+    const SESSION_WORD = { pre: 'pre-market', post: 'after hours', closed: 'market closed', unknown: 'market session unknown' }
+    const sessionWord = Object.hasOwn(SESSION_WORD, v.market_session) ? SESSION_WORD[v.market_session] : v.market_open === false ? 'market not in its regular session' : ''
+    const priceSub = `${v.source} · ${when(v.at)}${sessionWord ? ' · ' + sessionWord : ''}`
+    if (Number.isFinite(v.usd)) item('Value', usd(v.usd), priceSub)
+    else item('Value', 'Not shown', why(v.why), true)
+    // The price per token the value rests on, with the same source and time: a holder sees what was multiplied.
+    if (Number.isFinite(v.price_usd)) item('Price per token', usd(v.price_usd), priceSub)
+    // The pool against the issuer's own price per token: said as exactly that, never as a premium to the share.
+    if (Number.isFinite(p.ratio)) {
+      // Under a hundredth of a percent is said as such, never "0.00% above" (round 11).
+      const pct = Math.abs(p.ratio * 100) < 0.005 ? '<0.01%' : Math.abs(p.ratio * 100).toFixed(2) + '%'
+      item('Pool vs issuer price', p.ratio === 0 ? 'At the issuer\'s price' : `${pct} ${p.ratio > 0 ? 'above' : 'below'} the issuer's price`, `${p.source} · ${when(p.at)}`)
+    } else item('Pool vs issuer price', 'Not shown', why(p.why), true)
+    if (r.attested_at) item('Reserve report', day(r.attested_at), r.source || '')
+    // None published machine-readable is a fact about the issuer, not a check we missed: not drawn as a gap.
+    else if (r.why === 'not_published' && typeof r.issuer === 'string') item('Reserve report', `No machine-readable reserve report from ${r.issuer}`, '')
+    else item('Reserve report', 'Not shown', why(r.why), true)
+    const cap = (t) => t.replace(/^./, (ch) => ch.toUpperCase())
+    // ⚠ Every check said as one of three: found, read and clear, or "not checked" with its reason. "No pause, halt or
+    //   pending split" only when every one of those was read; a found one never hides another that was not read.
+    const st = [], clearL = [], unkL = [], unkWhy = []
+    if (s.halted === true) st.push('trading in the share is halted')
+    else if (s.halted === false) clearL.push('halt')
+    else { unkL.push('a halt'); unkWhy.push(why(s.halted_why)) }
+    if (Array.isArray(s.paused) && s.paused.length) st.push('paused by the issuer: ' + s.paused.join(', ').toLowerCase())
+    else if (Array.isArray(s.paused)) clearL.push('pause')
+    else { unkL.push('a pause'); unkWhy.push(why(s.paused_why)) }
+    if (Number.isFinite(s.multiplier_pending)) st.push(`a split or dividend is pending: one token will stand for ${s.multiplier_pending} shares${s.multiplier_pending_at ? ' from ' + when(s.multiplier_pending_at) : ''}`)
+    // A pending split is clear only when the list reports splits (split_why null); otherwise it was not checked.
+    else if (s.source && s.split_why === null) clearL.push('pending split')
+    else if (s.source) { unkL.push('a pending split'); unkWhy.push(why(s.split_why)) }
+    // The list's facts with the list's time; the halt, when read, with its own feed's time, never the list's.
+    const haltSub = typeof s.halted === 'boolean' && s.halted_source ? `halt: ${s.halted_source} · ${when(s.halted_at)}` : ''
+    const sub = s.source ? [`${s.source} · ${when(s.at)}`, haltSub].filter(Boolean).join(' · ') : ''
+    const notChecked = unkL.length ? `not checked: ${unkL.join(' or ')}` : ''
+    if (!s.source) item('Status', 'Not shown', why(s.paused_why), true)
+    // A finding never hides the rest: what was read and clear, and what was not checked, are said beside it.
+    else if (st.length) { item('Status', cap([...st, clearL.length ? `no ${clearL.join(' or ')} reported` : '', notChecked].filter(Boolean).join('; ')), [...unkWhy, sub].join(' · ')); dl.lastChild.classList.add('is-warn') }
+    else if (!unkL.length) item('Status', 'No pause, halt or pending split', sub)
+    // An empty clear list is never printed: with nothing read clear, the row is "Not checked: ..." alone (round 8).
+    else item('Status', cap([clearL.length ? `no ${clearL.join(' or ')} reported` : '', notChecked].filter(Boolean).join('; ')), [...unkWhy, sub].join(' · '), true)
+    // A pause on chain is the token contract's word, read at its own block and time: its own row, never the list's time.
+    const c = s.chain || {}
+    const read = `${c.source || 'the token contract'}${Number.isInteger(c.block) ? ' · block ' + c.block : ''} · ${when(c.at)}`
+    const oc = [], ocUnk = [], ocClear = []
+    if (s.paused_on_chain === true) oc.push('the issuer has paused minting or burning on chain')
+    else if (s.paused_on_chain === false) ocClear.push('mint or burn pause')
+    else ocUnk.push('a mint or burn pause')
+    if (s.transfers_paused === true) oc.push('transfers of the token are paused')
+    else if (s.transfers_paused === false) ocClear.push('transfer pause')
+    else ocUnk.push('a transfer pause')
+    // Restricted is a finding, never hidden behind "no pause" (round 9).
+    if (s.transfers_restricted === true) oc.push('the token\'s transfer rules refuse an ordinary wallet or a venue')
+    // ...and rules not read are "not checked" with their reason, never folded into "no pause" (round 10).
+    else if (s.transfers_restricted !== false) ocUnk.push('the transfer rules')
+    const pauseUnk = s.paused_on_chain !== true && s.paused_on_chain !== false || s.transfers_paused !== true && s.transfers_paused !== false
+    const ocWhy = [...new Set([pauseUnk ? s.chain_why : null, s.transfers_restricted !== true && s.transfers_restricted !== false ? s.restricted_why : null].filter(Boolean))].map(why).join(' · ')
+    // A pause only an older read saw: a warning, with that read's own time, said as not re-read; never a current pause.
+    const e = s.chain_earlier
+    const earlier = e && (e.paused_on_chain === true || e.transfers_paused === true)
+      ? `an earlier read saw ${[e.paused_on_chain === true ? 'minting or burning paused' : '', e.transfers_paused === true ? 'transfers paused' : ''].filter(Boolean).join(' and ')} (${when(e.at)}), not re-read since`
+      : ''
+    const ocNot = ocUnk.length ? `not checked: ${ocUnk.join(' or ')}` : ''
+    if (oc.length || earlier) {
+      item('On chain', cap([...oc, ocClear.length ? `no ${ocClear.join(' or ')}` : '', earlier, ocNot].filter(Boolean).join('; ')), [ocNot ? ocWhy : '', oc.length || ocClear.length ? read : ''].filter(Boolean).join(' · '))
+      dl.lastChild.classList.add('is-warn')
+    } else if (!ocUnk.length) item('On chain', 'No pause on chain', read)
+    // A partial read: the pause read clear is said beside the one not checked, never hidden behind it (round 7).
+    else if (ocClear.length) item('On chain', cap(`no ${ocClear.join(' or ')}; ${ocNot}`), [ocWhy, read].filter(Boolean).join(' · '), true)
+    else item('On chain', 'Not checked', ocWhy, true)
+    return dl
   }
   function meta (h, chainTag, links) {
     const m = el('span', 'sc-row-meta')

@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review 21.12 (round 5) of /scan's health: the site's health hook adds whether the token's own list record said none pending in its own words (''), beside the passport, so a split is 'none' only then. The public passport does not carry it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hook drops the record's split flag",
+      "find": "multiplier_pending_none: rec?.multiplier_pending_none === true",
+      "replace": "multiplier_pending_none: false",
+      "expect": "FAIL ...a Robinhood record that said none pending"
+    },
+    {
+      "name": "the hook claims every record said none",
+      "find": "multiplier_pending_none: rec?.multiplier_pending_none === true",
+      "replace": "multiplier_pending_none: true",
+      "expect": "FAIL ...a list record with no pending-split field"
+    }
+  ]
+}

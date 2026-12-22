@@ -1,0 +1,28 @@
+{
+  "_finding": "Outside review 21.12 (rounds 5 and 6) of /scan's health: a pending split is clear only when the token's own Robinhood record said none in the list's own words, the empty string. A missing field, null, 0 or a value that is no number is not 'none'.",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/multiplier-time.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a record without the field taken as none",
+      "find": "multiplier_pending_none: Object.hasOwn(a, 'pendingMultiplier') && a.pendingMultiplier === '',",
+      "replace": "multiplier_pending_none: !Object.hasOwn(a, 'pendingMultiplier') || a.pendingMultiplier === '',",
+      "expect": "FAIL a record without the field"
+    },
+    {
+      "name": "a 0 or null taken as none",
+      "find": "multiplier_pending_none: Object.hasOwn(a, 'pendingMultiplier') && a.pendingMultiplier === '',",
+      "replace": "multiplier_pending_none: Object.hasOwn(a, 'pendingMultiplier') && (a.pendingMultiplier === '' || !Number(a.pendingMultiplier)),",
+      "expect": "FAIL a field of 0"
+    },
+    {
+      "name": "Robinhood's empty none not taken as none",
+      "find": "multiplier_pending_none: Object.hasOwn(a, 'pendingMultiplier') && a.pendingMultiplier === '',",
+      "replace": "multiplier_pending_none: false,",
+      "expect": "FAIL a record whose field says"
+    }
+  ]
+}

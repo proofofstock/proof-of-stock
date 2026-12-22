@@ -18,6 +18,10 @@ const dep = (a) => [{ chainId: '4663', contractAddress: a }]
 const assets = { assets: [
   { tokenSymbol: 'SNDK', tokenName: 'Sandisk', isin: 'US80004C2008', deployments: dep(A), currentMultiplier: '1.000000000000000000', pendingMultiplier: '8.000000000000000000', pendingMultiplierEffectiveTime: '2026-11-20T14:30:00Z', status: 'ASSET_STATUS_ACTIVE' },
   { tokenSymbol: 'TSLA', tokenName: 'Tesla', isin: 'US88160R1014', deployments: dep(B), currentMultiplier: '1.0', pendingMultiplier: '', pendingMultiplierEffectiveTime: '2026-11-21T14:30:00Z', status: 'ASSET_STATUS_ACTIVE' },
+  { tokenSymbol: 'AAPL', tokenName: 'Apple', isin: 'US0378331005', deployments: dep('0x' + 'd2'.repeat(20)), currentMultiplier: '1.0', status: 'ASSET_STATUS_ACTIVE' },
+  { tokenSymbol: 'MSFT', tokenName: 'Microsoft', isin: 'US5949181045', deployments: dep('0x' + 'e3'.repeat(20)), currentMultiplier: '1.0', pendingMultiplier: 'soon', status: 'ASSET_STATUS_ACTIVE' },
+  { tokenSymbol: 'AMZN', tokenName: 'Amazon', isin: 'US0231351067', deployments: dep('0x' + 'f4'.repeat(20)), currentMultiplier: '1.0', pendingMultiplier: '0', status: 'ASSET_STATUS_ACTIVE' },
+  { tokenSymbol: 'META', tokenName: 'Meta', isin: 'US30303M1027', deployments: dep('0x' + 'a5'.repeat(20)), currentMultiplier: '1.0', pendingMultiplier: null, status: 'ASSET_STATUS_ACTIVE' },
 ] }
 const fetchImpl = async (url) => (String(url).startsWith(ROBINHOOD_ASSETS_URL)
   ? { ok: true, status: 200, json: async () => assets }
@@ -27,6 +31,17 @@ const list = await readRobinhood(fetchImpl, { chainId: 4663 })
 const sndk = list.find((r) => r.address === A), tsla = list.find((r) => r.address === B)
 check('an announced change carries when it takes effect, as ISO', sndk.multiplier_pending === 8 && sndk.multiplier_pending_at === '2026-11-20T14:30:00.000Z', JSON.stringify(sndk.multiplier_pending_at))
 check('a time with no announced change is not taken', tsla.multiplier_pending == null && tsla.multiplier_pending_at === null)
+// Whether the record said anything of a pending multiplier (/scan, outside review 21.12): '' is Robinhood's "none".
+const aapl = list.find((r) => r.address === '0x' + 'd2'.repeat(20)), msft = list.find((r) => r.address === '0x' + 'e3'.repeat(20))
+const amzn = list.find((r) => r.address === '0x' + 'f4'.repeat(20)), meta = list.find((r) => r.address === '0x' + 'a5'.repeat(20))
+check('a record whose field says "" (Robinhood\'s none): none pending', tsla.multiplier_pending_none === true)
+check('a record with an announced change: not "none"', sndk.multiplier_pending_none === false)
+check('a record without the field: not "none", never "none pending"', aapl.multiplier_pending_none === false)
+check('a field that is no number: not "none"', msft.multiplier_pending_none === false)
+check('a field of 0: not "none", it may be a bad value', amzn.multiplier_pending_none === false)
+check('a field of null: not "none" either, only the list\'s own empty string is', meta.multiplier_pending_none === false)
+check('...and never the public passport, whose schema is published (the site\'s /scan hook reads the record itself)', !('multiplier_pending_none' in buildPassport({ address: B, chainId: 4663, registry: [tsla], readings: [], now: Date.parse('2026-11-21T00:00:00Z') }).issuer))
+check('...and never the canonical list, whose hash it would move', !('multiplier_pending_none' in canonicalRegistry([tsla])[0]))
 const cbFetch = async (url) => (String(url).startsWith(COINBASE_URL) ? { ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: A, symbol: 'NVDAc', name: 'NVIDIA', multiplier: '1' }] }) } : { ok: false, status: 404, json: async () => ({}) })
 check('Coinbase gives no time: null', (await readCoinbase(cbFetch, { chainId: 8453 }))[0].multiplier_pending_at === null)
 

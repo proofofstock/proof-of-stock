@@ -628,7 +628,7 @@ window `latest` is `null` and `notes` has `reading_stale`.
 <a id="tool-scan_wallet"></a>
 ## `scan_wallet`
 
-**When to call it:** Call when you are given a wallet and need to know what it holds in tokenized stocks: is any of it a look-alike, or is each the issuer's own token? Returns wallet_verdict (clean, lookalike, mixed, empty or incomplete) and per holding the ticker, token_address, listed true or false and, for a look-alike, real_address.
+**When to call it:** Call with wallet, a 0x address (resolve ENS first), to learn what it holds in tokenized stocks: is any of it a look-alike, or is each the issuer's own token? Returns wallet_verdict (clean, lookalike, mixed, empty or incomplete) and per holding the ticker, token_address, listed true or false and, for a look-alike, real_address.
 
 **Example arguments:** `{"wallet":"0x000000000000000000000000000000000000dead","chain":"base"}`
 

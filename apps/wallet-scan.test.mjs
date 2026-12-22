@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS } from './stocks-wallet-scan.mjs'
+import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, SCAN_HEALTH_CAP, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS } from './stocks-wallet-scan.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
 import { siteBar, SCAN } from './stocks-nav.mjs'
 import { createStocksWeb, SECURITY_HEADERS, batchUnits } from './stocks-web.mjs'
@@ -36,7 +36,7 @@ const REAL = { NVDA: '0xb200000000000000000000' + 'a1'.repeat(9), TSLA: '0xb2000
 const RH_REAL = hexOf('b5', 20)
 const FAKE = hexOf('c3', 20), WEAK = hexOf('c4', 20), RH_FAKE = hexOf('c5', 20)
 // The wallets: each one's balances on the fake node.
-const W = { clean: hexOf('1a', 20), mixed: hexOf('2b', 20), empty: hexOf('3c', 20), rh: hexOf('4d', 20) }
+const W = { clean: hexOf('1a', 20), mixed: hexOf('2b', 20), empty: hexOf('3c', 20), rh: hexOf('4d', 20), rhReal: hexOf('5e', 20) }
 const UPPER = (a) => '0x' + a.slice(2).toUpperCase()
 const E18 = 10n ** 18n
 const BAL = {
@@ -44,6 +44,7 @@ const BAL = {
   [W.mixed]: { [REAL.NVDA]: E18, [FAKE]: 4200n * E18, [WEAK]: 9n * E18 },
   [W.empty]: {},
   [W.rh]: { [RH_FAKE]: E18 },
+  [W.rhReal]: { [RH_REAL]: 2n * E18 },
 }
 
 console.log('the request')
@@ -168,6 +169,22 @@ console.log('the scan itself, on a fake node')
   const r11Sum = await createWalletScan({ data: r11Data, fetchImpl: r11Node, env, now: () => NOW }).run({ wallet: W.empty, chains: ['base', 'robinhood'] }, (o) => r11Lines.push(o))
   const r11Ans = scanAnswer(r11Lines, r11Sum, { checkedAt: 'x' })
   check('Base read clean, then its list stale during the Robinhood reads: incomplete, Base named, never empty and complete', r11RhReads > 0 && r11Ans.chains.robinhood.scanned === true && r11Ans.wallet_verdict === 'incomplete' && r11Ans.complete === false && JSON.stringify(r11Ans.inventory_stale) === '["base"]', JSON.stringify({ r11RhReads, v: r11Ans.wallet_verdict, i: r11Ans.inventory_stale, c: r11Ans.chains }))
+  // Round 9 (outside review 22.12): a record whose trust or hold changes mid-scan (a list lock, a mirror revoked, a B20
+  // sources_disagree hold, a listing hold). Base's original is judged while Base is read; the record is put on hold while
+  // Robinhood is read. /verify then says unknown, so the stream, the API answer and the MCP answer (both scanAnswer) say
+  // unknown too, never original, and nothing about it is on the wire before the final check.
+  let r9RhReads = 0
+  const r9Data = { ...data, targetsOf: (c) => (c === 'base' ? data.targetsOf(c) : { listed: [], lookalikes: [RH_FAKE] }), listStale: () => false,
+    verify: (c, a) => (a === REAL.NVDA && r9RhReads > 0 ? { status: 'held', body: { reason: 'listing_hold' } } : data.verify(c, a)) }
+  const r9Node = async (url, init) => { if (String(url).includes('/rh')) r9RhReads++; return node(url, init) }
+  const r9Lines = []
+  const r9Sum = await createWalletScan({ data: r9Data, fetchImpl: r9Node, env, now: () => NOW }).run({ wallet: W.mixed, chains: ['base', 'robinhood'] }, (o) => r9Lines.push(o))
+  const r9Nvda = r9Lines.filter((o) => o.t === 'holding' && o.address === REAL.NVDA)
+  const r9Ans = scanAnswer(r9Lines, r9Sum, { checkedAt: 'x' })
+  const r9Row = r9Ans.holdings.find((h) => h.token_address === REAL.NVDA)
+  check('a record put on hold while the other chain is read: the stream says it once, unknown with the hold\'s reason, never original', r9RhReads > 0 && r9Nvda.length === 1 && r9Nvda[0].state === 'unknown' && r9Nvda[0].reason === 'listing_hold' && !('health' in r9Nvda[0]), JSON.stringify(r9Nvda))
+  check('...the line comes after Robinhood was read, never before the final check', r9Lines.indexOf(r9Nvda[0]) > r9Lines.findIndex((o) => o.t === 'read' && o.chain === 'robinhood'))
+  check('...the API and MCP answer: listed null, unknown, no original counted, never clean', r9Row?.listed === null && r9Row.state === 'unknown' && r9Ans.counts.original === 0 && r9Sum.original === 0 && r9Ans.wallet_verdict !== 'clean', JSON.stringify({ r9Row, c: r9Ans.counts, v: r9Ans.wallet_verdict }))
   // ...and the last variant (round 12): fresh, then stale, then refreshed with a new token, all during the scan. The
   // final pass sees fresh; the new token was never looked for. The lists' generation is compared: inventory_changed.
   let r12Reads = 0
@@ -394,6 +411,108 @@ console.log('the scan itself, on a fake node')
   check('past the time budget before the first call: the node is not asked, the chain not scanned', late.chains.base.error === 'node_unavailable' && nodeCalls.length === beforeLate)
 }
 
+console.log('an original\'s health never fails the scan')
+{
+  const verdicts = { [REAL.NVDA]: { status: 'ok', body: { listed: true, symbol: 'NVDAc', name: 'NVIDIA', issuer: 'coinbase' } } }
+  const env = { STP_RPC_BASE: 'https://node.test/base' }
+  const run = async (health) => {
+    const logs = [], lines = []
+    const data = { targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [FAKE, WEAK] }), verify: (c, a) => verdicts[a] || { status: 'ok', body: { listed: false } }, links: { passport: () => 'p', report: () => 'r' }, health }
+    const s = createWalletScan({ data, fetchImpl: node, env, now: Date.now, log: (m) => logs.push(m), batch: 3 })
+    let sum = { original: -1 }
+    try { sum = await s.run({ wallet: W.mixed, chains: ['base'] }, (o) => lines.push(o)) } catch (_) { /* a scan that throws is the failure checked below */ }
+    return { sum, logs, row: lines.find((o) => o.t === 'holding' && o.state === 'original') }
+  }
+  const thrown = await run(async () => { throw new Error('boom ' + W.mixed) })
+  check('a passport that throws: the scan ends whole, the original says passport_unavailable', thrown.sum.original === 1 && thrown.row?.health?.value?.why === 'passport_unavailable' && thrown.row.health.status.halted === null)
+  check('...the log says so in fixed words, the token and never the wallet', thrown.logs.length === 1 && thrown.logs[0].includes(REAL.NVDA) && !thrown.logs.join(' ').includes(W.mixed.slice(2)), thrown.logs.join(' | '))
+  // `then` answers, so the passport arrives and only reading its fields throws: the read itself must be guarded.
+  const poison = await run(async () => new Proxy({}, { get (_, k) { if (k === 'then') return undefined; throw new Error('x') } }))
+  check('a passport whose fields throw when read: passport_unavailable, the scan whole', poison.sum.original === 1 && poison.row?.health?.value?.why === 'passport_unavailable')
+  const t0 = Date.now()
+  let cap = null
+  const hang = await Promise.race([run(() => new Promise(() => {})), new Promise((r) => { cap = setTimeout(() => r(null), 8000) })])
+  clearTimeout(cap)
+  check('a passport that never answers: the scan still ends, within the health time', hang && hang.sum.original === 1 && hang.row?.health?.pool_vs_issuer?.why === 'passport_unavailable' && Date.now() - t0 < 6000, String(Date.now() - t0))
+  // Two originals whose passports never answer: one wait, then the breaker answers the second at once.
+  let asked = 0
+  const verdicts2 = { ...verdicts, [REAL.TSLA]: { status: 'ok', body: { listed: true, symbol: 'TSLAc', name: 'Tesla', issuer: 'coinbase' } } }
+  const data2 = { targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [] }), verify: (c, a) => verdicts2[a] || { status: 'ok', body: { listed: false } }, links: { passport: () => 'p', report: () => 'r' }, health: () => { asked++; return new Promise(() => {}) } }
+  const lines2 = []
+  const t1 = Date.now()
+  await createWalletScan({ data: data2, fetchImpl: node, env, now: Date.now, batch: 3 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines2.push(o))
+  const both = lines2.filter((o) => o.t === 'holding' && o.state === 'original')
+  check('two passports that never answer cost one wait: the second is not asked', both.length === 2 && both.every((o) => o.health?.value?.why === 'passport_unavailable') && asked === 1 && Date.now() - t1 < 3500, `asked ${asked}, ${Date.now() - t1} ms`)
+  // The list goes stale while the health read waits (outside review 21.12, round 7): the row is judged again in the final
+  // pass, so it never says listed on a list that is no longer fresh.
+  let calls = 0
+  const data3 = { targetsOf: () => ({ listed: [REAL.NVDA], lookalikes: [] }),
+    verify: (c, a) => (++calls === 1 ? verdicts[a] : { status: 'stale', body: { reason: 'registry_unavailable' } }),
+    links: { passport: () => 'p', report: () => 'r' }, health: () => new Promise((r) => setTimeout(() => r(null), 50)) }
+  const lines3 = []
+  const s3 = await createWalletScan({ data: data3, fetchImpl: node, env, now: Date.now, batch: 3 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines3.push(o))
+  const r3 = lines3.find((o) => o.t === 'holding')
+  check('the list going stale during the health wait: the row is unknown, never listed, and carries no health', r3?.state === 'unknown' && !('health' in r3) && s3.original === 0 && calls === 2, JSON.stringify({ r3, calls, original: s3.original }))
+  // Round 8: the list goes stale while a LATER holding's health read waits. The first row was judged before; the stream,
+  // the end line and the answer must not still say it is listed.
+  const verdicts4 = { ...verdicts, [REAL.TSLA]: { status: 'ok', body: { listed: true, symbol: 'TSLAc', name: 'Tesla', issuer: 'coinbase' } } }
+  let calls4 = 0
+  const data4 = { targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [] }),
+    verify: (c, a) => (++calls4 <= 2 ? verdicts4[a] || { status: 'ok', body: { listed: false } } : { status: 'stale', body: { reason: 'registry_unavailable' } }),
+    links: { passport: () => 'p', report: () => 'r' }, health: () => new Promise((r) => setTimeout(() => r(null), 30)) }
+  const lines4 = []
+  const s4 = await createWalletScan({ data: data4, fetchImpl: node, env, now: Date.now, batch: 3 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines4.push(o))
+  const a4 = scanAnswer(lines4, s4, { checkedAt: '2026-12-22T00:00:00Z' })
+  const said4 = lines4.filter((o) => o.t === 'holding')
+  check('the list going stale during a later holding\'s wait: each holding is said once, after the final check, as it is now', said4.length === 2 && said4.every((o) => o.state === 'unknown' && !('health' in o)), JSON.stringify(said4.map((o) => o.state)))
+  check('...the end line counts it as it is now: no original left', s4.original === 0 && s4.unknown === 2, JSON.stringify(s4))
+  check('...and the answer for a program says listed: null for both, never true', a4.holdings.length === 2 && a4.holdings.every((h) => h.listed === null && h.state === 'unknown' && !('health' in h)) && a4.counts.original === 0 && a4.wallet_verdict !== 'clean', JSON.stringify(a4.holdings.map((h) => [h.state, h.listed])))
+  // Round 8: health reads keep to the scan's deadline. Slow passports never run the scan past its budget; a holding
+  // reached after the deadline says scan_out_of_time, never a passport that failed.
+  const data5 = { targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [] }), verify: (c, a) => verdicts4[a] || { status: 'ok', body: { listed: false } },
+    links: { passport: () => 'p', report: () => 'r' }, health: () => new Promise((r) => setTimeout(() => r(null), 1500)) }
+  const lines5 = []
+  const t5 = Date.now()
+  await createWalletScan({ data: data5, fetchImpl: node, env, now: Date.now, batch: 3, budgetMs: 1000 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines5.push(o))
+  const took5 = Date.now() - t5
+  const h5 = lines5.filter((o) => o.t === 'holding' && o.state === 'original')
+  check('slow passports past the scan deadline: the scan ends near its budget, never one full wait per holding', took5 < 1400, `${took5} ms`)
+  check('...each holding past it says scan_out_of_time, on every field', h5.length === 2 && h5.every((o) => o.health?.value?.why === 'scan_out_of_time' && o.health.pool_vs_issuer.why === 'scan_out_of_time' && o.health.status.halted === null), JSON.stringify(h5.map((o) => o.health?.value?.why)))
+  // Round 10: passport builds are synchronous, so the time cannot cut one short; a scan builds at most SCAN_HEALTH_CAP.
+  const MANY = Array.from({ length: SCAN_HEALTH_CAP + 2 }, (_, k) => '0x' + 'd0'.repeat(18) + k.toString(16).padStart(4, '0'))
+  const wMany = hexOf('6f', 20)
+  BAL[wMany] = Object.fromEntries(MANY.map((a) => [a, E18]))
+  let built6 = 0, built8 = 0
+  const data6 = { targetsOf: () => ({ listed: MANY, lookalikes: [] }), verify: () => ({ status: 'ok', body: { listed: true, symbol: 'Xc', name: 'X', issuer: 'coinbase' } }),
+    links: { passport: () => 'p', report: () => 'r' }, health: () => { built6++; return null } }
+  const lines6 = []
+  await createWalletScan({ data: data6, fetchImpl: node, env, now: Date.now, batch: 50 }).run({ wallet: wMany, chains: ['base'] }, (o) => lines6.push(o))
+  const h6 = lines6.filter((o) => o.t === 'holding' && o.state === 'original')
+  const capped = h6.filter((o) => o.health?.value?.why === 'scan_health_cap')
+  check(`a wallet with more originals than SCAN_HEALTH_CAP (${SCAN_HEALTH_CAP}): that many passports built, never more`, built6 === SCAN_HEALTH_CAP && h6.length === SCAN_HEALTH_CAP + 2, `${built6} built, ${h6.length} originals`)
+  check('...each original past the cap keeps its verdict, its health not checked: scan_health_cap', capped.length === 2 && capped.every((o) => o.health.status.halted === null && o.health.pool_vs_issuer.why === 'scan_health_cap'), JSON.stringify(capped.length))
+  // Round 11: the cap is the scan's, across its chains (11 + 11 originals: 20 built, never 22), and a passport whose
+  // build throws still counts as built.
+  for (const [label, health] of /** @type {[string, () => any][]} */ ([['answering', () => { built8++; return null }], ['throwing', () => { built8++; throw new Error('boom') }]])) {
+    built8 = 0
+    const half = MANY.length / 2
+    const data8 = { targetsOf: (c) => ({ listed: c === 'base' ? MANY.slice(0, half) : MANY.slice(half), lookalikes: [] }), verify: () => ({ status: 'ok', body: { listed: true, symbol: 'Xc', name: 'X', issuer: 'coinbase' } }),
+      links: { passport: () => 'p', report: () => 'r' }, health }
+    const lines8 = []
+    await createWalletScan({ data: data8, fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh' }, now: Date.now, batch: 50 }).run({ wallet: wMany, chains: ['base', 'robinhood'] }, (o) => lines8.push(o))
+    const h8 = lines8.filter((o) => o.t === 'holding' && o.state === 'original')
+    check(`the cap across two chains, passports ${label}: ${SCAN_HEALTH_CAP} built in all, never one cap per chain`, built8 === SCAN_HEALTH_CAP && h8.length === MANY.length && h8.filter((o) => o.health?.value?.why === 'scan_health_cap').length === MANY.length - SCAN_HEALTH_CAP, `${built8} built, ${h8.length} originals`)
+  }
+  // A row that turns original only at the final check had no passport read: health not checked, with the reason.
+  let calls7 = 0
+  const data7 = { targetsOf: () => ({ listed: [REAL.NVDA], lookalikes: [] }), verify: (c, a) => (++calls7 === 1 ? { status: 'held', body: { reason: 'newly_listed' } } : verdicts[a]),
+    links: { passport: () => 'p', report: () => 'r' }, health: () => { throw new Error('a row unknown when read is never asked for health') } }
+  const lines7 = []
+  await createWalletScan({ data: data7, fetchImpl: node, env, now: Date.now, batch: 3 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines7.push(o))
+  const r7 = lines7.find((o) => o.t === 'holding')
+  check('a holding confirmed original only at the final check: original, its health not checked (judged_late)', r7?.state === 'original' && r7.health?.value?.why === 'judged_late' && r7.health.status.halted === null, JSON.stringify(r7?.health?.value))
+}
+
 console.log('the verdict: a closed list, never clean about what was not read')
 {
   // Each chain entry as run() writes it: what it set out to read beside what it read (targets = read + unread).
@@ -509,7 +628,7 @@ const adir = path.join(tmp, 'analytics')
 const sdir = path.join(tmp, 'wallet-scans')
 const cbTokens = [{ contract_address: REAL.NVDA, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-12-17T11:00:00Z', total_supply: '5' },
   { contract_address: REAL.TSLA, symbol: 'TSLAc', name: 'Tesla', isin: 'US88160R1014', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-12-17T11:00:00Z', total_supply: '5' }]
-const rhAssets = [{ tokenSymbol: 'NVDA', tokenName: 'NVIDIA Robinhood Token', isin: 'US67066G1040', currentMultiplier: '1', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: RH_REAL }] }]
+const rhAssets = [{ tokenSymbol: 'NVDA', tokenName: 'NVIDIA Robinhood Token', isin: 'US67066G1040', currentMultiplier: '1', pendingMultiplier: '', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: RH_REAL }] }]
 const lists = async (url) => {
   const u = String(url), ok = (body) => ({ ok: true, status: 200, json: async () => body })
   if (u.startsWith(COINBASE_URL)) return ok({ tokens: cbTokens })
@@ -553,6 +672,19 @@ try {
   check('...each with its symbol, issuer, amount and passport', rows.map((o) => `${o.symbol}/${o.issuer}/${o.amount}`).join(',') === 'NVDAc/Coinbase/12.5,TSLAc/Coinbase/3' && rows[0].passport === `./?chain=base&address=${REAL.NVDA}`)
   check('the company logo: inline on NVIDIA\'s original row, none on Tesla\'s, whose ISIN has no logo', rows[0].logo === NVDA_LOGO && !('logo' in rows[1]), JSON.stringify(rows.map((o) => 'logo' in o)))
   check('...under the site\'s CSP', clean.r.headers.get('content-security-policy') === SECURITY_HEADERS['content-security-policy'])
+  // Price and health per original (apps/scan-health.mjs), from the token's passport: the issuer's NAV of 100 a token.
+  const hv = rows[0].health || {}
+  check('...each original with its value at the issuer\'s price, named and dated', hv.value?.usd === 1250 && hv.value.price_usd === 100 && /Coinbase/.test(hv.value.source || '') && hv.value.at === '2026-12-17T11:00:00.000Z' && rows[1].health?.value?.usd === 300, JSON.stringify(hv.value))
+  check('...no pool reading here: no pool-vs-issuer figure, the reason said, never 0', hv.pool_vs_issuer?.ratio === null && hv.pool_vs_issuer.why === 'no_reading')
+  check('...no reserve report published: said so', hv.reserve?.attested_at === null && hv.reserve.why === 'not_published')
+  check('...its issuer status read from the list: not paused; a halt its feed does not report is null with its reason, never false', Array.isArray(hv.status?.paused) && hv.status.paused.length === 0 && hv.status.halted === null && hv.status.halted_why === 'halt_not_reported', JSON.stringify(hv.status))
+  // A pending split is "none" only when the token's own list record said so (outside review 21.12, round 5): Coinbase's
+  // record never carries the field, so not reported; Robinhood's says '' (none), which the site's health hook passes on.
+  check('...a list record with no pending-split field: not reported, never "no pending split"', hv.status?.multiplier_pending === null && hv.status.split_why === 'split_not_reported', JSON.stringify(hv.status))
+  const rhOrig = await scan({ wallet: W.rhReal, chain: 'robinhood' })
+  said.push(rhOrig.text)
+  const ro = (rhOrig.lines || []).find((o) => o.t === 'holding' && o.state === 'original')
+  check('...a Robinhood record that said none pending: clear, through the site\'s health hook', ro?.health?.status?.split_why === null && ro.health.status.multiplier_pending === null, JSON.stringify(ro?.health?.status ?? rhOrig.text.slice(0, 300)))
   const mixed = await scan({ wallet: UPPER(W.mixed) })
   said.push(mixed.text)
   const md = mixed.lines?.at(-1) || {}
@@ -604,6 +736,7 @@ try {
   check('API, a clean wallet: 200, one JSON answer kept nowhere, verdict clean, complete', ac.r.status === 200 && ac.r.headers.get('cache-control') === 'no-store' && /^application\/json/.test(ac.r.headers.get('content-type') || '') && ac.json?.wallet_verdict === 'clean' && ac.json.complete === true, ac.text.slice(0, 300))
   const h0 = ac.json?.holdings?.[0] || {}
   check('...each holding: ticker, token_address, listed true, its code, amount, an absolute passport', ac.json?.holdings?.length === 2 && h0.ticker === 'NVDAc' && h0.token_address === REAL.NVDA && h0.listed === true && h0.code === 'issuer_listed' && h0.amount === '12.5' && h0.issuer === 'Coinbase' && h0.passport === `https://proofofstock.com/?chain=base&address=${REAL.NVDA}`, JSON.stringify(h0))
+  check('...an original carries its price and health for a program too', h0.health?.value?.usd === 1250 && h0.health.pool_vs_issuer?.why === 'no_reading')
   check('...with the summary, the counts, the chains, the time and the known limit', /on its issuer's own list/.test(ac.json?.summary || '') && /among the tokens we know/.test(ac.json?.summary || '') && ac.json?.counts?.original === 2 && ac.json.chains?.base?.scanned === true && ac.json.chains.base.read > 0 && ac.json.checked_at === new Date(NOW).toISOString() && /never seen/.test(ac.json.known_limit || ''))
   check('...and no logo in a program\'s answer, though NVIDIA has one: a program gets names and addresses, not pictures', !/"logo"|data:image/.test(ac.text))
   const am = await api({ wallet: UPPER(W.mixed) })
@@ -648,7 +781,7 @@ try {
   const tl = await rpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
   const tool = tl.json.result?.tools?.find((t) => t.name === 'scan_wallet')
   check('MCP: scan_wallet in tools/list, by name, read-only, beside the authenticity tools', tl.json.result?.tools?.some((t) => t.name === 'scan_wallet') && !!tool && tool.annotations?.readOnlyHint === true && tool.annotations.destructiveHint === false && tl.json.result.tools.findIndex((t) => t.name === 'scan_wallet') < tl.json.result.tools.findIndex((t) => t.name === 'compare_venues'))
-  check('...its description says when to call it and never "checker"', /^Call when you are given a wallet/.test(tool?.description || '') && !/checker/i.test(JSON.stringify(tool)))
+  check('...its description names its wallet argument and format first, and never "checker"', /^Call with wallet, a 0x address \(resolve ENS first\)/.test(tool?.description || '') && !/checker/i.test(JSON.stringify(tool)))
   const mc = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'scan_wallet', arguments: { wallet: W.mixed, chain: 'base' } } })
   said.push(mc.text)
   const sc = mc.json.result?.structuredContent || {}
@@ -699,9 +832,11 @@ try {
   check('the visit counter has the page view and the scan\'s outcome as a kind', rows.some((r) => r.kind === 'load' && r.page === '/scan') && rows.some((r) => r.kind === 'act' && r.action === 'scan' && r.value === 'lookalike'), rowsText.slice(0, 400))
   check('an agent\'s scan leaves an api row with the route name only, and an MCP row with the tool name only', rows.some((r) => r.kind === 'api' && r.route === 'scan_wallet') && rows.some((r) => r.kind === 'mcp' && r.tool === 'scan_wallet'), rows.filter((r) => r.kind !== 'load').map((r) => r.kind + ':' + (r.route || r.tool)).join())
   const wallets = Object.values(W).flatMap((w) => [w.slice(2), w.slice(2).toUpperCase()])
-  check('no scanned wallet in any row the counter wrote, nor in the dropped beacon', !wallets.some((w) => rowsText.includes(w)))
-  check('no scanned wallet in any log line', !wallets.some((w) => logs.join('\n').includes(w)), logs.filter((l) => wallets.some((w) => l.includes(w))).join(' | '))
-  check('no scanned wallet in any answer line, /stats included', !wallets.some((w) => said.join('\n').includes(w)))
+  // In any case: a checksummed wallet is neither all lower nor all upper.
+  const has = (text, w) => text.toLowerCase().includes(w.toLowerCase())
+  check('no scanned wallet in any row the counter wrote, nor in the dropped beacon', !wallets.some((w) => has(rowsText, w)))
+  check('no scanned wallet in any log line', !wallets.some((w) => has(logs.join('\n'), w)), logs.filter((l) => wallets.some((w) => has(l, w))).join(' | '))
+  check('no scanned wallet in any answer line, /stats included', !wallets.some((w) => has(said.join('\n'), w)))
   // The scans' counts: every source counted, and of an address its last four hex characters only.
   const kept = fs.existsSync(sdir) ? fs.readdirSync(sdir) : []
   const keptText = kept.map((n) => fs.readFileSync(path.join(sdir, n), 'utf8')).join('\n').toLowerCase()

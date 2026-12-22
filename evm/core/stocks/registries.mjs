@@ -236,6 +236,10 @@ export async function readRobinhood (fetchImpl = fetch, { chainId, onBody = null
       // When the pending multiplier takes effect (field added by Robinhood on 20.11.2026; first seen on SNDK, x8 at
       // 14:30Z). Read for the passport only: it is NOT in the canonical list (history.mjs), whose hash it would change.
       multiplier_pending_at: num(a.pendingMultiplier) != null ? iso(a.pendingMultiplierEffectiveTime) : null,
+      // Whether THIS record said "none pending" in Robinhood's own words: the empty string. A missing field, null, a 0 or
+      // anything else is not "none" (/scan, outside review 21.12, rounds 5 and 6): it says nothing, or may be a bad value.
+      // For /scan only, outside the canonical list like the line above, and outside the published passport.
+      multiplier_pending_none: Object.hasOwn(a, 'pendingMultiplier') && a.pendingMultiplier === '',
       // Not read: Robinhood reports no supply. true keeps the recorder reading the token; supply_known says it means nothing.
       supplied: true, supply_known: false,
       paused: typeof a.status !== 'string' || !a.status ? null : a.status !== 'ASSET_STATUS_ACTIVE' ? [a.status] : [],

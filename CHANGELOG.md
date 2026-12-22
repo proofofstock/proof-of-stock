@@ -557,6 +557,23 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   with the release's `deployment/nginx/proofofstock.xyz.conf`, reading both and changing nothing. When they differ it
   alerts (medium) with the install steps. A file it cannot read is named among the things not checked, never taken
   for a pass. `deployment/RELEASING.md` now says a release that touches `deployment/nginx/` needs the install step.
+- **/scan shows each original's value and health.** Under every original holding the page shows:
+  - **Value** and **price per token:** the amount times the issuer's own price per token (Coinbase's NAV, the middle of Robinhood's quote), with that price's source and time.
+  - **Pool vs issuer price:** the deepest pool's price against that issuer price per token. It is not a premium to the share, and the page does not call it one.
+  - **Reserve report:** the issuer's last reserve report date, or "No machine-readable reserve report from" the issuer by name.
+  - **Status:** any pause, halt or pending split the issuer's list reports, with the list's time.
+  - **On chain:** a pause the token contract reports on Base, with that read's own block and time, never the list's. A pause that could not be read is "Not checked" with the reason, never "not paused". A pause only an older read saw stays a warning, with that read's time, said as not re-read.
+  - A halt the issuer's feed does not report, or reports while not current, is "not checked"; a halt that is read carries the feed's own time, and a price feed dated ahead of now past the usual clock skew is not used for anything: no value, no pool comparison, no halt. A pending split is "none" only when the token's own record on the issuer's list says none in the list's own words; a 0 or a missing value is "not checked". A finding never hides the other checks: found, clear and not checked are shown side by side. "No pause, halt or pending split" appears only when every one of them was read, and a found pause never hides a check that was not.
+- Every number names its source and its time. A number that cannot be given says why and is never shown as 0.
+- The rules are the passport's own (`apps/scan-health.mjs` reads the token's passport):
+  - An issuer price held while the market is open gives no value and no pool comparison.
+  - A stale pool reading gives no pool comparison.
+  - A list that does not report pauses is "not reported", never "not paused".
+  - A passport that cannot be read says halt and pauses are unknown, never "not halted". A price or reading with no time gives no number.
+- A passport that throws or never answers leaves the scan whole: that original says so, and after one wait the scan's other originals do not wait again.
+- No issuer on the chains /scan reads publishes a machine-readable reserve report today, and the page says so by name.
+- The same block is `holdings[].health` in `POST /api/scan_wallet` and the MCP tool `scan_wallet`.
+- Held by `apps/scan-health.test.mjs` (with `tsc --strict`), `apps/wallet-scan.test.mjs`, `apps/scan-page-browser.test.mjs`, and the locks `scan-price-health`, `scan-price-health-page`, `scan-price-health-copy` and `scan-price-health-wiring`. Real passports from `buildPassport` hold every note and recorder refusal to its reason. Every holding is judged again against the issuer lists just before the scan's last line, so neither the page nor the answer for a program says "listed" from a list that went stale during the scan; health reads stop when the scan's time runs out. A record whose trust or hold changes during the scan is shown as it is when the answer is built. A price the issuer holds while the market is closed gives no value (a halt it reports is still shown); a pool the passport calls frozen or inactive gives no comparison; transfer rules that refuse an ordinary wallet or a venue are shown as a finding. A pause on chain is "none" only from a contract read that came out whole; transfer rules not read are shown as not checked. One scan reads at most 20 passports; an original past that, or confirmed only at the scan's final check, shows its health as not checked, with the reason. An issuer price with no age of its own gives no value, and only a priced, current feed is read as "not halted". A token whose issuer's contracts are not read for pauses says so. The time label names the session (pre-market, after hours).
 - **Guides** (search work, 17.12): six pages under `/guides/` that answer the questions people type about tokenized
   stocks: which ones are authorized by their issuer (with the Impostor Report as the public list of tokens that are not),
   how to tell if one is authorized by its issuer, the issuers compared (Coinbase, Robinhood, Ondo, Dinari, xStocks),

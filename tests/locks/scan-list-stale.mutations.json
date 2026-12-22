@@ -80,7 +80,7 @@
     },
     {
       "name": "a chain stale at the end leaves its rows unmarked",
-      "find": "          if (v && v.list_stale === true && row.state !== 'unknown' && row.list_stale !== true) { row.list_stale = true; summary.list_stale++ }\n",
+      "find": "          if (v && v.list_stale === true && cur.state !== 'unknown' && cur.list_stale !== true) { cur.list_stale = true; summary.list_stale++ }\n",
       "replace": "",
       "expect": "FAIL a chain whose list lapsed before the answer marks every verdict on it list_stale"
     },

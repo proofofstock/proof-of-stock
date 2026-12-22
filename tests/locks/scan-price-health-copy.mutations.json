@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of the price-and-health change, 19.12: /scan's script carries a copy of HEALTH_WHY (apps/scan-health.mjs); apps/scan-health.test.mjs holds it word for word.",
+  "target": "apps/stocks-web/scan.js",
+  "runner": [
+    "node",
+    "apps/scan-health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a reason reworded on the page",
+      "find": "    pool_frozen: 'the deepest pool has stopped trading',",
+      "replace": "    pool_frozen: 'the pool has stopped',",
+      "expect": "FAIL scan.js carries every reason"
+    },
+    {
+      "name": "a reason missing on the page",
+      "find": "    no_premium: 'the last pool reading gave no comparison with the issuer\\'s price',\n",
+      "replace": "",
+      "expect": "FAIL scan.js carries every reason"
+    }
+  ]
+}

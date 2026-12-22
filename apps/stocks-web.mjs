@@ -1674,6 +1674,16 @@ export function createStocksWeb ({
   const firstListedOf = (c) => listingHold.firstSeenMap(c, CHAINS[c].issuer)
   const sinceOf = (fl, a) => (fl.get(a) > 0 ? new Date(fl.get(a)).toISOString() : null)
   const trustCache = new Map() // chain -> { key, v }
+  /** One index by address per list read: listedRecords returns the same `trusted` array until the list or its hold moves. */
+  const recordIndex = new WeakMap()
+  /** @param {string} c @param {string} address */
+  function recordByAddress (c, address) {
+    const lr = listedRecords(c)
+    if (!lr || !Array.isArray(lr.trusted)) return null
+    let ix = recordIndex.get(lr.trusted)
+    if (!ix) { ix = new Map(lr.trusted.map((x) => [x.address, x])); recordIndex.set(lr.trusted, ix) }
+    return ix.get(String(address).toLowerCase()) || null
+  }
   function listedRecords (c) {
     const raw = rawFreshRecords(c)
     if (!raw) return null
@@ -2688,6 +2698,17 @@ export function createStocksWeb ({
       // Asked again after the balance reads: a list that went stale during the scan makes it incomplete too.
       listStale: (c) => scanListStale(c),
       verify: (c, a) => verifyOf(c, a),
+      // An original's price and health on /scan (apps/scan-health.mjs): its passport, the answer /api/passport gives,
+      // from memory. Anything but a passport is no passport: the row says why, never 0.
+      // The passport, plus one fact the public passport does not carry: whether this token's own list record said "none
+      // pending" in the list's words (registries.mjs multiplier_pending_none), so /scan says "no pending split" only then.
+      // The records are indexed by address once per read of the list (listedRecords caches it), not searched per holding.
+      health: async (c, a) => {
+        const r = await passportOf(c, a)
+        if (!r || r.status !== 200 || !r.body || !r.body.issuer) return null
+        const rec = recordByAddress(c, a)
+        return { ...r.body, issuer: { ...r.body.issuer, multiplier_pending_none: rec?.multiplier_pending_none === true } }
+      },
       links: {
         // Relative to /scan, which sits at the site's root as every page does (apps/stocks-nav.mjs).
         passport: (c, a) => `./?chain=${c}&address=${a}`,

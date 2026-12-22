@@ -1,0 +1,322 @@
+{
+  "_finding": "Owner 19.12: /scan shows each original's value and premium with their source and time, the issuer's reserve date and any pause or pending split; a value not given says why and is never 0. apps/scan-health.mjs reads the token's passport and its freshness rule. Outside review 21.12: the pool figure is pool_vs_issuer (against the issuer's price per token, not a premium to the share); an on-chain pause carries the contract read's own block and time (status.chain), never the list's. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 5): a feed dated past FUTURE_SKEW_S ahead is not current; a split is clear only when this token's own record carried the field. Outside review 21.12 (round 6): a feed past FUTURE_SKEW_S is not current for any use (value, price, pool figure, halt); a split is clear only on the list's own '' for none, never on 0. Outside review 21.12 (round 7): a pool reading dated past the skew is not used. Outside review 22.12 (round 8): a reading's time before its refusal; no age on a refused price; an earlier note only where no current read answers. Outside review 22.12 (round 9): a frozen or idle pool gives no ratio; restricted transfers are a finding; a price held while closed gives no value, a halt it reports still said; a future pool reading carries no time. Outside review 22.12 (round 10): a pause is false only from a read whose state is known; transfer rules not read always say why. Outside review 22.12 (round 11): a price with no age of its own gives no value and no false halt; only a priced current feed says not halted; a co-issuer's unread chain is chain_not_supported; the session by name.",
+  "target": "apps/scan-health.mjs",
+  "runner": [
+    "node",
+    "apps/scan-health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a missing value shown as 0",
+      "find": "    usd: valueWhy || price == null || tokens == null ? null : cents(tokens * price),",
+      "replace": "    usd: valueWhy || price == null || tokens == null ? 0 : cents(tokens * price),",
+      "expect": "FAIL unknown decimals: no value"
+    },
+    {
+      "name": "an issuer price held while the market is open still gives a value",
+      "find": " : has('reference_held_market_open') ? 'reference_stale' : has('reference_held_market_closed') ? 'reference_closed' : !refAt",
+      "replace": " : has('reference_held_market_closed') ? 'reference_closed' : !refAt",
+      "expect": "FAIL an issuer price held while the market is open"
+    },
+    {
+      "name": "a stale reading still gives a premium",
+      "find": "  else if (has('reading_stale')) premWhy = 'reading_stale'\n",
+      "replace": "",
+      "expect": "FAIL a stale reading: no premium"
+    },
+    {
+      "name": "the value loses its source",
+      "find": "    source: price != null && !refFuture ? `${issuerName}: ${own(REFERENCE_WORDS, ref.kind) || 'price per token, from the issuer\\'s list'}` : null,",
+      "replace": "    source: null,",
+      "expect": "FAIL the value names the issuer's price it rests on"
+    },
+    {
+      "name": "the value loses its time",
+      "find": "    at: refFuture ? null : refAt,\n",
+      "replace": "    at: null,\n",
+      "expect": "FAIL the value carries the time the issuer set that price"
+    },
+    {
+      "name": "a pause not reported read as not paused",
+      "find": "  const paused = Array.isArray(iss.paused) ? iss.paused.map(String) : null",
+      "replace": "  const paused = Array.isArray(iss.paused) ? iss.paused.map(String) : []",
+      "expect": "FAIL a list that does not report pauses"
+    },
+    {
+      "name": "a refused pool reading kept as a premium of its own reason",
+      "find": "  else if (!num(latest.premium)) premWhy = own(REFUSAL_WHY, latest.premium_refused) || 'no_premium'",
+      "replace": "  else if (!num(latest.premium)) premWhy = 'no_premium'",
+      "expect": "FAIL a pool refusal pools_disagree"
+    },
+    {
+      "name": "the reserve gap left unsaid",
+      "find": "  const reserve = { attested_at: null, source: null, issuer: issuerName, why: 'not_published' }",
+      "replace": "  const reserve = { attested_at: null, source: null, issuer: issuerName, why: null }",
+      "expect": "FAIL no reserve report read"
+    },
+    {
+      "name": "a passport not read says not halted",
+      "find": "    status: { paused: null, paused_why: why, halted: null,",
+      "replace": "    status: { paused: null, paused_why: why, halted: false,",
+      "expect": "FAIL null: halt and pauses unknown"
+    },
+    {
+      "name": "an issuer price with no time still gives a value",
+      "find": " : !refAt ? 'time_unknown' : refFuture ? 'reference_future' : !num(ref.age_s)",
+      "replace": " : refFuture ? 'reference_future' : !num(ref.age_s)",
+      "expect": "FAIL an issuer price with no time"
+    },
+    {
+      "name": "a pool reading with no time still gives a premium",
+      "find": "  else if (!iso(latest.observed_at)) premWhy = 'time_unknown'\n",
+      "replace": "",
+      "expect": "FAIL a pool reading with no time"
+    },
+    {
+      "name": "the list read dated from the scan's clock",
+      "find": "new Date(Date.parse(builtAt) - passport.registry_age_s * 1000).toISOString()",
+      "replace": "new Date(now - passport.registry_age_s * 1000).toISOString()",
+      "expect": "FAIL the list read is dated from the passport's own time"
+    },
+    {
+      "name": "an unknown refusal said as no pool",
+      "find": "own(REFUSAL_WHY, latest.premium_refused) || 'no_premium'",
+      "replace": "own(REFUSAL_WHY, latest.premium_refused) || 'no_dex_price'",
+      "expect": "FAIL a refusal we do not know"
+    },
+    {
+      "name": "a halt the reference carries is missed",
+      "find": "const saysHalted = has('trading_halted') || (ref != null && ref.halted === true)",
+      "replace": "const saysHalted = has('trading_halted')",
+      "expect": "FAIL a halt the reference carries"
+    },
+    {
+      "name": "a recorder refusal not mapped",
+      "find": "  reference_spread_wide: 'reference_spread_wide', sources_disagree: 'sources_disagree', pools_disagree: 'pools_disagree',",
+      "replace": "  reference_spread_wide: 'reference_spread_wide', sources_disagree: 'sources_disagree',",
+      "expect": "FAIL the module's table holds every refusal on the recorder's own list"
+    },
+    {
+      "name": "a value with float dust",
+      "find": "const cents = (x) => (x > 0 && x < 0.01 ? x : Math.round(x * 100) / 100)",
+      "replace": "const cents = (x) => x",
+      "expect": "FAIL a value is in cents"
+    },
+    {
+      "name": "a table key like constructor read as an issuer",
+      "find": "const own = (t, k) => (typeof k === 'string' && Object.hasOwn(t, k) ? t[k] : undefined)",
+      "replace": "const own = (t, k) => (typeof k === 'string' ? t[k] : undefined)",
+      "expect": "FAIL a key like constructor"
+    },
+    {
+      "name": "an on-chain pause read as none",
+      "find": "  const pausedOnChain = cur ? pauseOf(cur.issuer_paused) : null",
+      "replace": "  const pausedOnChain = cur ? (cur.issuer_paused === true ? false : pauseOf(cur.issuer_paused)) : null",
+      "expect": "FAIL a current read confirms the pause"
+    },
+    {
+      "name": "a dust holding rounded to 0",
+      "find": "const cents = (x) => (x > 0 && x < 0.01 ? x : Math.round(x * 100) / 100)",
+      "replace": "const cents = (x) => Math.round(x * 100) / 100",
+      "expect": "FAIL a dust holding under a cent"
+    },
+    {
+      "name": "an issuer outside the table loses its name",
+      "find": "  const issuerName = own(ISSUER_WORDS, iss.name) || (typeof iss.name === 'string' &&",
+      "replace": "  const issuerName = own(ISSUER_WORDS, iss.name) || (false &&",
+      "expect": "FAIL an issuer outside our table"
+    },
+    {
+      "name": "a reading with no issuer price said as the issuer giving none",
+      "find": "  no_reference: 'no_reference_at_reading',\n",
+      "replace": "  no_reference: 'no_reference',\n",
+      "expect": "FAIL a real reading refused no_reference"
+    },
+    {
+      "name": "the pool figure named premium again",
+      "find": "  return { value, pool_vs_issuer: poolVsIssuer, reserve, status }",
+      "replace": "  return { value, pool_vs_issuer: poolVsIssuer, premium: poolVsIssuer, reserve, status }",
+      "expect": "FAIL the pool figure is named for what it is"
+    },
+    {
+      "name": "the on-chain pause dated with the list's time",
+      "find": "block: Number.isInteger(tr.block) ? tr.block : null, at: iso(tr.checked_at) }",
+      "replace": "block: Number.isInteger(tr.block) ? tr.block : null, at: listAt }",
+      "expect": "FAIL an on-chain pause carries the contract read"
+    },
+    {
+      "name": "the reserve issuer dropped",
+      "find": "  const reserve = { attested_at: null, source: null, issuer: issuerName, why: 'not_published' }",
+      "replace": "  const reserve = { attested_at: null, source: null, issuer: null, why: 'not_published' }",
+      "expect": "FAIL ...and whose report it would be"
+    },
+    {
+      "name": "an unread transfer pause said as not paused",
+      "find": "  const transfersPaused = cur ? pauseOf(cur.chain) : null",
+      "replace": "  const transfersPaused = cur ? pauseOf(cur.chain) : false",
+      "expect": "FAIL no contract read on Base: not checked"
+    },
+    {
+      "name": "an unread issuer pause said as not paused",
+      "find": "  const pausedOnChain = cur ? pauseOf(cur.issuer_paused) : null",
+      "replace": "  const pausedOnChain = cur ? pauseOf(cur.issuer_paused) : false",
+      "expect": "FAIL no contract read on Base: not checked"
+    },
+    {
+      "name": "a stale contract read trusted",
+      "find": "tr != null && tr.current === true && tr.pause",
+      "replace": "tr != null && tr.pause",
+      "expect": "FAIL a stale read that once said false"
+    },
+    {
+      "name": "an unreported halt said as not halted",
+      "find": "ref.halted === false ? false : null",
+      "replace": "false",
+      "expect": "FAIL a feed that does not say whether trading is halted"
+    },
+    {
+      "name": "a stale pause note taken as a current pause",
+      "find": "  const transfersPaused = cur ? pauseOf(cur.chain) : null",
+      "replace": "  const transfersPaused = has('transfers_paused') ? true : cur ? pauseOf(cur.chain) : null",
+      "expect": "FAIL a pause note from a stale read"
+    },
+    {
+      "name": "a halt from a feed that is not current",
+      "find": "  const feedCurrent = ref != null && refWhy === null",
+      "replace": "  const feedCurrent = ref != null",
+      "expect": "FAIL a halt flag from a feed that is not current"
+    },
+    {
+      "name": "a split not reported taken as none pending",
+      "find": "  const splitWhy = pendingNow != null || (iss.multiplier_pending_none",
+      "replace": "  const splitWhy = true || (iss.multiplier_pending_none",
+      "expect": "FAIL a list that does not report splits: no pending split"
+    },
+    {
+      "name": "a feed dated in the future taken as current",
+      "find": "  const refFuture = refAt != null && Date.parse(refAt) - now > FUTURE_SKEW_S * 1000\n",
+      "replace": "  const refFuture = false\n",
+      "expect": "FAIL a feed dated ahead of now past the skew"
+    },
+    {
+      "name": "a split cleared without the record saying so",
+      "find": "(iss.multiplier_pending_none === true && iss.multiplier_pending == null)",
+      "replace": "(iss.multiplier_pending == null)",
+      "expect": "FAIL an issuer's name alone never clears the split"
+    },
+    {
+      "name": "a 0 pending taken as none",
+      "find": "(iss.multiplier_pending_none === true && iss.multiplier_pending == null)",
+      "replace": "(iss.multiplier_pending_none === true && (iss.multiplier_pending == null || iss.multiplier_pending === 0))",
+      "expect": "FAIL a pending multiplier of 0 never clears the split"
+    },
+    {
+      "name": "a future feed still gives a value",
+      "find": ": !refAt ? 'time_unknown' : refFuture ? 'reference_future' : !num(ref.age_s)",
+      "replace": ": !refAt ? 'time_unknown' : !num(ref.age_s)",
+      "expect": "FAIL a feed dated ahead past the skew: no value"
+    },
+    {
+      "name": "a pool reading dated ahead still used",
+      "find": "  else if (Date.parse(latest.observed_at) - now > FUTURE_SKEW_S * 1000) premWhy = 'reading_future'\n",
+      "replace": "",
+      "expect": "FAIL a pool reading dated ahead past the skew"
+    },
+    {
+      "name": "a refusal reason read before the reading's time",
+      "find": "  else if (Date.parse(latest.observed_at) - now > FUTURE_SKEW_S * 1000) premWhy = 'reading_future'\n  else if (has('reading_stale')) premWhy = 'reading_stale'\n  // The passport's own word on the pool beats a number beside it: a frozen or idle pool gives no ratio (round 9).\n  else if (has('pool_frozen')) premWhy = 'pool_frozen'\n",
+      "replace": "  else if (has('reading_stale')) premWhy = 'reading_stale'\n  // The passport's own word on the pool beats a number beside it: a frozen or idle pool gives no ratio (round 9).\n  else if (has('pool_frozen')) premWhy = 'pool_frozen'\n  else if (Date.parse(latest.observed_at) - now > FUTURE_SKEW_S * 1000) premWhy = 'reading_future'\n",
+      "expect": "FAIL a pool reading dated ahead that also says frozen"
+    },
+    {
+      "name": "a refused price keeps an age",
+      "find": "    age_s: refAt && !refWhy ?",
+      "replace": "    age_s: refAt ?",
+      "expect": "FAIL a price dated ahead: no age"
+    },
+    {
+      "name": "a fresh clear read shown as an earlier pause",
+      "find": "  const earlierTransfers = has('transfers_paused') && transfersPaused === null",
+      "replace": "  const earlierTransfers = has('transfers_paused') && transfersPaused !== true",
+      "expect": "FAIL a note beside a current read"
+    },
+    {
+      "name": "a frozen pool's number used",
+      "find": "  else if (has('pool_frozen')) premWhy = 'pool_frozen'\n",
+      "replace": "",
+      "expect": "FAIL a finite premium beside the note pool_frozen"
+    },
+    {
+      "name": "an idle pool's number used",
+      "find": "  else if (has('pool_inactive')) premWhy = 'pool_inactive'\n",
+      "replace": "",
+      "expect": "FAIL a finite premium beside the note pool_inactive"
+    },
+    {
+      "name": "a restricted contract hidden",
+      "find": "  const transfersRestricted = has('transfers_restricted') ? true :",
+      "replace": "  const transfersRestricted = false ? true :",
+      "expect": "FAIL a current read with the pauses clear but transfers restricted"
+    },
+    {
+      "name": "a price held while closed still gives a value",
+      "find": " : has('reference_held_market_closed') ? 'reference_closed' :",
+      "replace": " :",
+      "expect": "FAIL market closed, the issuer price held"
+    },
+    {
+      "name": "a halt from a held closed feed not said",
+      "find": " : (heldClosed || refWhy === 'reference_age_unknown') && saysHalted ? true : null",
+      "replace": " : refWhy === 'reference_age_unknown' && saysHalted ? true : null",
+      "expect": "FAIL ...a halt that held feed reports is still said"
+    },
+    {
+      "name": "a held closed feed says not halted",
+      "find": " : (heldClosed || refWhy === 'reference_age_unknown') && saysHalted ? true : null",
+      "replace": " : heldClosed ? (saysHalted ? true : ref.halted === false ? false : null) : refWhy === 'reference_age_unknown' && saysHalted ? true : null",
+      "expect": "FAIL ...but never \"not halted\" from it"
+    },
+    {
+      "name": "a pool reading dated ahead keeps its time",
+      "find": "    at: latest && premWhy !== 'reading_future' ? iso(latest.observed_at) : null,",
+      "replace": "    at: latest ? iso(latest.observed_at) : null,",
+      "expect": "FAIL ...and carries no source or time"
+    },
+    {
+      "name": "a pause false from a read whose state is unknown",
+      "find": "(v === true ? true : known && v === false ? false : null)",
+      "replace": "(v === true ? true : v === false ? false : null)",
+      "expect": "FAIL a current read with state unknown (undecodable)"
+    },
+    {
+      "name": "rules not read with no reason",
+      "find": "  const restrictedWhy = transfersRestricted !== null ? null : chainWhy ?? (known ? 'restricted_not_read' : 'chain_not_read')",
+      "replace": "  const restrictedWhy = transfersRestricted !== null ? null : chainWhy",
+      "expect": "FAIL a read that stopped at a transfer pause"
+    },
+    {
+      "name": "a price with no age of its own still used",
+      "find": " : !num(ref.age_s) ? 'reference_age_unknown' : null",
+      "replace": " : null",
+      "expect": "FAIL a price with no age of its own"
+    },
+    {
+      "name": "an unpriced feed says not halted",
+      "find": "  const feedCurrent = ref != null && refWhy === null",
+      "replace": "  const feedCurrent = ref != null && refAt != null && !refFuture && !has('reference_held_market_open') && !has('reference_held_market_closed')",
+      "expect": "FAIL a reference with no price that says not halted"
+    },
+    {
+      "name": "a co-issuer's unread chain said as not read just now",
+      "find": "ownIssuer ? 'chain_not_read' : 'chain_not_supported'",
+      "replace": "'chain_not_read'",
+      "expect": "FAIL a co-issuer's token on Base with no contract read"
+    },
+    {
+      "name": "a session not on the list passed on",
+      "find": "SESSIONS.includes(passport.market_now.session) ? passport.market_now.session : null",
+      "replace": "passport.market_now.session",
+      "expect": "FAIL the session is named"
+    }
+  ]
+}

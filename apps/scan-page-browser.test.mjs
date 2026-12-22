@@ -113,6 +113,62 @@ const SCANS = {
     { t: 'holding', chain: 'base', address: T_REAL, state: 'original', symbol: 'NVDAc', name: 'NVIDIA', issuer: 'Coinbase', passport: `./?chain=base&address=${T_REAL}` },
     { t: 'done', original: 1, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, unread_lookalikes: 0, chains: { base: { read: 3, held: 1, unread: 0 } } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  // Price and health per original (apps/scan-health.mjs, owner 19.12): one with every number, one with none to give.
+  [W('e1')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 },
+    { t: 'read', chain: 'base', done: 3, of: 3, hits: [0, 1] },
+    { t: 'holding', chain: 'base', address: T_REAL, state: 'original', symbol: 'NVDAc', name: 'NVIDIA', issuer: 'Coinbase', passport: `./?chain=base&address=${T_REAL}`, amount: '2',
+      health: { value: { usd: 360, price_usd: 180, source: 'Coinbase: net asset value per token, from the issuer\'s list', at: '2026-12-18T14:50:00Z', age_s: 600, market_open: false, market_session: 'post', why: null },
+        pool_vs_issuer: { ratio: -0.0123, source: 'the deepest pool\'s price against the issuer\'s price per token, read every 15 minutes', pool: '0x' + 'ab'.repeat(20), at: '2026-12-18T14:45:00Z', why: null },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: ['MINT'], paused_why: null, halted: null, halted_why: 'halt_not_reported', paused_on_chain: null, transfers_paused: null, transfers_restricted: null, restricted_why: 'chain_not_read', chain_why: 'chain_not_read', multiplier: 1, multiplier_pending: 8, multiplier_pending_at: '2026-12-22T14:30:00Z', source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z' } } },
+    { t: 'holding', chain: 'base', address: '0x' + '33'.repeat(20), state: 'original', symbol: 'TSLAc', name: 'Tesla', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: null, why: 'passport_unavailable' },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'passport_unavailable' },
+        reserve: { attested_at: null, source: null, issuer: null, why: 'passport_unavailable' },
+        status: { paused: null, paused_why: 'passport_unavailable', halted: null, paused_on_chain: null, transfers_paused: null, transfers_restricted: null, restricted_why: 'passport_unavailable', chain_why: 'passport_unavailable', multiplier: null, split_why: 'passport_unavailable', multiplier_pending: null, multiplier_pending_at: null, source: null, at: null } } },
+    { t: 'holding', chain: 'base', address: '0x' + '44'.repeat(20), state: 'original', symbol: 'AAPLc', name: 'Apple', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: 200, price_usd: 200, source: 'Coinbase: net asset value per token, from the issuer\'s list', at: null, age_s: null, market_open: true, why: null },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reading' },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: [], paused_why: null, halted: false, halted_why: null, halted_source: 'Coinbase\'s price feed', halted_at: '2026-12-18T14:40:00Z', split_why: null, paused_on_chain: false, transfers_paused: false, transfers_restricted: false, restricted_why: null, chain_why: null, multiplier: 1, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: null, chain: { source: 'the token contract, read from Base', block: 4100, at: '2026-12-18T15:01:00Z' } } } },
+    { t: 'holding', chain: 'base', address: '0x' + '55'.repeat(20), state: 'original', symbol: 'SPYon', name: 'SPDR', issuer: 'Ondo', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
+        reserve: { attested_at: null, source: null, issuer: 'Ondo', why: 'not_published' },
+        status: { paused: null, paused_why: 'pause_not_reported', halted: false, paused_on_chain: null, transfers_paused: null, transfers_restricted: null, restricted_why: 'chain_not_read_here', chain_why: 'chain_not_read_here', multiplier: 1, split_why: 'split_not_reported', multiplier_pending: null, multiplier_pending_at: null, source: 'Ondo\'s own list', at: '2026-12-18T14:58:00Z' } } },
+    { t: 'holding', chain: 'base', address: '0x' + '66'.repeat(20), state: 'original', symbol: 'MSFTc', name: 'Microsoft', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: [], paused_why: null, halted: false, paused_on_chain: null, transfers_paused: true, transfers_restricted: null, restricted_why: 'chain_not_read', chain_why: 'chain_not_read', multiplier: 1, split_why: 'split_not_reported', multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: { source: 'the token contract, read from Base', block: 4242, at: '2026-12-18T15:07:00Z' } } } },
+    { t: 'holding', chain: 'base', address: '0x' + '77'.repeat(20), state: 'original', symbol: 'NFLXc', name: 'Netflix', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: [], paused_why: null, halted: false, halted_why: null, paused_on_chain: null, transfers_paused: null, transfers_restricted: null, restricted_why: 'chain_not_read', chain_why: 'chain_not_read', chain_earlier: { transfers_paused: true, paused_on_chain: false, at: '2026-12-18T09:00:00Z' }, multiplier: 1, split_why: 'split_not_reported', multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z' } } },
+    { t: 'holding', chain: 'base', address: '0x' + '88'.repeat(20), state: 'original', symbol: 'AMZNc', name: 'Amazon', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: ['MINT'], paused_why: null, halted: false, halted_why: null, halted_source: 'Coinbase\'s price feed', halted_at: '2026-12-18T15:00:00Z', split_why: null, paused_on_chain: true, transfers_paused: false, transfers_restricted: false, restricted_why: null, chain_why: null, chain_earlier: null, multiplier: 1, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: { source: 'the token contract, read from Base', block: 4300, at: '2026-12-18T15:10:00Z' } } } },
+    { t: 'holding', chain: 'base', address: '0x' + '99'.repeat(20), state: 'original', symbol: 'GOOGc', name: 'Alphabet', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: [], paused_why: null, halted: false, halted_why: null, split_why: null, paused_on_chain: null, transfers_paused: false, transfers_restricted: null, restricted_why: 'chain_not_read', chain_why: 'chain_not_read', chain_earlier: null, multiplier: 1, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: { source: 'the token contract, read from Base', block: 4400, at: '2026-12-18T15:12:00Z' } } } },
+    { t: 'holding', chain: 'base', address: '0x' + 'aa'.repeat(20), state: 'original', symbol: 'METAc', name: 'Meta', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+        pool_vs_issuer: { ratio: null, source: null, pool: null, at: null, why: 'no_reference' },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: null, paused_why: 'pause_not_reported', halted: null, halted_why: 'halt_not_reported', halted_source: null, halted_at: null, split_why: 'split_not_reported', paused_on_chain: null, transfers_paused: null, transfers_restricted: null, restricted_why: 'chain_not_read', chain_why: 'chain_not_read', chain_earlier: null, multiplier: null, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: null } } },
+    { t: 'holding', chain: 'base', address: '0x' + 'bb'.repeat(20), state: 'original', symbol: 'AMDc', name: 'AMD', issuer: 'Coinbase', passport: './', amount: '1',
+      health: { value: { usd: null, price_usd: null, source: null, at: null, age_s: null, market_open: true, why: 'no_reference' },
+        pool_vs_issuer: { ratio: 0.00003, source: 'the deepest pool\'s price against the issuer\'s price per token, read every 15 minutes', pool: '0x' + 'cd'.repeat(20), at: '2026-12-18T14:45:00Z', why: null },
+        reserve: { attested_at: null, source: null, issuer: 'Coinbase', why: 'not_published' },
+        status: { paused: [], paused_why: null, halted: false, halted_why: null, halted_source: 'Coinbase\'s price feed', halted_at: '2026-12-18T15:00:00Z', split_why: null, paused_on_chain: false, transfers_paused: false, transfers_restricted: true, restricted_why: null, chain_why: null, chain_earlier: null, multiplier: 1, multiplier_pending: null, multiplier_pending_at: null, source: 'Coinbase\'s own list', at: '2026-12-18T14:58:00Z', chain: { source: 'the token contract, read from Base', block: 4500, at: '2026-12-18T15:14:00Z' } } } },
+    { t: 'done', original: 10, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, unread_lookalikes: 0, chains: { base: { targets: 3, read: 3, held: 10, unread: 0 } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
   // Every contract we know on both chains, about as many as live (owner, 18.12: a cell per contract made the page screens
   // long): five holdings, read in batches as the server reads them.
   [W('c1')]: { status: 200, type: 'application/x-ndjson', body: bigScan().map((l) => JSON.stringify(l)).join('\n') + '\n' },
@@ -120,7 +176,7 @@ const SCANS = {
 // A scan whose lines carry logos where the server never would: the page must still draw one on the original card only.
 const LOGO = 'data:image/png;base64,' + sanitiseLogo(encodePng({ width: 4, height: 4, rgba: Buffer.alloc(64, 180) })).toString('base64')
 const T = (b) => '0x' + b.repeat(20)
-SCANS[W('e1')] = { status: 200, type: 'application/x-ndjson', body: [
+SCANS[W('e2')] = { status: 200, type: 'application/x-ndjson', body: [
   { t: 'chain', chain: 'base', targets: 6 }, { t: 'read', chain: 'base', done: 6, of: 6, hits: [0, 1, 2, 3, 4, 5] },
   { t: 'holding', chain: 'base', address: T('31'), state: 'original', symbol: 'NVDAc', name: 'NVIDIA Corporation', issuer: 'Coinbase', passport: './p1', logo: LOGO },
   { t: 'holding', chain: 'base', address: T('32'), state: 'original', symbol: 'TSLAc', name: 'Tesla Inc.', issuer: 'Coinbase', passport: './p2' },
@@ -254,6 +310,43 @@ try {
   const tall = await scan(W('b1'))
   check('...and on a screen where the results are already in view, the page does not move', /Everything here is original/.test(tall.verdict) && tall.y === 0 && tall.moves === 0, JSON.stringify(tall))
 
+  console.log('price and health per original')
+  const ph = await scan(W('e1'))
+  const hp = await js(`[...document.querySelectorAll('#sc-rows .sc-row')].map((r) => { const h = r.querySelector('.sc-health'); return h ? [...h.querySelectorAll('.sc-h')].map((d) => ({ k: d.querySelector('.sc-h-k').textContent, v: d.querySelector('.sc-h-v').childNodes[0].textContent, s: (d.querySelector('.sc-h-s') || {}).textContent || '', gap: d.classList.contains('is-gap') })) : null })`)
+  const [full, gaps, undated, ondo, onchain, earlier, minted, partial, nothing, restricted] = hp
+  const get = (rows, k) => (rows || []).find((x) => x.k === k) || {}
+  check('an original shows its value, with the issuer price it rests on and its time', get(full, 'Value').v === '$360.00' && /Coinbase: net asset value/.test(get(full, 'Value').s) && /14:50 UTC, 18 Dec/.test(get(full, 'Value').s) && /after hours/.test(get(full, 'Value').s), JSON.stringify(full))
+  check('...the session by name: after hours, never "market closed" outside the closed session', !/market closed/.test(get(full, 'Value').s), get(full, 'Value').s)
+  check('...the price per token beside it, with the same source and time', get(full, 'Price per token').v === '$180.00' && /Coinbase: net asset value/.test(get(full, 'Price per token').s) && /14:50 UTC, 18 Dec/.test(get(full, 'Price per token').s), JSON.stringify(full))
+  check('...the pool against the issuer\'s price, named as that and never "premium", with its source and time', get(full, 'Pool vs issuer price').v === "1.23% below the issuer's price" && /deepest pool/.test(get(full, 'Pool vs issuer price').s) && /14:45 UTC/.test(get(full, 'Pool vs issuer price').s) && !full.some((x) => /premium|discount/i.test(x.k)), JSON.stringify(full))
+  check('...no reserve report: the issuer named, never a date, and not drawn as a gap', get(full, 'Reserve report').v === 'No machine-readable reserve report from Coinbase' && get(full, 'Reserve report').gap === false, JSON.stringify(get(full, 'Reserve report')))
+  check('...a pause and a pending split, from the issuer\'s list, with its time', /paused by the issuer: mint/i.test(get(full, 'Status').v) && /one token will stand for 8 shares from 14:30 UTC, 22 Dec/.test(get(full, 'Status').v) && /Coinbase's own list · 14:58 UTC/.test(get(full, 'Status').s), JSON.stringify(get(full, 'Status')))
+  check('a passport not read: every number "not shown" with the reason, never $0.00 or 0%', ['Value', 'Pool vs issuer price'].every((k) => get(gaps, k).v === 'Not shown' && /passport could not be read/.test(get(gaps, k).s) && get(gaps, k).gap) && !JSON.stringify(gaps).includes('$0.00') && !/\b0(\.0+)?%/.test(JSON.stringify(gaps)), JSON.stringify(gaps))
+  check('...its status "not shown", never "no pause" and never a source that was not read', get(gaps, 'Status').v === 'Not shown' && get(gaps, 'Status').gap && !/issuer's list|own list/.test(get(gaps, 'Status').s), JSON.stringify(get(gaps, 'Status')))
+  check('an issuer that reports no pauses: what was read said as clear, the pause "not checked", never "no pause"', get(ondo, 'Status').v === 'No halt reported; not checked: a pause or a pending split' && get(ondo, 'Status').gap === true && /does not report pauses/.test(get(ondo, 'Status').s) && !/^No pause/.test(get(ondo, 'Status').v), JSON.stringify(get(ondo, 'Status')))
+  // Fail closed (outside review, 21.12, round 3): a halt the feed does not report is "not checked", even beside a found pause.
+  check('a found pause never hides a halt not checked', /not checked: a halt/.test(get(full, 'Status').v) && /does not say whether trading is halted/.test(get(full, 'Status').s), JSON.stringify(get(full, 'Status')))
+  check('"No pause, halt or pending split" only when every one was read', get(undated, 'Status').v === 'No pause, halt or pending split' && get(full, 'Status').v !== 'No pause, halt or pending split', JSON.stringify(get(undated, 'Status')))
+  // Round 4 (outside review, 21.12): the halt with its feed's own time, never the list's; a split clear only where reported.
+  check('a halt read from the feed is dated with the feed\'s own time, beside the list\'s', /halt: Coinbase's price feed · 14:40 UTC, 18 Dec/.test(get(undated, 'Status').s), JSON.stringify(get(undated, 'Status')))
+  check('a list that does not report splits: "not checked: a pending split", never clear', get(onchain, 'Status').v === 'No halt or pause reported; not checked: a pending split' && /does not report pending splits/.test(get(onchain, 'Status').s) && get(onchain, 'Status').gap === true, JSON.stringify(get(onchain, 'Status')))
+  check('a confirmed transfer pause, in a row of its own, never hides the mint or burn check not read', /^Transfers of the token are paused; not checked: a mint or burn pause or the transfer rules$/.test(get(onchain, 'On chain').v) && /could not be read/.test(get(onchain, 'On chain').s) && get(onchain, 'On chain').gap === false && !/on chain|transfers/.test(get(onchain, 'Status').v), JSON.stringify(onchain))
+  check('a pause only an earlier read saw: a warning, its own time, "not re-read", never a current pause', /^An earlier read saw transfers paused \(09:00 UTC, 18 Dec\), not re-read since; not checked: a mint or burn pause or a transfer pause or the transfer rules$/.test(get(earlier, 'On chain').v) && get(earlier, 'On chain').gap === false && !/^Transfers of the token are paused/.test(get(earlier, 'On chain').v), JSON.stringify(get(earlier, 'On chain')))
+  check('a confirmed mint or burn pause with transfers read clear: both said, side by side, with the read\'s block and time', get(minted, 'On chain').v === 'The issuer has paused minting or burning on chain; no transfer pause' && /block 4300/.test(get(minted, 'On chain').s) && /15:10 UTC/.test(get(minted, 'On chain').s) && get(minted, 'On chain').gap === false, JSON.stringify(get(minted, 'On chain')))
+  check('a list pause found never hides the checks read clear: said beside it', get(minted, 'Status').v === 'Paused by the issuer: mint; no halt or pending split reported' && get(minted, 'Status').gap === false, JSON.stringify(get(minted, 'Status')))
+  check('a partial contract read: the transfer pause read clear said beside the mint or burn pause not checked', get(partial, 'On chain').v === 'No transfer pause; not checked: a mint or burn pause or the transfer rules' && /could not be read/.test(get(partial, 'On chain').s) && /block 4400/.test(get(partial, 'On chain').s), JSON.stringify(get(partial, 'On chain')))
+  check('nothing on the list read clear: "Not checked" alone, never an empty "No  reported"', get(nothing, 'Status').v === 'Not checked: a halt or a pause or a pending split' && get(nothing, 'Status').gap === true && !/No\s+reported/.test(get(nothing, 'Status').v), JSON.stringify(get(nothing, 'Status')))
+  check('transfers restricted with both pauses read clear: the restriction said, never "No pause on chain" alone', get(restricted, 'On chain').v === 'The token\'s transfer rules refuse an ordinary wallet or a venue; no mint or burn pause or transfer pause' && /block 4500/.test(get(restricted, 'On chain').s), JSON.stringify(get(restricted, 'On chain')))
+  check('a pool ratio under a hundredth of a percent: "<0.01% above", never "0.00% above"', get(restricted, 'Pool vs issuer price').v === "<0.01% above the issuer's price", JSON.stringify(get(restricted, 'Pool vs issuer price')))
+  check('...rules not read on a read that answered the pauses: "not checked: the transfer rules" with its own reason', get(onchain, 'On chain').s.includes('could not be read just now') && /the transfer rules/.test(get(onchain, 'On chain').v), JSON.stringify(get(onchain, 'On chain')))
+  check('...with the contract read\'s own source, block and time, never the list\'s', /token contract/.test(get(onchain, 'On chain').s) && /block 4242/.test(get(onchain, 'On chain').s) && /15:07 UTC/.test(get(onchain, 'On chain').s) && !/own list|14:58/.test(get(onchain, 'On chain').s), JSON.stringify(get(onchain, 'On chain')))
+  // Fail closed (outside review, 21.12): an unread contract pause is "Not checked" with its reason, never "no pause".
+  check('a pause the contract read did not answer: "Not checked", as a gap, with the reason, never "no pause"', get(full, 'On chain').v === 'Not checked' && get(full, 'On chain').gap === true && /could not be read/.test(get(full, 'On chain').s) && !/no pause/i.test(get(full, 'On chain').v), JSON.stringify(get(full, 'On chain')))
+  check('...a passport not read: "Not checked" too', get(gaps, 'On chain').v === 'Not checked' && /passport could not be read/.test(get(gaps, 'On chain').s), JSON.stringify(get(gaps, 'On chain')))
+  check('...a chain we read no pause on: "Not checked", said why', get(ondo, 'On chain').v === 'Not checked' && /do not read a pause/.test(get(ondo, 'On chain').s), JSON.stringify(get(ondo, 'On chain')))
+  check('a current read that said no pause: "No pause on chain", with its block and time', get(undated, 'On chain').v === 'No pause on chain' && /block 4100/.test(get(undated, 'On chain').s) && /15:01 UTC/.test(get(undated, 'On chain').s) && get(undated, 'On chain').gap === false, JSON.stringify(get(undated, 'On chain')))
+  check('a reported pause or split is drawn as a fact, not in the muted look of a gap', get(full, 'Status').gap === false && (await js(`document.querySelector('#sc-rows .sc-row .sc-health .sc-h.is-warn') != null`)))
+  check('a number with no time says "time not known", never 1 Jan 1970', /time not known/.test(get(undated, 'Value').s) && !/1 Jan/.test(JSON.stringify(undated)), JSON.stringify(undated))
   console.log('company logos')
   {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 2400, deviceScaleFactor: 1, mobile: false })
@@ -261,7 +354,7 @@ try {
     const errors = []
     handlers.push((msg) => { if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails?.text || 'exception') })
     const from = requested.length
-    await scan(W('e1'))
+    await scan(W('e2'))
     await until(`[...document.querySelectorAll('#sc-rows img')].every((i) => i.complete)`, 5000)
     const r = await js(`(() => { const rows = [...document.querySelectorAll('#sc-rows .sc-row')]; return rows.map((row) => ({ cls: row.className, tick: row.querySelector('.sc-tick')?.textContent || '', imgs: [...row.querySelectorAll('img')].map((i) => ({ cls: i.className, alt: i.alt, w: i.getAttribute('width'), h: i.getAttribute('height'), lazy: i.loading, ok: i.complete && i.naturalWidth === 64, data: i.src.startsWith('data:image/png;base64,'), box: Math.round(i.getBoundingClientRect().width) + 'x' + Math.round(i.getBoundingClientRect().height) })) })) })()`)
     const card = (t) => r.find((x) => x.tick === t) || { imgs: [] }
@@ -278,6 +371,7 @@ try {
     check('no request is made for any logo: not to this site, not to another', asked.length === 0, asked.map((u) => u.href).join(' '))
     check('...and no error on the page', errors.length === 0, errors.join(' | '))
   }
+
 
   // Every contract we know on both chains (owner, 18.12): the strips keep a small fixed height whatever the count, fold
   // away when the scan ends, and the verdict comes up under the form, on screen without a scroll on a laptop.

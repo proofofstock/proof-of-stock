@@ -25,6 +25,7 @@
 //   will read, each batch of balances as it comes back, each holding with its verdict, then the end. The page animates
 //   from these lines, not from a timer.
 import { MULTICALL3, SEL, call, args, multicall, pinBlock, rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
+import { holdingHealth } from './scan-health.mjs'
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 /** What a scan costs of the free minute: a passport costs 3, simulate_buy with a wallet 15; a scan reads as much. */
@@ -95,6 +96,14 @@ export function createScanBudget ({ perMin = SCAN_NODE_CALLS_PER_MIN, share = SC
     },
   }
 }
+/** The longest an original's passport may take before its health says passport_unavailable: it is read from memory. */
+export const HEALTH_MS = 2000
+/**
+ * The most passports one scan builds for health. A build is synchronous (passportOf), so HEALTH_MS cannot cut it short;
+ * past this many, an original says scan_health_cap, not read (outside review, 22.12, round 10). A wallet holding more
+ * distinct originals than this is rare; each one over it still gets its verdict, only not its health.
+ */
+export const SCAN_HEALTH_CAP = 20
 /** The whole scan's time, every chain: past it, the chains not finished answer node_unavailable. */
 export const SCAN_BUDGET_MS = 25_000
 export const SCAN_CHAINS = Object.freeze(['base', 'robinhood'])
@@ -218,7 +227,9 @@ export function holdingOf (chain, address, v, links) {
 
 /**
  * @param {object} o
- * @param {object} o.data   { targetsOf(chain) → { listed, lookalikes } | { error }, verify(chain, address), links }
+ * @param {object} o.data   { targetsOf(chain) → { listed, lookalikes } | { error }, verify(chain, address), links,
+ *                          health?(chain, address) → the token's passport body or null: an original's price and health
+ *                          (apps/scan-health.mjs), read from memory, never from the node }
  * @param {Function} o.fetchImpl
  * @param {object} [o.env]  STP_RPC_<CHAIN>: the host's node; unset, the chain's public one
  * @param {Function} [o.permit] permit(n, client): n node calls of the scans' budget, reserved; false: busy
@@ -300,6 +311,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
 
   async function run ({ wallet, chains, client = null }, emit) {
     const deadline = now() + budgetMs
+    const built = { n: 0 }
     const summary = { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: {} }
     // Every call of every chain asked for, reserved in one go before the first (delta audit of #595): a scan is held
     // whole or refused whole, so a caller near its share never pays for one chain scanned and the other refused busy.
@@ -309,7 +321,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     const rowsOf = new Map() // chain → its holdings, said only once the final list check is done
     for (const plan of plans) {
       const chain = plan.chain
-      const r = await scanChain(plan, wallet, emit, deadline, granted)
+      const r = await scanChain(plan, wallet, emit, deadline, granted, built)
       // `targets`: what the chain set out to read, so a reader can tell a chain read in full (chainReadInFull).
       summary.chains[chain] = r.error ? { error: r.error } : { targets: r.targets, read: r.read, held: r.rows.length, unread: r.unread.length, unread_lookalikes: r.unreadLookalikes.length }
       if (r.error) continue
@@ -352,10 +364,22 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
           summary.unknown++
           emit({ t: 'holding', chain: c, address: row.address, state: 'unknown', reason: 'inventory_changed', passport: row.passport, amount: row.amount ?? null })
         } else {
+          // ⚠ EVERY ROW JUDGED AGAIN HERE, from the records as they are now (data.verify, in memory, no node call). A
+          //   record whose trust or hold changed while this chain or a later one was read (a list lock, a mirror revoked,
+          //   a B20 sources_disagree hold, a listing hold) is what /verify says now, never the verdict from before, and an
+          //   original keeps its health only if it is still an original (outside review, 22.12, rounds 7 to 9).
+          const cur = { ...holdingOf(c, row.address, data.verify(c, row.address), data.links), amount: row.amount ?? null }
+          if (cur.state === 'original' && row.state === 'original' && row.health) cur.health = row.health
+          // An original only at this final check had no passport read: health not checked, with the reason (round 10).
+          else if (cur.state === 'original' && data.health) cur.health = holdingHealth(null, { raw: 0n, decimals: null, now: now(), skip: 'judged_late' })
+          summary[row.state]--
+          if (row.list_stale === true) summary.list_stale--
+          summary[cur.state]++
+          if (cur.list_stale === true) summary.list_stale++
           // A chain stale at the end marks every verdict on it (round 18; owner rule: marked, not turned unknown): a row
           // judged while the list was fresh is not current either once the list lapsed before the answer.
-          if (v && v.list_stale === true && row.state !== 'unknown' && row.list_stale !== true) { row.list_stale = true; summary.list_stale++ }
-          emit({ t: 'holding', ...row })
+          if (v && v.list_stale === true && cur.state !== 'unknown' && cur.list_stale !== true) { cur.list_stale = true; summary.list_stale++ }
+          emit({ t: 'holding', ...cur })
         }
       }
     }
@@ -383,7 +407,36 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     return { chain, tg, targets, url, cost }
   }
 
-  async function scanChain (plan, wallet, emit, deadline, granted) {
+  /**
+   * An original's health, never a failed scan: a passport that throws, does not settle within HEALTH_MS, or reads
+   * wrong is passport_unavailable, and the log says so once an hour as a fixed word (the token, never the wallet).
+   */
+  let healthLogged = 0
+  // `down`: one chain's breaker. After a passport that did not answer in time, that chain's other originals say
+  // passport_unavailable at once: hanging passports never cost a chain its time, one HEALTH_MS each.
+  // `built`: the scan's count of passports asked, across its chains, held to SCAN_HEALTH_CAP.
+  async function healthOf (chain, h, down, deadline, built) {
+    if (down.on) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now() })
+    if (built.n >= SCAN_HEALTH_CAP) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), skip: 'scan_health_cap' })
+    // ⚠ THE SCAN'S DEADLINE HOLDS FOR HEALTH TOO. Health reads are one after another, each up to HEALTH_MS; many slow
+    //   passports would run the scan past its budget. Past the deadline a holding's health is not asked, and says why
+    //   (scan_out_of_time); short of it, the wait is cut to what is left (outside review, 22.12, round 8).
+    const left = deadline - now()
+    if (left <= 0) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })
+    let timer = null
+    built.n++
+    try {
+      const p = await Promise.race([Promise.resolve().then(() => data.health(chain, h.address)), new Promise((_, no) => { timer = setTimeout(() => { if (left >= HEALTH_MS) down.on = true; no(new Error('timeout')) }, Math.min(HEALTH_MS, left)) })])
+      return holdingHealth(p, { raw: h.raw, decimals: h.decimals, now: now() })
+    } catch (_) {
+      // A wait cut short by the deadline is the scan's time, not the passport's failure.
+      if (now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })
+      if (now() - healthLogged >= HOUR) { healthLogged = now(); log(`[scan] ${chain}: passport_unavailable for ${h.address}`) }
+      return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now() })
+    } finally { if (timer) clearTimeout(timer) }
+  }
+
+  async function scanChain (plan, wallet, emit, deadline, granted, built) {
     const { chain } = plan
     const fail = (error) => { emit({ t: 'chain_error', chain, error }); return { error } }
     if (plan.error) return fail(plan.error)
@@ -428,8 +481,13 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
       emit({ t: 'unread', chain, tokens: unread, ...(unreadLookalikes.length ? { lookalikes: unreadLookalikes } : {}) })
     }
     const rows = []
+    const down = { on: false }
     for (const h of held) {
       const row = { ...holdingOf(chain, h.address, data.verify(chain, h.address), data.links), amount: amountText(h.raw, h.decimals) }
+      // An original's value, price per token, pool against the issuer's price, reserve date and status, each with its source and time (apps/scan-health.mjs).
+      // A passport that cannot be read is said so in the row, never a value of 0 and never a failed scan. The row is
+      // judged again in run()'s final pass, and keeps this health only if it is still an original there.
+      if (row.state === 'original' && data.health) row.health = await healthOf(chain, h, down, deadline, built)
       rows.push(row) // said only after the final list check (run), never from here
     }
     return { targets: targets.length, read: targets.length - unread.length, rows, unread, unreadLookalikes }
@@ -527,7 +585,7 @@ export function scanAnswer (lines, sum, { checkedAt, url = (x) => x } = {}) {
       code: HOLDING_CODE[h.state],
       amount: h.amount ?? null,
     }
-    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null, ...(typeof h.untrusted_text === 'string' ? { untrusted_text: h.untrusted_text } : {}) })
+    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null, ...(typeof h.untrusted_text === 'string' ? { untrusted_text: h.untrusted_text } : {}), ...(h.health ? { health: h.health } : {}) })
     if (h.state === 'lookalike') Object.assign(row, { imitates: h.imitates ?? null, real_address: h.original ?? null, real_passport: h.original_passport ? url(h.original_passport) : null, report: h.report ? url(h.report) : null })
     if (h.state === 'unlisted' && h.other_chain) row.listed_on_other_chain = h.other_chain
     if (h.state === 'unknown') row.reason = h.reason ?? null
