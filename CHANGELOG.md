@@ -1567,6 +1567,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - The scan page's browser test checks this with every contract we know on both chains: the strip height while it fills,
   the fold, the holdings within 1.5 screens of the top, and on a 1366×768 laptop the verdict on screen with no scroll.
   Its locks pass `--required`, so a runner with no browser fails them.
+- **/scan health: warnings are never dropped.** A trading halt the issuer's feed reports is always shown, even when that feed's price is held, undated or not usable for a value; only a priced, current feed is read as "not halted". A transfer restriction comes from the token contract's current read; one only an older read saw is shown as an earlier sighting, not re-read. An issuer price with no age of its own carries no time. The API reference lists every reason a pause or restriction was not checked.
 - **Token pages** (outside review, 18.12): when no look-alike was flagged, the answer to "Are there tokens not
   authorized by the issuer?" now covers only the issuer lists we read and what we flagged. It no longer rules on a
   contract we have not seen.

@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner 19.12: /scan shows each original's value and premium with their source and time, the issuer's reserve date and any pause or pending split; a value not given says why and is never 0. apps/scan-health.mjs reads the token's passport and its freshness rule. Outside review 21.12: the pool figure is pool_vs_issuer (against the issuer's price per token, not a premium to the share); an on-chain pause carries the contract read's own block and time (status.chain), never the list's. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 5): a feed dated past FUTURE_SKEW_S ahead is not current; a split is clear only when this token's own record carried the field. Outside review 21.12 (round 6): a feed past FUTURE_SKEW_S is not current for any use (value, price, pool figure, halt); a split is clear only on the list's own '' for none, never on 0. Outside review 21.12 (round 7): a pool reading dated past the skew is not used. Outside review 22.12 (round 8): a reading's time before its refusal; no age on a refused price; an earlier note only where no current read answers. Outside review 22.12 (round 9): a frozen or idle pool gives no ratio; restricted transfers are a finding; a price held while closed gives no value, a halt it reports still said; a future pool reading carries no time. Outside review 22.12 (round 10): a pause is false only from a read whose state is known; transfer rules not read always say why. Outside review 22.12 (round 11): a price with no age of its own gives no value and no false halt; only a priced current feed says not halted; a co-issuer's unread chain is chain_not_supported; the session by name.",
+  "_finding": "Owner 19.12: /scan shows each original's value and premium with their source and time, the issuer's reserve date and any pause or pending split; a value not given says why and is never 0. apps/scan-health.mjs reads the token's passport and its freshness rule. Outside review 21.12: the pool figure is pool_vs_issuer (against the issuer's price per token, not a premium to the share); an on-chain pause carries the contract read's own block and time (status.chain), never the list's. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 5): a feed dated past FUTURE_SKEW_S ahead is not current; a split is clear only when this token's own record carried the field. Outside review 21.12 (round 6): a feed past FUTURE_SKEW_S is not current for any use (value, price, pool figure, halt); a split is clear only on the list's own '' for none, never on 0. Outside review 21.12 (round 7): a pool reading dated past the skew is not used. Outside review 22.12 (round 8): a reading's time before its refusal; no age on a refused price; an earlier note only where no current read answers. Outside review 22.12 (round 9): a frozen or idle pool gives no ratio; restricted transfers are a finding; a price held while closed gives no value, a halt it reports still said; a future pool reading carries no time. Outside review 22.12 (round 10): a pause is false only from a read whose state is known; transfer rules not read always say why. Outside review 22.12 (round 11): a price with no age of its own gives no value and no false halt; only a priced current feed says not halted; a co-issuer's unread chain is chain_not_supported; the session by name. Follow-up review of #683: a reported halt always said, not halted only from a priced current feed; restricted from the read's own state, a note alone an earlier sighting; an undated price carries no time; the Coinbase branch of chain_why.",
   "target": "apps/scan-health.mjs",
   "runner": [
     "node",
@@ -26,13 +26,13 @@
     },
     {
       "name": "the value loses its source",
-      "find": "    source: price != null && !refFuture ? `${issuerName}: ${own(REFERENCE_WORDS, ref.kind) || 'price per token, from the issuer\\'s list'}` : null,",
+      "find": "    source: price != null && !refFuture && refWhy !== 'reference_age_unknown' ? `${issuerName}: ${own(REFERENCE_WORDS, ref.kind) || 'price per token, from the issuer\\'s list'}` : null,",
       "replace": "    source: null,",
       "expect": "FAIL the value names the issuer's price it rests on"
     },
     {
       "name": "the value loses its time",
-      "find": "    at: refFuture ? null : refAt,\n",
+      "find": "    at: refFuture || refWhy === 'reference_age_unknown' ? null : refAt,\n",
       "replace": "    at: null,\n",
       "expect": "FAIL the value carries the time the issuer set that price"
     },
@@ -181,10 +181,10 @@
       "expect": "FAIL a pause note from a stale read"
     },
     {
-      "name": "a halt from a feed that is not current",
+      "name": "not halted from a feed that is not current (feedCurrent)",
       "find": "  const feedCurrent = ref != null && refWhy === null",
       "replace": "  const feedCurrent = ref != null",
-      "expect": "FAIL a halt flag from a feed that is not current"
+      "expect": "FAIL a reference with no price that says not halted"
     },
     {
       "name": "a split not reported taken as none pending",
@@ -253,12 +253,6 @@
       "expect": "FAIL a finite premium beside the note pool_inactive"
     },
     {
-      "name": "a restricted contract hidden",
-      "find": "  const transfersRestricted = has('transfers_restricted') ? true :",
-      "replace": "  const transfersRestricted = false ? true :",
-      "expect": "FAIL a current read with the pauses clear but transfers restricted"
-    },
-    {
       "name": "a price held while closed still gives a value",
       "find": " : has('reference_held_market_closed') ? 'reference_closed' :",
       "replace": " :",
@@ -266,14 +260,14 @@
     },
     {
       "name": "a halt from a held closed feed not said",
-      "find": " : (heldClosed || refWhy === 'reference_age_unknown') && saysHalted ? true : null",
-      "replace": " : refWhy === 'reference_age_unknown' && saysHalted ? true : null",
+      "find": "  const halted = saysHalted ? true : feedCurrent && ref.halted === false ? false : null",
+      "replace": "  const halted = saysHalted && !has('reference_held_market_closed') ? true : feedCurrent && ref.halted === false ? false : null",
       "expect": "FAIL ...a halt that held feed reports is still said"
     },
     {
       "name": "a held closed feed says not halted",
-      "find": " : (heldClosed || refWhy === 'reference_age_unknown') && saysHalted ? true : null",
-      "replace": " : heldClosed ? (saysHalted ? true : ref.halted === false ? false : null) : refWhy === 'reference_age_unknown' && saysHalted ? true : null",
+      "find": "  const halted = saysHalted ? true : feedCurrent && ref.halted === false ? false : null",
+      "replace": "  const halted = saysHalted ? true : (feedCurrent || has('reference_held_market_closed')) && ref.halted === false ? false : null",
       "expect": "FAIL ...but never \"not halted\" from it"
     },
     {
@@ -317,6 +311,48 @@
       "find": "SESSIONS.includes(passport.market_now.session) ? passport.market_now.session : null",
       "replace": "passport.market_now.session",
       "expect": "FAIL the session is named"
+    },
+    {
+      "name": "a halt on an undated feed dropped",
+      "find": "  const halted = saysHalted ? true : feedCurrent && ref.halted === false ? false : null",
+      "replace": "  const halted = feedCurrent ? (saysHalted ? true : ref.halted === false ? false : null) : null",
+      "expect": "FAIL ...but a halt it reports is still said, with no time"
+    },
+    {
+      "name": "an undated halt given the server's answer time",
+      "find": "  const haltDated = ref != null && refAt != null && !refFuture && num(ref.age_s)",
+      "replace": "  const haltDated = ref != null && refAt != null",
+      "expect": "FAIL ...but a halt it reports is still said, with no time"
+    },
+    {
+      "name": "not halted from a feed that is not current",
+      "find": "  const halted = saysHalted ? true : feedCurrent && ref.halted === false ? false : null",
+      "replace": "  const halted = saysHalted ? true : ref != null && ref.halted === false ? false : null",
+      "expect": "FAIL a reference with no price that says not halted"
+    },
+    {
+      "name": "a Coinbase token's unread chain said as not supported",
+      "find": "ownIssuer ? 'chain_not_read' : 'chain_not_supported'",
+      "replace": "'chain_not_supported'",
+      "expect": "FAIL ...a Coinbase token with no read: chain_not_read"
+    },
+    {
+      "name": "restricted from the note only",
+      "find": "known ? (tr.state === 'restricted' ? true :",
+      "replace": "known ? (false ? true :",
+      "expect": "FAIL a current read with state restricted and no note"
+    },
+    {
+      "name": "an earlier restriction dropped",
+      "find": "  const earlierRestricted = has('transfers_restricted') && transfersRestricted === null\n",
+      "replace": "  const earlierRestricted = false\n",
+      "expect": "FAIL a restricted note with no current read"
+    },
+    {
+      "name": "an undated price keeps the server's time",
+      "find": "    at: refFuture || refWhy === 'reference_age_unknown' ? null : refAt,",
+      "replace": "    at: refFuture ? null : refAt,",
+      "expect": "FAIL ...and the undated price carries no time or source"
     }
   ]
 }

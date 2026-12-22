@@ -282,8 +282,8 @@
     const ocWhy = [...new Set([pauseUnk ? s.chain_why : null, s.transfers_restricted !== true && s.transfers_restricted !== false ? s.restricted_why : null].filter(Boolean))].map(why).join(' · ')
     // A pause only an older read saw: a warning, with that read's own time, said as not re-read; never a current pause.
     const e = s.chain_earlier
-    const earlier = e && (e.paused_on_chain === true || e.transfers_paused === true)
-      ? `an earlier read saw ${[e.paused_on_chain === true ? 'minting or burning paused' : '', e.transfers_paused === true ? 'transfers paused' : ''].filter(Boolean).join(' and ')} (${when(e.at)}), not re-read since`
+    const earlier = e && (e.paused_on_chain === true || e.transfers_paused === true || e.transfers_restricted === true)
+      ? `an earlier read saw ${[e.paused_on_chain === true ? 'minting or burning paused' : '', e.transfers_paused === true ? 'transfers paused' : '', e.transfers_restricted === true ? 'transfer rules refusing an ordinary wallet or a venue' : ''].filter(Boolean).join(' and ')} (${when(e.at)}), not re-read since`
       : ''
     const ocNot = ocUnk.length ? `not checked: ${ocUnk.join(' or ')}` : ''
     if (oc.length || earlier) {

@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner 19.12: the scan's originals carry price and health from the token's passport, for the page and for programs (/api/scan_wallet, MCP scan_wallet). Outside review 21.12 (round 7): a row is judged again after the health wait, so it never says listed on a list gone stale meanwhile. Outside review 22.12 (round 8): every row is judged again before the end line and the answer; health reads keep to the scan's deadline. Outside review 22.12 (round 9): the re-judge lives in the final pass (#696), from data.verify for every held row, so a record whose trust or hold changed mid-scan comes out unknown. Outside review 22.12 (round 10): passport builds capped per scan; an original judged late says so; the final pass's count moves locked. Outside review 22.12 (round 11): the passport cap is the scan's, across chains, and counts a build that throws.",
+  "_finding": "Owner 19.12: the scan's originals carry price and health from the token's passport, for the page and for programs (/api/scan_wallet, MCP scan_wallet). Outside review 21.12 (round 7): a row is judged again after the health wait, so it never says listed on a list gone stale meanwhile. Outside review 22.12 (round 8): every row is judged again before the end line and the answer; health reads keep to the scan's deadline. Outside review 22.12 (round 9): the re-judge lives in the final pass (#696), from data.verify for every held row, so a record whose trust or hold changed mid-scan comes out unknown. Outside review 22.12 (round 10): passport builds capped per scan; an original judged late says so; the final pass's count moves locked. Outside review 22.12 (round 11): the passport cap is the scan's, across chains, and counts a build that throws. Follow-up of #683 (CI flake): a wait cut by the deadline's timer is scan_out_of_time by which timer fired, never by the clock.",
   "target": "apps/stocks-wallet-scan.mjs",
   "runner": [
     "node",
@@ -26,14 +26,14 @@
     },
     {
       "name": "a passport that never answers holds the scan",
-      "find": "new Promise((_, no) => { timer = setTimeout(() => { if (left >= HEALTH_MS) down.on = true; no(new Error('timeout')) }, Math.min(HEALTH_MS, left)) })",
+      "find": "new Promise((_, no) => { timer = setTimeout(() => { if (left >= HEALTH_MS) down.on = true; else cutByDeadline = true; no(new Error('timeout')) }, Math.min(HEALTH_MS, left)) })",
       "replace": "new Promise(() => {})",
       "expect": "FAIL a passport that never answers"
     },
     {
       "name": "a passport's fields read outside the guard",
-      "find": "      return holdingHealth(p, { raw: h.raw, decimals: h.decimals, now: now() })\n    } catch (_) {\n      // A wait cut short by the deadline is the scan's time, not the passport's failure.\n      if (now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })\n      if (now() - healthLogged >= HOUR) { healthLogged = now(); log(`[scan] ${chain}: passport_unavailable for ${h.address}`) }\n      return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now() })\n    } finally { if (timer) clearTimeout(timer) }",
-      "replace": "      healthOf.p = p\n    } catch (_) {\n      // A wait cut short by the deadline is the scan's time, not the passport's failure.\n      if (now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })\n      if (now() - healthLogged >= HOUR) { healthLogged = now(); log(`[scan] ${chain}: passport_unavailable for ${h.address}`) }\n      healthOf.p = null\n    } finally { if (timer) clearTimeout(timer) }\n    return holdingHealth(healthOf.p, { raw: h.raw, decimals: h.decimals, now: now() })",
+      "find": "      return holdingHealth(p, { raw: h.raw, decimals: h.decimals, now: now() })\n    } catch (_) {\n      // A wait cut short by the deadline is the scan's time, not the passport's failure.\n      if (cutByDeadline || now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })\n      if (now() - healthLogged >= HOUR) { healthLogged = now(); log(`[scan] ${chain}: passport_unavailable for ${h.address}`) }\n      return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now() })\n    } finally { if (timer) clearTimeout(timer) }",
+      "replace": "      healthOf.p = p\n    } catch (_) {\n      // A wait cut short by the deadline is the scan's time, not the passport's failure.\n      if (cutByDeadline || now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })\n      if (now() - healthLogged >= HOUR) { healthLogged = now(); log(`[scan] ${chain}: passport_unavailable for ${h.address}`) }\n      healthOf.p = null\n    } finally { if (timer) clearTimeout(timer) }\n    return holdingHealth(healthOf.p, { raw: h.raw, decimals: h.decimals, now: now() })",
       "expect": "FAIL a passport whose fields throw when read"
     },
     {
@@ -50,7 +50,7 @@
     },
     {
       "name": "a wait cut by the deadline is called a failed passport",
-      "find": "      if (now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })\n",
+      "find": "      if (cutByDeadline || now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })\n",
       "replace": "",
       "expect": "FAIL ...each holding past it says scan_out_of_time"
     },
@@ -101,6 +101,12 @@
       "find": "    built.n++\n    try {\n      const p = await Promise.race([Promise.resolve().then(() => data.health(chain, h.address)),",
       "replace": "    try {\n      const p = await Promise.race([Promise.resolve().then(() => { const r = data.health(chain, h.address); built.n++; return r }),",
       "expect": "FAIL the cap across two chains, passports throwing"
+    },
+    {
+      "name": "a wait cut by the deadline's timer judged by the clock",
+      "find": "      if (cutByDeadline || now() >= deadline) return holdingHealth(null,",
+      "replace": "      if (now() >= deadline) return holdingHealth(null,",
+      "expect": "FAIL a wait cut by the deadline's timer while the clock still reads short of it"
     }
   ]
 }

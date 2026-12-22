@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, SCAN_HEALTH_CAP, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS } from './stocks-wallet-scan.mjs'
+import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, SCAN_HEALTH_CAP, HEALTH_MS, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS } from './stocks-wallet-scan.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
 import { siteBar, SCAN } from './stocks-nav.mjs'
 import { createStocksWeb, SECURITY_HEADERS, batchUnits } from './stocks-web.mjs'
@@ -433,7 +433,7 @@ console.log('an original\'s health never fails the scan')
   let cap = null
   const hang = await Promise.race([run(() => new Promise(() => {})), new Promise((r) => { cap = setTimeout(() => r(null), 8000) })])
   clearTimeout(cap)
-  check('a passport that never answers: the scan still ends, within the health time', hang && hang.sum.original === 1 && hang.row?.health?.pool_vs_issuer?.why === 'passport_unavailable' && Date.now() - t0 < 6000, String(Date.now() - t0))
+  check('a passport that never answers: the scan still ends, within the health time', hang && hang.sum.original === 1 && hang.row?.health?.pool_vs_issuer?.why === 'passport_unavailable' && Date.now() - t0 < 3 * HEALTH_MS, String(Date.now() - t0))
   // Two originals whose passports never answer: one wait, then the breaker answers the second at once.
   let asked = 0
   const verdicts2 = { ...verdicts, [REAL.TSLA]: { status: 'ok', body: { listed: true, symbol: 'TSLAc', name: 'Tesla', issuer: 'coinbase' } } }
@@ -442,7 +442,7 @@ console.log('an original\'s health never fails the scan')
   const t1 = Date.now()
   await createWalletScan({ data: data2, fetchImpl: node, env, now: Date.now, batch: 3 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines2.push(o))
   const both = lines2.filter((o) => o.t === 'holding' && o.state === 'original')
-  check('two passports that never answer cost one wait: the second is not asked', both.length === 2 && both.every((o) => o.health?.value?.why === 'passport_unavailable') && asked === 1 && Date.now() - t1 < 3500, `asked ${asked}, ${Date.now() - t1} ms`)
+  check('two passports that never answer cost one wait: the second is not asked', both.length === 2 && both.every((o) => o.health?.value?.why === 'passport_unavailable') && asked === 1 && Date.now() - t1 < 2 * HEALTH_MS, `asked ${asked}, ${Date.now() - t1} ms`)
   // The list goes stale while the health read waits (outside review 21.12, round 7): the row is judged again in the final
   // pass, so it never says listed on a list that is no longer fresh.
   let calls = 0
@@ -468,16 +468,26 @@ console.log('an original\'s health never fails the scan')
   check('...the end line counts it as it is now: no original left', s4.original === 0 && s4.unknown === 2, JSON.stringify(s4))
   check('...and the answer for a program says listed: null for both, never true', a4.holdings.length === 2 && a4.holdings.every((h) => h.listed === null && h.state === 'unknown' && !('health' in h)) && a4.counts.original === 0 && a4.wallet_verdict !== 'clean', JSON.stringify(a4.holdings.map((h) => [h.state, h.listed])))
   // Round 8: health reads keep to the scan's deadline. Slow passports never run the scan past its budget; a holding
-  // reached after the deadline says scan_out_of_time, never a passport that failed.
+  // reached after the deadline says scan_out_of_time, never a passport that failed. Deterministic (follow-up of #683, a
+  // CI flake): the scan's clock is injected, and the first passport moves it past the deadline and never answers, so the
+  // wait is cut by the deadline's own timer, whatever the runner's speed.
+  let clock5 = NOW
   const data5 = { targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [] }), verify: (c, a) => verdicts4[a] || { status: 'ok', body: { listed: false } },
-    links: { passport: () => 'p', report: () => 'r' }, health: () => new Promise((r) => setTimeout(() => r(null), 1500)) }
+    links: { passport: () => 'p', report: () => 'r' }, health: () => { clock5 += 1500; return new Promise(() => {}) } }
   const lines5 = []
   const t5 = Date.now()
-  await createWalletScan({ data: data5, fetchImpl: node, env, now: Date.now, batch: 3, budgetMs: 1000 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines5.push(o))
+  await createWalletScan({ data: data5, fetchImpl: node, env, now: () => clock5, batch: 3, budgetMs: 200 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines5.push(o))
   const took5 = Date.now() - t5
   const h5 = lines5.filter((o) => o.t === 'holding' && o.state === 'original')
-  check('slow passports past the scan deadline: the scan ends near its budget, never one full wait per holding', took5 < 1400, `${took5} ms`)
+  check('slow passports past the scan deadline: the wait is cut to what is left of the budget, never a full HEALTH_MS', took5 < HEALTH_MS, `${took5} ms`)
   check('...each holding past it says scan_out_of_time, on every field', h5.length === 2 && h5.every((o) => o.health?.value?.why === 'scan_out_of_time' && o.health.pool_vs_issuer.why === 'scan_out_of_time' && o.health.status.halted === null), JSON.stringify(h5.map((o) => o.health?.value?.why)))
+  // ...and a wait cut by the deadline's timer is the scan's time even when the clock has not quite reached it.
+  let clock5b = NOW
+  const data5b = { ...data5, health: () => new Promise(() => {}) }
+  const lines5b = []
+  await createWalletScan({ data: data5b, fetchImpl: node, env, now: () => clock5b, batch: 3, budgetMs: 100 }).run({ wallet: W.clean, chains: ['base'] }, (o) => lines5b.push(o))
+  const h5b = lines5b.filter((o) => o.t === 'holding' && o.state === 'original')
+  check('a wait cut by the deadline\'s timer while the clock still reads short of it: scan_out_of_time, never passport_unavailable', h5b.length === 2 && h5b.every((o) => o.health?.value?.why === 'scan_out_of_time'), JSON.stringify(h5b.map((o) => o.health?.value?.why)))
   // Round 10: passport builds are synchronous, so the time cannot cut one short; a scan builds at most SCAN_HEALTH_CAP.
   const MANY = Array.from({ length: SCAN_HEALTH_CAP + 2 }, (_, k) => '0x' + 'd0'.repeat(18) + k.toString(16).padStart(4, '0'))
   const wMany = hexOf('6f', 20)

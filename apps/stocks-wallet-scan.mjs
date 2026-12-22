@@ -424,13 +424,16 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     const left = deadline - now()
     if (left <= 0) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })
     let timer = null
+    // Which timer fired, not the clock, says a wait was cut by the deadline: a timer may fire a millisecond before
+    // Date.now() reaches it, and that is still the scan's time, never a passport that failed (CI flake, follow-up of #683).
+    let cutByDeadline = false
     built.n++
     try {
-      const p = await Promise.race([Promise.resolve().then(() => data.health(chain, h.address)), new Promise((_, no) => { timer = setTimeout(() => { if (left >= HEALTH_MS) down.on = true; no(new Error('timeout')) }, Math.min(HEALTH_MS, left)) })])
+      const p = await Promise.race([Promise.resolve().then(() => data.health(chain, h.address)), new Promise((_, no) => { timer = setTimeout(() => { if (left >= HEALTH_MS) down.on = true; else cutByDeadline = true; no(new Error('timeout')) }, Math.min(HEALTH_MS, left)) })])
       return holdingHealth(p, { raw: h.raw, decimals: h.decimals, now: now() })
     } catch (_) {
       // A wait cut short by the deadline is the scan's time, not the passport's failure.
-      if (now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })
+      if (cutByDeadline || now() >= deadline) return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now(), outOfTime: true })
       if (now() - healthLogged >= HOUR) { healthLogged = now(); log(`[scan] ${chain}: passport_unavailable for ${h.address}`) }
       return holdingHealth(null, { raw: h.raw, decimals: h.decimals, now: now() })
     } finally { if (timer) clearTimeout(timer) }

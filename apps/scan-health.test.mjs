@@ -63,6 +63,7 @@ console.log('value')
   check('...and never "not halted" from it', undated.status.halted === null && undated.status.halted_why === 'halt_not_current', JSON.stringify(undated.status))
   const undatedHalt = holdingHealth(passport({ reference: { ...passport().reference, age_s: null, halted: true }, notes: ['trading_halted'] }), { raw: TWO, decimals: 18, now: NOW })
   check('...but a halt it reports is still said, with no time', undatedHalt.status.halted === true && undatedHalt.status.halted_at === null, JSON.stringify(undatedHalt.status))
+  check('...and the undated price carries no time or source: its updated_at is only when the server answered', undated.value.at === null && undated.value.source === null, JSON.stringify(undated.value))
   // ...and an unpriced reference never says "not halted" beside "the issuer gives no price" (round 11).
   for (const [label, o] of /** @type {[string, Record<string, any>][]} */ ([['no price', { reference: { ...passport().reference, price_usd: null, halted: false } }], ['not minted', { notes: ['not_minted'], reference: { ...passport().reference, halted: false } }]])) {
     const r = holdingHealth(passport(o), { raw: TWO, decimals: 18, now: NOW })
@@ -190,6 +191,11 @@ console.log('reserve and status')
   check('...a pause such a read says true is still said (the warning direction)', uTrue.status.transfers_paused === true && uTrue.status.paused_on_chain === null, JSON.stringify(uTrue.status))
   const stopped = holdingHealth(passport({ notes: ['transfers_paused'], transfers: { ...ocTr, state: 'paused', pause: { chain: true, issuer_paused: false } } }), { raw: TWO, decimals: 18, now: NOW })
   check('a read that stopped at a transfer pause: the rules null, restricted_not_read', stopped.status.transfers_restricted === null && stopped.status.restricted_why === 'restricted_not_read' && stopped.status.chain_why === null, JSON.stringify(stopped.status))
+  // Follow-up of #683: restricted comes from the current read's own state; a note with no current read is an earlier sighting.
+  const restrNoNote = holdingHealth(passport({ transfers: { ...ocTr, state: 'restricted', pause: { chain: false, issuer_paused: false } } }), { raw: TWO, decimals: 18, now: NOW })
+  check('a current read with state restricted and no note: restricted, true', restrNoNote.status.transfers_restricted === true, JSON.stringify(restrNoNote.status))
+  const restrOld = holdingHealth(passport({ notes: ['transfers_restricted'], transfers: { ...ocTr, current: false, checked_at: '2026-12-18T09:00:00Z', state: 'restricted', pause: { chain: null, issuer_paused: null } } }), { raw: TWO, decimals: 18, now: NOW })
+  check('a restricted note with no current read: never a current refusal; an earlier sighting with that read\'s time', restrOld.status.transfers_restricted === null && restrOld.status.chain_earlier?.transfers_restricted === true && restrOld.status.chain_earlier.at === '2026-12-18T09:00:00.000Z', JSON.stringify(restrOld.status))
   const restrTr = { ...ocTr, state: 'restricted', pause: { chain: false, issuer_paused: false } }
   const restr = holdingHealth(passport({ notes: ['transfers_restricted'], transfers: restrTr }), { raw: TWO, decimals: 18, now: NOW })
   check('a current read with the pauses clear but transfers restricted: restricted said, true', restr.status.transfers_restricted === true && restr.status.transfers_paused === false, JSON.stringify(restr.status))
@@ -211,7 +217,17 @@ console.log('reserve and status')
   check('no reference at all: the halt null too', holdingHealth(passport({ reference: null }), { raw: TWO, decimals: 18, now: NOW }).status.halted === null)
   // Round 4 (outside review, 21.12): a halt only from a current feed, with the feed's own time; a split clear only where reported.
   const staleHalt = holdingHealth(passport({ reference: { ...passport().reference, halted: true }, notes: ['trading_halted', 'reference_held_market_open'] }), { raw: TWO, decimals: 18, now: NOW })
-  check('a halt flag from a feed that is not current: null, halt_not_current, no time', staleHalt.status.halted === null && staleHalt.status.halted_why === 'halt_not_current' && staleHalt.status.halted_at === null, JSON.stringify(staleHalt.status))
+  // Follow-up of #683: a reported halt is always said (the warning direction), with the feed's own time when it is dated.
+  check('a halt flag from a feed held while the market is open: said, true, with that feed\'s own (old) time', staleHalt.status.halted === true && staleHalt.status.halted_why === null && staleHalt.status.halted_at === '2026-12-18T14:50:00.000Z', JSON.stringify(staleHalt.status))
+  for (const [label, o, dated] of /** @type {[string, Record<string, any>, boolean][]} */ ([
+    ['no price', { reference: { ...passport().reference, price_usd: null, halted: true } }, true],
+    ['not minted', { notes: ['not_minted', 'trading_halted'], reference: { ...passport().reference, halted: true } }, true],
+    ['no time', { reference: { ...passport().reference, updated_at: null, halted: true } }, false],
+    ['a time ahead of our clock', { reference: { ...passport().reference, updated_at: new Date(NOW + 3600e3).toISOString(), halted: true } }, false],
+  ])) {
+    const r = holdingHealth(passport(o), { raw: TWO, decimals: 18, now: NOW })
+    check(`a halt reported on a feed with ${label}: said, true; its time ${dated ? 'given' : 'null'}`, r.status.halted === true && (dated ? r.status.halted_at !== null : r.status.halted_at === null), JSON.stringify(r.status))
+  }
   const closedHeld = holdingHealth(passport({ reference: { ...passport().reference, halted: false }, notes: ['reference_held_market_closed'] }), { raw: TWO, decimals: 18, now: NOW })
   check('...held past its rule while closed: not current either', closedHeld.status.halted === null && closedHeld.status.halted_why === 'halt_not_current')
   check('a current feed\'s halt is dated with the feed\'s own time, never the list\'s', notHalted.status.halted_at === '2026-12-18T14:50:00.000Z' && notHalted.status.halted_at !== notHalted.status.at && /price feed/.test(String(notHalted.status.halted_source)), JSON.stringify(notHalted.status))

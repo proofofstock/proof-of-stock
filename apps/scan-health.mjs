@@ -142,6 +142,7 @@ const own = (t, k) => (typeof k === 'string' && Object.hasOwn(t, k) ? t[k] : und
  * @typedef {object} HealthEarlier
  * @property {boolean} transfers_paused
  * @property {boolean} paused_on_chain
+ * @property {boolean} transfers_restricted
  * @property {string|null} at         when that older read was made (ISO), null when not known
  *
  * @typedef {object} HealthChain
@@ -229,8 +230,9 @@ export function holdingHealth (passport, { raw, decimals, now, outOfTime = false
     // ⚠ A refused price carries no age: an age of 0 would read as fresh (a future-dated feed clamps to 0). A price
     //   dated ahead of our clock carries no source or time either; a held one keeps them, since its time is what
     //   says how old it is (outside review, 22.12, round 8).
-    source: price != null && !refFuture ? `${issuerName}: ${own(REFERENCE_WORDS, ref.kind) || 'price per token, from the issuer\'s list'}` : null,
-    at: refFuture ? null : refAt,
+    source: price != null && !refFuture && refWhy !== 'reference_age_unknown' ? `${issuerName}: ${own(REFERENCE_WORDS, ref.kind) || 'price per token, from the issuer\'s list'}` : null,
+    // A price with no age of its own: its updated_at is only when the server answered, so no time is said (follow-up).
+    at: refFuture || refWhy === 'reference_age_unknown' ? null : refAt,
     age_s: refAt && !refWhy ? Math.max(0, Math.round((now - Date.parse(refAt)) / 1000)) : null,
     market_open: marketOpen,
     market_session: session,
@@ -293,14 +295,17 @@ export function holdingHealth (passport, { raw, decimals, now, outOfTime = false
   // ⚠ RESTRICTED IS A FINDING. A current read whose rules refuse an ordinary wallet or a venue (b20.mjs state
   //   restricted, note transfers_restricted) is said, never hidden behind "no pause"; false only from a current read whose
   //   state is open; null otherwise (outside review, 22.12, round 9).
-  const transfersRestricted = has('transfers_restricted') ? true : known && tr.state === 'open' ? false : null
+  //   It comes from the current read's own state (restricted: true, open: false); a note with no current read is an
+  //   older observation, carried in chain_earlier with that read's time like a pause, never a current refusal.
+  const transfersRestricted = known ? (tr.state === 'restricted' ? true : tr.state === 'open' ? false : null) : null
   const pausedOnChain = cur ? pauseOf(cur.issuer_paused) : null
   // ⚠ Only a field with NO current read takes an earlier note. A current read answering true or false is the newest
   //   word on it; a note beside it is that same read, never "seen earlier" (outside review, 22.12, round 8).
   const earlierTransfers = has('transfers_paused') && transfersPaused === null
+  const earlierRestricted = has('transfers_restricted') && transfersRestricted === null
   const earlierIssuer = has('issuer_paused') && pausedOnChain === null
   /** @type {HealthEarlier|null} */
-  const chainEarlier = earlierTransfers || earlierIssuer ? { transfers_paused: earlierTransfers, paused_on_chain: earlierIssuer, at: tr ? iso(tr.checked_at) : null } : null
+  const chainEarlier = earlierTransfers || earlierIssuer || earlierRestricted ? { transfers_paused: earlierTransfers, paused_on_chain: earlierIssuer, transfers_restricted: earlierRestricted, at: tr ? iso(tr.checked_at) : null } : null
   // ⚠ The halt comes from the issuer's price feed, said with THAT feed's time, never the list's. A feed that is not
   //   current (held past the passport's rule, or with no time) gives no halt: null with halt_not_current (outside
   //   review, 21.12, round 4). A current feed: true when it says so, false only when it says not, null otherwise.
@@ -312,10 +317,11 @@ export function holdingHealth (passport, { raw, decimals, now, outOfTime = false
   // ⚠ A price held while the market is closed gives no value (reference_closed) and so no "halt not checked" beside a
   //   dollar figure; a halt it reports is still said, with that feed's time, the warning direction only (round 9).
   const saysHalted = has('trading_halted') || (ref != null && ref.halted === true)
-  const heldClosed = ref != null && refAt != null && !refFuture && !has('reference_held_market_open') && has('reference_held_market_closed')
-  // A halt a held-closed feed, or one with no age of its own, reports is still said (the warning direction); never
-  //   "not halted" from either. A feed held while the market is open gives no halt at all (round 4).
-  const halted = feedCurrent ? (saysHalted ? true : ref.halted === false ? false : null) : (heldClosed || refWhy === 'reference_age_unknown') && saysHalted ? true : null
+  // ⚠ A REPORTED HALT IS ALWAYS SAID (the warning direction), whatever is wrong with the feed: held, undated, unpriced,
+  //   not minted or dated ahead. "Not halted" comes only from a priced, current feed. The halt's time is given only
+  //   when the feed is dated by its own age and not ahead; otherwise it is null (follow-up review of #683).
+  const halted = saysHalted ? true : feedCurrent && ref.halted === false ? false : null
+  const haltDated = ref != null && refAt != null && !refFuture && num(ref.age_s)
   /** @type {HealthWhy|null} */
   const haltedWhy = halted !== null ? null : ref == null ? 'halt_not_reported' : !feedCurrent ? 'halt_not_current' : 'halt_not_reported'
   // ⚠ A pending split is "none" only when THIS token's own record said none in the list's own words (registries.mjs
@@ -342,7 +348,7 @@ export function holdingHealth (passport, { raw, decimals, now, outOfTime = false
     halted_why: haltedWhy,
     halted_source: feedCurrent || halted === true ? `${issuerName}'s price feed` : null,
     // The feed's own time only when its age is known; a time that is only when the server answered is not said.
-    halted_at: (feedCurrent || halted === true) && ref != null && num(ref.age_s) ? refAt : null,
+    halted_at: (feedCurrent || halted === true) && haltDated ? refAt : null,
     paused_on_chain: pausedOnChain,
     transfers_paused: transfersPaused,
     transfers_restricted: transfersRestricted,

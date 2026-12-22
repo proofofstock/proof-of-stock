@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner 19.12: /scan draws each original's value, premium or discount, reserve date and status, each with its source and time; a number not given is 'Not shown' with the reason, never $0.00 or 0%. Outside review 21.12: the pool figure is against the issuer's price per token and is named so, never a premium to the share; an on-chain pause is said with the contract read's own block and time; the price per token sits beside the value; no machine-readable reserve report is said by the issuer's name. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 6): a finding never hides the other checks: found, clear and not checked are said side by side. Outside review 21.12 (round 7): a partial contract read shows the pause read clear beside the one not checked. Outside review 22.12 (round 8): an empty clear list is never printed; a row judged again is drawn anew. Outside review 22.12 (round 9): restricted transfers are drawn as a finding. Outside review 22.12 (round 10): transfer rules not read are said as not checked. Outside review 22.12 (round 11): the session by name on the page; a ratio under 0.01% said as such.",
+  "_finding": "Owner 19.12: /scan draws each original's value, premium or discount, reserve date and status, each with its source and time; a number not given is 'Not shown' with the reason, never $0.00 or 0%. Outside review 21.12: the pool figure is against the issuer's price per token and is named so, never a premium to the share; an on-chain pause is said with the contract read's own block and time; the price per token sits beside the value; no machine-readable reserve report is said by the issuer's name. Outside review 21.12 (round 2): an on-chain pause not read is null with chain_why and 'Not checked', never false or 'not paused'. Outside review 21.12 (round 3): a halt the feed does not report is null and 'not checked'; a found pause never hides an unread check; a pause note with no current read is an earlier sighting with its own time, never a current pause. Outside review 21.12 (round 4): a halt only from a current feed, with the feed's own time; a pending split clear only where the list reports splits. Outside review 21.12 (round 6): a finding never hides the other checks: found, clear and not checked are said side by side. Outside review 21.12 (round 7): a partial contract read shows the pause read clear beside the one not checked. Outside review 22.12 (round 8): an empty clear list is never printed; a row judged again is drawn anew. Outside review 22.12 (round 9): restricted transfers are drawn as a finding. Outside review 22.12 (round 10): transfer rules not read are said as not checked. Outside review 22.12 (round 11): the session by name on the page; a ratio under 0.01% said as such. Follow-up review of #683: an earlier restriction is drawn as a warning, not re-read.",
   "target": "apps/stocks-web/scan.js",
   "runner": [
     "node",
@@ -168,6 +168,12 @@
       "find": "Math.abs(p.ratio * 100) < 0.005 ? '<0.01%' : ",
       "replace": "",
       "expect": "FAIL a pool ratio under a hundredth of a percent"
+    },
+    {
+      "name": "an earlier restriction not drawn",
+      "find": "e.transfers_paused === true || e.transfers_restricted === true)\n",
+      "replace": "e.transfers_paused === true)\n",
+      "expect": "FAIL a restriction only an earlier read saw"
     }
   ]
 }
