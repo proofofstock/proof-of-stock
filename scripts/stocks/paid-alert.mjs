@@ -89,18 +89,91 @@ export function paidText (e) {
   return `${coin}${coin}${coin} Payment received: ${amount}, a ${e.passMinutes}-minute pass (${e.passRate} units a minute), ${PAID_VIA[e.via]}, ref ${e.ref}`
 }
 
+// The outbox is written by two users (deployment/WEB-USER.md): stp-web appends and stp-paid-alert (pos) trims, which
+// renames the file aside and writes a fresh one. Their shared group, stp-paid, is the directory's (setgid, 2770), so a
+// file either of them makes is the group's; this gives it the group's read and write (0660) whatever the process umask
+// (stp-web's is 0077), so the other user can still append to it or trim it. Set by fchmod on the file it has just
+// made, never on one it found: a user cannot chmod the other's file. The group holds these two units and no user.
+export const OUTBOX_MODE = 0o660
+// ⚠ EACH USER CAN WRITE THE DIRECTORY, SO EACH IS A THREAT TO THE OTHER (pre-merge review of #702). A stp-web taken over
+//   could put outbox.jsonl or outbox.jsonl.trim there as a link to a file of pos (the sent record, the heartbeat): the
+//   alert would follow it and append into pos's state, or read it as an outbox. So every open of the outbox refuses to
+//   follow a link (O_NOFOLLOW: ELOOP) and checks what it opened (fstat): a regular file with one name, or it is refused
+//   (ENOTREG), and the run fails loudly (exit 1, stp-alert@). A hard link to pos's file is refused by its link count
+//   (and by the kernel's protected_hardlinks, which keeps a user from linking a file it does not own).
+const NOFOLLOW = fs.constants.O_NOFOLLOW || 0
+// ⚠ AND NEVER BLOCKS (review of #702). A fifo planted at the name would hold openSync until something opened the other
+//   end, and in stp-web that is the event loop: the site would stop answering. O_NONBLOCK opens a fifo at once (or
+//   fails, ENXIO, for writing with no reader), and the fstat below refuses it. On a regular file it changes nothing.
+const NONBLOCK = fs.constants.O_NONBLOCK || 0
+const notPlain = (file) => Object.assign(new Error(`${path.basename(file)} is not a plain file of its own (a link?): refused`), { code: 'ENOTREG' })
+/** Open the outbox (or its aside copy) by flags, never through a link, and only when it is a regular file with one name. */
+export function openPlain (file, flags, mode) {
+  const fd = fs.openSync(file, flags | NOFOLLOW | NONBLOCK, mode)
+  let st
+  try { st = fs.fstatSync(fd) } catch (e) { fs.closeSync(fd); throw e }
+  if (!st.isFile() || st.nlink !== 1) { fs.closeSync(fd); throw notPlain(file) }
+  return fd
+}
+const { O_WRONLY, O_APPEND, O_CREAT, O_EXCL, O_RDONLY } = fs.constants
+/** Write all of data to fd: writeSync may write less than it was given (a full disk, a signal), and the rest is not lost. */
+export function writeAll (fd, data, write = fs.writeSync) {
+  const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8')
+  let off = 0
+  while (off < buf.length) {
+    const n = write(fd, buf, off, buf.length - off)
+    if (!(n > 0)) throw Object.assign(new Error(`the outbox took ${off} of ${buf.length} bytes and then none`), { code: 'ESHORTWRITE' })
+    off += n
+  }
+  return off
+}
+// io: the calls a test replaces (write, fchmod) and this process's uid (null where there is none: Windows).
+const myUid = () => (typeof process.getuid === 'function' ? process.getuid() : null)
+export function appendShared (file, data, { write = fs.writeSync, fchmod = fs.fchmodSync, uid = myUid() } = {}) {
+  let fd = null, made = false
+  try {
+    // O_EXCL never follows a link: one planted at the name is EEXIST, and the open below refuses it.
+    fd = openPlain(file, O_WRONLY | O_APPEND | O_CREAT | O_EXCL, OUTBOX_MODE)
+    made = true
+  } catch (e) {
+    if (!e || e.code !== 'EEXIST') throw e
+    fd = openPlain(file, O_WRONLY | O_APPEND)
+  }
+  try {
+    // On every open, the file made now and the one found: a file this user owns is put back to the group's read-write
+    // whatever made it (a 0077 umask, an older release). Only one failure is let pass: EPERM on a file this process
+    // found and does not own, the other user's, whose owner sets it at its own next open. Any other (on a file made
+    // now, on one of its own, or any error but EPERM) is thrown before a byte is written: a line in a file the other
+    // unit cannot read is a payment unsaid, so appendPaid says false and the site logs an ALERT.
+    try { fchmod(fd, OUTBOX_MODE) } catch (e) {
+      const theirs = !made && e && e.code === 'EPERM' && uid !== null && fs.fstatSync(fd).uid !== uid
+      if (!theirs) throw Object.assign(new Error(`the outbox's mode could not be set (${(e && e.code) || e}): nothing written, the other unit might not read it`), { code: 'EMODE', cause: e })
+    }
+    writeAll(fd, data, write)
+  } finally { fs.closeSync(fd) }
+}
+
 /** stp-web's side: one line to the outbox. Never throws; false when it could not be written (said by the caller). */
-export function appendPaid (file, event) {
+export function appendPaid (file, event, io) {
   const e = paidEvent(event)
   if (!file || !e) return false
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    fs.appendFileSync(file, JSON.stringify(e) + '\n', { mode: 0o600 })
+    // The directory is never made here: it is shared by group (2770 stp-web:stp-paid, deployment/tmpfiles.d/
+    // stp-web-user.conf), and one made by this process would be 0700 and its own, so the alert could not read it while
+    // this said true. Missing, the line is not written and the caller logs an ALERT.
+    appendShared(file, JSON.stringify(e) + '\n', io)
     return true
   } catch (_) { return false }
 }
 
-const readText = (file) => { try { return fs.readFileSync(file, 'utf8') } catch (e) { if (e && e.code === 'ENOENT') return ''; throw e } }
+// The outbox and its aside copy only: read through openPlain, never through a link.
+const readText = (file) => {
+  let fd
+  try { fd = openPlain(file, O_RDONLY) } catch (e) { if (e && e.code === 'ENOENT') return ''; throw e }
+  try { return fs.readFileSync(fd, 'utf8') } finally { fs.closeSync(fd) }
+}
+// Whether a name is there at all, a link included (existsSync follows a link, and says no for one that points nowhere).
+const present = (file) => { try { fs.lstatSync(file); return true } catch (e) { if (e && e.code === 'ENOENT') return false; throw e } }
 function eventsOf (raw) {
   const out = []
   for (const line of raw.split('\n')) {
@@ -129,10 +202,10 @@ export function trimOutbox (file, rec, t) {
       if (rec.sent[e.ref] != null || t - Date.parse(e.at) > MAX_AGE_MS || seen.has(e.ref)) { dropped++; continue }
       seen.add(e.ref); keep.push(JSON.stringify(e) + '\n')
     }
-    if (keep.length) fs.appendFileSync(file, keep.join(''), { mode: 0o600 })
+    if (keep.length) appendShared(file, keep.join(''))
     fs.unlinkSync(aside)
   }
-  if (fs.existsSync(aside)) fold() // a trim an earlier run left half done
+  if (present(aside)) fold() // a trim an earlier run left half done (a link there is refused by fold's read)
   try { fs.renameSync(file, aside) } catch (e) { if (e && e.code === 'ENOENT') return dropped; throw e }
   fold()
   return dropped
@@ -162,12 +235,16 @@ function writeSent (file, s) {
  * payment every minute. A message Telegram did not take is taken off the record again and stops the run (tried again
  * next minute); PAID_REFUSED_MAX such runs in a row are an error.
  */
+// A link or a second name where the outbox should be: said as what it is, since only a process that can write the
+// directory (stp-web or this unit) can have put it there.
+const refusedLink = (e) => (e && (e.code === 'ELOOP' || e.code === 'ENOTREG' || e.code === 'ENXIO') ? `the outbox or its aside copy is a link or not a plain file (${e.code}): refused, nothing read or written through it; look at the outbox directory (STP_X402_PAID_OUTBOX) and its .trim` : null)
+
 export async function sendPaid ({ outbox, state = DEFAULT_STATE, now = Date.now, send = sendTelegram, log = (m) => process.stderr.write(m + '\n'), env = process.env, writeImpl = writeSent } = {}) {
   const res = { sent: 0, skipped: 0, failed: 0, trimmed: 0 }
   if (!outbox) return { ...res, error: 'no outbox (STP_X402_PAID_OUTBOX)' }
   let rec, events
   try { rec = readSent(state) } catch (e) { return { ...res, error: `the sent record ${state} is unreadable (${String(e && e.message || e).slice(0, 80)}): nothing sent, so nothing is said twice` } }
-  try { events = readOutbox(outbox) } catch (e) { return { ...res, error: `the outbox is unreadable (${String(e && e.code || e && e.message || e).slice(0, 40)})` } }
+  try { events = readOutbox(outbox) } catch (e) { return { ...res, error: refusedLink(e) || `the outbox is unreadable (${String(e && e.code || e && e.message || e).slice(0, 40)})` } }
   const t = now()
   for (const [ref, at] of Object.entries(rec.sent)) if (!REF_RE.test(ref) || !Number.isFinite(at) || t - at > KEEP_SENT_MS) delete rec.sent[ref]
   const write = () => { try { writeImpl(state, rec); return null } catch (err) { return String(err && err.code || err && err.message || err).slice(0, 40) } }
@@ -203,7 +280,7 @@ export async function sendPaid ({ outbox, state = DEFAULT_STATE, now = Date.now,
   if (res.sent && rec.refusedRuns) { delete rec.refusedRuns; const why = write(); if (why) return { ...res, error: `the sent record ${state} cannot be written (${why})` } }
   if (res.skipped) log(`[paid-alert] ${res.skipped} payment(s) on the outbox older than ${MAX_AGE_MS / 86400e3} days were not sent: the alert timer was down. They are dropped from the outbox now`)
   if (events.length > pending.length || res.skipped || res.sent) {
-    try { res.trimmed = trimOutbox(outbox, rec, t) } catch (e) { return { ...res, error: `the outbox could not be trimmed (${String(e && e.code || e && e.message || e).slice(0, 40)})` } }
+    try { res.trimmed = trimOutbox(outbox, rec, t) } catch (e) { return { ...res, error: refusedLink(e) || `the outbox could not be trimmed (${String(e && e.code || e && e.message || e).slice(0, 40)})` } }
   }
   return res
 }

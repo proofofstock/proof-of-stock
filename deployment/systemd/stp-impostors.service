@@ -60,6 +60,12 @@ StateDirectory=stp-impostor-buyers
 # otherwise read any root-only file, so the password files go too.
 # The capability reads past file modes, so the host's TLS and SSH keys are hidden too (outside audit, 08.12).
 InaccessiblePaths=-/etc/pos -/etc/stp -/etc/shadow -/etc/gshadow -/etc/letsencrypt -/etc/ssh
+# No credential of any unit exists for it, stp-web's payment keys included: it reads past file modes, so stp-web's own
+# user alone does not keep it out (deployment/WEB-USER.md), and it has no credential of its own to keep.
+InaccessiblePaths=-/run/credentials
+# And a credentials mount made after this unit started (stp-web started again by a deploy while this runs, or first
+# after it at boot, when the line above found nothing to hide) never reaches it: no mount propagates into it.
+MountFlags=private
 ProtectHome=read-only
 PrivateTmp=true
 PrivateDevices=true

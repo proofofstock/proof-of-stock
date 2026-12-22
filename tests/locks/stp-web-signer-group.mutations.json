@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the signer's group written into the site's own unit",
-      "find": "\nGroup=pos\n",
-      "replace": "\nGroup=pos\nSupplementaryGroups=stp-signer\n",
+      "find": "\nGroup=stp-web\n",
+      "replace": "\nGroup=stp-web\nSupplementaryGroups=stp-signer\n",
       "expect": "FAIL no unit in the repository takes the signer's group"
     },
     {
       "name": "the signer's group indented into the site's unit",
-      "find": "\nGroup=pos\n",
-      "replace": "\nGroup=pos\n  SupplementaryGroups = stp-signer\n",
+      "find": "\nGroup=stp-web\n",
+      "replace": "\nGroup=stp-web\n  SupplementaryGroups = stp-signer\n",
       "expect": "FAIL no unit in the repository takes the signer's group"
     }
   ]

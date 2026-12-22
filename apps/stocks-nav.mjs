@@ -102,20 +102,23 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'guides', label: 'Guides', href: 'guides/' }),
   ]) }),
   Object.freeze({ label: 'Developers', links: Object.freeze([
+    // On a wide screen this column runs in two, filled down the first and then down the second (owner, 22.12: filled
+    // row by row it zig-zagged and left a hole under a long name), so the order here is the order it reads in: the
+    // first five make the left half, the last five the right.
     Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
-    Object.freeze({ id: 'api', label: 'API reference', href: 'api' }),
     // The data feeds (owner, 12.12: they were mono chips under the logo on the landing only): the issuers' tokens as a
     // token list, and the look-alikes as a deny list.
     Object.freeze({ id: 'tokenlist', label: 'Token list', href: 'tokenlist.json' }),
-    Object.freeze({ id: 'denylist', label: 'Look-alike list', href: 'denylist.json' }),
     // What an agent's builder looks for first: the tools by name, and the index written for a model to read.
     Object.freeze({ id: 'mcp-tools', label: 'MCP tools', href: 'docs/reference/tools.md' }),
-    Object.freeze({ id: 'llms', label: 'llms.txt', href: 'llms.txt' }),
     Object.freeze({ id: 'connect', label: 'Connect your agent', href: '#mcp' }),
+    // The verdict as a card on a partner's own token page (/widget, apps/stocks-widget-page.mjs).
+    Object.freeze({ id: 'widget', label: 'Widget', href: 'widget', title: 'widget.js: the verdict as a card on your own token pages' }),
+    Object.freeze({ id: 'api', label: 'API reference', href: 'api' }),
+    Object.freeze({ id: 'denylist', label: 'Look-alike list', href: 'denylist.json' }),
+    Object.freeze({ id: 'llms', label: 'llms.txt', href: 'llms.txt' }),
     // The verdict on an address as an image to embed (/badge.svg), by its how-to.
     Object.freeze({ id: 'badge', label: 'Badge', href: 'docs/how-to/embed-a-badge.md', title: '/badge.svg: the verdict on an address as an image to embed' }),
-    // The same verdict as a card on a partner's own token page (/widget, apps/stocks-widget-page.mjs).
-    Object.freeze({ id: 'widget', label: 'Widget', href: 'widget', title: 'widget.js: the verdict as a card on your own token pages' }),
     Object.freeze({ id: 'agent-test', label: 'Agent test', href: 'agent-test' }),
   ]) }),
   Object.freeze({ label: 'Trust', links: Object.freeze([

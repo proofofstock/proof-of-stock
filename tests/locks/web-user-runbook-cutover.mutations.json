@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). The six units go in only through web-user.sh apply; a runbook that copies them by hand starts stp-web as a user that may not exist (pre-merge review of #702).",
+  "target": "deployment/CUTOVER.md",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the cutover copies every unit again",
+      "find": "cp deployment/systemd/stp-*.timer deployment/systemd/pos-backup.timer /etc/systemd/system/\n",
+      "replace": "cp deployment/systemd/stp-*.service deployment/systemd/stp-*.timer deployment/systemd/pos-backup.timer /etc/systemd/system/\n",
+      "expect": "FAIL no runbook copies one of the six units by hand"
+    },
+    {
+      "name": "the cutover never runs the script",
+      "find": "sh deployment/web-user.sh apply\nsystemctl daemon-reload\n",
+      "replace": "systemctl daemon-reload\n",
+      "expect": "FAIL ...the runbooks that installed them call web-user.sh apply instead"
+    }
+  ]
+}

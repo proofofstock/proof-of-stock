@@ -8,7 +8,8 @@
 //     prefers-reduced-motion; one is held unseen only just before it comes on screen and for 1.5 s at most, and never
 //     for a headless browser, a page opened at a link or a printed page;
 //   - nothing runs past the screen's edge and nothing shifts the layout as the page is scrolled through;
-//   - the footer stays under its cap: about half of what it was.
+//   - the footer stays under its cap: about half of what it was; its long column, at 1280, 1024 and 800, reads down
+//     one half and then the other, five and five, each half with a one-column step and no hole, and every column head on one line.
 // A headless Chrome (or Edge, or Chromium) loads the app on the loopback, as apps/layout-overflow-browser.test.mjs does;
 // every request off the loopback is failed before it is sent. With no browser the suite says SKIP and passes, unless
 // POS_BROWSER_TEST=required.
@@ -116,6 +117,34 @@ const BOXES = `(() => [...document.querySelectorAll('#dry-live .cmp-step, #dry-l
 const OWN = (k) => `(() => { const v = document.querySelector('[data-roll="${k}"]'); return v ? [...v.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('') : null })()`
 const SHOW = `document.getElementById('dry-live').scrollIntoView({ block: 'start' }); true`
 
+// The footer's long column on a wide screen (owner, 22.12: "the footer looks crooked"): it runs in two halves, filled down
+// the first and then down the second, each with the same step between links as a one-column neighbour, and every
+// column's head on one line. Filled row by row it zig-zagged, and a long name that wrapped left a hole beside it.
+const FOOT_COLS = `(() => {
+  const cols = [...document.querySelectorAll('.site-foot .sf-col')]
+  const links = (c) => [...c.querySelectorAll(':scope > .sf-link')].filter((a) => !a.hidden && a.getBoundingClientRect().height > 0)
+  const long = cols.find((c) => c.children.length >= 10)
+  const box = (a) => { const r = a.getBoundingClientRect(); return { t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), name: a.textContent.trim() } }
+  const gaps = (list) => list.slice(1).map((x, k) => x.t - list[k].b)
+  const ls = long ? links(long).map(box) : []
+  const lefts = [...new Set(ls.map((x) => x.l))].sort((a, b) => a - b)
+  const halves = lefts.map((l) => ls.filter((x) => x.l === l))
+  const read = [...ls].sort((a, b) => a.l - b.l || a.t - b.t).map((x) => x.name)
+  const one = cols.find((c) => c !== long && links(c).length >= 4)
+  return { heads: cols.map((c) => Math.round(c.querySelector('.sf-head').getBoundingClientRect().top)), dom: ls.map((x) => x.name), read,
+    halves: halves.map((h) => h.map((x) => x.name)), starts: halves.map((h) => h[0].t), gaps: halves.map(gaps), oneGaps: one ? gaps(links(one).map(box)) : [] }
+})()`
+// The two halves, as written in apps/stocks-nav.mjs (FOOT_COLUMNS), split by a forced break, not by the browser's balancing.
+const HALVES = [['Docs', 'Token list', 'MCP tools', 'Connect your agent', 'Widget'], ['API reference', 'Look-alike list', 'llms.txt', 'Badge', 'Agent test']]
+const footCheck = (w, f) => {
+  check(`${w}: the footer's column heads stand on one line`, f.heads.length === 4 && Math.max(...f.heads) - Math.min(...f.heads) <= 1, JSON.stringify(f.heads))
+  check(`${w}: the long footer column runs in two halves that start on one line, under its head`, f.halves.length === 2 && f.halves.every((h) => h.length >= 4) && Math.abs(f.starts[0] - f.starts[1]) <= 1, JSON.stringify({ halves: f.halves, starts: f.starts }))
+  check(`${w}: the long footer column splits five and five, as written: ${HALVES.map((h) => h.join(', ')).join(' | ')}`, JSON.stringify(f.halves) === JSON.stringify(HALVES), JSON.stringify(f.halves))
+  check(`${w}: the long footer column reads down the first half, then down the second, in the order it is written`, f.dom.length >= 10 && f.read.join() === f.dom.join(), JSON.stringify({ dom: f.dom, read: f.read }))
+  const step = f.oneGaps.length ? Math.min(...f.oneGaps) : NaN, all = f.gaps.flat()
+  check(`${w}: each half keeps a one-column step between its links, with no hole (at most 1.5 times the step)`, step >= 3 && all.length >= 8 && all.every((g) => Math.abs(g - step) <= 1 || (g >= step && g <= step * 1.5)), JSON.stringify({ step, gaps: f.gaps }))
+}
+
 // Every section's measures: the gap above it, the largest gap inside it, how it opens, its divider, the footer.
 const MEASURE = `(() => {
   const shown = (e) => !e.hidden && getComputedStyle(e).display !== 'none' && e.tagName !== 'SCRIPT' && e.getBoundingClientRect().height > 0
@@ -221,6 +250,17 @@ try {
     check(`${w}: nothing shifts the layout as the page is scrolled through (CLS 0)`, (await js('window.__cls')) === 0, String(await js('window.__cls')) + ' ' + JSON.stringify(await js('window.__shifts')))
     check(`${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.past.length === 0, JSON.stringify({ inner: m.inner, sw: m.scrollWidth, past: m.past }))
     check(`${w}: the footer stays under ${rule.foot} px`, m.foot > 120 && m.foot <= rule.foot, String(m.foot))
+    if (w > 640) footCheck(w, await js(FOOT_COLS))
+  }
+
+  // The footer's long column at 1024 too, where the brand still stands beside the columns and each column is narrower,
+  // and at 800, between 641 and 900, where the brand stands above the columns and the long one still spans two.
+  for (const w of [1024, 800]) {
+    console.log(`${w} px`)
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false })
+    await send('Page.navigate', { url: LANDING })
+    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live')`))) { check(`${w}: the landing loads`, false); continue }
+    await js(FONTS); await js(SCROLL); await sleep(200); footCheck(w, await js(FOOT_COLS))
   }
 
   // Outside review of #569: a held section must never stay blank for a reader the observer does not serve.

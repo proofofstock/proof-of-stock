@@ -23,6 +23,10 @@ Environment=STP_PAID_ALERT_STATE=/var/lib/stp-alerts/paid-sent.json
 ExecStart=/usr/bin/node scripts/stocks/paid-alert.mjs
 User=pos
 Group=pos
+# The outbox is stp-web's, which runs as its own user (deployment/WEB-USER.md): the directory is stp-web:stp-paid 2770
+# and every file in it 0660, so this unit reads and trims it through the group. Given to this unit's processes, never to
+# the user pos, so no other pos unit gets it.
+SupplementaryGroups=stp-paid
 NoNewPrivileges=true
 CapabilityBoundingSet=
 ProtectSystem=strict
@@ -46,7 +50,8 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
-# The outbox's directory too: what was said is trimmed out of it (outside audit, 15.12). The "-" because stp-web makes it.
+# The outbox's directory too: what was said is trimmed out of it (outside audit, 15.12). The "-" because it is made on
+# the host (deployment/tmpfiles.d/stp-web-user.conf), not by this unit.
 ReadWritePaths=/var/lib/stp-alerts -/var/lib/stp-paid
 StateDirectory=stp-alerts
 TimeoutStartSec=2min

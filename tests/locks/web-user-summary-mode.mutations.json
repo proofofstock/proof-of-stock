@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). A summary made 0600 by the bot cannot be read by the site under its own user.",
+  "target": "scripts/stocks/tg-bot-usage.mjs",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the summary private to the bot",
+      "find": "export const SUMMARY_MODE = 0o640",
+      "replace": "export const SUMMARY_MODE = 0o600",
+      "expect": "FAIL the outbox files are made group read-write (0660), the summary group-readable (0640)"
+    },
+    {
+      "name": "the summary written without its mode",
+      "find": "updated_at: new Date(now()).toISOString() }), SUMMARY_MODE)",
+      "replace": "updated_at: new Date(now()).toISOString() }))",
+      "expect": "FAIL ...the summary is written with SUMMARY_MODE"
+    }
+  ]
+}

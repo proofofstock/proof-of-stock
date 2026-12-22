@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). A unit that ran as pos again, or that lost its hardening, its shared outbox or its exact writable set, would undo the separation without a word.",
+  "target": "deployment/systemd/stp-web.service",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the site back on pos",
+      "find": "User=stp-web\nGroup=stp-web\n",
+      "replace": "User=pos\nGroup=pos\n",
+      "expect": "FAIL stp-web.service runs as stp-web, group stp-web, each said once"
+    },
+    {
+      "name": "a second User= line that wins",
+      "find": "WorkingDirectory=/opt/stp/current\n",
+      "replace": "WorkingDirectory=/opt/stp/current\nUser=pos\n",
+      "expect": "FAIL stp-web.service runs as stp-web, group stp-web, each said once"
+    },
+    {
+      "name": "pos as an extra group",
+      "find": "SupplementaryGroups=stp-paid\n",
+      "replace": "SupplementaryGroups=stp-paid pos\n",
+      "expect": "FAIL ...no pos left in it"
+    },
+    {
+      "name": "the outbox a StateDirectory again (systemd would take it back from the alert at every start)",
+      "find": "StateDirectory=stp-analytics stp-agent-test",
+      "replace": "StateDirectory=stp-paid stp-analytics stp-agent-test",
+      "expect": "FAIL the payment outbox is written by stp-web and the alert, and is nobody's StateDirectory"
+    },
+    {
+      "name": "the outbox no longer writable",
+      "find": "-/var/lib/stp-key30-keys -/var/lib/stp-paid\n",
+      "replace": "-/var/lib/stp-key30-keys\n",
+      "expect": "FAIL the payment outbox is written by stp-web and the alert, and is nobody's StateDirectory"
+    },
+    {
+      "name": "a directory written that the host script does not give it",
+      "find": "ReadWritePaths=/var/lib/stp-analytics ",
+      "replace": "ReadWritePaths=/var/lib/stp-extra /var/lib/stp-analytics ",
+      "expect": "FAIL the script gives stp-web exactly what its unit writes, the ledger and the partner keys"
+    },
+    {
+      "name": "files readable by its group",
+      "find": "UMask=0077\n",
+      "replace": "UMask=0007\n",
+      "expect": "FAIL ...the hardening it had"
+    },
+    {
+      "name": "its own credentials hidden too",
+      "find": "InaccessiblePaths=-/etc/pos -/etc/stp\n",
+      "replace": "InaccessiblePaths=-/etc/pos -/etc/stp -/run/credentials\n",
+      "expect": "FAIL ...and does not hide its own credentials"
+    }
+  ]
+}

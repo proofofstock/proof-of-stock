@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). Without the group the alert can no longer read or trim the outbox stp-web writes, and payments go unsaid.",
+  "target": "deployment/systemd/stp-paid-alert.service",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the alert without the outbox group",
+      "find": "SupplementaryGroups=stp-paid\n",
+      "replace": "",
+      "expect": "FAIL ...and only those two take its group"
+    }
+  ]
+}

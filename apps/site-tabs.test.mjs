@@ -50,7 +50,7 @@ console.log('the bar itself')
   check('every class the bar and the footer use is styled in style.css, which every page loads', [...new Set([...(bar + siteFoot()).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].every((c) => new RegExp('\\.' + c + '[\\s{.:,\\[]').test(css)))
   check('the current tab is told to screen readers, not only drawn', /\.site-tab\[aria-current="page"\]/.test(css) && bar.includes('aria-current="page"'))
   // Owner, 09.12: a footer of four columns and one line, the same on every page.
-  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token, Guides | Developers: Docs, API reference, Token list, Look-alike list, MCP tools, llms.txt, Connect your agent, Badge, Widget, Agent test | Trust: How we check, Proofs, Status, History, Track record, security.txt | Company: Pricing, Terms, Privacy, Security, Contact, X, Telegram'
+  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token, Guides | Developers: Docs, Token list, MCP tools, Connect your agent, Widget, API reference, Look-alike list, llms.txt, Badge, Agent test | Trust: How we check, Proofs, Status, History, Track record, security.txt | Company: Pricing, Terms, Privacy, Security, Contact, X, Telegram'
   check('the footer: four columns in the owner\'s order, each with its links', FOOT_COLUMNS.map((c) => `${c.label}: ${c.links.map((l) => l.label).join(', ')}`).join(' | ') === COLS)
   check('the footer\'s bottom line', FOOT_LINE === '© Proof of Stock · Built on Base' && siteFoot().includes('<span class="sf-copy">© Proof of Stock · Built on Base</span>'))
   const company = Object.fromEntries(FOOT_COLUMNS[3].links.map((l) => [l.label, l.href]))

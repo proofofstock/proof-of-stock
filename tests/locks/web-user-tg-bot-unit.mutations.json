@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). A StateDirectory is handed back to pos:pos 0700 at every start, and the site would lose the bot's summary.",
+  "target": "deployment/systemd/stp-tg-bot.service",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the summary's directory a StateDirectory again",
+      "find": "StateDirectory=stp-tg-bot\n",
+      "replace": "StateDirectory=stp-tg-bot stp-tg-bot-stats\n",
+      "expect": "FAIL the bot's summary directory is the bot's to write, nobody's StateDirectory"
+    }
+  ]
+}

@@ -51,6 +51,13 @@ InaccessiblePaths=-/etc/pos -/etc/stp -/etc/shadow -/etc/gshadow -/etc/letsencry
 # The private ledger of look-alike buyers (stp-impostors.service) is not this unit's to read: it runs as pos like the
 # collector, so only this keeps it out (pre-merge audit of #444, 09.12).
 InaccessiblePaths=-/var/lib/stp-impostor-buyers
+# stp-web's credentials (the payment keys) do not exist for it: it reads past file modes, so stp-web's own user alone
+# does not keep it out (deployment/WEB-USER.md). By name, not all of /run/credentials: the alert token may come to this
+# unit as a credential of its own (deployment/ALERTS.md).
+InaccessiblePaths=-/run/credentials/stp-web.service
+# And a credentials mount made after this unit started (stp-web started again by a deploy while this runs, or first
+# after it at boot, when the line above found nothing to hide) never reaches it: no mount propagates into it.
+MountFlags=private
 ProtectHome=read-only
 PrivateTmp=true
 PrivateDevices=true

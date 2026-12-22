@@ -1,0 +1,16 @@
+{
+  "_finding": "Review of #702 (round 4): a fifo planted at the outbox blocks openSync until its other end opens; in stp-web that is the event loop.",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the outbox opened blocking",
+      "find": "flags | NOFOLLOW | NONBLOCK, mode)",
+      "replace": "flags | NOFOLLOW, mode)",
+      "expect": "FAIL ...and every open of the outbox follows no link, never blocks"
+    }
+  ]
+}

@@ -158,7 +158,8 @@ used at `init`.
 cutover, stop here: step 6 of the cutover runs these lines.
 
 ```sh
-cp /opt/stp/current/deployment/systemd/pos-backup.service /opt/stp/current/deployment/systemd/pos-backup.timer /etc/systemd/system/
+cp /opt/stp/current/deployment/systemd/pos-backup.timer /etc/systemd/system/
+sh /opt/stp/current/deployment/web-user.sh apply   # pos-backup.service goes in only with the site's own user's units (deployment/WEB-USER.md)
 systemctl daemon-reload
 systemctl enable --now pos-backup.timer
 systemctl start pos-backup.service; journalctl -u pos-backup -n 15 --no-pager
@@ -214,9 +215,23 @@ On the new host:
    **Never load `backup.env` with the shell** (`. /etc/pos/backup.env`, `source`, `set -a`). systemd reads its lines
    literally, the shell does not: a password with `&`, `?`, `>` or a quote is a syntax error, and bash prints the
    offending line, password included, to the terminal and to anything capturing it (27.11: it happened in a restore
-   drill). Then `chown -R pos:pos /var/lib/stp-agent-test /var/lib/stp-x402 /var/lib/stp-impostor-buyers` and `chmod 0700` the
-   first two before `stp-web` starts; in `/var/lib/stp-impostor-buyers` the directory stays 0755 and each chain's
-   directory in it 0700, its files 0600 (`stp-impostors.service`).
+   drill).
+
+   Then give the restored trees their owners before `stp-web` starts. Never with `chown -R` or `chmod -R`: they act on
+   every name, a second name of a file included, and through a link swapped in while they run
+   ([WEB-USER.md](./WEB-USER.md), **Hard links**). The walker the user switch uses does it by descriptor, skips and names
+   anything that is not a directory or a regular file with one name, and its `*` takes whatever numbers the old host
+   left. Use `pos:pos` for the first two on a host that has not moved to the site's own user:
+
+   ```sh
+   W=/opt/stp/current/deployment/web-user-walk.py
+   sudo python3 -I $W /var/lib/stp-agent-test --map '*=stp-web:stp-web' --top-mode 0700
+   sudo python3 -I $W /var/lib/stp-x402 --map '*=stp-web:stp-web' --top-mode 0700
+   sudo python3 -I $W /var/lib/stp-impostor-buyers --map '*=pos:pos' --top-mode 0755 --dir-mode 0700 --file-mode 0600
+   ```
+
+   (`stp-impostor-buyers` stays 0755, each chain's directory in it 0700, its files 0600: `stp-impostors.service`.) A
+   `STRAY` line is a link or a second name that came back from the snapshot: look at it before starting the units.
 
 4. **Check that the paths came back, and do not trust `latest` blindly.** `latest` is one snapshot, and a snapshot
    taken while a path was missing does not hold that path, however many older ones do.

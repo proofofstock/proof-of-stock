@@ -245,6 +245,7 @@ console.log('the owner\'s payment alert: the site writes each paid pass to its o
 {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pay-outbox-'))
   const outbox = path.join(root, 'paid', 'outbox.jsonl')
+  fs.mkdirSync(path.dirname(outbox)) // the host's shared directory (tmpfiles): the site never makes it
   let onPaid = null
   const fake = (opts) => {
     onPaid = opts.onPaid

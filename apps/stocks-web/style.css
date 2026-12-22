@@ -1152,11 +1152,17 @@ body { counter-reset: sec; }
 .site-foot .foot-note, .site-foot .sf-bottom { grid-column: 1 / -1; }
 .site-foot .foot-note { margin-top: 22px; }
 .site-foot .sf-bottom { margin-top: 14px; padding-top: 12px; }
-/* A column longer than eight links runs in two, so no one column sets the footer's height. */
+/* A column longer than eight links runs in two, so no one column sets the footer's height. It fills down the first half
+   and then down the second (owner, 22.12): as a grid it filled row by row, so a long name that wrapped made its whole
+   row taller and left a hole beside it, and the reading order zig-zagged. Each half keeps the one-column step. */
 @media (min-width: 641px) {
   .site-foot .sf-cols { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .site-foot .sf-col:has(> :nth-child(10)) { grid-column: span 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 5px 18px; }
-  .site-foot .sf-col:has(> :nth-child(10)) > .sf-head { grid-column: 1 / -1; }
+  .site-foot .sf-col:has(> :nth-child(10)) { grid-column: span 2; display: block; columns: 2; column-gap: 18px; }
+  .site-foot .sf-col:has(> :nth-child(10)) > .sf-head { column-span: all; margin-bottom: 7px; }
+  .site-foot .sf-col:has(> :nth-child(10)) > .sf-link:not([hidden]) { display: flex; width: fit-content; max-width: 100%; margin-bottom: 5px; break-inside: avoid; }
+  /* The second half starts at the sixth link, never where the browser's balancing would put it: a name that wraps would
+     otherwise tip it to four and six. */
+  .site-foot .sf-col:has(> :nth-child(10)) > a.sf-link:nth-of-type(6) { break-before: column; }
 }
 @media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); } .site-foot .sf-lead { margin-bottom: 18px; } }
 @media (max-width: 640px) {

@@ -1,9 +1,10 @@
 // scripts/stocks/paid-alert.test.mjs: the owner's payment alert (owner, 15.12). One message per paid pass, none for
 // anything else, the ref only (never a payer or a transaction), and never twice, a restart included. Synthetic events.
 import fs from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
-import { appendPaid, formatUsdc, paidEvent, paidText, paidKey, sendPaid, readSent, MAX_AGE_MS, MAX_PER_RUN, PAID_REFUSED_MAX, trimOutbox } from './paid-alert.mjs'
+import { appendPaid, appendShared, writeAll, OUTBOX_MODE, formatUsdc, paidEvent, paidText, paidKey, sendPaid, readSent, MAX_AGE_MS, MAX_PER_RUN, PAID_REFUSED_MAX, trimOutbox } from './paid-alert.mjs'
 import { levelOf, LEVELS } from '../lib/severity.mjs'
 
 let passed = 0, failed = 0
@@ -39,10 +40,67 @@ console.log('the event and the text')
   check('its own kind in the severity table, not an alarm', levelOf(paidKey(ev(1))) === 'paid' && LEVELS.paid === '💵')
 }
 
+console.log('a fifo at the outbox')
+{
+  // A fifo planted where the outbox goes would block openSync until something opened its other end; in stp-web that is
+  // the event loop. Each side runs in a child with a deadline, so a block shows as a failure here, never as a hang.
+  if (process.platform !== 'win32' && spawnSync('sh', ['-c', 'command -v mkfifo'], { encoding: 'utf8' }).status === 0) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paid-fifo-'))
+    try {
+      const outbox = path.join(dir, 'outbox.jsonl')
+      spawnSync('mkfifo', [outbox])
+      const mod = JSON.stringify(new URL('./paid-alert.mjs', import.meta.url).href)
+      const child = (body) => spawnSync(process.execPath, ['--input-type=module', '-e', `import * as m from ${mod}; ${body}`], { encoding: 'utf8', timeout: 8000 })
+      const w = child(`const ok = m.appendPaid(${JSON.stringify(outbox)}, ${JSON.stringify(ev(1))}); console.log(ok === false ? 'REFUSED' : 'WROTE')`)
+      check('stp-web\'s append to a fifo at the outbox returns at once, refused (the site never blocks)', w.status === 0 && /REFUSED/.test(w.stdout), `status ${w.status}, signal ${w.signal}, ${w.stdout}${w.stderr}`.slice(0, 300))
+      const r = child(`const r = await m.sendPaid({ outbox: ${JSON.stringify(outbox)}, state: ${JSON.stringify(path.join(dir, 'sent.json'))}, now: () => ${NOW}, send: async () => ({ ok: true }), log: () => {} }); console.log(r.error || 'NO ERROR')`)
+      check('...and the alert\'s read of it returns at once with an error that says what it is', r.status === 0 && /is a link or not a plain file/.test(r.stdout), `status ${r.status}, signal ${r.signal}, ${r.stdout}${r.stderr}`.slice(0, 300))
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+}
+
+console.log('the outbox mode cannot be set')
+{
+  // A file whose mode could not be set may stay 0600 (stp-web's umask is 0077), and the other unit could not read it:
+  // nothing is written and appendPaid says false (the site logs an ALERT). Only EPERM on a file found and owned by the
+  // other user passes: its owner sets the mode at its own next open.
+  const dir = tmp(), outbox = path.join(dir, 'outbox.jsonl')
+  const fail = (code) => () => { throw Object.assign(new Error(code), { code }) }
+  const OTHER = 424242
+  check('a file made now whose mode fails (EIO): false, nothing written', appendPaid(outbox, ev(1), { fchmod: fail('EIO') }) === false && fs.readFileSync(outbox, 'utf8') === '')
+  fs.rmSync(outbox)
+  check('...nor EPERM on a file made now', appendPaid(outbox, ev(1), { fchmod: fail('EPERM'), uid: OTHER }) === false && fs.readFileSync(outbox, 'utf8') === '')
+  check('...and appendShared says why (EMODE)', (() => { try { appendShared(outbox, 'x\n', { fchmod: fail('EIO') }); return false } catch (e) { return e.code === 'EMODE' } })())
+  const own = (() => { try { return fs.statSync(outbox).uid } catch (_) { return 0 } })()
+  check('a file found and owned by this process, EPERM: false, nothing written', appendPaid(outbox, ev(2), { fchmod: fail('EPERM'), uid: own }) === false && fs.readFileSync(outbox, 'utf8') === '')
+  check('...a file found, any error but EPERM: false', appendPaid(outbox, ev(2), { fchmod: fail('EIO'), uid: OTHER }) === false && fs.readFileSync(outbox, 'utf8') === '')
+  if (process.platform !== 'win32') {
+    check('a file found and owned by the other user, EPERM: written (its owner sets the mode)', appendPaid(outbox, ev(3), { fchmod: fail('EPERM'), uid: OTHER }) === true && fs.readFileSync(outbox, 'utf8').split('\n').filter(Boolean).length === 1)
+  }
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
+console.log('a short write')
+{
+  // writeSync may take less than it is given; the rest is written, not dropped, and a write that takes nothing throws.
+  const dir = tmp(), outbox = path.join(dir, 'outbox.jsonl')
+  const line = JSON.stringify(paidEvent(ev(1))) + '\n'
+  let calls = 0
+  const dribble = (fd, buf, off, len) => { calls++; return fs.writeSync(fd, buf, off, Math.min(len, 7)) }
+  appendShared(outbox, line, { write: dribble })
+  check('a write taken 7 bytes at a time still puts the whole line', fs.readFileSync(outbox, 'utf8') === line && calls === Math.ceil(Buffer.byteLength(line) / 7), String(calls))
+  check('...and one that takes nothing throws, never says done', (() => { try { appendShared(outbox, line, { write: () => 0 }); return false } catch (e) { return e.code === 'ESHORTWRITE' } })())
+  check('writeAll counts bytes, not characters', writeAll(fs.openSync(path.join(dir, 'u'), 'w'), '💵') === 4)
+  fs.rmSync(dir, { recursive: true, force: true })
+}
+
 console.log('the outbox')
 {
   const dir = tmp(), outbox = path.join(dir, 'sub', 'outbox.jsonl')
-  check('stp-web appends a checked event, the directory made as needed', appendPaid(outbox, { ...ev(1), payer: PAYER, transaction: TX }) === true)
+  // The directory is the host's (tmpfiles, 2770 stp-web:stp-paid): never made by stp-web, whose own would be 0700.
+  check('a missing outbox directory is not made: false, so the caller says the line was lost', appendPaid(outbox, ev(1)) === false && !fs.existsSync(path.dirname(outbox)))
+  fs.mkdirSync(path.dirname(outbox))
+  check('stp-web appends a checked event', appendPaid(outbox, { ...ev(1), payer: PAYER, transaction: TX }) === true)
   const line = fs.readFileSync(outbox, 'utf8')
   check('...the line on disk has no payer and no transaction', !line.includes(PAYER.slice(2)) && !line.includes(TX.slice(2)) && line.endsWith('\n'), line)
   check('...an event that does not check is not written', appendPaid(outbox, ev(2, { ref: 'nope' })) === false && fs.readFileSync(outbox, 'utf8') === line)
@@ -190,6 +248,62 @@ console.log('the named offers: a 30-day key and a case context call (owner, 17.1
   check('...a freeze its record could not take says so: only the running server holds it, a restart before the write ends it', nw && nw.written === false && /could not be written to its record/.test(paidText(nw)) && /restart/.test(paidText(nw)) && !/could not be written/.test(paidText(e)))
   check('...and "written" is only ever false (anything else refused)', paidEvent({ ...fz, written: true }) === null && paidEvent({ ...fz, written: 'no' }) === null)
   check('...and a malformed one is refused', paidEvent({ ...fz, id: 'zz' }) === null && paidEvent({ ...fz, kind: 'key30_thawed' }) === null && paidEvent({ ...fz, paid_ref: 'x' }) === null)
+}
+
+{
+  // Two users write the outbox (deployment/WEB-USER.md): stp-web appends, stp-paid-alert renames it aside and writes a
+  // fresh one. Each file is made group read-write (0660) whatever the umask (stp-web's is 0077), or the other user could
+  // no longer append to it or trim it, and payments would go unsaid.
+  if (process.platform !== 'win32') {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paid-mode-'))
+    const outbox = path.join(dir, 'outbox.jsonl')
+    const before = process.umask(0o077)
+    try {
+      const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8)
+      check('the outbox mode is group read-write', OUTBOX_MODE === 0o660)
+      check('stp-web\'s first line makes the outbox 0660 under a 0077 umask', appendPaid(outbox, ev(1)) && modeOf(outbox) === '660', modeOf(outbox))
+      trimOutbox(outbox, { sent: {} }, NOW)
+      check('...and so does the fresh file a trim writes back', fs.existsSync(outbox) && modeOf(outbox) === '660', fs.existsSync(outbox) ? modeOf(outbox) : 'no outbox')
+      fs.chmodSync(outbox, 0o600)
+      appendShared(outbox, '\n')
+      check('...an append to its own file found 0600 (an older release, a 0077 umask) puts it back to 0660', modeOf(outbox) === '660', modeOf(outbox))
+      check('...and appends, never truncates', fs.readFileSync(outbox, 'utf8').split('\n').filter(Boolean).length === 1)
+    } finally { process.umask(before); fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+}
+
+{
+  // A link planted where the outbox or its aside copy goes (pre-merge review of #702): stp-web and the alert can each
+  // write the directory, so either could aim the other at its own files. Nothing is read or written through a link, a
+  // second name is refused too, and the run fails loudly; the file it pointed at is untouched.
+  if (process.platform !== 'win32') {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'paid-link-'))
+    try {
+      const outbox = path.join(dir, 'outbox.jsonl'), state = path.join(dir, 'sent.json'), victim = path.join(dir, 'victim.json')
+      const VICTIM = '{"sent":{}}'
+      const fresh = () => { for (const f of [outbox, outbox + '.trim', victim, state]) fs.rmSync(f, { force: true }); fs.writeFileSync(victim, VICTIM) }
+      const quietLog = () => {}
+      const s = sender()
+      fresh(); fs.symlinkSync(victim, outbox)
+      check('stp-web\'s append refuses a link at the outbox, and writes nothing through it', appendPaid(outbox, ev(2)) === false && fs.readFileSync(victim, 'utf8') === VICTIM)
+      const r1 = await sendPaid({ outbox, state, now: () => NOW, send: s.send, log: quietLog })
+      check('the alert refuses a link at the outbox: an error that says so, nothing sent, the target untouched', /is a link or not a plain file \(ELOOP\)/.test(r1.error || '') && r1.sent === 0 && fs.readFileSync(victim, 'utf8') === VICTIM, r1.error)
+      fresh(); appendPaid(outbox, ev(3)); fs.symlinkSync(victim, outbox + '.trim')
+      const r2 = await sendPaid({ outbox, state, now: () => NOW, send: s.send, log: quietLog })
+      check('...and a link at the aside copy: refused at the read, its target neither read as an outbox nor written', /is a link or not a plain file/.test(r2.error || '') && fs.readFileSync(victim, 'utf8') === VICTIM, r2.error)
+      fresh(); fs.writeFileSync(outbox, JSON.stringify(ev(4)) + '\n'); fs.symlinkSync(victim, outbox + '.trim')
+      check('...and the trim\'s write-back never follows one either', (() => { try { trimOutbox(outbox, { sent: {} }, NOW); return false } catch (e) { return e.code === 'ELOOP' } })() && fs.readFileSync(victim, 'utf8') === VICTIM)
+      fresh(); fs.linkSync(victim, outbox)
+      const r3 = await sendPaid({ outbox, state, now: () => NOW, send: s.send, log: quietLog })
+      check('...and a second name for another file (a hard link) is refused by its link count', /not a plain file \(ENOTREG\)/.test(r3.error || '') && appendPaid(outbox, ev(5)) === false && fs.readFileSync(victim, 'utf8') === VICTIM, r3.error)
+      fresh(); fs.mkdirSync(outbox)
+      check('...and so is a directory', appendPaid(outbox, ev(6)) === false)
+      fs.rmSync(outbox, { recursive: true, force: true })
+      fresh(); appendPaid(outbox, ev(7))
+      const r4 = await sendPaid({ outbox, state, now: () => NOW, send: s.send, log: quietLog })
+      check('...while a plain outbox is read, sent and trimmed as before', !r4.error && r4.sent === 1, JSON.stringify(r4))
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

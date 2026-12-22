@@ -1,0 +1,20 @@
+{
+  "_finding": "Review of #702 (round 4): the same, run: a blocking open of a fifo hangs the child until its deadline.",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/paid-alert.test.mjs"
+  ],
+  "platforms": [
+    "linux"
+  ],
+  "platforms_why": "the test makes a fifo with mkfifo, which Windows has not; CI runs on Linux",
+  "mutations": [
+    {
+      "name": "the outbox opened blocking (behaviour)",
+      "find": "flags | NOFOLLOW | NONBLOCK, mode)",
+      "replace": "flags | NOFOLLOW, mode)",
+      "expect": "FAIL stp-web's append to a fifo at the outbox returns at once"
+    }
+  ]
+}

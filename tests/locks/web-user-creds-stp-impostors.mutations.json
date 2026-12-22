@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). CAP_DAC_READ_SEARCH reads past owner modes, and InaccessiblePaths= is laid once at start: a credentials mount made later must not reach it (pre-merge review of #702).",
+  "target": "deployment/systemd/stp-impostors.service",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "stp-impostors sees the credentials",
+      "find": "InaccessiblePaths=-/run/credentials\n",
+      "replace": "",
+      "expect": "FAIL ...and stp-web's credentials do not exist for any of them"
+    },
+    {
+      "name": "stp-impostors hides only stp-web's by name",
+      "find": "InaccessiblePaths=-/run/credentials\n",
+      "replace": "InaccessiblePaths=-/run/credentials/stp-web.service\n",
+      "expect": "FAIL ...the two with no credential of their own hide all of /run/credentials"
+    },
+    {
+      "name": "stp-impostors takes mounts made after it started",
+      "find": "MountFlags=private\n",
+      "replace": "",
+      "expect": "FAIL ...and none of them takes a mount made after it started (MountFlags=private)"
+    }
+  ]
+}

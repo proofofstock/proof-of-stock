@@ -586,6 +586,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   /.well-known/security.txt names it as its Policy. New sections say what the authorized penetration tests covered and
   found in words, what no one outside has audited (the service, the method, the guard package, the signed verdicts),
   how answers treat a token's or a registry's text (data, never instructions) and where a wallet you send goes.
+- **Docs pages say when they changed and where they sit** (SEO work, 22.12). Each docs page shows a trail above its
+  title (Proof of Stock, Docs, its catalog, the page) and the day of the release it came with, as a `<time>`. Its
+  JSON-LD carries the same trail as a BreadcrumbList and that day as `dateModified`, the same day as its sitemap
+  lastmod; there is no publication date, since none is kept. The catalogs on the docs home have their own anchors.
 - **Numbered closed enums for signed statements** (owner, 12.12 trust rigor; first step of the paid Stamp, 17.12).
   `evm/core/stocks/signed-enums.mjs` gives every verdict, action, coverage, session, issuer and answer code a number
   that never changes. It also says which codes may be signed, and with which verdict and action: `allow` only with
@@ -2002,6 +2006,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   the checked contract, for the wallet bought for, for exactly the dollars asked, with at least the checked route's
   amount at `SLIPPAGE_BPS` back, is refused and never handed over.
 - **The export test plants a logos folder when the tree has none**, so the check that the export drops the logos means something in the public copy too.
+- **The footer's Developers column reads straight** (owner, 22.12: "the footer looks crooked"). On a wide screen its
+  ten links run in two halves. They now fill down the first half (Docs, Token list, MCP tools, Connect your agent,
+  Widget), then down the second (API reference, Look-alike list, llms.txt, Badge, Agent test). Before, they filled row
+  by row, so the reading order zig-zagged, and "Connect your agent", wrapping to two lines, left a hole beside it. The
+  second half starts at the sixth link by a forced break, not where the browser's balancing puts it. The links are
+  now listed in the order they read, so on a phone, where each column's links run on in a line, Developers reads in
+  this new order too. `apps/landing-rhythm-browser.test.mjs` measures it at 1280, 1024 and 800,
+  with its lock.
 - **The deploy gate runs no browser suite on the host.** The host has Chrome since 17.12, for the host canary, and the
   gate's `npm test` began running the browser suites there, where the fonts and the user are not CI's. The gate now sets
   `POS_BROWSER_TEST=off`, and every browser suite says SKIP under it, whatever is installed. The browser suites still run

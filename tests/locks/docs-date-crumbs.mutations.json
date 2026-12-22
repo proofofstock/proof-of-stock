@@ -1,0 +1,34 @@
+{
+  "_finding": "SEO T4 (22.12): a docs page said nothing about when it changed or where it sits. Each key doc carries dateModified (the release day, the same as its sitemap lastmod) and a BreadcrumbList, and shows the same day and trail on the page.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no dateModified",
+      "find": "version, ...(day ? { dateModified: day } : {}),",
+      "replace": "version,",
+      "expect": "FAIL its TechArticle carries dateModified"
+    },
+    {
+      "name": "a made-up datePublished",
+      "find": "version, ...(day ? { dateModified: day } : {}),",
+      "replace": "version, ...(day ? { dateModified: day, datePublished: day } : {}),",
+      "expect": "FAIL ...no later than today, and no datePublished made up"
+    },
+    {
+      "name": "no BreadcrumbList",
+      "find": "      ...(crumbs && crumbs.length ? [{",
+      "replace": "      ...(false ? [{",
+      "expect": "FAIL its JSON-LD carries a BreadcrumbList"
+    },
+    {
+      "name": "the positions start at zero",
+      "find": "'@type': 'ListItem', position: i + 1,",
+      "replace": "'@type': 'ListItem', position: i,",
+      "expect": "FAIL its JSON-LD carries a BreadcrumbList"
+    }
+  ]
+}

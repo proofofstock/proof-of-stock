@@ -1,10 +1,10 @@
 // scripts/stocks/partner-key.mjs: the owner issues, lists and revokes partner keys (apps/partner-keys.mjs). Runs on the
-// host as the site's user, against the site's own state directory:
+// host as the site's user (stp-web, deployment/WEB-USER.md), against the site's own state directory:
 //
-//   sudo -u pos node scripts/stocks/partner-key.mjs issue --name "<partner>" [--units 600] [--webhooks 3] [--days 90]
-//   sudo -u pos node scripts/stocks/partner-key.mjs list
-//   sudo -u pos node scripts/stocks/partner-key.mjs revoke <id>
-//   sudo -u pos node scripts/stocks/partner-key.mjs thaw <id>      (a 30-day key frozen for fought-over sessions)
+//   sudo -u stp-web node scripts/stocks/partner-key.mjs issue --name "<partner>" [--units 600] [--webhooks 3] [--days 90]
+//   sudo -u stp-web node scripts/stocks/partner-key.mjs list
+//   sudo -u stp-web node scripts/stocks/partner-key.mjs revoke <id>
+//   sudo -u stp-web node scripts/stocks/partner-key.mjs thaw <id>      (a 30-day key frozen for fought-over sessions)
 //
 // The directory is STP_PARTNER_KEYS_DIR (on the host /var/lib/stp-partner-keys, which the site reads and cannot write),
 // else STP_SIGNALS_DIR, or --dir. The site reads the file again within seconds: no restart.

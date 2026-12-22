@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). The partner keys are stp-web's: issued as pos, the site could not read them.",
+  "target": "scripts/stocks/partner-key.mjs",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the usage says pos again",
+      "find": "//   sudo -u stp-web node scripts/stocks/partner-key.mjs issue",
+      "replace": "//   sudo -u pos node scripts/stocks/partner-key.mjs issue",
+      "expect": "FAIL ...nor does the partner key tool's usage"
+    }
+  ]
+}

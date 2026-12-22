@@ -62,13 +62,30 @@ const ORDER = ['README.md', 'tutorials/connect-an-agent.md', 'how-to/check-befor
  * @param {string} p.released
  * @param {{css:string, docsCss:string, docsJs:string}} p.assets  versioned asset paths, relative to the site root
  */
-export function createDocsRenderer ({ docs, version, released, assets, sourceUrl = null }) {
+export function createDocsRenderer ({ docs, version, released, releasedIso = null, assets, sourceUrl = null }) {
   const pages = [...docs.keys()].filter((k) => k.endsWith('.md'))
   const rank = (k) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i }
   const ordered = pages.slice().sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const nav = SECTIONS.map((s) => ({ label: s.label, items: ordered.filter(s.match) })).filter((s) => s.items.length)
   const label = (k) => (k === 'README.md' ? 'Welcome' : plainTitle(docs.get(k)))
   const short = (k) => SHORT[k] || label(k) // the sidebar and the pager: two or three words, the full title on the page
+
+  /**
+   * Where a docs page sits (SEO T4, 22.12): the site, the docs, the page's catalog on the docs home, the page. One list
+   * for both the trail a reader sees above the title and the BreadcrumbList in the page's JSON-LD, so the two cannot
+   * differ. Each path is relative to the site's root ('' is the home); the docs home has no catalog step.
+   * @param {string} rel
+   * @returns {{ name: string, path: string }[]|null}
+   */
+  function crumbsOf (rel) {
+    if (!docs.has(rel) || !rel.endsWith('.md')) return null
+    const trail = [{ name: 'Proof of Stock', path: '' }, { name: 'Docs', path: 'docs/' }]
+    if (rel === 'README.md') return trail
+    const section = nav.find((s) => s.items.includes(rel))
+    if (section && section.label !== 'Overview') trail.push({ name: section.label, path: `docs/#${slug(section.label)}` })
+    trail.push({ name: short(rel), path: `docs/${rel}` })
+    return trail
+  }
 
   function render (rel) {
     const md = docs.get(rel)
@@ -146,7 +163,11 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
     const site = toRoot + '../'
     const body = rel === 'README.md' ? home(site) : marked.parse(md)
     const href = (k) => (k === rel ? '#top' : toRoot + (k === 'README.md' ? '' : k))
-    const section = nav.find((s) => s.items.includes(rel))
+    // The trail, the page itself last and not a link; the version and the day it was released, as a <time>.
+    const trail = crumbsOf(rel).map((c, i, a) => i === a.length - 1
+      ? `<li aria-current="page">${esc(c.name)}</li>`
+      : `<li><a href="${esc(site + c.path)}">${esc(c.name)}</a></li>`).join('')
+    const when = releasedIso ? `updated <time datetime="${esc(releasedIso)}">${esc(released)}</time>` : esc(released)
     const side = nav.map((s) => `<div class="side-sec"><div class="side-label">${esc(s.label)}</div>${s.items.map((k) =>
       `<a class="side-link${k === rel ? ' on' : ''}" href="${href(k)}"><span class="ic ic-${ICON[k] || 'doc'}" aria-hidden="true"></span>${esc(short(k))}</a>`).join('')}${s.label === 'Reference'
       ? `<a class="side-link" href="${esc(site + API_PAGE.href)}"><span class="ic ic-globe" aria-hidden="true"></span>${esc(API_PAGE.label)}</a>` : ''}</div>`).join('')
@@ -176,7 +197,7 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
   <div class="dx-shell">
     <aside class="dx-side" aria-label="Documentation">${side}</aside>
     <main class="dx-main">
-      <div class="dx-crumbs">${section ? esc(section.label) : 'Docs'}<span class="dx-ver">v${esc(version)} · ${esc(released)}</span></div>
+      <nav class="dx-crumbs" aria-label="Breadcrumb"><ol class="dx-trail">${trail}</ol><span class="dx-ver">v${esc(version)} · ${when}</span></nav>
       <article class="prose">${body}</article>
       ${pager}
       <footer class="dx-foot"><span>© 2026 Proof of Stock. Code under the MIT license.</span><span><a href="${href('legal.md')}">Not investment advice</a> · <a href="?format=md">View as markdown</a></span>${socials}</footer>
@@ -191,7 +212,7 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
 
   // The docs home: a lede, the "never" card, the questions it answers, and the catalogs as cards.
   function home (site) {
-    const cards = nav.filter((s) => s.label !== 'Overview').map((s) => `<section class="cat"><div class="side-label">${esc(s.label)}</div>${s.items.map((k) =>
+    const cards = nav.filter((s) => s.label !== 'Overview').map((s) => `<section class="cat" id="${slug(s.label)}"><div class="side-label">${esc(s.label)}</div>${s.items.map((k) =>
       `<a class="cat-item" href="${k}"><span class="ic ic-${ICON[k] || 'doc'}" aria-hidden="true"></span><span class="cat-text"><span class="cat-title">${esc(label(k))}</span><span class="cat-lead">${esc(leadOf(docs.get(k)))}</span></span></a>`).join('')}</section>`).join('')
     const never = [
       ['Hold your keys or your funds.', 'Our servers never trade for you or touch your money. The Buy skill runs on your machine.'],
@@ -217,5 +238,5 @@ export function createDocsRenderer ({ docs, version, released, assets, sourceUrl
 <div class="cats">${cards}</div>`
   }
 
-  return { render, nav }
+  return { render, nav, crumbsOf }
 }

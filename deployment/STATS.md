@@ -94,8 +94,8 @@ ssh -t <host> 'install -d -o pos -g pos -m 0755 /var/lib/stp-asn && cd /opt/stp/
 ```
 
 The first time, the unit with `STP_ASN_DB` has to be installed as well (a release does not install unit files):
-`cp /opt/stp/current/deployment/systemd/stp-web.service /etc/systemd/system/ && systemctl daemon-reload && systemctl
-restart stp-web`. The journal then says `[asn] network table read: N ranges`. With no file the line says so, and the
+`sh /opt/stp/current/deployment/web-user.sh apply`, which installs it with the site's own user and restarts it
+(deployment/WEB-USER.md). The journal then says `[asn] network table read: N ranges`. With no file the line says so, and the
 dashboard shows the names alone, as before. Days written before this have no networks, and an agent whose address no
 range holds is in no network's count, so the networks under a name can add up to less than its count. An agent is
 counted under the first network it called from that day.
@@ -298,7 +298,7 @@ through a chat, this repository or git. A release does not install unit files (`
 `stp-web`), so the unit that reads the file is copied in the same command, once:
 
 ```bash
-ssh -t <host> 'cp /opt/stp/current/deployment/systemd/stp-web.service /etc/systemd/system/stp-web.service && systemctl daemon-reload && read -rp "Addresses or ranges to ignore, comma separated: " A; install -d -m 0755 /etc/pos && printf "STP_ANALYTICS_IGNORE=%s\n" "$A" > /etc/pos/analytics.env && chown root:root /etc/pos/analytics.env && chmod 0600 /etc/pos/analytics.env && systemctl restart stp-web && echo saved'
+ssh -t <host> 'sh /opt/stp/current/deployment/web-user.sh apply && read -rp "Addresses or ranges to ignore, comma separated: " A; install -d -m 0755 /etc/pos && printf "STP_ANALYTICS_IGNORE=%s\n" "$A" > /etc/pos/analytics.env && chown root:root /etc/pos/analytics.env && chmod 0600 /etc/pos/analytics.env && systemctl restart stp-web && echo saved'
 ```
 
 To find your own address first, run `curl -s https://api.ipify.org` on your own machine (not on the host, which would

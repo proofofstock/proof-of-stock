@@ -167,8 +167,8 @@ of them are installed together by [CUTOVER.md](CUTOVER.md) step 4; the lines bel
 
 ```sh
 cd /opt/stp/current
-cp deployment/systemd/stp-alert@.service deployment/systemd/stp-health.service deployment/systemd/stp-health.timer /etc/systemd/system/
-cp deployment/systemd/stp-peg.service deployment/systemd/stp-impostors.service deployment/systemd/stp-web.service /etc/systemd/system/
+cp deployment/systemd/stp-alert@.service deployment/systemd/stp-health.timer deployment/systemd/stp-peg.service /etc/systemd/system/
+sh deployment/web-user.sh apply   # stp-health, stp-impostors and stp-web go in only with the site's own user (deployment/WEB-USER.md)
 systemctl daemon-reload
 systemctl enable --now stp-health.timer
 systemctl start stp-health.service && journalctl -u stp-health -n 5 --no-pager
@@ -269,8 +269,7 @@ directory `stp-errors`, for a crash's event until the next start sends it):
 ```sh
 install -m 0600 -o root -g root /dev/null /etc/pos/sentry.env
 ${EDITOR:-vi} /etc/pos/sentry.env           # one line: SENTRY_DSN=https://<key>@<org>.ingest.de.sentry.io/<project>
-install -m 0644 /opt/stp/current/deployment/systemd/stp-web.service /etc/systemd/system/stp-web.service
-systemctl daemon-reload && systemctl restart stp-web
+sh /opt/stp/current/deployment/web-user.sh apply   # installs stp-web.service with its user and restarts it (deployment/WEB-USER.md)
 journalctl -u stp-web -n 50 | grep '\[errors\]'   # want: "[errors] reporting errors to Sentry"; the DSN is never in it
 ```
 
@@ -337,10 +336,9 @@ After the release that carries it, as root:
 
 ```sh
 cd /opt/stp/current
-cp deployment/systemd/stp-web.service deployment/systemd/stp-tg-bot.service deployment/systemd/stp-paid-alert.service deployment/systemd/stp-paid-alert.timer /etc/systemd/system/
+cp deployment/systemd/stp-paid-alert.timer /etc/systemd/system/
 test -s /etc/pos/alert-telegram-token && { install -d -m 0755 /etc/systemd/system/stp-paid-alert.service.d; printf '[Service]\nLoadCredential=alert-telegram-token:/etc/pos/alert-telegram-token\n' > /etc/systemd/system/stp-paid-alert.service.d/alert-token.conf; }
-systemctl daemon-reload
-systemctl restart stp-web.service stp-tg-bot.service
+sh deployment/web-user.sh apply   # stp-web, stp-tg-bot and stp-paid-alert go in only with the site's own user; restarts what ran
 systemctl enable --now stp-paid-alert.timer
 systemctl start stp-paid-alert.service && journalctl -u stp-paid-alert -n 3 --no-pager
 ```
@@ -357,7 +355,7 @@ charged to its minute and never meet the free minute's refusal. The key lives in
 never print it. To issue it, on the host, one command that puts the key straight into the file:
 
 ```sh
-sudo sh -c 'umask 077; out=$(sudo -u pos node /opt/stp/current/scripts/stocks/partner-key.mjs issue --name "POS live checks" --units 600 --dir /var/lib/stp-partner-keys); k=$(printf "%s\n" "$out" | grep -E "^pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$"); [ -n "$k" ] || { printf "%s\n" "$out" | grep -v "^pos_pk_"; exit 1; }; printf "STP_PROBE_KEY=%s\n" "$k" > /etc/pos/probe.env && chown root:root /etc/pos/probe.env && chmod 600 /etc/pos/probe.env && printf "%s\n" "$out" | head -1 && echo "written: /etc/pos/probe.env"'
+sudo sh -c 'umask 077; out=$(sudo -u stp-web node /opt/stp/current/scripts/stocks/partner-key.mjs issue --name "POS live checks" --units 600 --dir /var/lib/stp-partner-keys); k=$(printf "%s\n" "$out" | grep -E "^pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$"); [ -n "$k" ] || { printf "%s\n" "$out" | grep -v "^pos_pk_"; exit 1; }; printf "STP_PROBE_KEY=%s\n" "$k" > /etc/pos/probe.env && chown root:root /etc/pos/probe.env && chmod 600 /etc/pos/probe.env && printf "%s\n" "$out" | head -1 && echo "written: /etc/pos/probe.env"'
 ```
 
 It prints only the line `issued <id> for POS live checks: ...` (the id is what `partner-key.mjs revoke <id>` takes) and

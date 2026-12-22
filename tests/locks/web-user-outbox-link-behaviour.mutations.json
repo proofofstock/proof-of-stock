@@ -1,0 +1,20 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). The link refusal, caught by what it does: a link planted at the outbox is refused, its target untouched (pre-merge review of #702). Linux, where the suite makes links.",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/paid-alert.test.mjs"
+  ],
+  "platforms": [
+    "linux"
+  ],
+  "platforms_why": "the suite makes symbolic links and checks modes only where they exist (not on Windows); CI runs on Linux",
+  "mutations": [
+    {
+      "name": "a link followed",
+      "find": "  const fd = fs.openSync(file, flags | NOFOLLOW | NONBLOCK, mode)\n",
+      "replace": "  const fd = fs.openSync(file, flags | NONBLOCK, mode)\n",
+      "expect": "FAIL stp-web's append refuses a link at the outbox"
+    }
+  ]
+}

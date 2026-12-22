@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). Both users write the outbox directory: a link planted there by one must not lead the other into its own files (pre-merge review of #702).",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a link followed",
+      "find": "  const fd = fs.openSync(file, flags | NOFOLLOW | NONBLOCK, mode)\n",
+      "replace": "  const fd = fs.openSync(file, flags | NONBLOCK, mode)\n",
+      "expect": "FAIL ...and every open of the outbox follows no link"
+    },
+    {
+      "name": "a second name or a directory taken",
+      "find": "  if (!st.isFile() || st.nlink !== 1) { fs.closeSync(fd); throw notPlain(file) }\n",
+      "replace": "",
+      "expect": "FAIL ...and every open of the outbox follows no link"
+    },
+    {
+      "name": "the outbox read by path again",
+      "find": "  try { fd = openPlain(file, O_RDONLY) } catch (e) { if (e && e.code === 'ENOENT') return ''; throw e }\n  try { return fs.readFileSync(fd, 'utf8') } finally { fs.closeSync(fd) }\n",
+      "replace": "  try { return fs.readFileSync(file, 'utf8') } catch (e) { if (e && e.code === 'ENOENT') return ''; throw e }\n",
+      "expect": "FAIL ...and every open of the outbox follows no link"
+    }
+  ]
+}

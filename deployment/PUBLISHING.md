@@ -270,7 +270,7 @@ Every payment on the reconcile record is named by its ref on `/api/status/paymen
 HMAC of its payer and nonce under the ledger's salt. Never its transaction: a settlement's calldata names the payer.
 On the host, `node scripts/stocks/x402-ref.mjs <ref>` reads the ledger (`STP_X402_STATE`) and prints that payment's
 payer, nonce and transaction, which a refund by hand needs, and whether to refund now or check first (the reasons
-whose alert says "Do not refund yet"). Run it as `pos` (`sudo -u pos node scripts/stocks/x402-ref.mjs <ref>`) or as root.
+whose alert says "Do not refund yet"). Run it as `stp-web`, the site's own user (`sudo -u stp-web node scripts/stocks/x402-ref.mjs <ref>`, deployment/WEB-USER.md), or as root.
 A record is never dropped by age: it stays until the pass is granted, the chain shows nothing was taken, or a person
 marks it resolved after the refund with `node scripts/stocks/x402-ref.mjs --resolved <ref>`, which appends the ref to
 `<ledger>.resolved` once (a re-run adds nothing). Run as root, it hands that file to the ledger's owner and group, so

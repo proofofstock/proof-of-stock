@@ -1,0 +1,16 @@
+{
+  "_finding": "Review of #702 (round 5): apply stops the live site; a dropped SSH session must not cut it short, so the runbook runs it as a unit of its own.",
+  "target": "deployment/WEB-USER.md",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "apply run in a plain SSH session",
+      "find": "sudo systemd-run --unit=web-user-apply --wait --collect -p Type=exec sh /opt/stp/current/deployment/web-user.sh apply\n",
+      "replace": "sudo sh /opt/stp/current/deployment/web-user.sh apply\n",
+      "expect": "FAIL WEB-USER.md runs apply as a unit of its own"
+    }
+  ]
+}

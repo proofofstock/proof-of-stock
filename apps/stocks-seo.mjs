@@ -314,16 +314,31 @@ export function homeJsonLd ({ site, version, image, logo }) {
   }
 }
 
-/** A docs page: a technical article in the site's documentation. */
-export function docJsonLd ({ site, url, title, description, logo, image, version }) {
+/**
+ * A docs page: a technical article in the site's documentation.
+ *
+ * SEO T4 (22.12): `dateModified` is the day of the release the page came with (the same as its sitemap lastmod), never
+ * the day the server started; with no release date there is none. There is no datePublished: we do not keep one. The
+ * `crumbs` are the trail the page shows above its title (apps/stocks-docs.mjs crumbsOf), as a BreadcrumbList.
+ * @param {object} p
+ * @param {string|null} [p.dateModified]  YYYY-MM-DD
+ * @param {{ name: string, url: string }[]|null} [p.crumbs]
+ */
+export function docJsonLd ({ site, url, title, description, logo, image, version, dateModified = null, crumbs = null }) {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(dateModified || '') ? dateModified : null
   return {
     '@context': 'https://schema.org',
     '@graph': [
       ...siteNodes(site, { logo }),
       {
         '@type': 'TechArticle', '@id': `${url}#article`, headline: String(title).slice(0, 110), description, url, image, inLanguage: 'en',
-        version, isPartOf: { '@id': `${site}/#website` }, publisher: { '@id': `${site}/#organization` }, author: { '@id': `${site}/#organization` },
+        version, ...(day ? { dateModified: day } : {}),
+        isPartOf: { '@id': `${site}/#website` }, publisher: { '@id': `${site}/#organization` }, author: { '@id': `${site}/#organization` },
       },
+      ...(crumbs && crumbs.length ? [{
+        '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`,
+        itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c.name, item: c.url })),
+      }] : []),
     ],
   }
 }

@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
-import { MAIN_SECTIONS } from './stocks-seo.mjs'
+import { MAIN_SECTIONS, SITEMAP_DOCS, docUrl } from './stocks-seo.mjs'
 import { TABS } from './stocks-nav.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
@@ -121,6 +121,36 @@ try {
   const want = TABS.map((t) => SITE + '/' + t.href).join()
   check('each carries the same header tabs, as plain links to the same pages', sections.every((p) => tabsOf(p).join() === want), sections.map((p) => `${p.loc.slice(SITE.length) || '/'}: ${tabsOf(p).join(',')}`).join(' | '))
   check('...and the logo links home', sections.every((p) => { const m = p.html.match(/<a class="site-brand" href="([^"]+)"/); return m && new URL(text(m[1]), p.loc).href === SITE + '/' }))
+
+  // SEO T4 (22.12): each docs page in the sitemap says when it changed and where it sits, the same in its JSON-LD and on
+  // the page. The day is the release's (its sitemap lastmod before any clamp), never the day the server started.
+  console.log('the docs pages: date and trail')
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const relDay = (fs.readFileSync(new URL('../CHANGELOG.md', import.meta.url), 'utf8').match(new RegExp('^## \\[' + pkg.version.replace(/\./g, '\\.') + '\\] - (\\d{4}-\\d{2}-\\d{2})', 'm')) || [])[1] || null
+  const docPages = pages.filter((p) => SITEMAP_DOCS.some((k) => docUrl(SITE, k) === p.loc))
+  check('every key doc is among the pages checked', docPages.length === SITEMAP_DOCS.length, `${docPages.length}/${SITEMAP_DOCS.length}`)
+  const facts = docPages.map((p) => {
+    const g = graphOf(p.html)
+    const art = g.find((n) => n['@type'] === 'TechArticle') || {}
+    const bl = g.find((n) => n['@type'] === 'BreadcrumbList') || null
+    const trail = (p.html.match(/<nav class="dx-crumbs" aria-label="Breadcrumb"><ol class="dx-trail">([\s\S]*?)<\/ol>/) || [])[1] || ''
+    const shown = [...trail.matchAll(/<li(?: aria-current="page")?>(?:<a href="([^"]*)">)?([^<]*)/g)].map((m) => ({ name: text(m[2]), url: m[1] ? new URL(text(m[1]), p.loc).href : p.loc }))
+    const time = (p.html.match(/<span class="dx-ver">[^<]*updated <time datetime="([^"]*)">/) || [])[1] || null
+    return { p, art, bl, shown, time }
+  })
+  const where = (f) => facts.filter((x) => !f(x)).map((x) => x.p.loc.slice(SITE.length)).join(' ')
+  const fDate = (x) => relDay ? x.art.dateModified === relDay : !('dateModified' in x.art)
+  check('its TechArticle carries dateModified: the release day, never the server\'s start day (none when unreleased)', facts.every(fDate), where(fDate))
+  check('...no later than today, and no datePublished made up', facts.every((x) => (!x.art.dateModified || x.art.dateModified <= new Date().toISOString().slice(0, 10)) && !('datePublished' in x.art)), where((x) => !('datePublished' in x.art)))
+  const fTime = (x) => relDay ? x.time === relDay : x.time === null
+  check('the page shows the same day, as a <time>', facts.every(fTime), where(fTime))
+  const fBl = (x) => x.bl && x.bl.itemListElement.length >= 3 && x.bl.itemListElement.every((e, i) => e['@type'] === 'ListItem' && e.position === i + 1 && e.name && /^https:\/\//.test(e.item))
+  check('its JSON-LD carries a BreadcrumbList: the site, the docs, ..., the page', facts.every(fBl) && facts.every((x) => x.bl.itemListElement[0].item === SITE + '/' && x.bl.itemListElement[1].item === SITE + '/docs/' && x.bl.itemListElement.at(-1).item === x.p.loc), where(fBl))
+  const fSame = (x) => x.bl && JSON.stringify(x.shown) === JSON.stringify(x.bl.itemListElement.map((e) => ({ name: e.name, url: e.item })))
+  check('the trail on the page and the one in its JSON-LD are the same, name for name and link for link', facts.every(fSame), where(fSame))
+  const docsHome = pages.find((p) => p.loc === SITE + '/docs/')?.html || ''
+  const fCat = (x) => x.shown.length < 4 || (/\/docs\/#[a-z-]+$/.test(x.shown[2].url) && docsHome.includes(`<section class="cat" id="${x.shown[2].url.split('#')[1]}">`))
+  check('the catalog step links to its own catalog on the docs home, which carries that id', facts.every(fCat) && facts.some((x) => x.shown.length === 4), where(fCat))
 } finally {
   await app.stop?.()
   fs.rmSync(root, { recursive: true, force: true })

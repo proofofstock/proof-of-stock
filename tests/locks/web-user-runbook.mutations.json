@@ -1,0 +1,16 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). The partner keys are stp-web's after the change: issued as pos, the site could not read the key file.",
+  "target": "deployment/ALERTS.md",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the probe key issued as pos",
+      "find": "out=$(sudo -u stp-web node",
+      "replace": "out=$(sudo -u pos node",
+      "expect": "FAIL no runbook runs the tools of stp-web's directories as pos"
+    }
+  ]
+}

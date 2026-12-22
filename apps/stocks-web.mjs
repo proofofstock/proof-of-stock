@@ -986,7 +986,7 @@ export function createStocksWeb ({
   const registryAuth = (() => { try { const t = fs.readFileSync(new URL('../deployment/mcp-registry-auth', import.meta.url), 'utf8').trim(); return MCP_REGISTRY_AUTH_RE.test(t) ? t + '\n' : null } catch (_) { return null } })()
   // Only a well-formed claim is served, so a truncated or mistyped one answers 404 rather than a wrong claim.
   const claim = GLAMA_CLAIM_RE.test(String(glamaClaim || '').trim()) ? String(glamaClaim).trim() : null
-  docsPages = createDocsRenderer({ docs, version: appVersion, released, sourceUrl, base: publicPath, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, docsJs: `docs.js?v=${version('/docs.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })
+  docsPages = createDocsRenderer({ docs, version: appVersion, released, releasedIso, sourceUrl, base: publicPath, assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, docsJs: `docs.js?v=${version('/docs.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })
 
   // ⚠ A RAW ERROR NEVER REACHES A RESPONSE. A file system or fetch error can carry an internal path or a piece of a file;
   //   what is public is a fixed sentence, the original goes to the journal (once per change, not every refresh).
@@ -1509,7 +1509,9 @@ export function createStocksWeb ({
   function docPage (rel) {
     if (!docPages.has(rel)) {
       const html = docsPages.render(rel), url = docUrl(site, rel), { title, description } = headOf(html)
-      docPages.set(rel, withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, ...seo }) }))
+      // The day it changed is the release's, the same as its sitemap lastmod; the trail is the one the page shows.
+      const crumbs = docsPages.crumbsOf(rel).map((c) => ({ name: c.name, url: `${site}/${c.path}` }))
+      docPages.set(rel, withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: releasedIso, crumbs, ...seo }) }))
     }
     return docPages.get(rel)
   }
@@ -3726,13 +3728,13 @@ export function createStocksWeb ({
     if (sub === '/legal') { res.writeHead(301, { location: publicPath + '/terms', 'cache-control': 'public, max-age=3600' }); return res.end() }
     if (sub === '/terms' && docs.has('legal.md')) {
       analytics.load(clientIp(req), req.headers, '/terms', req.url)
-      termsHtml ??= (() => { const html = termsPage(docsPages.render('legal.md')), url = site + '/terms', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, ...seo }) }) })()
+      termsHtml ??= (() => { const html = termsPage(docsPages.render('legal.md')), url = site + '/terms', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: releasedIso, ...seo }) }) })()
       return send(res, 200, termsHtml, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // The security policy (apps/stocks-security-page.mjs): SECURITY.md as it is, the docs' own page, under its own address.
     if (sub === '/security' && docs.has(SECURITY_DOC)) {
       analytics.load(clientIp(req), req.headers, '/security', req.url)
-      securityHtml ??= (() => { const html = securityPage(docsPages.render(SECURITY_DOC)), url = site + '/security', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, ...seo }) }) })()
+      securityHtml ??= (() => { const html = securityPage(docsPages.render(SECURITY_DOC)), url = site + '/security', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, dateModified: releasedIso, ...seo }) }) })()
       return send(res, 200, securityHtml, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // The privacy policy (apps/stocks-privacy-page.mjs; each fact on it tied to its source by apps/privacy-page.test.mjs).

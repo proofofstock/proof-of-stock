@@ -17,9 +17,15 @@ After=stp-web.socket
 
 [Service]
 Type=simple
-# The dedicated user pos (deployment/CUTOVER.md), never root.
-User=pos
-Group=pos
+# A user of its own, stp-web, never root and no longer pos (deployment/WEB-USER.md, owner 22.12): the site faces the
+# internet and holds the payment keys, so no collector running as pos can read its credentials in /run/credentials,
+# signal it or trace it, and the site cannot read theirs. Made on the host by deployment/web-user.sh, which also gives
+# it the directories it writes. Its group, stp-web, has no other member; files of other units it must read are given
+# that group (the bot's usage summary). stp-paid is the group of the payment alert outbox, shared with stp-paid-alert
+# and with no user: given to the processes of these two units, never to a user.
+User=stp-web
+Group=stp-web
+SupplementaryGroups=stp-paid
 WorkingDirectory=/opt/stp/current
 Environment=STOCKS_WEB_HOST=127.0.0.1
 Environment=STOCKS_WEB_PORT=3005
@@ -75,24 +81,28 @@ Environment=STP_CO_ISSUERS_DIR=/var/lib/stp-co-issuers
 Environment=STP_CODE_DIR=/var/lib/stp-code
 # The partner keys (their SHA-256 only) in a directory of their own that this unit reads and cannot write: it is not in
 # ReadWritePaths, and ProtectSystem=strict makes the rest read-only, so a process taken over cannot mint itself a key.
-# Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-partner-keys; keys are issued into it with
-# sudo -u pos node scripts/stocks/partner-key.mjs issue --name <partner> (STP_PARTNER_KEYS_DIR set in that shell).
+# Made once by the owner: install -d -m 0700 -o stp-web -g stp-web /var/lib/stp-partner-keys; keys are issued into it
+# with sudo -u stp-web node scripts/stocks/partner-key.mjs issue --name <partner> (STP_PARTNER_KEYS_DIR set in that shell).
 Environment=STP_PARTNER_KEYS_DIR=/var/lib/stp-partner-keys
 # The 30-day keys this site sells over x402 (apps/stocks-key-sale.mjs; their SHA-256 and the paying wallet's salted hash
 # only), in a directory of their own that this unit can write (owner, 20.12): the owner's directory above stays read
 # only. The site reads both, and a record here can never add or override an owner's key (apps/partner-keys.mjs
-# soldRecordRefused). Made once by the owner: install -d -m 0700 -o pos -g pos /var/lib/stp-key30-keys. Without it
+# soldRecordRefused). Made once by the owner: install -d -m 0700 -o stp-web -g stp-web /var/lib/stp-key30-keys. Without it
 # ("-" below) the site starts as before and sells no key. Thaw or revoke a sold key with partner-key.mjs, with
 # STP_KEY30_KEYS_DIR set in that shell.
 Environment=STP_KEY30_KEYS_DIR=/var/lib/stp-key30-keys
-# The Telegram bot's usage summary, counts only, for /stats (written by stp-tg-bot; read-only here).
+# The Telegram bot's usage summary, counts only, for /stats (written by stp-tg-bot; read-only here). The bot runs as pos:
+# the file is 0640 in a directory of group stp-web with the setgid bit (deployment/tmpfiles.d/stp-web-user.conf), so this
+# unit reads it through its own group and nothing else of the bot's.
 Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
 # When stp-health last finished a pass (apps/health-heartbeat.mjs), served at /api/status/heartbeat for the watchdog on
 # the other host (scripts/watchdog/watchdog.mjs): a time, read from stp-health's own state directory.
 Environment=STP_HEALTH_HEARTBEAT=/var/lib/stp-alerts/alive.json
 # Every paid pass, one line each (ref, amount, pass, how settled; never the payer or the transaction), for the owner's
 # payment alert: stp-paid-alert.timer sends each once to Telegram (scripts/stocks/paid-alert.mjs, owner, 15.12). This
-# process holds no bot token; that unit does. Empty until a pass is paid.
+# process holds no bot token; that unit does. Empty until a pass is paid. Two users write it (this one appends, the alert
+# trims), so it is no StateDirectory here (systemd would hand it back to this user alone at every start): the directory
+# is stp-web:stp-paid 2770, made by deployment/tmpfiles.d/stp-web-user.conf, and each file 0660 (appendShared).
 Environment=STP_X402_PAID_OUTBOX=/var/lib/stp-paid/outbox.jsonl
 # A share's link-preview picture (apps/stocks-token-card.mjs, 17.12): drawn once per verdict and kept here, so a restart
 # draws nothing it drew before. Pictures and an index of what each shows; no visitor data. Without it, memory only.
@@ -102,7 +112,7 @@ Environment=STP_TOKEN_CARDS_DIR=/var/lib/stp-token-cards
 # hex characters of each scanned wallet with its source and chain. Never a full address. One file a day, deleted at 360
 # days; 0700 like every directory here. Our own wallets are marked from STP_STATS_OWN_WALLETS (/etc/pos/analytics.env).
 Environment=STP_WALLET_SCANS_DIR=/var/lib/stp-wallet-scans
-StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-paid stp-code stp-errors stp-token-cards stp-wallet-scans
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-code stp-errors stp-token-cards stp-wallet-scans
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
@@ -142,11 +152,11 @@ NoNewPrivileges=true
 # system is read-only except its own counter directory, the agent test's store and the B20 outbox.
 CapabilityBoundingSet=
 AmbientCapabilities=
-# It sees only its own user's processes in /proc, and what it writes (the counter files) is readable by pos alone.
+# It sees only its own user's processes in /proc, and what it writes (the counter files) is readable by stp-web alone.
 ProtectProc=invisible
 UMask=0077
 ProtectSystem=strict
-ReadWritePaths=/var/lib/stp-analytics /var/lib/stp-agent-test /var/lib/stp-b20 /var/lib/stp-signals -/var/lib/stp-key30-keys
+ReadWritePaths=/var/lib/stp-analytics /var/lib/stp-agent-test /var/lib/stp-b20 /var/lib/stp-signals -/var/lib/stp-key30-keys -/var/lib/stp-paid
 # The recorder's private copies of third-party answers are not the site's to read: the path does not exist for it.
 InaccessiblePaths=-/var/lib/stp-raw
 # The bot's salt and hashed chat sets are the bot's alone: the site reads only the summary in /var/lib/stp-tg-bot-stats.
@@ -157,6 +167,9 @@ InaccessiblePaths=-/var/lib/stp-tg-bot
 InaccessiblePaths=-/var/lib/stp-impostor-buyers
 # The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).
 InaccessiblePaths=-/etc/pos -/etc/stp
+# The other units' credentials (/run/credentials/<unit>, 0400 for their owner) are closed to it by its user alone, not
+# hidden by name here: a name for every timer unit would lay a mount in this long-lived namespace over a directory that
+# systemd mounts and unmounts every minute (deployment/WEB-USER.md, "Not done").
 ProtectHome=read-only
 PrivateTmp=true
 PrivateDevices=true

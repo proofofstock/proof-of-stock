@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). A file made 0600 by one of the two users cannot be appended to or trimmed by the other.",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the outbox private to its maker",
+      "find": "export const OUTBOX_MODE = 0o660",
+      "replace": "export const OUTBOX_MODE = 0o600",
+      "expect": "FAIL the outbox files are made group read-write (0660), the summary group-readable (0640)"
+    },
+    {
+      "name": "the trim writes back without the shared mode",
+      "find": "    if (keep.length) appendShared(file, keep.join(''))\n",
+      "replace": "    if (keep.length) fs.appendFileSync(file, keep.join(''), { mode: 0o600 })\n",
+      "expect": "FAIL ...both the append and the trim's write-back go through appendShared"
+    },
+    {
+      "name": "the umask decides the mode",
+      "find": "    try { fchmod(fd, OUTBOX_MODE) } catch (e) {\n",
+      "replace": "    try { 0 } catch (e) {\n",
+      "expect": "FAIL ...which sets the mode on every open"
+    }
+  ]
+}

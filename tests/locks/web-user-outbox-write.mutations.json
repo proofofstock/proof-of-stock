@@ -1,0 +1,62 @@
+{
+  "_finding": "Review of #702 (round 3): a missing outbox directory made 0700 by stp-web shuts the alert out while appendPaid says true; a short write drops the rest of a line; a file found 0600 stays 0600 under UMask=0077.",
+  "target": "scripts/stocks/paid-alert.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/paid-alert.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the outbox directory made by stp-web, 0700",
+      "find": "    appendShared(file, JSON.stringify(e) + '\\n', io)\n",
+      "replace": "    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })\n    appendShared(file, JSON.stringify(e) + '\\n', io)\n",
+      "expect": "FAIL a missing outbox directory is not made"
+    },
+    {
+      "name": "one writeSync, a short write dropped",
+      "find": "    writeAll(fd, data, write)\n",
+      "replace": "    write(fd, Buffer.from(String(data)), 0, Buffer.byteLength(String(data)))\n",
+      "expect": "FAIL a write taken 7 bytes at a time still puts the whole line"
+    },
+    {
+      "name": "a write that takes nothing taken for done",
+      "find": "    if (!(n > 0)) throw",
+      "replace": "    if (!(n > 0)) break; if (false) throw",
+      "expect": "FAIL ...and one that takes nothing throws"
+    },
+    {
+      "name": "a file found 0600 left so",
+      "find": "    try { fchmod(fd, OUTBOX_MODE) } catch (e) {\n",
+      "replace": "    try { 0 } catch (e) {\n",
+      "expect": "FAIL ...an append to its own file found 0600",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "the mode checks run where files have POSIX modes; win32 skips them"
+    },
+    {
+      "name": "a mode that cannot be set let pass",
+      "find": "      if (!theirs) throw",
+      "replace": "      if (false) throw",
+      "expect": "FAIL a file made now whose mode fails (EIO): false"
+    },
+    {
+      "name": "EPERM on its own file let pass",
+      "find": "const theirs = !made && e && e.code === 'EPERM' && uid !== null && fs.fstatSync(fd).uid !== uid",
+      "replace": "const theirs = e && e.code === 'EPERM'",
+      "expect": "FAIL ...nor EPERM on a file made now"
+    },
+    {
+      "name": "EPERM on the other user's file refused (behaviour)",
+      "find": "const theirs = !made && e && e.code === 'EPERM' && uid !== null && fs.fstatSync(fd).uid !== uid",
+      "replace": "const theirs = false",
+      "expect": "FAIL a file found and owned by the other user, EPERM: written",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "the case of the other user's file needs a uid, which Windows has not"
+    }
+  ]
+}

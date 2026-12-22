@@ -1,0 +1,146 @@
+{
+  "_finding": "Review of #702 (round 4): find -exec chmod and chown -R act on a path pos can redirect while they run; the walker acts only by descriptor, on entries opened from their directory without following a link.",
+  "target": "deployment/web-user-walk.py",
+  "runner": [
+    "node",
+    "deployment/web-user-walk.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "chown by path",
+      "find": "os.fchown(fd, new[0], new[1])",
+      "replace": "os.chown(path, new[0], new[1])",
+      "expect": "FAIL it acts only through a descriptor"
+    },
+    {
+      "name": "chmod by path",
+      "find": "            os.fchmod(fd, file_mode)",
+      "replace": "            os.chmod(path, file_mode)",
+      "expect": "FAIL it acts only through a descriptor"
+    },
+    {
+      "name": "a file opened through a link",
+      "find": "O_FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK",
+      "replace": "O_FILE = os.O_RDONLY | os.O_NONBLOCK",
+      "expect": "FAIL ...every entry opened from its directory"
+    },
+    {
+      "name": "an entry opened by its path, not from its directory",
+      "find": "fd = os.open(name, flags, dir_fd=dfd)",
+      "replace": "fd = os.open(p, flags)",
+      "expect": "FAIL ...every entry opened from its directory"
+    },
+    {
+      "name": "an entry swapped meanwhile taken for the one listed",
+      "find": "same = (f.st_ino, f.st_dev) == (st.st_ino, st.st_dev)",
+      "replace": "same = True",
+      "expect": "FAIL ...and decided by the opened descriptor"
+    },
+    {
+      "name": "an entry swapped meanwhile taken for the one listed (behaviour)",
+      "find": "same = (f.st_ino, f.st_dev) == (st.st_ino, st.st_dev)",
+      "replace": "same = True",
+      "expect": "FAIL ...or swapped for something else meanwhile",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "a second name taken",
+      "find": "stat.S_ISREG(f.st_mode) and f.st_nlink == 1:",
+      "replace": "stat.S_ISREG(f.st_mode):",
+      "expect": "FAIL ...and decided by the opened descriptor"
+    },
+    {
+      "name": "a tree under a parent anyone can change",
+      "find": "if pst.st_uid != 0 or pst.st_mode & 0o022:",
+      "replace": "if False:",
+      "expect": "FAIL ...the tree itself opened from a parent only root can change"
+    },
+    {
+      "name": "a tree under a parent anyone can change (behaviour)",
+      "find": "if pst.st_uid != 0 or pst.st_mode & 0o022:",
+      "replace": "if False:",
+      "expect": "FAIL a tree whose parent another user can change is refused",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "a mode set on a file of anyone",
+      "find": "        if now not in targets:",
+      "replace": "        if False:",
+      "expect": "FAIL ...a mode only where the owner is one it gave"
+    },
+    {
+      "name": "a mode set on a file of anyone (behaviour)",
+      "find": "        if now not in targets:",
+      "replace": "        if False:",
+      "expect": "FAIL a file of another owner is left as it is",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "--list changes things (behaviour)",
+      "find": "        if listing:\n            return\n",
+      "replace": "",
+      "expect": "FAIL --list names the strays and changes nothing",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "--dir-mode ignored (behaviour)",
+      "find": "        elif is_dir and not is_top and dir_mode is not None:\n            os.fchmod(fd, dir_mode)\n",
+      "replace": "",
+      "expect": "FAIL '*' gives every owner the target",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "'*' with another map accepted (behaviour)",
+      "find": "    if anyone is not None and maps:\n",
+      "replace": "    if False:\n",
+      "expect": "FAIL ...and '*' with another --map is refused",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "no depth limit",
+      "find": "                if depth >= MAX_DEPTH:",
+      "replace": "                if False:",
+      "expect": "FAIL ...another filesystem refused before it is opened"
+    },
+    {
+      "name": "no depth limit (behaviour)",
+      "find": "                if depth >= MAX_DEPTH:",
+      "replace": "                if False:",
+      "expect": "FAIL a tree deeper than the limit",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "another filesystem opened before it is checked",
+      "find": "            if st.st_dev != dev:\n                print('STRAY %s (another filesystem)' % p)\n                continue\n",
+      "replace": "",
+      "expect": "FAIL ...another filesystem refused before it is opened"
+    },
+    {
+      "name": "an entry it cannot stat crashes the walk",
+      "find": "            except OSError as e:\n                print('STRAY %s (%s)' % (p, e.strerror))\n                continue\n            if st.st_dev",
+      "replace": "            if st.st_dev",
+      "expect": "FAIL ...another filesystem refused before it is opened"
+    }
+  ]
+}

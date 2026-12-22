@@ -36,12 +36,16 @@ const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10)
 const dayMinus = (day, n) => dayOf(Date.parse(day + 'T00:00:00Z') - n * 86400e3)
 
 /** Write a file readable by its owner only, atomically (a crash leaves the old one, never half a file). */
-function writePrivate (file, data) {
+function writePrivate (file, data, mode = 0o600) {
   const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, data, { mode: 0o600 })
-  try { fs.chmodSync(tmp, 0o600) } catch (_) { /* not on every filesystem */ }
+  fs.writeFileSync(tmp, data, { mode })
+  try { fs.chmodSync(tmp, mode) } catch (_) { /* not on every filesystem */ }
   fs.renameSync(tmp, file)
 }
+// The counts-only summary is read by the site, which runs as its own user, stp-web (deployment/WEB-USER.md). Its
+// directory is the bot's with stp-web's group and the setgid bit (2750), so the file takes that group; 0640 lets the
+// site read it and nobody write it but the bot. The salt and the hashed chats stay 0600, in a directory the site cannot see.
+export const SUMMARY_MODE = 0o640
 
 /** The install's secret salt: read, or made once (0600). */
 export function loadSalt (dir) {
@@ -131,9 +135,12 @@ export function createUsage ({ dir, summaryFile = null, now = () => Date.now(), 
   // Aggregates only, for the site's /stats: summarize() carries no hash, and nothing else is put in.
   function writeSummary () {
     if (!summaryFile) return
+    // Its directory is never made here: it is shared by group (2750 pos:stp-web, deployment/tmpfiles.d/
+    // stp-web-user.conf), and one made by the bot would be 0700, so the site could not read the summary. Missing, it
+    // is said on every save, not made.
+    if (!fs.existsSync(path.dirname(summaryFile))) { log(`[tg-bot] ALERT usage summary not written: its directory ${path.dirname(summaryFile)} is missing (made by systemd-tmpfiles, deployment/tmpfiles.d/stp-web-user.conf)`); return }
     try {
-      fs.mkdirSync(path.dirname(summaryFile), { recursive: true, mode: 0o700 })
-      writePrivate(summaryFile, JSON.stringify({ ...summarize(state, { today: dayOf(now()), days: SET_DAYS }), updated_at: new Date(now()).toISOString() }))
+      writePrivate(summaryFile, JSON.stringify({ ...summarize(state, { today: dayOf(now()), days: SET_DAYS }), updated_at: new Date(now()).toISOString() }), SUMMARY_MODE)
     } catch (e) { log(`[tg-bot] usage summary not written: ${e.message}`) }
   }
   save()

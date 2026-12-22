@@ -1,0 +1,34 @@
+{
+  "_finding": "SEO T4 (22.12): the trail and the day a docs page shows come from the same list and date as its JSON-LD.",
+  "target": "apps/stocks-docs.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the catalog step is dropped from the trail",
+      "find": "    if (section && section.label !== 'Overview') trail.push(",
+      "replace": "    if (false) trail.push(",
+      "expect": "FAIL the catalog step links to its own catalog on the docs home"
+    },
+    {
+      "name": "the catalog on the docs home has no id",
+      "find": "`<section class=\"cat\" id=\"${slug(s.label)}\"><div",
+      "replace": "`<section class=\"cat\"><div",
+      "expect": "FAIL the catalog step links to its own catalog on the docs home"
+    },
+    {
+      "name": "the page shows no day",
+      "find": "const when = releasedIso ? `updated <time datetime=\"${esc(releasedIso)}\">${esc(released)}</time>` : esc(released)",
+      "replace": "const when = esc(released)",
+      "expect": "FAIL the page shows the same day, as a <time>"
+    },
+    {
+      "name": "the page shows its full title where the JSON-LD has the short one",
+      "find": "      ? `<li aria-current=\"page\">${esc(c.name)}</li>`",
+      "replace": "      ? `<li aria-current=\"page\">${esc(label(rel))}</li>`",
+      "expect": "FAIL the trail on the page and the one in its JSON-LD are the same"
+    }
+  ]
+}

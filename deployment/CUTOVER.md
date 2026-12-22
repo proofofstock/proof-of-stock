@@ -60,6 +60,8 @@ useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /
 useradd --system --user-group --no-create-home --home-dir /var/lib/pos-backup --shell /usr/sbin/nologin pos-backup
 useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin stp-canary
 id pos; id pos-backup
+# The site's own user, stp-web, and the group stp-paid are made in step 4 by deployment/web-user.sh, with the units
+# that use them (deployment/WEB-USER.md).
 # pos must be able to read the release (root 0755): expect "ok"
 runuser -u pos -- test -r /opt/stp/current/apps/stocks-web.mjs && echo ok
 ```
@@ -128,8 +130,11 @@ The two sums of each chain must be equal; `/var/lib/pos` and `/var/lib/pos/<chai
 
 ```sh
 cd /opt/stp/current
-cp deployment/systemd/stp-*.service deployment/systemd/stp-*.timer /etc/systemd/system/
-cp deployment/systemd/pos-backup.service deployment/systemd/pos-backup.timer /etc/systemd/system/
+cp deployment/systemd/stp-*.timer deployment/systemd/pos-backup.timer /etc/systemd/system/
+for f in deployment/systemd/stp-*.service; do case "${f##*/}" in stp-web.service|stp-paid-alert.service|stp-tg-bot.service|stp-health.service|stp-impostors.service|pos-backup.service) ;; *) cp "$f" /etc/systemd/system/ ;; esac; done
+# The six units of the site's own user go in only this way: with the user stp-web, the group stp-paid, their
+# directories and the tmpfiles line (deployment/WEB-USER.md). Nothing runs yet, so it starts nothing.
+sh deployment/web-user.sh apply
 systemctl daemon-reload
 systemd-analyze verify /etc/systemd/system/stp-*.service /etc/systemd/system/pos-backup.service
 ```
@@ -264,7 +269,8 @@ The service holds the port until it stops, so the socket can only take it in bet
 the last one.
 
 ```sh
-cp /opt/stp/current/deployment/systemd/stp-web.service /opt/stp/current/deployment/systemd/stp-web.socket /etc/systemd/system/
+cp /opt/stp/current/deployment/systemd/stp-web.socket /etc/systemd/system/
+sh /opt/stp/current/deployment/web-user.sh apply   # stp-web.service goes in only with its user (deployment/WEB-USER.md)
 systemctl daemon-reload
 systemctl stop stp-web.service && systemctl enable --now stp-web.socket && systemctl start stp-web.service
 for i in $(seq 1 45); do curl -fsS -m 3 http://127.0.0.1:3005/healthz >/dev/null 2>&1 && break; sleep 1; done

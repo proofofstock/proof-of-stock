@@ -25,8 +25,13 @@ Environment=STP_TG_STATE=/var/lib/stp-tg-bot/state.json
 Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
 EnvironmentFile=-/etc/pos/tg-bot-alerts.env
 LoadCredential=tg-bot:/etc/pos/tg-bot.env
-StateDirectory=stp-tg-bot stp-tg-bot-stats
+StateDirectory=stp-tg-bot
 StateDirectoryMode=0700
+# The summary's directory is read by the site, which runs as its own user (deployment/WEB-USER.md): it is pos:stp-web
+# 2750, made on the host by deployment/tmpfiles.d/stp-web-user.conf, and the summary in it 0640 (tg-bot-usage.mjs
+# SUMMARY_MODE). Not a StateDirectory: systemd would give it back to pos:pos 0700 at every start, and the site would
+# lose it. The "-": without the directory the bot answers as before and only the summary is not written.
+ReadWritePaths=-/var/lib/stp-tg-bot-stats
 ExecStart=/usr/bin/node scripts/stocks/tg-bot.mjs
 Restart=always
 RestartSec=10s

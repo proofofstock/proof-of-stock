@@ -105,6 +105,7 @@ console.log('the lock: a bot run writes no chat id, no text, no name')
     return { status: 200, json: async () => ({ listed: true, symbol: 'ANTc', match: 'none', matches: [] }) }
   }
   const pub = path.join(tmp, 'bot-stats'), summaryFile = path.join(pub, 'usage-summary.json')
+  fs.mkdirSync(pub) // the host's (tmpfiles, 2750 pos:stp-web): the bot never makes it
   const bot = createBot({ token: '123456:' + 'A'.repeat(35), fetchImpl, log: () => {}, now: () => T0, stateFile: path.join(d, 'state.json'), usageDir: d, usageSummary: summaryFile })
   await bot.answerOnce(0)
   const sum = summarize(JSON.parse(fs.readFileSync(path.join(d, USAGE_FILE), 'utf8')), { today: '2026-12-08', days: 1 })
@@ -118,6 +119,13 @@ console.log('the lock: a bot run writes no chat id, no text, no name')
   const summaryText = fs.readFileSync(summaryFile, 'utf8')
   check('the summary holds no hash: no 16-hex run, no "chats" field, no salt', !/[0-9a-f]{16}/.test(summaryText) && !/"chats"/.test(summaryText) && !/salt/i.test(summaryText), summaryText.slice(0, 200))
   check('...and the same counts, with the day counting began', JSON.parse(summaryText).since === '2026-12-08' && JSON.parse(summaryText).days[0].checks === 7 && JSON.parse(summaryText).distinct_chats_30d === 2)
+  // The site reads the summary as its own user, through the group of the summary's directory (deployment/WEB-USER.md):
+  // the summary is group-readable, the salt and the counts with hashed chats never are, whatever the umask.
+  if (process.platform !== 'win32') {
+    const modeOf = (f) => (fs.statSync(f).mode & 0o777).toString(8)
+    check('the summary the site reads is 0640: the group reads it, nobody else, nobody but the bot writes it', modeOf(summaryFile) === '640', modeOf(summaryFile))
+    check('...while the salt and the counts stay 0600', modeOf(path.join(d, SALT_FILE)) === '600' && modeOf(path.join(d, USAGE_FILE)) === '600', `${modeOf(path.join(d, SALT_FILE))} ${modeOf(path.join(d, USAGE_FILE))}`)
+  }
   check('...the state directory holds only the known files', fs.readdirSync(d).sort().join(',') === [SALT_FILE, USAGE_FILE].sort().join(','), fs.readdirSync(d).join(','))
   // The search must be able to fail: a planted raw id and a planted text are each found.
   fs.writeFileSync(path.join(d, 'planted-id'), JSON.stringify({ chats: [PRIVATE] }))
@@ -141,6 +149,10 @@ console.log('the owner sees it on /stats')
   const block = (html) => { const i = html.indexOf('Telegram bot @ProofofStockBot'); return i < 0 ? '' : html.slice(i - 400, i + 4000) }
   // A bot that has just started: counting since today, nothing yet. Words, never zeros.
   const d0 = path.join(tmp, 'fresh'), f0 = path.join(tmp, 'fresh-stats', 'usage-summary.json')
+  const said = []
+  createUsage({ dir: d0, summaryFile: f0, now: () => T0, log: (m) => said.push(m) })
+  check('a summary directory that is missing is not made (a 0700 one of the bot would shut the site out), and said', !fs.existsSync(path.dirname(f0)) && said.some((m) => /ALERT usage summary not written: its directory .* is missing/.test(m)), said.join('; '))
+  fs.mkdirSync(path.dirname(f0))
   createUsage({ dir: d0, summaryFile: f0, now: () => T0 })
   check('a fresh bot writes a summary at once, with the day counting began', readBotUsage(f0)?.since === '2026-12-08')
   let b = block(page(readBotUsage(f0)))
@@ -149,6 +161,7 @@ console.log('the owner sees it on /stats')
   check('with no summary at all it says so, still without a number', /not counting: no summary from the bot/.test(b) && !/checks today/.test(b))
   // A week of use, the first day counted 3 days ago.
   const d1 = path.join(tmp, 'week'), f1 = path.join(tmp, 'week-stats', 'usage-summary.json')
+  fs.mkdirSync(path.dirname(f1))
   let t = T0 - 3 * DAY
   const u = createUsage({ dir: d1, summaryFile: f1, now: () => t })
   u.record(1, 'address'); u.record(2, 'ticker'); u.save()
@@ -172,7 +185,9 @@ console.log('the owner sees it on /stats')
   const web = unit('stp-web.service'), botUnit = unit('stp-tg-bot.service')
   check('stp-web cannot see /var/lib/stp-tg-bot (the salt and the hashed sets)', /^InaccessiblePaths=.*-\/var\/lib\/stp-tg-bot(\s|$)/m.test(web))
   check('...and reads the summary from the bot\'s stats directory, the same path the bot writes', /^Environment=STP_TG_USAGE_SUMMARY=\/var\/lib\/stp-tg-bot-stats\/usage-summary\.json$/m.test(web) && /^Environment=STP_TG_USAGE_SUMMARY=\/var\/lib\/stp-tg-bot-stats\/usage-summary\.json$/m.test(botUnit))
-  check('the bot unit owns both directories (ProtectSystem=strict leaves it nothing else to write)', /^StateDirectory=stp-tg-bot stp-tg-bot-stats$/m.test(botUnit) && /^ProtectSystem=strict$/m.test(botUnit))
+  // The summary's directory is shared with the site's own user by group (deployment/WEB-USER.md): writable by the bot,
+  // but not its StateDirectory, which systemd would give back to pos:pos 0700 at every start.
+  check('the bot unit writes both directories, its state and the summary\'s (ProtectSystem=strict leaves it nothing else to write)', /^StateDirectory=stp-tg-bot$/m.test(botUnit) && /^ReadWritePaths=-\/var\/lib\/stp-tg-bot-stats$/m.test(botUnit) && /^ProtectSystem=strict$/m.test(botUnit))
   const webSrc = fs.readFileSync(path.join(HERE, '..', '..', 'apps', 'stocks-web.mjs'), 'utf8')
   check('the /stats route passes the bot summary through readBotUsage', /bot: readBotUsage\(process\.env\.STP_TG_USAGE_SUMMARY/.test(webSrc))
 }

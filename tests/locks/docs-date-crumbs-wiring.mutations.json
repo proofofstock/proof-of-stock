@@ -1,0 +1,22 @@
+{
+  "_finding": "SEO T4 (22.12): the server hands each docs page its release day and its trail; the day is never the server's start day.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the day the server started",
+      "find": "version: appVersion, dateModified: releasedIso, crumbs, ...seo",
+      "replace": "version: appVersion, dateModified: new Date().toISOString().slice(0, 10), crumbs, ...seo",
+      "expect": "FAIL its TechArticle carries dateModified"
+    },
+    {
+      "name": "no trail handed in",
+      "find": "version: appVersion, dateModified: releasedIso, crumbs, ...seo",
+      "replace": "version: appVersion, dateModified: releasedIso, ...seo",
+      "expect": "FAIL its JSON-LD carries a BreadcrumbList"
+    }
+  ]
+}

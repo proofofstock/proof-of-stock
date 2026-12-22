@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). The six units go in only through web-user.sh apply (pre-merge review of #702).",
+  "target": "deployment/BACKUP.md",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "pos-backup.service copied by hand",
+      "find": "cp /opt/stp/current/deployment/systemd/pos-backup.timer /etc/systemd/system/\n",
+      "replace": "cp /opt/stp/current/deployment/systemd/pos-backup.service /opt/stp/current/deployment/systemd/pos-backup.timer /etc/systemd/system/\n",
+      "expect": "FAIL no runbook copies one of the six units by hand"
+    },
+    {
+      "name": "restore with chown -R",
+      "find": "   sudo python3 -I $W /var/lib/stp-x402 --map '*=stp-web:stp-web' --top-mode 0700\n",
+      "replace": "   chown -R stp-web:stp-web /var/lib/stp-x402\n",
+      "expect": "FAIL no runbook runs chown -R"
+    },
+    {
+      "name": "restore of the buyers without their modes",
+      "find": "--top-mode 0755 --dir-mode 0700 --file-mode 0600\n",
+      "replace": "--top-mode 0755\n",
+      "expect": "FAIL ...BACKUP.md gives the restored trees their owners with the walker"
+    }
+  ]
+}

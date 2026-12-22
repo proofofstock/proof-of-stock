@@ -1,0 +1,256 @@
+{
+  "_finding": "Owner 22.12: stp-web runs as its own user, stp-web, before any signer is on the host (deployment/WEB-USER.md). The host script must change only named directories, only entries of the old owner, delete nothing, and put back exactly what it changed.",
+  "target": "deployment/web-user.sh",
+  "runner": [
+    "node",
+    "deployment/web-user.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a chmod by path again (find -exec)",
+      "find": "  [ -e \"$LIB/stp-tg-bot-stats\" ] || [ -L \"$LIB/stp-tg-bot-stats\" ] || install -d",
+      "replace": "  find \"$LIB/stp-paid\" -type f -exec chmod 0660 {} +\n  [ -e \"$LIB/stp-tg-bot-stats\" ] || [ -L \"$LIB/stp-tg-bot-stats\" ] || install -d",
+      "expect": "FAIL no chown, chmod or chgrp in the script"
+    },
+    {
+      "name": "the payment ledger left to pos",
+      "find": " stp-x402 stp-key30-keys",
+      "replace": " stp-key30-keys",
+      "expect": "FAIL the script gives stp-web exactly what its unit writes, the ledger and the partner keys"
+    },
+    {
+      "name": "rollback forgets the listed directories",
+      "find": "walk \"$LIB/$d\" --map \"$WEB:$WEB=$OLD:$OLD\"",
+      "replace": "true",
+      "expect": "FAIL apply gives every listed directory to stp-web from pos:pos, rollback every one back"
+    },
+    {
+      "name": "rollback leaves the setgid bit",
+      "find": "--map \"$WEB:$WEB=$OLD:$OLD\" --top-mode 0700 --file-mode 0600",
+      "replace": "--map \"$WEB:$WEB=$OLD:$OLD\" --file-mode 0600",
+      "expect": "FAIL ...the shared directories get their owner and mode"
+    },
+    {
+      "name": "data deleted on rollback",
+      "find": "  rm -f \"$TMPDIR_CONF/$TMPFILES\"",
+      "replace": "  rm -f \"$TMPDIR_CONF/$TMPFILES\"\n  rm -rf \"$LIB/stp-paid\"",
+      "expect": "FAIL it deletes only its own files"
+    },
+    {
+      "name": "all of /var/lib given away",
+      "find": "walk \"$LIB/stp-paid\" --map \"$OLD:$OLD=$WEB:$PAID_GROUP\"",
+      "replace": "walk \"$LIB\" --map \"$OLD:$OLD=$WEB:$PAID_GROUP\"",
+      "expect": "FAIL ...and none touches /var/lib itself"
+    },
+    {
+      "name": "the backup overwritten by a second apply",
+      "find": "if [ ! -d \"$BACKUP/before\" ]; then",
+      "replace": "if true; then",
+      "expect": "FAIL ...keeps the host's copies once"
+    },
+    {
+      "name": "a user in other groups accepted",
+      "find": "[ \"$(id -nG \"$WEB\")\" = \"$WEB\" ] || die 3",
+      "replace": "true || die 3",
+      "expect": "FAIL ...and refuses a user that is in any other group"
+    },
+    {
+      "name": "the socket left up, so a request restarts the site half way",
+      "find": "sysd stop stp-web.socket stp-web.service",
+      "replace": "sysd stop stp-web.service",
+      "expect": "FAIL ...the site is stopped first"
+    },
+    {
+      "name": "a touched unit not installed",
+      "find": "stp-tg-bot.service stp-health.service stp-impostors.service",
+      "replace": "stp-tg-bot.service stp-impostors.service",
+      "expect": "FAIL it installs exactly the units this change touches"
+    },
+    {
+      "name": "a run cut short says nothing",
+      "find": "    say \"NOT FINISHED ($MODE stopped part way, exit $rc). The host is between the two users: some directories may be\"\n",
+      "replace": "",
+      "expect": "FAIL ...and a run cut short says so"
+    },
+    {
+      "name": "a later change undone without a word",
+      "find": "[ \"$later\" = 0 ] || [ \"$FORCE\" = 1 ] || die 3",
+      "replace": "true || die 3",
+      "expect": "FAIL ...and refuses to undo a later change to a unit without --force"
+    },
+    {
+      "name": "the kept copy not checked at rollback",
+      "find": "[ ! -f \"$BACKUP/before/stp-web.service\" ] || grep -qx \"User=$OLD\" \"$BACKUP/before/stp-web.service\" || die 3",
+      "replace": "true",
+      "expect": "FAIL ...checks that the kept stp-web.service is the old user's"
+    },
+    {
+      "name": "the probe without its control",
+      "find": "case $(probe) in *READABLE*) ok \"the probe sees",
+      "replace": "case $(probe) in *) ok \"the probe sees",
+      "expect": "FAIL ...with a control the probe must see first"
+    },
+    {
+      "name": "a missing credentials directory taken as a pass",
+      "find": "fail \"stp-web runs with a credential, but /run/credentials/stp-web.service is missing or empty\"",
+      "replace": "ok \"nothing to probe\"",
+      "expect": "FAIL ...with a control the probe must see first"
+    },
+    {
+      "name": "plan counts as a user that cannot see",
+      "find": "count () { if [ \"$ROOT\" = 1 ]; then",
+      "replace": "count () { if true; then",
+      "expect": "FAIL plan as a user that is not root says it cannot count",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the plan run is part of the end-to-end run, which needs Linux and fakeroot"
+    },
+    {
+      "name": "a hard link not refused",
+      "find": "[ -z \"$st\" ] || die 3 \"a file with a second name",
+      "replace": "[ -z \"$st\" ] || say \"a file with a second name",
+      "expect": "FAIL apply refuses a hard link"
+    },
+    {
+      "name": "a hard link handed over at apply (behaviour)",
+      "find": "[ -z \"$st\" ] || die 3 \"a file with a second name",
+      "replace": "[ -z \"$st\" ] || say \"a file with a second name",
+      "expect": "FAIL apply refuses them before anything changes",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the end-to-end run needs fakeroot and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "verify passes a second name",
+      "find": "    [ -z \"$left\" ] || fail \"$LIB/$d holds a second name",
+      "replace": "    [ -z \"$left\" ] || say \"$LIB/$d holds a second name",
+      "expect": "FAIL ...verify fails on one"
+    },
+    {
+      "name": "a copy of before cut short kept",
+      "find": "    rm -rf -- \"$BACKUP/before.tmp\"\n",
+      "replace": "",
+      "expect": "FAIL ...the copy of before is made in a scratch directory"
+    },
+    {
+      "name": "a reader run in flight not waited for",
+      "find": "wait_readers || die 3 \"a reader's run began",
+      "replace": "true || die 3 \"a reader's run began",
+      "expect": "FAIL ...a reader run in flight is waited for before anything stops"
+    },
+    {
+      "name": "a reader run in flight not looked at",
+      "find": "fail \"$unit's run in flight ($pid) sees stp-web's credentials",
+      "replace": "ok \"$unit's run in flight ($pid) sees stp-web's credentials",
+      "expect": "FAIL verify looks inside a reader's run in flight"
+    },
+    {
+      "name": "strays not checked again once the writers are stopped",
+      "find": "[ -z \"$st\" ] || die 3 \"made while apply",
+      "replace": "[ -z \"$st\" ] || say \"made while apply",
+      "expect": "FAIL apply refuses a hard link"
+    },
+    {
+      "name": "a probe that did not run taken for hidden",
+      "find": "*RAN*) ok \"$unit's settings hide",
+      "replace": "*) ok \"$unit's settings hide",
+      "expect": "FAIL ...every probe, runuser and nsenter says it ran"
+    },
+    {
+      "name": "a runuser that did not run taken for cannot read",
+      "find": "*) echo ERR ;;",
+      "replace": "*) echo NO ;;",
+      "expect": "FAIL ...every probe, runuser and nsenter says it ran"
+    },
+    {
+      "name": "SetCredentialEncrypted not looked at",
+      "find": " -p SetCredentialEncrypted --value",
+      "replace": " --value",
+      "expect": "FAIL ...and stp-web counts as having credentials"
+    },
+    {
+      "name": "a credentials directory with files but no setting taken for none",
+      "find": " || creds=present",
+      "replace": " || true",
+      "expect": "FAIL ...and stp-web counts as having credentials"
+    },
+    {
+      "name": "a Ctrl-C leaves the site stopped",
+      "find": "trap 'exit 130' INT\n",
+      "replace": "",
+      "expect": "FAIL a signal is an exit"
+    },
+    {
+      "name": "at least 0660 taken for 0660",
+      "find": "! -perm 0660 \\)",
+      "replace": "! -perm -0660 \\)",
+      "expect": "FAIL verify checks exact modes"
+    },
+    {
+      "name": "a stale copy of before kept after a rollback",
+      "find": "if [ -d \"$BACKUP/before\" ] && {",
+      "replace": "if false && [ -d \"$BACKUP/before\" ] && {",
+      "expect": "FAIL a copy of before left by an apply that a rollback undid"
+    },
+    {
+      "name": "a stale copy of before kept after a rollback (behaviour)",
+      "find": "if [ -d \"$BACKUP/before\" ] && {",
+      "replace": "if false && [ -d \"$BACKUP/before\" ] && {",
+      "expect": "FAIL apply after a rollback moves the stale copy",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "the walker refuses nothing (behaviour)",
+      "find": "strays () { walk \"$1\" --list || echo",
+      "replace": "strays () { true || echo",
+      "expect": "FAIL apply refuses them before anything changes",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "the readers' timers listed but not stopped",
+      "find": "    case \"$u\" in *.timer) sysd stop \"$u\" 2>/dev/null || true ;; esac",
+      "replace": "    case \"$u\" in stp-paid-alert.timer) sysd stop \"$u\" 2>/dev/null || true ;; esac",
+      "expect": "FAIL ...and stop_all stops every timer it lists"
+    },
+    {
+      "name": "the readers' timers listed but not stopped (behaviour)",
+      "find": "    case \"$u\" in *.timer) sysd stop \"$u\" 2>/dev/null || true ;; esac",
+      "replace": "    case \"$u\" in stp-paid-alert.timer) sysd stop \"$u\" 2>/dev/null || true ;; esac",
+      "expect": "FAIL apply stops every timer of the list",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "the exit trap under errexit",
+      "find": "  set +e\n  trap '' INT TERM HUP PIPE\n",
+      "replace": "",
+      "expect": "FAIL ...the site is stopped first"
+    },
+    {
+      "name": "a write to a terminal gone stops the script (behaviour)",
+      "find": "say () { printf '%s\\n' \"$*\" 2>/dev/null || true; }",
+      "replace": "say () { printf '%s\\n' \"$*\"; }",
+      "expect": "FAIL with every write failing, a run cut short still starts again",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the run needs fakeroot, python3 and the stand-in accounts, on the Linux CI runner"
+    },
+    {
+      "name": "one start that fails ends the starting",
+      "find": "    sysd start \"$u\" 2>/dev/null || say \"START FAILED: $u",
+      "replace": "    sysd start $WAS; break; say \"START FAILED: $u",
+      "expect": "FAIL ...every output is one that cannot stop the script"
+    }
+  ]
+}

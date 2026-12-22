@@ -68,7 +68,7 @@
     },
     {
       "name": "a trim drops a line not yet said (outside audit, 15.12)",
-      "find": "    if (keep.length) fs.appendFileSync(file, keep.join(''), { mode: 0o600 })\n",
+      "find": "    if (keep.length) appendShared(file, keep.join(''))\n",
       "replace": "",
       "expect": "FAIL ...and a line not yet said stays in the outbox"
     },

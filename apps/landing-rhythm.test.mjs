@@ -61,7 +61,8 @@ check('a section rises by transform and opacity only, 12-16 px', /play\(sec, \[\
 
 console.log('the footer')
 check('on a wide screen the brand stands beside the columns, the note and the line under both', /\.site-foot\.sec \{[^}]*display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2\.6fr\);/.test(block) && /\.site-foot \.foot-note, \.site-foot \.sf-bottom \{ grid-column: 1 \/ -1; \}/.test(block))
-check('a long column runs in two', /\.site-foot \.sf-col:has\(> :nth-child\(10\)\) \{ grid-column: span 2; display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/.test(block))
+// ...filled down one half and then the other, the head across both (owner, 22.12); measured in apps/landing-rhythm-browser.test.mjs.
+check('a long column runs in two, filled down each half', /\.site-foot \.sf-col:has\(> :nth-child\(10\)\) \{ grid-column: span 2; display: block; columns: 2;/.test(block) && /\.site-foot \.sf-col:has\(> :nth-child\(10\)\) > \.sf-head \{ column-span: all;/.test(block))
 check('on a phone each column\'s links run on in a line under its head', /@media \(max-width: 640px\) \{[\s\S]*?\.site-foot \.sf-col \{ flex-direction: row; flex-wrap: wrap;/.test(block))
 
 console.log('the new lines say only what the code does')

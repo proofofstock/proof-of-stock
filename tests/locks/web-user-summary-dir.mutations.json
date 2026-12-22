@@ -1,0 +1,16 @@
+{
+  "_finding": "Review of #702 (round 3): a summary directory made 0700 by the bot shuts the site out; it is tmpfiles', and a missing one is said.",
+  "target": "scripts/stocks/tg-bot-usage.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/tg-bot-usage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the summary directory made by the bot, 0700",
+      "find": "    if (!fs.existsSync(path.dirname(summaryFile))) { log(",
+      "replace": "    fs.mkdirSync(path.dirname(summaryFile), { recursive: true, mode: 0o700 }); if (false) { log(",
+      "expect": "FAIL a summary directory that is missing is not made"
+    }
+  ]
+}
