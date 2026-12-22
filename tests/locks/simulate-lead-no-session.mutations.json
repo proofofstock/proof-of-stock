@@ -26,8 +26,8 @@
     },
     {
       "name": "the answers lose the session too",
-      "find": "export function leadOf (a, { session = true } = {}) {",
-      "replace": "export function leadOf (a, { session = false } = {}) {",
+      "find": "function leadWords (a, { session = true } = {}) {",
+      "replace": "function leadWords (a, { session = false } = {}) {",
       "expect": "FAIL names a closed market and a held reference before any number"
     }
   ]

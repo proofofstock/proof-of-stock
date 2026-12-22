@@ -24,6 +24,7 @@ import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
 /** The three decisions. */
 import { codeFields, buyCodeOf } from './answer-codes.mjs'
 import { TICKER, TICKER_REFUSALS } from './ticker-arg.mjs'
+import { sentenceSymbol } from './untrusted-text.mjs'
 export const DECISIONS = Object.freeze(['allow', 'deny', 'unknown'])
 
 /**
@@ -944,7 +945,10 @@ function leadWords (a) {
   const chain = CHAINS[a.chain]
   const on = a.rules.filter((x) => x.enforced)
   const own = ISSUER_OF_CHAIN[a.chain]
-  const sym = a.symbol ? `${a.symbol} (${a.issuer && a.issuer !== own ? `listed by ${a.issuer}` : 'issuer-listed'})` : 'this contract'
+  // The symbol enters the sentence only made of a ticker's plain characters (sentenceSymbol); otherwise it stays in the
+  // JSON as `symbol`, as in simulate_buy's and verify_stock_tokens' sentences.
+  const plain = sentenceSymbol(a.symbol)
+  const sym = a.symbol ? `${plain || 'this contract (symbol in the JSON)'} (${a.issuer && a.issuer !== own ? `listed by ${a.issuer}` : 'issuer-listed'})` : 'this contract'
   const what = `${usdWords(a.usd)} of ${sym} on ${chain}`
   const tail = 'Under this policy, at the times its evidence states; not advice.'
   // A rule that holds because the issuer or the chain publishes nothing to check is named, never folded into "held";

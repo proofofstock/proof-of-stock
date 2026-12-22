@@ -466,9 +466,12 @@ export function world (chain = 'base', o = {}) {
   }
   wd.fetchImpl = async (url, init = {}) => {
     const u = new URL(String(url))
+    // What went on the wire besides the body (outside review of #696, round 18): the whole URL, path and query, and every
+    // header, so a wallet put in any of them is on the record a privacy test reads.
+    const wire = { url: u.href, query: u.search, headers: Object.fromEntries(new Headers(init.headers || {})) }
     const reply = ({ status = 200, body }) => ({ ok: status < 400, status, json: async () => body })
     if (u.hostname === 'aggregator-api.kyberswap.com') {
-      const rec = { kind: 'aggregator', path: u.pathname, body: init.body || null, query: u.search }
+      const rec = { kind: 'aggregator', path: u.pathname, body: init.body || null, ...wire }
       wd.requests.push(rec)
       if (wd.onAggregator) await wd.onAggregator(rec)
       if (wd.aggregatorDown) return reply({ status: 503, body: { message: 'down: no route to host' } })
@@ -481,7 +484,7 @@ export function world (chain = 'base', o = {}) {
       return reply({ status: 404, body: {} })
     }
     const body = JSON.parse(init.body)
-    wd.requests.push({ kind: 'rpc', method: body.method, params: body.params })
+    wd.requests.push({ kind: 'rpc', host: u.hostname, path: u.pathname, method: body.method, params: body.params, ...wire })
     return reply({ body: { jsonrpc: '2.0', id: 1, ...(await rpc(body)) } })
   }
   return wd

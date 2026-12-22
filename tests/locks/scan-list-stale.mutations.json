@@ -1,0 +1,94 @@
+{
+  "_finding": "21.12 outside review of #696: the wallet scan dropped list_stale when it built a holding's row, so a scan said clean on a list past its last successful read.",
+  "target": "apps/stocks-wallet-scan.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the row drops list_stale",
+      "find": "  const stale = b.list_stale === true ? { list_stale: true } : {}\n",
+      "replace": "  const stale = {}\n",
+      "expect": "FAIL a holding judged on a stale list carries list_stale"
+    },
+    {
+      "name": "a stale row leaves the scan whole",
+      "find": " && !(sum.list_stale > 0)",
+      "replace": "",
+      "expect": "FAIL ...and the wallet is never clean on it"
+    },
+    {
+      "name": "the lead does not say it",
+      "find": "    ...(a.list_stale > 0 ? [",
+      "replace": "    ...(false ? [",
+      "expect": "FAIL ...and the lead says the verdict rests on a list that is not current"
+    },
+    {
+      "name": "the row drops a contract-read name's label",
+      "find": "  const label = typeof b.untrusted_text === 'string' ? { untrusted_text: b.untrusted_text } : {}\n",
+      "replace": "  const label = {}\n",
+      "expect": "FAIL a holding whose name is read from its contract keeps the label"
+    },
+    {
+      "name": "a stale inventory leaves the scan whole",
+      "find": "c && (c.list_stale === true || c.inventory_changed === true)",
+      "replace": "c && (c.inventory_changed === true)",
+      "expect": "FAIL a scan whose inventory rests on a stale list"
+    },
+    {
+      "name": "no final pass over the lists",
+      "find": "if (v && !v.error && data.listStale(c) === true) v.list_stale = true",
+      "replace": "if (false) v.list_stale = true",
+      "expect": "FAIL Base read clean, then its list stale during the Robinhood reads"
+    },
+    {
+      "name": "the lists' generation is not compared",
+      "find": "      if (now2 === null || now2 !== genOf(plan.tg)) v.inventory_changed = true\n",
+      "replace": "",
+      "expect": "FAIL a list that refreshed with a new token during the scan"
+    },
+    {
+      "name": "the generation is addresses alone",
+      "find": "[...(tg.listed || []).map((a) => 'listed:' + String(a).toLowerCase()), ...(tg.lookalikes || []).map((a) => 'lookalike:' + String(a).toLowerCase())]).sort().join()",
+      "replace": "[...(tg.listed || []), ...(tg.lookalikes || [])].map((a) => String(a).toLowerCase())).sort().join()",
+      "expect": "FAIL a contract that moves from the look-alike list to an issuer list during the scan"
+    },
+    {
+      "name": "the generation ignores the source list",
+      "find": "    const genOf = (tg) => (Array.isArray(tg.sources) ? [...tg.sources] :",
+      "replace": "    const genOf = (tg) => (false ? [...tg.sources] :",
+      "expect": "FAIL an address that moves from the primary list to a co-issuer list during the scan"
+    },
+    {
+      "name": "a verdict judged before the lists changed stands",
+      "find": "        if (v && v.inventory_changed === true && row.state !== 'unknown') {\n",
+      "replace": "        if (false) {\n",
+      "expect": "FAIL a look-alike judged before its chain's lists changed is not kept"
+    },
+    {
+      "name": "the generation leaves out a look-alike's kind",
+      "find": "`lookalike:${i.kind ?? ''}:${String(i.registry_address",
+      "replace": "`lookalike::${String(i.registry_address",
+      "expect": "FAIL a look-alike's kind is part of the generation"
+    },
+    {
+      "name": "an accusation is streamed before the final check",
+      "find": "      rows.push(row) // said only after the final list check (run), never from here\n",
+      "replace": "      rows.push(row); emit({ t: 'holding', ...row })\n",
+      "expect": "FAIL an accusation is never streamed before the final check"
+    },
+    {
+      "name": "a chain stale at the end leaves its rows unmarked",
+      "find": "          if (v && v.list_stale === true && row.state !== 'unknown' && row.list_stale !== true) { row.list_stale = true; summary.list_stale++ }\n",
+      "replace": "",
+      "expect": "FAIL a chain whose list lapsed before the answer marks every verdict on it list_stale"
+    },
+    {
+      "name": "the generation leaves out the imitated original",
+      "find": "${String(i.registry_address ?? i.listed_address ?? '').toLowerCase()}",
+      "replace": "",
+      "expect": "FAIL the original a look-alike points to is part of the generation"
+    }
+  ]
+}

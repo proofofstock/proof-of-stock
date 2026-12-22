@@ -59,6 +59,7 @@ const SNIPPET = unesc((widgetHtml.match(/<pre id="wg-ex-1"><code>([\s\S]*?)<\/co
 
 // Three wallets, one answer each from the stubbed route.
 const W_LOOK = '0x' + 'a1'.repeat(20), W_BUSY = '0x' + 'b2'.repeat(20), W_LIMIT = '0x' + 'c3'.repeat(20)
+const W_STALELIST = '0x' + 'e1'.repeat(20), W_CHANGED = '0x' + 'e2'.repeat(20)
 const W_HALF = '0x' + 'e5'.repeat(20), W_UNREAD = '0x' + 'f6'.repeat(20), W_CUT = '0x' + 'a7'.repeat(20), W_NOCOUNT = '0x' + 'b8'.repeat(20), W_EMPTY = '0x' + 'c9'.repeat(20), W_CLEAN = '0x' + 'da'.repeat(20)
 const W_NOUNREAD = '0x' + 'e7'.repeat(20), W_ZEROCHAIN = '0x' + 'f8'.repeat(20), W_READZERO = '0x' + 'a9'.repeat(20), W_TOTALZERO = '0x' + 'b0'.repeat(20)
 const W_MISSCHAIN = '0x' + 'c1'.repeat(20), W_CHAINUNREAD = '0x' + 'd2'.repeat(20), W_HITSHORT = '0x' + 'e3'.repeat(20), W_OLDCHAIN = '0x' + 'f4'.repeat(20)
@@ -125,6 +126,16 @@ const SCANS = {
   ] },
   [W_TOTALZERO]: { status: 200, lines: [ // the chain says it read its three, the summary's total says none: not an answer
     { t: 'chain', chain: 'base', targets: 3 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, chains: { base: { read: 3, held: 0, unread: 0 } } },
+  ] },
+  // Read in full with nothing held, but the list behind it past its last successful read (round 18): not the whole answer.
+  [W_STALELIST]: { status: 200, lines: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, list_stale: 0, chains: { base: { targets: 3, read: 3, held: 0, unread: 0, list_stale: true } } },
+  ] },
+  // ...and one whose list changed during the scan, its holding said unknown for it.
+  [W_CHANGED]: { status: 200, lines: [
+    { t: 'chain', chain: 'base', targets: 3 },
+    { t: 'holding', chain: 'base', address: T_REAL, state: 'unknown', reason: 'inventory_changed', passport: `./?chain=base&address=${T_REAL}` },
+    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 1, read: 3, unread: 0, list_stale: 0, chains: { base: { targets: 3, read: 3, held: 1, unread: 0, inventory_changed: true } } },
   ] },
   [W_CLEAN]: { status: 200, lines: [ // read in full, one original held
     { t: 'chain', chain: 'base', targets: 3 },
@@ -271,6 +282,12 @@ try {
   check('a summary whose total read is none: we could not scan, whatever a chain says', /We could not scan right now\. Nothing was read/.test(await verdictOf()) && !/No tokenized stocks here/.test(await lastText()), await lastText())
   await type('scan ' + W_EMPTY); await settle()
   check('read in full with nothing held: no tokenized stocks here, with what was read', /^No tokenized stocks here: none of the 3 stock tokens and look-alikes we know on Base\./.test(await verdictOf()), await verdictOf())
+  await type('scan ' + W_STALELIST); await settle()
+  const sl = await lastText(), slV = await verdictOf()
+  check('a list past its last successful read: not the whole answer, why said, never "no tokenized stocks here"', /Not the whole answer/.test(slV) && !/No tokenized stocks here/.test(sl) && /The issuer list on Base is past its last successful read, not current/.test(sl), slV + ' | ' + sl)
+  await type('scan ' + W_CHANGED); await settle()
+  const ch = await lastText(), chV = await verdictOf()
+  check('a list changed during the scan: not the whole answer, why said, the holding unknown for it', /Not the whole answer/.test(chV) && !/Nothing we can vouch for|No tokenized stocks here/.test(chV) && /The issuer list on Base changed during the scan/.test(ch) && /the issuer's list changed during the scan, scan again/.test(ch), chV + ' | ' + ch)
   await type('scan ' + W_CLEAN); await settle()
   check('read in full with one original held: everything here is original', /^Everything here is original: 1 tokenized stock, each on its issuer's own list\./.test(await verdictOf()), await verdictOf())
 
@@ -291,7 +308,7 @@ try {
   const carries = (r) => { const t = (decodeURIComponent(r.url) + ' ' + r.body).toLowerCase(); return wallets.some((w) => t.includes(w)) }
   const hits = seen.filter((r) => /\/api\/hit\?/.test(r.url))
   const acts = hits.map((r) => new URL(r.url).searchParams).filter((q) => q.get('k') === 'act').map((q) => q.get('x') + ':' + q.get('v'))
-  check('the counter is told the kinds scan, widget and guides, and nothing more about a scan', acts.filter((a) => a === 'command:scan').length === 21 && acts.includes('command:widget') && acts.includes('command:guides') && !acts.some((a) => a.startsWith('scan:')), JSON.stringify(acts))
+  check('the counter is told the kinds scan, widget and guides, and nothing more about a scan', acts.filter((a) => a === 'command:scan').length === 23 && acts.includes('command:widget') && acts.includes('command:guides') && !acts.some((a) => a.startsWith('scan:')), JSON.stringify(acts))
   check('no beacon carries a wallet', hits.length > 0 && !hits.some(carries), JSON.stringify(hits.filter(carries).map((r) => r.url)))
   check('...nor any request but the scan\'s own POST body', !seen.filter((r) => !(r.method === 'POST' && /\/api\/scan$/.test(new URL(r.url).pathname))).some(carries) && seen.filter((r) => r.method === 'POST' && /\/api\/scan$/.test(new URL(r.url).pathname)).every((r) => !wallets.some((w) => r.url.toLowerCase().includes(w))), JSON.stringify(seen.filter(carries).map((r) => r.method + ' ' + r.url)))
   const href = String(await js('location.href')).toLowerCase()

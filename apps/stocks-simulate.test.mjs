@@ -18,9 +18,9 @@ import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.
 import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem, kyberQuote } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
-import { createB20Reader, rpcPairOf as b20PairOf, rateLimits as b20Limits } from './b20-reader.mjs'
+import { createB20Reader, rpcPairOf as b20PairOf, thirdRpcOf as b20ThirdRpcOf, rateLimits as b20Limits } from './b20-reader.mjs'
 import { assemble as checkAssemble, parseInput as checkParse } from '../evm/core/stocks/check-before-buy.mjs'
-import { ONCHAIN, PIN_BEHIND, MULTICALL3, decodeAggregate3Calldata } from '../scripts/stocks/onchain-pools.mjs'
+import { ONCHAIN, PIN_BEHIND, MULTICALL3, decodeAggregate3Calldata, rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
 import { PAUSED_SELECTOR, MAX_QUOTE_LAG_BLOCKS } from './simulate/pool-mid.mjs'
 import { transfersOf, ORDINARY_WALLET, UNISWAP_V4_POOL_MANAGER } from '../evm/core/stocks/b20.mjs'
 import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
@@ -510,6 +510,49 @@ console.log('Base: the primary is the fit quote (v2.3, §3.4)')
   const none = await run(noneW, { wallet: W })
   check('neither fit: checked, quote unknown no_fit_quote, never quoted; both lines kept with why', none.body.outcome === 'checked' && none.body.quote.result === 'unknown' && none.body.quote.reason === 'no_fit_quote' && none.body.venues.aerodrome.fit === false && none.body.venues.kyberswap.unfit.join() === 'sell_back_low' && none.body.sell_back.reason === 'no_buy_quote', JSON.stringify(none.body.quote))
   check('...and no swap is run for it', none.body.simulation.result === 'unknown' && none.body.simulation.reason === 'no_quote' && aggCalls(noneW, '/route/build') === 0)
+  // Every address a set of requests carries: a bare 0x and 40 hex, or a 32-byte word of calldata holding one (24 zero
+  // hex, then an address that is not itself a small number). What a buyer's wallet would look like on the wire.
+  const addressesIn = (reqs) => {
+    const out = new Set()
+    const text = JSON.stringify(reqs).toLowerCase()
+    for (const m of text.matchAll(/0x([0-9a-f]+)/g)) {
+      const h = m[1]
+      if (h.length === 40) { out.add(h); continue }
+      const body = h.length % 64 === 8 ? h.slice(8) : h.length % 64 === 0 ? h : null
+      if (body) for (let k = 0; k + 64 <= body.length; k += 64) { const w = body.slice(k, k + 64); if (/^0{24}/.test(w) && !/^0{12}/.test(w.slice(24))) out.add(w.slice(24)) }
+    }
+    return out
+  }
+  // Where a wallet goes (SECURITY.md "Wallet addresses", 20.12): only to KyberSwap's swap builder and the node, and
+  // without one, nowhere. Read from every request the fake world was sent, not from the answer.
+  {
+    const hex = W.slice(2).toLowerCase(), carries = (q) => JSON.stringify(q).toLowerCase().includes(hex)
+    const withW = drainedW.requests.filter(carries)
+    // The chain's nodes this server is set to read, by host: the dry run's node and the B20 reader's.
+    const nodes = new Set([rpcUrlOf('base', ONE_NODE).url, ...b20PairOf(ONE_NODE), b20ThirdRpcOf(ONE_NODE)].filter(Boolean).map((x) => new URL(x).hostname))
+    check('a passed wallet goes only to KyberSwap\'s swap builder and the chain\'s nodes, each by its host', withW.length > 0 && withW.some((q) => q.kind === 'aggregator') && withW.some((q) => q.kind === 'rpc') &&
+      withW.every((q) => (q.kind === 'rpc' && nodes.has(q.host)) || (q.kind === 'aggregator' && q.path.endsWith('/route/build'))), JSON.stringify([[...nodes], withW.map((q) => q.kind + ' ' + (q.host || '') + ' ' + (q.path || q.method))]))
+    const noW = world('base', { quotes: { 1: REVERT, 10: 10000n, 50: REVERT }, sellOut: 30000n, kyberOut: kyberFair, kyberPool: ELSE })
+    const nw = await run(noW)
+    check('without a wallet no address of a buyer leaves the server: no build asked, no request carries one', nw.body.outcome === 'quoted' && noW.requests.length > 0 && aggCalls(noW, '/route/build') === 0 && !noW.requests.some(carries))
+    // Not only the fixed wallet (outside review of #696, rounds 16 and 17): no address at all leaves the server but a
+    // contract a module names as an exported constant (the venues' quoters, routers and factories, USDC, multicall, the
+    // fake world's tokens and pools). Never every literal in the source: a wallet hard-coded as a fallback inside a
+    // function would allowlist itself.
+    const known = new Set()
+    const named = (v, d = 0) => { if (d > 6 || v == null) return; if (typeof v === 'string') { if (/^0x[0-9a-fA-F]{40}$/.test(v)) known.add(v.slice(2).toLowerCase()); return } if (typeof v === 'object') for (const x of Object.values(v)) named(x, d + 1) }
+    for (const f of ['./simulate/fake-world.mjs', './simulate/quote-aerodrome.mjs', './simulate/quote-uniswap.mjs', './simulate/quote-kyberswap.mjs', './stocks-simulate.mjs', '../scripts/stocks/onchain-pools.mjs']) for (const [k, v] of Object.entries(await import(f))) if (k !== 'W') named(v) // W is the wallet itself, never a contract
+    check('...the allowlist is the named contracts and never holds the wallet', known.size > 10 && !known.has(hex))
+    known.delete(hex)
+    const stray = [...addressesIn(noW.requests)].filter((a) => !known.has(a))
+    check('...nor any address but the contracts the code and the fake world name, in any request, bare or in calldata', stray.length === 0 && !addressesIn(noW.requests).has(hex), stray.join(' '))
+    check('...and the same reading finds a passed wallet, so it can see one', addressesIn(drainedW.requests).has(hex))
+    // The record holds the URL and headers too (round 18): a wallet put in a query, a path or a header would be seen.
+    const probeW = world('base')
+    await probeW.fetchImpl('https://node.example/rpc/' + W + '?from=' + W, { method: 'POST', headers: { 'x-wallet': W }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }) }).catch(() => {})
+    const probe = JSON.stringify(probeW.requests).toLowerCase()
+    check('...the record a privacy check reads holds the URL path, its query and every header, not only the body', probeW.requests.length === 1 && probe.includes('/rpc/' + W.toLowerCase()) && probe.includes('from=' + W.toLowerCase()) && probe.includes('"x-wallet":"' + W.toLowerCase()) && addressesIn(probeW.requests).has(hex), probe.slice(0, 300))
+  }
   // Slipstream V3 (15.12): the recorder's `aero` factory, quoted through its Metaquoter by pool, its pairing proved per
   // pool at the quote's block (the Router's factory(), the factory's getPool, the pool's own factory()).
   const noKyber = () => ({ status: 400, body: { code: 4008, message: 'route not found' } })

@@ -46,6 +46,7 @@ const rot = read('../deployment/nginx/logrotate-proofofstock').replace(/#[^\n]*/
   // logrotate's `daily` with `rotate N` keeps the live file and N rotated ones: N+1 days.
   const rotates = [...rot.matchAll(/\brotate\s+(\d+)/g)].map((m) => Number(m[1]))
   check(`the days the page says (${LOG_DAYS}) are logrotate's: daily, rotate ${LOG_DAYS - 1}`, /(?:^|\n)\s*daily\b/.test(rot) && !/\b(hourly|weekly|monthly|yearly)\b/.test(rot) && rotates.length === 1 && rotates[0] + 1 === LOG_DAYS, JSON.stringify(rotates))
+  check('...rotated every day even when empty (ifempty, never notifempty), and no rotated file older than that (maxage)', /(?:^|\n)\s*ifempty\b/.test(rot) && !/\bnotifempty\b/.test(rot) && [...rot.matchAll(/\bmaxage\s+(\d+)/g)].map((m) => Number(m[1])).join() === String(LOG_DAYS))
   check('...and the page says them for both logs', sectionOf('logs').includes(`Both logs are this site's own and are deleted after ${LOG_DAYS} days`))
   const stanza = new Set(rot.split('{')[0].split(/\s+/).filter(Boolean))
   check('...which logrotate rotates: the access log and the error log', stanza.has('/var/log/pos/access.log') && stanza.has('/var/log/pos/error.log'))

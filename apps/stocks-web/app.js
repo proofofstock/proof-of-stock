@@ -458,7 +458,11 @@
     // missing count would read as none).
     const whole = [s.original, s.lookalike, s.unlisted, s.unknown, s.read, s.unread].every(fin) && s.read > 0
     // Not the whole answer: a chain named not read in full, or a token that did not answer, by the total or by a chain.
-    const partial = scanned.length < named.length || s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)
+    // ...or an answer the lists behind it do not hold up as current (outside review of #696, round 18), as /scan and
+    // /api/scan_wallet say: a list past its last successful read (list_stale), or one that changed during the scan.
+    const staleOn = named.filter((c) => chains[c] && chains[c].list_stale === true), changedOn = named.filter((c) => chains[c] && chains[c].inventory_changed === true)
+    const staleRows = fin(s.list_stale) && s.list_stale > 0 ? s.list_stale : held.filter((o) => o.list_stale === true).length
+    const partial = scanned.length < named.length || s.unread > 0 || Object.values(chains).some((c) => c && c.unread > 0) || staleOn.length > 0 || changedOn.length > 0 || staleRows > 0
     // A look-alike found is said first, whatever else could not be read: a hit is never hidden behind "could not scan".
     const fakes = Math.max(fin(s.lookalike) ? s.lookalike : 0, held.filter((o) => o.state === 'lookalike').length)
     const n = s.original + s.lookalike + s.unlisted + s.unknown
@@ -479,12 +483,15 @@
       if (o.state === 'original') { k = String(o.symbol || '?'); v = 'original, on ' + (o.issuer || SCAN_ISSUER[o.chain]) + '\'s list'; add(o.passport, 'passport') }
       else if (o.state === 'lookalike') { k = 'look-alike'; v = (o.imitates ? 'imitates ' + o.imitates + ', ' : '') + 'not ' + SCAN_ISSUER[o.chain] + '\'s token: contract ' + short(o.address); add(o.original_passport, 'the real ' + (o.imitates || 'token')); add(o.report, 'report') }
       else if (o.state === 'unlisted') { k = 'unlisted'; v = 'contract ' + short(o.address) + ': on neither list, not called a fake'; add(o.passport, 'passport') }
-      else { k = 'unknown'; v = 'contract ' + short(o.address) + ': cannot be confirmed yet, ask again later'; add(o.passport, 'passport') }
+      else { k = 'unknown'; v = 'contract ' + short(o.address) + (o.reason === 'inventory_changed' ? ': the issuer\'s list changed during the scan, scan again' : ': cannot be confirmed yet, ask again later'); add(o.passport, 'passport') }
+      if (o.list_stale === true && o.state !== 'unknown') v += ' (list not current)'
       const val = h('span', { class: 'v' + (o.state === 'lookalike' ? ' err' : o.state === 'original' ? '' : ' muted') }, v + ' · ' + where + (o.amount ? ' · ' + o.amount : ''))
       for (const a of links) val.append(' · ', a)
       out.append(h('div', { class: 'field' }, h('span', { class: 'k' }, k), h('span', { class: 'dots-fill' }), val))
     }
     for (const e of errors) out.append(line((SCAN_CHAIN[e.chain] || e.chain) + ' was not scanned: ' + (e.error === 'busy' ? 'the chain reader is busy' : e.error === 'list_unavailable' ? 'the issuer\'s list or the look-alike list could not be read just now' : 'the chain did not answer') + '; try again in a minute.', 'err'))
+    if (changedOn.length) out.append(line('The issuer list on ' + changedOn.map((c) => SCAN_CHAIN[c] || c).join(' and ') + ' changed during the scan, so its holdings are not judged: scan again.', 'muted'))
+    if (staleOn.length || staleRows) out.append(line((staleOn.length ? 'The issuer list on ' + staleOn.map((c) => SCAN_CHAIN[c] || c).join(' and ') : 'An issuer list') + ' is past its last successful read, not current: a verdict on it is not a current confirmation, and a token added since was not looked for. Scan again later.', 'muted'))
     if (s.unread) out.append(line(plural(s.unread, 'token', 'tokens') + ' did not answer the chain read, so ' + (s.unread === 1 ? 'it was' : 'they were') + ' not read.' + (s.unread_lookalikes ? ' A look-alike we flagged is among them: it may be in this wallet.' : ''), 'muted'))
     if (scanned.length) out.append(line('Read ' + s.read + ' contracts on ' + scanned.join(' and ') + ' at one block. A token we have never seen is not read.', 'faint'))
     out.append(h('div', { class: 'actions' }, go('scan', 'the full view on /scan')), line('The wallet went in the request body only: the full address is not stored, not logged and not in this page\'s address.', 'faint'))

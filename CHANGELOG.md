@@ -564,6 +564,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   stock on Base. Their JSON-LD carries the text the page reads, never markdown. Each opens with a direct answer, links the issuers' own sources, says the day it was checked, and carries
   its FAQ as FAQPage JSON-LD beside an Article or HowTo node. Linked from the footer (Product → Guides), the docs home and
   llms.txt.
+- **A security page at /security** (owner, 20.12). SECURITY.md is the one text: the site serves it at /security and
+  /docs/security.md, the footer links it beside Terms and Privacy, llms.txt and the sitemap list it, and
+  /.well-known/security.txt names it as its Policy. New sections say what the authorized penetration tests covered and
+  found in words, what no one outside has audited (the service, the method, the guard package, the signed verdicts),
+  how answers treat a token's or a registry's text (data, never instructions) and where a wallet you send goes.
 - **Numbered closed enums for signed statements** (owner, 12.12 trust rigor; first step of the paid Stamp, 17.12).
   `evm/core/stocks/signed-enums.mjs` gives every verdict, action, coverage, session, issuer and answer code a number
   that never changes. It also says which codes may be signed, and with which verdict and action: `allow` only with
@@ -2304,6 +2309,26 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   failure is no longer silent. Each build logs how many pages were left undated, with the error's class.
   `/api/status/sitemap` serves that count, and stp-health puts `stale:sitemap-dates` in the daily message when more
   than three pages are undated.
+- **The web server's logs rotate every day, empty or not** (outside review, 21.12). An empty day used to skip the
+  rotation, so an older log could outlive the three days the privacy page promises; `ifempty` and `maxage 3` keep it.
+- **A wallet scan is never clean on a stale list** (outside review, 21.12). A holding judged on an issuer list past its
+  last successful read now carries `list_stale` on its row and in the answer, the scan is `incomplete` (a look-alike
+  stays `lookalike`, not complete), and the /scan page, the API lead and the MCP `scan_wallet` text say so.
+- **simulate_buy and check_before_buy name a symbol only when it is a plain ticker** (outside review, 21.12), as
+  verify_stock_tokens does; a listed token whose name is read from its contract (Dinari's) is labelled as data.
+- **A wallet scan keeps no verdict judged on lists that changed under it** (outside review, 21.12). When a chain's issuer
+  or look-alike lists change while the scan runs (an address added, removed, moved between lists or re-classed), every
+  holding on that chain is said again as `unknown` (`inventory_changed`), never a look-alike or an original the final
+  lists may not support; the scan is `incomplete` and asks to be run again.
+- **A wallet scan streams no verdict before its last list check** (outside review, 22.12). While chains are read the
+  stream carries progress only and a found balance shows as a pending card; every holding is sent after the final
+  comparison of the lists, already reconciled with them, so a dropped connection never leaves a verdict the lists no
+  longer support.
+- **A wallet scan marks every verdict on a list that lapsed before the answer** (outside review, 22.12). A chain whose
+  issuer list is past its last successful read when the scan ends has each of its holdings marked `list_stale`, even
+  one judged while the list was fresh. The home page terminal now says a scan is not the whole answer when a list is
+  stale or changed during the scan, as /scan and `/api/scan_wallet` do, and the `scan_wallet` tool says what these
+  flags mean. A look-alike moved to imitate another original counts as a list change.
 - **No allow on Base while the sequencer is not up, whatever the policy turns off** (post-deploy audit, 09.12). A
   policy with `max_premium`, `max_reference_age_s` and `max_price_impact` all off got `allow` from `check_before_buy`
   while Base's sequencer was down or in its grace hour, because only those three rules were held to it. Now

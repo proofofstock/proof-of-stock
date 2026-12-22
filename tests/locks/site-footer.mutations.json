@@ -73,8 +73,8 @@
       "expect": "FAIL the footer: four columns in the owner's order"
     },
     {
-      "name": "Security is dropped from the footer",
-      "find": "    Object.freeze({ id: 'security', label: 'Security', href: '.well-known/security.txt' }),\n",
+      "name": "security.txt is dropped from the footer",
+      "find": "    Object.freeze({ id: 'security-txt', label: 'security.txt', href: '.well-known/security.txt' }),\n",
       "replace": "",
       "expect": "FAIL the footer: four columns in the owner's order"
     },

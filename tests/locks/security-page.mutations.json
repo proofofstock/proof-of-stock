@@ -1,0 +1,28 @@
+{
+  "_finding": "20.12: /security is SECURITY.md's docs page word for word; the docs carry SECURITY.md with its docs/ links made relative, and the tab says Security.",
+  "target": "apps/stocks-security-page.mjs",
+  "runner": [
+    "node",
+    "apps/security-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "docs/ links are left as GitHub has them",
+      "find": "  return String(md).replace(/\\]\\(docs\\//g, '](')",
+      "replace": "  return String(md)",
+      "expect": "FAIL securityDocText writes links into docs/ relative to docs/"
+    },
+    {
+      "name": "the title still says Docs",
+      "find": "'<title>Security · Proof of Stock</title>'",
+      "replace": "'<title>Security · Proof of Stock Docs</title>'",
+      "expect": "FAIL its title says Security"
+    },
+    {
+      "name": "its links are left as written for the docs page",
+      "find": "  return relinkDocPage(html, SECURITY_DOC)",
+      "replace": "  return String(html)",
+      "expect": "FAIL each of its links opens from /security"
+    }
+  ]
+}

@@ -82,9 +82,10 @@ import { privacyPage, LOG_DAYS } from './stocks-privacy-page.mjs'
 import { caseRecord, anchorOfEvent, createRunLog, listFreshnessOf, siteRecordOf, accuracyOf, createListVersions, buildImpostorList, impostorListProblems, historyRecordPart, statusRecordPart, recordBlocks, recordPage, RECORD_PATH, IMPOSTOR_LIST_PATH, IMPOSTOR_TAG } from './stocks-record.mjs'
 import { pricingPage, paidRoutesOf } from './stocks-pricing-page.mjs'
 import { termsPage } from './stocks-terms-page.mjs'
+import { securityPage, loadSecurityDoc, SECURITY_DOC } from './stocks-security-page.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, toolsFor, withSignedArgs, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
-import { siteBar, siteFootCols, siteFootLine } from './stocks-nav.mjs'
+import { siteBar, siteFootCols, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
 import { buildDenylist, denylistProblems, PUBLISHED_KINDS, buildDecisionsLog, DENYLIST_PATH, DECISIONS_PATH } from './stocks-denylist.mjs'
@@ -140,7 +141,7 @@ import { createServerTimings, routeGroup, serverPanel, startsLine } from './stoc
 import { createDrain, drainMsOf, PAY_DRAIN_MS, stopOnSignals } from './graceful-stop.mjs'
 import { createPageCache } from './bounded-page-cache.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYouMean, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
-import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
+import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE, LABELS_FROM_CONTRACT, CONTRACT_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import { createExamCache, EXAM_CHIP_HTML, EXAM_REPORTS_URL } from './stocks-exam.mjs'
 import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
 import { rpcCaller, OUR_PAYERS, FIRST_PARTY_PAYERS } from './base-rpc.mjs'
@@ -432,6 +433,9 @@ export function loadDocs (dir = DOCS_DIR) {
     }
   }
   walk('')
+  // SECURITY.md lives at the repository's root, where GitHub shows it; the docs carry it as security.md, so the site
+  // serves the same text at /docs/security.md and /security (apps/stocks-security-page.mjs).
+  if (dir === DOCS_DIR) { const sec = loadSecurityDoc(); if (sec != null) out.set(SECURITY_DOC, sec) }
   return out
 }
 /**
@@ -490,7 +494,7 @@ export function mcpDiscovery ({ origin, version, tools, openapi }) {
 }
 /** The llms.txt index: title, one line, then every page with its first sentence. `passLine` is added when paid passes are on. */
 export function llmsTxt (docs, origin, version, passLine = null, { openapi = false } = {}) {
-  const order = ['README.md', 'tutorials/', 'how-to/', 'reference/', 'explanation/', 'legal.md', 'changelog.md']
+  const order = ['README.md', 'tutorials/', 'how-to/', 'reference/', 'explanation/', 'legal.md', 'security.md', 'changelog.md']
   const rank = (k) => order.findIndex((o) => k === o || k.startsWith(o))
   const pages = [...docs.keys()].filter((k) => k.endsWith('.md') && k !== 'README.md').sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
   const titleOf = (t) => (t.match(/^#\s+(.+)$/m) || [])[1] || 'Untitled'
@@ -524,6 +528,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     `- [Pricing](${origin}/pricing): free at ${FREE_PER_MINUTE} units a minute per caller; past it, paid per call in USDC on Base over x402 (each paid call and its price as /openapi.json lists them); the 30-day key, planned and not on sale yet`,
     `- [Terms](${origin}/terms): the terms of use, privacy and data use, the same text as ${origin}/docs/legal.md`,
     `- [Privacy](${origin}/privacy): what the site keeps about a visitor and for how long: no cookies, no third-party scripts, a web server log of ${LOG_DAYS} days, a full wallet address sent for a scan or a simulated buy never kept`,
+    docs.has(SECURITY_DOC) ? `- [Security](${origin}/security): how to report a vulnerability, the penetration tests, what no one outside has audited, how answers treat a stranger's text (data, never instructions) and where a wallet you send goes; the same text as SECURITY.md and ${origin}/docs/security.md` : null,
     `- [Widget](${origin}/widget): one script tag (${origin}/widget.js) puts the issuer verdict, the full contract address and the 14-day look-alike count on your own token page, in a sandboxed frame from ${origin}/widget/frame; the same verdict as JSON at ${origin}/api/widget; no cookies, no reader profile` + (docs.has('how-to/embed-the-widget.md') ? `; how: ${origin}/docs/how-to/embed-the-widget.md` : ''),
     `- [Demo Agent](${origin}/demo): an agent searches the market for a stock by name and Proof of Stock tells the original from the rest, live in the browser; nothing is signed`,
     docs.has('how-to/subscribe-to-signals.md') ? `- [Signal feed](${origin}/docs/how-to/subscribe-to-signals.md): GET ${origin}/api/signals, what changed as facts with evidence (listings, look-alikes, premium crossings, B20 rule changes); free an hour late, live and with signed webhooks for a partner key` : null,
@@ -714,6 +719,9 @@ export function createStocksWeb ({
   // once from the pos-testnet-signer credential ($CREDENTIALS_DIRECTORY, never the environment), and signing is on only
   // with STP_SIGNED_VERDICTS=1. Off, no answer changes unless it asks for a signature (then a 400, signing_off).
   signedVerdicts: svOpts = {},
+  // SECURITY.md as the docs carry it (apps/stocks-security-page.mjs). Unset, the repository's own file; a test passes
+  // null for a tree without it (then /security is a 404 and security.txt's Policy falls back).
+  securityMd,
 } = {}) {
   const registries = new Map() // chain → { records, at, error }
   // Other issuers' lists on the same chains (Ondo on Robinhood Chain, Dinari on Base): read on their own clock, they only widen /verify and
@@ -766,6 +774,10 @@ export function createStocksWeb ({
   const listVersions = createListVersions({ dir: analyticsOpts.enabled === false ? null : (analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null), now, log })
   const timings = createServerTimings({ dir: analyticsOpts.enabled === false ? null : (analyticsOpts.dir ?? process.env.STP_ANALYTICS_DIR ?? null), now, log })
   const docs = loadDocs()
+  if (securityMd === null) docs.delete(SECURITY_DOC)
+  // The footer links /security only while this instance's docs map carries it, the map its route answers from:
+  // send() takes the link out of every page otherwise (withoutSecurityLink).
+  const securityServed = docs.has(SECURITY_DOC)
   // The changelog is a docs page (/docs/changelog.md): the repository's own CHANGELOG.md, its links into docs/ rebased.
   try { docs.set('changelog.md', fs.readFileSync(path.join(path.dirname(DOCS_DIR), 'CHANGELOG.md'), 'utf8').replace(/\]\(docs\//g, '](')) } catch (_) { /* a tree without it has no such page */ }
   const pkgJson = JSON.parse(fs.readFileSync(path.join(path.dirname(STATIC_DIR), '..', 'package.json'), 'utf8'))
@@ -1621,6 +1633,7 @@ export function createStocksWeb ({
       if (typeof body.error === 'string') body = { ...body, ...codeFields(isErrorCode(body.code) ? body.code : errorCodeOf(status)) }
       else if (body.jsonrpc && body.error && typeof body.error === 'object') body = { ...body, error: { ...body.error, data: { ...(body.error.data || {}), ...codeFields(isErrorCode(body.error.data?.code) ? body.error.data.code : errorCodeOf(status)) } } }
     }
+    if (!securityServed && typeof body === 'string' && /^text\/html/.test(type)) body = withoutSecurityLink(body)
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
     // A route whose answer decides about a token (countUse below) keeps that answer's verdict classes for its row.
     if (res.countVerdicts && status < 400 && body && typeof body === 'object' && !Buffer.isBuffer(body)) res.verdicts = verdictsOf(body)
@@ -2269,6 +2282,8 @@ export function createStocksWeb ({
     if (r.status === 'ok') {
       // Another issuer's own list on this chain may name the address (apps/stocks-co-issuers.mjs): listed, by that issuer.
       r.body = coLists.widenVerify(chain, r.body)
+      // A list that gives no name of its own (Dinari's: read from each token's contract): the name is labelled as data.
+      if (r.body.listed && LABELS_FROM_CONTRACT.has(r.body.issuer)) r.body.untrusted_text = CONTRACT_TEXT_NOTE
       if (r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer) r.body.issuer_factory = factoryNotApplicable(chain, r.body.issuer)
       if (r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer) Object.assign(r.body, precompileField(chain, addr, r.body.issuer))
       // ...unless that listing is new (listing-hold.mjs): then no verdict, as for the chain's own issuer.
@@ -2312,6 +2327,11 @@ export function createStocksWeb ({
   // list on that chain (post-deploy audit, 08.12).
   // How old the issuer lists a chain's look-alike list was checked against are, and whether the latest read of any of
   // them failed (so the check used the last good copy): /denylist.json says both per chain (outside review of #696).
+  /** Whether a list a scan's inventory rests on is past its last successful read (apps/stocks-wallet-scan.mjs). */
+  function scanListStale (chain) {
+    return checkedListsOf(chain).stale === true || proofOf(chain, registries.get(chain)).stale === true
+  }
+
   function checkedListsOf (chain) {
     const reg = registries.get(chain)
     let reads = []
@@ -2662,8 +2682,11 @@ export function createStocksWeb ({
         const lr = listedRecords(c)
         let co = null
         try { co = coLists.freshOf(c) } catch (_) {}
-        return chainTargetsOf({ issuer: lr ? lr.raw : null, issuerError: Boolean(registries.get(c)?.error), co, impostors: publishedImpostors(c) })
+        // A list past its last successful read still gives targets, marked stale: the scan is then never whole.
+        return chainTargetsOf({ issuer: lr ? lr.raw : null, issuerError: Boolean(registries.get(c)?.error), co, impostors: publishedImpostors(c), stale: scanListStale(c) })
       },
+      // Asked again after the balance reads: a list that went stale during the scan makes it incomplete too.
+      listStale: (c) => scanListStale(c),
       verify: (c, a) => verifyOf(c, a),
       links: {
         // Relative to /scan, which sits at the site's root as every page does (apps/stocks-nav.mjs).
@@ -2797,6 +2820,7 @@ export function createStocksWeb ({
   // One page while the key is on sale, one while it is not: the sale's state changes without a restart.
   const pricingHtml = { on: null, off: null }
   let termsHtml = null
+  let securityHtml = null
   // The widget script names this site as the one its frames come from (apps/stocks-widget.mjs): built once.
   const widgetJs = widgetScript(site)
   const mcp = createMcpHttp({
@@ -3575,7 +3599,7 @@ export function createStocksWeb ({
     // The keys that sign receipt attestations, the schema and the notice (evm/core/stocks/eas-attestation.mjs). Public by
     // nature; served whether signing is on or off, so a reader can check an old attestation on a host that stopped.
     if (sub === '/.well-known/pos-eas-attesters.json') return send(res, 200, easAttesters, undefined, { 'cache-control': 'public, max-age=600', 'access-control-allow-origin': '*' })
-    if (sub === '/.well-known/security.txt') return send(res, 200, securityTxt(site, sourceUrl, now()), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
+    if (sub === '/.well-known/security.txt') return send(res, 200, securityTxt(site, sourceUrl, now(), { page: docs.has(SECURITY_DOC) }), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' })
     // Where the MCP server is, for an agent that looks there first (owner, 08.12: an agent once concluded we were not in
     // the registry). Our own shape, which says so; server.json is the registry's format, served as published.
     if (sub === '/.well-known/mcp.json') return send(res, 200, mcpWellKnown, undefined, { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
@@ -3675,6 +3699,12 @@ export function createStocksWeb ({
       analytics.load(clientIp(req), req.headers, '/terms', req.url)
       termsHtml ??= (() => { const html = termsPage(docsPages.render('legal.md')), url = site + '/terms', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, ...seo }) }) })()
       return send(res, 200, termsHtml, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
+    }
+    // The security policy (apps/stocks-security-page.mjs): SECURITY.md as it is, the docs' own page, under its own address.
+    if (sub === '/security' && docs.has(SECURITY_DOC)) {
+      analytics.load(clientIp(req), req.headers, '/security', req.url)
+      securityHtml ??= (() => { const html = securityPage(docsPages.render(SECURITY_DOC)), url = site + '/security', { title, description } = headOf(html); return withHead(html, { url, type: 'article', ...seo, jsonLd: docJsonLd({ site, url, title, description, version: appVersion, ...seo }) }) })()
+      return send(res, 200, securityHtml, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // The privacy policy (apps/stocks-privacy-page.mjs; each fact on it tied to its source by apps/privacy-page.test.mjs).
     if (sub === '/privacy') {

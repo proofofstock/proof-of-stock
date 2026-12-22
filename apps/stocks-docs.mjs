@@ -30,30 +30,30 @@ const HTTP = /^(GET|POST|PUT|DELETE|PATCH)\s+(\S+)$/
 
 // The catalogs, in reading order, and the icon of each page (docs.css .ic-*). A page not listed falls back to "doc".
 const SECTIONS = [
-  { label: 'Overview', match: (k) => !k.includes('/') && k !== 'legal.md' && k !== 'changelog.md' },
+  { label: 'Overview', match: (k) => !k.includes('/') && k !== 'legal.md' && k !== 'security.md' && k !== 'changelog.md' },
   { label: 'Get started', match: (k) => k.startsWith('tutorials/') },
   { label: 'Guides', match: (k) => k.startsWith('how-to/') },
   { label: 'Reference', match: (k) => k.startsWith('reference/') && k.endsWith('.md') },
   { label: 'Understand', match: (k) => k.startsWith('explanation/') },
-  { label: 'Legal', match: (k) => k === 'legal.md' },
+  { label: 'Legal', match: (k) => k === 'legal.md' || k === 'security.md' },
   { label: 'Releases', match: (k) => k === 'changelog.md' },
 ]
 const ICON = {
   'README.md': 'home', 'tutorials/connect-an-agent.md': 'plug', 'how-to/check-before-listing.md': 'shield', 'how-to/check-before-buy.md': 'shield', 'how-to/alert-on-gap.md': 'bell',
   'how-to/compare-venues.md': 'scale', 'reference/passport.md': 'id', 'reference/tools.md': 'terminal', 'reference/http-api.md': 'globe',
-  'explanation/methodology.md': 'bulb', 'legal.md': 'doc', 'changelog.md': 'doc',
+  'explanation/methodology.md': 'bulb', 'legal.md': 'doc', 'security.md': 'shield', 'changelog.md': 'doc',
 }
 const SHORT = {
   'tutorials/connect-an-agent.md': 'Connect an agent', 'how-to/check-before-listing.md': 'Check before listing', 'how-to/check-before-buy.md': 'Check before a buy', 'how-to/alert-on-gap.md': 'Alert on a gap',
   'how-to/compare-venues.md': 'Compare venues', 'reference/passport.md': 'The passport', 'reference/tools.md': 'MCP tools', 'reference/http-api.md': 'HTTP API',
-  'explanation/methodology.md': 'How we check', 'how-to/check-us.md': 'Proofs', 'legal.md': 'Legal', 'changelog.md': 'Changelog',
+  'explanation/methodology.md': 'How we check', 'how-to/check-us.md': 'Proofs', 'legal.md': 'Legal', 'security.md': 'Security', 'changelog.md': 'Changelog',
 }
 // What were tabs in the site bar until 09.12 (Methodology, Proofs, API) are reached from the docs: in the sidebar under
 // these names, and as the three cards on the docs home. The API reference is the /api page, outside docs/, so the
 // Reference section carries a link to it after the docs pages of its own.
 const API_PAGE = Object.freeze({ label: 'API reference', href: 'api' })
 const ORDER = ['README.md', 'tutorials/connect-an-agent.md', 'how-to/check-before-listing.md', 'how-to/check-before-buy.md', 'how-to/alert-on-gap.md', 'how-to/compare-venues.md',
-  'reference/passport.md', 'reference/tools.md', 'reference/http-api.md', 'explanation/methodology.md', 'legal.md']
+  'reference/passport.md', 'reference/tools.md', 'reference/http-api.md', 'explanation/methodology.md', 'legal.md', 'security.md']
 
 /**
  * @param {object} p

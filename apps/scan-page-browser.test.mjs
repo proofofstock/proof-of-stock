@@ -82,6 +82,31 @@ const SCANS = {
     { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [] },
     { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, chains: { base: { targets: 3, read: 3, held: 0 } } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  // A scan whose lists changed, or went stale, while it ran (outside review of #696, round 14): never "every token we know".
+  [W('f1')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [] },
+    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: { base: { targets: 3, read: 3, held: 0, unread: 0, unread_lookalikes: 0, inventory_changed: true } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  [W('f2')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [] },
+    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: { base: { targets: 3, read: 3, held: 0, unread: 0, unread_lookalikes: 0, list_stale: true } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  [W('f3')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [] },
+    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 3, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: { base: { targets: 3, read: 3, held: 0, unread: 0, unread_lookalikes: 0 } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  // A summary with no read count (round 15): a look-alike is said, the footer never prints "Read undefined" or "every token".
+  [W('f4')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [1] },
+    { t: 'holding', chain: 'base', address: '0x' + '44'.repeat(20), state: 'lookalike', imitates: 'NVDA', report: './impostors' },
+    { t: 'done', original: 0, lookalike: 1, unlisted: 0, unknown: 0, unread: 0, chains: { base: { targets: 3, read: 3, held: 1, unread: 0 } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
+  // A holding on a chain whose lists changed under the scan (rounds 16, 17): sent once, already unknown, said why.
+  [W('f5')]: { status: 200, type: 'application/x-ndjson', body: [
+    { t: 'chain', chain: 'base', targets: 3 }, { t: 'read', chain: 'base', done: 3, of: 3, hits: [1] },
+    { t: 'holding', chain: 'base', address: '0x' + '55'.repeat(20), state: 'unknown', reason: 'inventory_changed', passport: './p' },
+    { t: 'done', original: 0, lookalike: 0, unlisted: 0, unknown: 1, read: 3, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: { base: { targets: 3, read: 3, held: 1, unread: 0, unread_lookalikes: 0, inventory_changed: true } } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n' },
   [W('b1')]: { status: 200, type: 'application/x-ndjson', body: [
     { t: 'chain', chain: 'base', targets: 3 },
     { t: 'read', chain: 'base', done: 3, of: 3, hits: [0] },
@@ -188,7 +213,7 @@ try {
     await js(`(() => { scrollTo(0, 0); window.__scrolls = []; window.__scope = { h: 0, box: 0, cells: 0 }; if (!window.__seen) { window.__seen = new MutationObserver(() => { const s = document.getElementById('sc-scope'); window.__scope.h = Math.max(window.__scope.h, s.getBoundingClientRect().height); for (const b of s.querySelectorAll('.sc-chain-scope')) window.__scope.box = Math.max(window.__scope.box, b.getBoundingClientRect().height); for (const g of s.querySelectorAll('.sc-grid')) window.__scope.cells = Math.max(window.__scope.cells, g.children.length) }); window.__seen.observe(document.getElementById('sc-stage'), { subtree: true, childList: true, attributes: true, characterData: true }) } const i = document.getElementById('sc-wallet'); i.value = ${JSON.stringify(wallet)}; document.getElementById('sc-form').requestSubmit(); return true })()`)
     await until(`!document.getElementById('sc-go').disabled`, 15000)
     await sleep(300)
-    return js(`({ moves: window.__scrolls.length, y: scrollY, err: document.getElementById('sc-err').hidden ? '' : document.getElementById('sc-err').textContent, verdict: document.getElementById('sc-verdict').hidden ? '' : document.getElementById('sc-verdict').innerText, vtop: document.getElementById('sc-verdict').getBoundingClientRect().top, vbot: document.getElementById('sc-verdict').getBoundingClientRect().bottom, h: innerHeight, scope: window.__scope, rowsTop: document.getElementById('sc-rows').getBoundingClientRect().top + scrollY, rows: [...document.querySelectorAll('#sc-rows .sc-row')].filter((r) => r.querySelector('a.sc-link')).length, count: document.getElementById('sc-count').textContent, scopeShown: document.getElementById('sc-scope').getBoundingClientRect().height })`)
+    return js(`({ moves: window.__scrolls.length, y: scrollY, err: document.getElementById('sc-err').hidden ? '' : document.getElementById('sc-err').textContent, verdict: document.getElementById('sc-verdict').hidden ? '' : document.getElementById('sc-verdict').innerText, vtop: document.getElementById('sc-verdict').getBoundingClientRect().top, vbot: document.getElementById('sc-verdict').getBoundingClientRect().bottom, h: innerHeight, scope: window.__scope, rowsTop: document.getElementById('sc-rows').getBoundingClientRect().top + scrollY, rows: [...document.querySelectorAll('#sc-rows .sc-row')].filter((r) => r.querySelector('a.sc-link')).length, count: document.getElementById('sc-count').textContent, foot: document.getElementById('sc-foot').textContent, scopeShown: document.getElementById('sc-scope').getBoundingClientRect().height })`)
   }
   await load()
   console.log('refused')
@@ -209,6 +234,18 @@ try {
   check('a look-alike found outranks a summary missing a count: the hit is said', /A look-alike is in this wallet/.test(hs.verdict), hs.verdict)
   const oc = await scan(W('d3'))
   check('a chain entry with no unread count, three read: incomplete, never "nothing was read"', /The answer came back incomplete/.test(oc.verdict) && !/Nothing was read/.test(oc.verdict), oc.verdict)
+  const every = /every issuer's stock token and every look-alike we have flagged/
+  const chg = await scan(W('f1'))
+  check('a scan whose list changed while it ran: not the whole answer, and the footer never says it read every token we know', /Not the whole answer/.test(chg.verdict) && !/No tokenized stocks here/.test(chg.verdict) && !every.test(chg.foot) && /changed during the scan; ask again/.test(chg.foot), JSON.stringify({ v: chg.verdict, f: chg.foot }))
+  const stl = await scan(W('f2'))
+  check('...nor one whose list went stale', /Not the whole answer/.test(stl.verdict) && !every.test(stl.foot) && /past its last successful read/.test(stl.foot), JSON.stringify({ v: stl.verdict, f: stl.foot }))
+  const whole = await scan(W('f3'))
+  check('...while a whole scan still says it read every token we know', /No tokenized stocks here/.test(whole.verdict) && every.test(whole.foot), JSON.stringify({ v: whole.verdict, f: whole.foot }))
+  const nr = await scan(W('f4'))
+  check('a summary with no read count: the look-alike is said, and the footer never says "Read undefined" or every token we know', /A look-alike is in this wallet/.test(nr.verdict) && !/undefined/.test(nr.foot) && !every.test(nr.foot), JSON.stringify({ v: nr.verdict, f: nr.foot }))
+  const rv = await scan(W('f5'))
+  const rvCards = await js(`[...document.querySelectorAll('#sc-rows .sc-row')].map((r) => r.className + ' | ' + r.textContent)`)
+  check('a holding whose lists changed under the scan: one card, unknown, the reason said, and the wallet not called a look-alike holder', rvCards.length === 1 && /is-unknown/.test(rvCards[0]) && /changed during the scan; ask again/.test(rvCards[0]) && !/A look-alike is in this wallet/.test(rv.verdict) && /Not the whole answer/.test(rv.verdict), JSON.stringify({ cards: rvCards, v: rv.verdict }))
   console.log('results')
   const ok = await scan(W('b1'))
   check('a scan with results shows its verdict on screen, the page brought down to it', /Everything here is original/.test(ok.verdict) && ok.y > 0 && ok.vtop >= -1 && ok.vbot <= ok.h + 1, JSON.stringify(ok))

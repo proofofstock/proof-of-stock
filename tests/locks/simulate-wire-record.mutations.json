@@ -1,0 +1,16 @@
+{
+  "_finding": "22.12 outside review of #696, round 18: the fake world's request record kept the host and the JSON-RPC body only, so a wallet put in a URL path, query or header would pass the privacy test.",
+  "target": "apps/simulate/fake-world.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the record drops the URL and headers",
+      "find": "    const wire = { url: u.href, query: u.search, headers: Object.fromEntries(new Headers(init.headers || {})) }\n",
+      "replace": "    const wire = {}\n",
+      "expect": "FAIL ...the record a privacy check reads holds the URL path"
+    }
+  ]
+}

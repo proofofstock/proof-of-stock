@@ -24,6 +24,24 @@
       "find": "    else if (!(fin(sum.read) && sum.read > 0)) { kind = 'error'",
       "replace": "    else if (!scanned.length) { kind = 'error'",
       "expect": "FAIL a chain entry with no unread count, three read"
+    },
+    {
+      "name": "the footer says every token we know on a scan not whole",
+      "find": "    if (whole && scanned.length && !partial) notes.push(`Read",
+      "replace": "    if (scanned.length) notes.push(`Read",
+      "expect": "FAIL a scan whose list changed while it ran"
+    },
+    {
+      "name": "the footer does not check whole first",
+      "find": "    if (whole && scanned.length && !partial) notes.push(`Read",
+      "replace": "    if (scanned.length && !partial) notes.push(`Read",
+      "expect": "FAIL a summary with no read count"
+    },
+    {
+      "name": "the list-change reason is not said on the card",
+      "find": "${h.reason === 'inventory_changed' ? 'the issuer\\'s list changed during the scan; ask again' : ",
+      "replace": "${",
+      "expect": "FAIL a holding whose lists changed under the scan"
     }
   ]
 }

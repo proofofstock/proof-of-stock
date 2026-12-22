@@ -1,0 +1,22 @@
+{
+  "_finding": "21.12 outside review: simulate_buy's lead took the issuer's symbol without the ticker check verify_stock_tokens' sentence makes.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the raw symbol enters the lead",
+      "find": "symbol: sentenceSymbol(v0.symbol) || SYMBOL_IN_JSON,",
+      "replace": "symbol: v0.symbol || SYMBOL_IN_JSON,",
+      "expect": "FAIL an issuer's symbol that is not a plain ticker never enters the sentence"
+    },
+    {
+      "name": "the raw imitated symbol enters the lead",
+      "find": "const imitates = sentenceSymbol(v0.impostor?.imitates_symbol)",
+      "replace": "const imitates = v0.impostor?.imitates_symbol",
+      "expect": "FAIL an issuer's symbol that is not a plain ticker never enters the sentence"
+    }
+  ]
+}

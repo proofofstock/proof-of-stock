@@ -1,0 +1,16 @@
+{
+  "_finding": "21.12 outside review: a Dinari token's name, read from its contract, went out in verify results without a label.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/co-issuers-dinari.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no label on a name read from the contract",
+      "find": "      if (r.body.listed && LABELS_FROM_CONTRACT.has(r.body.issuer)) r.body.untrusted_text = CONTRACT_TEXT_NOTE\n",
+      "replace": "",
+      "expect": "FAIL MCP verify_stock_tokens: Dinari's result, its name read from the contract"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #696, 21.12: with notifempty an empty day is not rotated, so a rotated log with a link in it outlives the three days the privacy page and SECURITY.md promise. The logs rotate every day, empty or not, with maxage 3.",
+  "target": "deployment/nginx/logrotate-proofofstock",
+  "runner": [
+    "node",
+    "apps/privacy-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "empty logs are skipped again",
+      "find": "    ifempty\n",
+      "replace": "    notifempty\n",
+      "expect": "FAIL ...rotated every day even when empty"
+    },
+    {
+      "name": "no maxage",
+      "find": "    maxage 3\n",
+      "replace": "",
+      "expect": "FAIL ...rotated every day even when empty"
+    }
+  ]
+}

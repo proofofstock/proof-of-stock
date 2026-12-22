@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "not in the sitemap",
-      "find": "'/privacy', '/pricing', '/terms']",
-      "replace": "'/privacy']",
+      "find": "'/privacy', '/pricing', '/terms', '/security']",
+      "replace": "'/privacy', '/security']",
       "expect": "FAIL the sitemap lists /pricing and /terms"
     }
   ]

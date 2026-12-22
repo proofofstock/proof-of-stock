@@ -17,7 +17,7 @@ import { legsOf, sellLegWords, sizesWords } from './simulate-legs.mjs'
 import { usEquitySession } from './market-session.mjs'
 import { marketBlock, isFrozen, REFERENCE_FROZEN, alertabilityOf, liveOf } from './market-block.mjs'
 import { MAX_REFERENCE_SPREAD, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
-import { UNTRUSTED_TEXT_NOTE } from './untrusted-text.mjs'
+import { UNTRUSTED_TEXT_NOTE, sentenceSymbol } from './untrusted-text.mjs'
 import { codeFields, simulationCodeOf } from './answer-codes.mjs'
 
 /** Rate-limit units of one call: a passport's work plus the outside calls (docs/simulate-buy-tz.md §5.4). */
@@ -667,9 +667,21 @@ const list = (xs) => (xs.length <= 1 ? xs.join('') : xs.slice(0, -1).join(', ') 
  * reference held from an earlier price) and keeps every number: the landing's live example (owner, 12.12), where the
  * session is said per token on the pages that show one. Every answer of the API and MCP keeps them.
  */
-export function leadOf (a, { session = true } = {}) {
+/** What the sentence says in place of a symbol it does not take (see leadOf); capitalised where it opens a sentence. */
+export const SYMBOL_IN_JSON = 'this token (symbol in verdict.symbol)'
+
+export function leadOf (a, opts) {
+  return leadWords(a, opts).replace(/(^|[.:] )this token \(symbol in verdict\.symbol\)/g, (m, p) => p + 'T' + m.slice(p.length + 1))
+}
+
+function leadWords (a, { session = true } = {}) {
   const C = CHAINS[a.chain]
-  const v = a.verdict || {}
+  // The symbol is the issuer's, as its list or the contract gives it: it enters the sentence only when it is made of the
+  // plain characters a ticker uses (sentenceSymbol, the check verify_stock_tokens' sentence makes); otherwise the
+  // sentence names where it is, and the symbol stays in the JSON as data. So does the symbol a look-alike imitates.
+  const v0 = a.verdict || {}
+  const imitates = sentenceSymbol(v0.impostor?.imitates_symbol)
+  const v = { ...v0, symbol: sentenceSymbol(v0.symbol) || SYMBOL_IN_JSON, impostor: v0.impostor ? { ...v0.impostor, imitates_symbol: imitates } : v0.impostor }
   // The list the verdict is from: the chain's own issuer's, or another issuer's that names the address (Ondo on
   // Robinhood Chain). Never the chain's own name for a contract only another list holds.
   const coIssuer = v.listed === true && typeof v.issuer === 'string' && v.issuer !== ISSUER_OF_CHAIN[a.chain]

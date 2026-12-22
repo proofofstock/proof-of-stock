@@ -14,6 +14,8 @@
 // the docs), because the public site lives at the domain's root and the app under /stocks (stocks-web.mjs BASE_PATH):
 // a relative link is right in both.
 
+import { SECURITY_PAGE_ON } from './stocks-security-page.mjs'
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 /** The tabs, in order (owner, 09.12). No Home tab: the logo is the way home. */
@@ -123,8 +125,9 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'history', label: 'History', href: 'history' }),
     // The track record hub (owner, 18.12): one link for a partner; it summarizes /history, /status, the lists, the anchors.
     Object.freeze({ id: 'record', label: 'Track record', href: 'record' }),
-    // Where somebody looking for how to report a hole looks first (24.11): the security contact.
-    Object.freeze({ id: 'security', label: 'Security', href: '.well-known/security.txt' }),
+    // Where somebody looking for how to report a hole looks first (24.11): the security contact, as RFC 9116 has it.
+    // The policy itself is /security, under Company beside Terms and Privacy (owner, 20.12).
+    Object.freeze({ id: 'security-txt', label: 'security.txt', href: '.well-known/security.txt' }),
   ]) }),
   Object.freeze({ label: 'Company', links: Object.freeze([
     // What costs what (/pricing) and the terms (/terms, docs/legal.md as a page; /legal moves there).
@@ -132,6 +135,8 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'legal', label: 'Terms', href: 'terms' }),
     // The short privacy policy (owner, 18.12), the long account being Legal.
     Object.freeze({ id: 'privacy', label: 'Privacy', href: 'privacy' }),
+    // SECURITY.md as a page (apps/stocks-security-page.mjs): reporting, the tests, what is not audited, wallets.
+    Object.freeze({ id: 'security', label: 'Security', href: 'security' }),
     // The one public address, the same as security.txt, the FAQ and the docs give.
     Object.freeze({ id: 'contact', label: 'Contact', href: 'mailto:hello@proofofstock.com' }),
     Object.freeze({ id: 'x', label: 'X', href: 'https://x.com/proofofstock' }),
@@ -152,8 +157,17 @@ const footHref = (root, href) => (/^(https:|mailto:)/.test(href) ? href : root +
  * @param {string} [p.root]
  * @param {boolean} [p.landing]
  */
-export function siteFootCols ({ root = './', landing = false } = {}) {
-  return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.map((l) => {
+/**
+ * A rendered page with the footer's Security link taken out. Each server instance applies it to its own HTML answers
+ * when its docs map has no security.md, the same source its /security route answers from (outside review of #696), so
+ * one instance's state never changes another's footer.
+ */
+export const withoutSecurityLink = (html) => String(html).replace(/<a class="sf-link" href="[^"]*security">Security<\/a>/g, '')
+
+export function siteFootCols ({ root = './', landing = false, security = SECURITY_PAGE_ON } = {}) {
+  // /security only where SECURITY.md is there to serve it: a tree without the file answers 404 there.
+  const shown = (l) => l.id !== 'security' || security
+  return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.filter(shown).map((l) => {
     const out = OUTSIDE.test(l.href) ? ' target="_blank" rel="me noopener noreferrer"' : ''
     if (landing && l.id === 'status') return `<a class="sf-link" href="${esc(footHref(root, l.href))}" id="foot-status"><span class="foot-dot" aria-hidden="true"></span>${esc(l.label)}</a><!--exam-->`
     return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${out}${l.title ? ` title="${esc(l.title)}"` : ''}>${esc(l.label)}</a>`

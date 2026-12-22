@@ -1,0 +1,16 @@
+{
+  "_finding": "21.12 outside review: the guard's lead took the issuer's symbol without the ticker check.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the raw symbol enters the guard's lead",
+      "find": "  const plain = sentenceSymbol(a.symbol)\n",
+      "replace": "  const plain = a.symbol\n",
+      "expect": "FAIL an issuer's symbol that is not a plain ticker never enters the guard's sentence"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "_finding": "20.12: the sitemap lists /security and security.txt names it as its Policy.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/security-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "not in the sitemap",
+      "find": "'/pricing', '/terms', '/security']",
+      "replace": "'/pricing', '/terms']",
+      "expect": "FAIL the sitemap lists /security"
+    },
+    {
+      "name": "the Policy is the GitHub file again",
+      "find": "    ...(page ? [`Policy: ${site}/security`] : sourceUrl",
+      "replace": "    ...(false ? [`Policy: ${site}/security`] : sourceUrl",
+      "expect": "FAIL security.txt names /security as its Policy"
+    },
+    {
+      "name": "no SECURITY.md, the Policy still points at /security",
+      "find": "    ...(page ? [`Policy: ${site}/security`] : sourceUrl",
+      "replace": "    ...(true ? [`Policy: ${site}/security`] : sourceUrl",
+      "expect": "FAIL without SECURITY.md, security.txt's Policy falls back"
+    },
+    {
+      "name": "the sitemap lists /security without docs/security.md",
+      "find": "RELEASE_PAGES.filter((p) => p !== '/security' || have.has('security.md'))",
+      "replace": "RELEASE_PAGES.filter((p) => true)",
+      "expect": "FAIL without docs/security.md the sitemap does not list /security"
+    }
+  ]
+}

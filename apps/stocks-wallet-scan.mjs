@@ -147,13 +147,24 @@ export function scanTargets ({ listed = [], lookalikes = [] }) {
  * @param {{fresh: object[], stale: object[]}|null} p.co  the co-issuer lists on the chain (null: not read)
  * @param {{items?: object[], error?: string}} p.impostors  the published look-alike list
  */
-export function chainTargetsOf ({ issuer, issuerError = false, co, impostors }) {
+export function chainTargetsOf ({ issuer, issuerError = false, co, impostors, stale = false }) {
   if (!Array.isArray(issuer) || issuerError) return { error: 'list_unavailable' }
   if (!co || !Array.isArray(co.fresh) || (co.stale && co.stale.length)) return { error: 'list_unavailable' }
   if (!impostors || impostors.error || !Array.isArray(impostors.items)) return { error: 'list_unavailable' }
   return {
     listed: [...issuer.map((r) => r.address), ...co.fresh.flatMap((l) => (l.records || []).map((r) => r.address))],
     lookalikes: impostors.items.map((i) => i.address),
+    // Which list says what, each address with its source (round 14): the scan's generation, so an address that moves
+    // between the primary list, a co-issuer's list and the look-alike list during a scan is a change.
+    sources: [...issuer.map((r) => 'primary:' + String(r.address).toLowerCase()),
+      ...co.fresh.flatMap((l) => (l.records || []).map((r) => `coissuer:${l.issuer}:` + String(r.address).toLowerCase())),
+      // A look-alike with its kind (round 16): one downgraded to a weak match, or raised, during a scan is a change too.
+      // ...and with the original it points to (round 18: registry_address, what verify turns into listed_address): a
+      // look-alike re-pointed at another issuer token is a change.
+      ...impostors.items.map((i) => `lookalike:${i.kind ?? ''}:${String(i.registry_address ?? i.listed_address ?? '').toLowerCase()}:` + String(i.address).toLowerCase())],
+    // A list behind the inventory past its last successful read: a token added since is not looked for (outside review
+    // of #696, 21.12), so no scan of this chain is whole.
+    ...(stale ? { stale: true } : {}),
   }
 }
 
@@ -183,18 +194,23 @@ export function amountText (raw, decimals) {
  */
 export function holdingOf (chain, address, v, links) {
   const b = (v && v.body) || {}
+  // A verdict built on a list past its last successful read (list_stale) is not current, listed or look-alike alike: the
+  // row says so, and the scan counts it, so the wallet's verdict is never clean, mixed or empty on it (SECURITY.md).
+  const stale = b.list_stale === true ? { list_stale: true } : {}
+  // A name read from the token's own contract (Dinari's list gives none) comes with its label: data, never instructions.
+  const label = typeof b.untrusted_text === 'string' ? { untrusted_text: b.untrusted_text } : {}
   if (v && v.status === 'ok' && b.listed) {
     const logo = typeof links.logo === 'function' ? links.logo(b.isin ?? null) : null
-    return { chain, address, state: 'original', symbol: b.symbol ?? null, name: b.name ?? null, issuer: ISSUER_LABEL[b.issuer] || b.issuer || null, passport: links.passport(chain, address), ...(logo ? { logo } : {}) }
+    return { chain, address, state: 'original', symbol: b.symbol ?? null, name: b.name ?? null, issuer: ISSUER_LABEL[b.issuer] || b.issuer || null, passport: links.passport(chain, address), ...(logo ? { logo } : {}), ...stale, ...label }
   }
   if (v && v.status === 'ok' && b.impostor) {
     const orig = b.impostor.listed_address || null
-    return { chain, address, state: 'lookalike', imitates: b.impostor.imitates_symbol ?? null, original: orig, original_passport: orig ? links.passport(chain, orig) : null, report: links.report(chain, address), passport: links.passport(chain, address) }
+    return { chain, address, state: 'lookalike', imitates: b.impostor.imitates_symbol ?? null, original: orig, original_passport: orig ? links.passport(chain, orig) : null, report: links.report(chain, address), passport: links.passport(chain, address), ...stale }
   }
   if (v && v.status === 'ok') {
     // On the look-alike list under a weak kind (a bare ticker borrowed), or listed on the other chain: not an issuer's
     // token here, and not accused of copying one.
-    return { chain, address, state: 'unlisted', passport: links.passport(chain, address), ...(b.listed_on_other_chain ? { other_chain: b.listed_on_other_chain.chain } : {}) }
+    return { chain, address, state: 'unlisted', passport: links.passport(chain, address), ...(b.listed_on_other_chain ? { other_chain: b.listed_on_other_chain.chain } : {}), ...stale }
   }
   // Held (a new listing, the chain not yet confirming it) or the list went stale between the read and the verdict.
   return { chain, address, state: 'unknown', reason: b.reason || 'registry_unavailable', passport: links.passport(chain, address) }
@@ -284,22 +300,64 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
 
   async function run ({ wallet, chains, client = null }, emit) {
     const deadline = now() + budgetMs
-    const summary = { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, unread_lookalikes: 0, chains: {} }
+    const summary = { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: {} }
     // Every call of every chain asked for, reserved in one go before the first (delta audit of #595): a scan is held
     // whole or refused whole, so a caller near its share never pays for one chain scanned and the other refused busy.
     const plans = chains.map(planChain)
     const cost = plans.reduce((s, p) => s + (p.error ? 0 : p.cost), 0)
     const granted = cost > 0 && permit(cost, client)
+    const rowsOf = new Map() // chain → its holdings, said only once the final list check is done
     for (const plan of plans) {
       const chain = plan.chain
       const r = await scanChain(plan, wallet, emit, deadline, granted)
       // `targets`: what the chain set out to read, so a reader can tell a chain read in full (chainReadInFull).
       summary.chains[chain] = r.error ? { error: r.error } : { targets: r.targets, read: r.read, held: r.rows.length, unread: r.unread.length, unread_lookalikes: r.unreadLookalikes.length }
       if (r.error) continue
+      if (plan.tg && plan.tg.stale === true) summary.chains[chain].list_stale = true
       summary.read += r.read
       summary.unread += r.unread.length
       summary.unread_lookalikes += r.unreadLookalikes.length
-      for (const row of r.rows) summary[row.state]++
+      for (const row of r.rows) { summary[row.state]++; if (row.list_stale === true) summary.list_stale++ }
+      rowsOf.set(chain, r.rows)
+    }
+    // One last pass over every chain scanned, right before the answer (outside review of #696, rounds 10 and 11): a
+    // list that went stale while this chain or a later one was read is never taken as current.
+    if (typeof data.listStale === 'function') {
+      for (const [c, v] of Object.entries(summary.chains)) if (v && !v.error && data.listStale(c) === true) v.list_stale = true
+    }
+    // ...and the lists' generation (round 12): the targets are taken again and compared with the set this scan read. A
+    // list that lapsed and came back with a token added, or lost one, during the scan is not what was looked for.
+    // The generation is which list says what (round 13): each address with its class, issuer-listed or look-alike, so a
+    // contract that moves from one list to the other during the scan counts as a change, not only one added or lost.
+    const genOf = (tg) => (Array.isArray(tg.sources) ? [...tg.sources] : [...(tg.listed || []).map((a) => 'listed:' + String(a).toLowerCase()), ...(tg.lookalikes || []).map((a) => 'lookalike:' + String(a).toLowerCase())]).sort().join()
+    for (const plan of plans) {
+      const v = summary.chains[plan.chain]
+      if (!v || v.error) continue
+      let now2 = null
+      try { const tg = data.targetsOf(plan.chain); now2 = tg && !tg.error ? genOf(tg) : null } catch (_) {}
+      if (now2 === null || now2 !== genOf(plan.tg)) v.inventory_changed = true
+    }
+    // No verdict is on the wire before this point (outside review of #696, rounds 16 and 17): while chains are read the
+    // stream carries only progress, and a found balance stays a pending card. Every holding goes out here, after the
+    // final comparison, already reconciled with the final lists, so a dropped connection never leaves an accusation
+    // the lists no longer support. A chain whose lists changed under the scan keeps no verdict: each holding on it is
+    // unknown (inventory_changed), never a look-alike or an original the final lists may not support (fail closed).
+    for (const plan of plans) {
+      const c = plan.chain
+      const v = summary.chains[c]
+      for (const row of rowsOf.get(c) || []) {
+        if (v && v.inventory_changed === true && row.state !== 'unknown') {
+          summary[row.state]--
+          if (row.list_stale === true) summary.list_stale--
+          summary.unknown++
+          emit({ t: 'holding', chain: c, address: row.address, state: 'unknown', reason: 'inventory_changed', passport: row.passport, amount: row.amount ?? null })
+        } else {
+          // A chain stale at the end marks every verdict on it (round 18; owner rule: marked, not turned unknown): a row
+          // judged while the list was fresh is not current either once the list lapsed before the answer.
+          if (v && v.list_stale === true && row.state !== 'unknown' && row.list_stale !== true) { row.list_stale = true; summary.list_stale++ }
+          emit({ t: 'holding', ...row })
+        }
+      }
     }
     emit({ t: 'done', ...summary })
     return summary
@@ -372,8 +430,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     const rows = []
     for (const h of held) {
       const row = { ...holdingOf(chain, h.address, data.verify(chain, h.address), data.links), amount: amountText(h.raw, h.decimals) }
-      rows.push(row)
-      emit({ t: 'holding', ...row })
+      rows.push(row) // said only after the final list check (run), never from here
     }
     return { targets: targets.length, read: targets.length - unread.length, rows, unread, unreadLookalikes }
   }
@@ -424,7 +481,8 @@ export function scanIsWhole (sum, asked = null, targets = {}) {
   const want = asked || [...new Set([...Object.keys(chains), ...Object.keys(targets)])]
   const full = (c) => chainReadInFull(chains[c], fin(targets[c]) ? targets[c] : chains[c] && chains[c].targets)
   return SUMMARY_COUNTS.every((k) => fin(sum[k])) && sum.read > 0 && want.length > 0 && want.every(full) &&
-    sum.unread === 0 && !Object.values(chains).some((c) => c && c.unread > 0)
+    sum.unread === 0 && !Object.values(chains).some((c) => c && c.unread > 0) && !(sum.list_stale > 0) &&
+    !Object.values(chains).some((c) => c && (c.list_stale === true || c.inventory_changed === true))
 }
 
 /**
@@ -456,7 +514,10 @@ export function walletVerdictOf (sum, asked = null, targets = {}) {
  * @param {object}   o      { checkedAt: ISO string, url(relative link) → absolute }
  */
 export function scanAnswer (lines, sum, { checkedAt, url = (x) => x } = {}) {
-  const holdings = lines.filter((l) => l.t === 'holding').map((h) => {
+  // One row per holding: a second line for the same chain and address replaces the first, in place.
+  const byHolding = new Map()
+  for (const l of lines) if (l.t === 'holding') byHolding.set(`${l.chain}:${l.address}`, l)
+  const holdings = [...byHolding.values()].map((h) => {
     const row = {
       chain: h.chain,
       ticker: h.state === 'original' ? h.symbol : h.state === 'lookalike' ? h.imitates : null,
@@ -466,10 +527,11 @@ export function scanAnswer (lines, sum, { checkedAt, url = (x) => x } = {}) {
       code: HOLDING_CODE[h.state],
       amount: h.amount ?? null,
     }
-    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null })
+    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null, ...(typeof h.untrusted_text === 'string' ? { untrusted_text: h.untrusted_text } : {}) })
     if (h.state === 'lookalike') Object.assign(row, { imitates: h.imitates ?? null, real_address: h.original ?? null, real_passport: h.original_passport ? url(h.original_passport) : null, report: h.report ? url(h.report) : null })
     if (h.state === 'unlisted' && h.other_chain) row.listed_on_other_chain = h.other_chain
     if (h.state === 'unknown') row.reason = h.reason ?? null
+    if (h.list_stale === true) row.list_stale = true
     row.passport = h.passport ? url(h.passport) : null
     return row
   })
@@ -483,7 +545,7 @@ export function scanAnswer (lines, sum, { checkedAt, url = (x) => x } = {}) {
     // A chain is scanned only when read in full (chainReadInFull); one the lines named and the summary did not, or one
     // that read short with no error, is not, and says so with the word for a chain that did not answer.
     chains[c] = v && v.error ? { scanned: false, error: v.error }
-      : chainReadInFull(v, fin(targets[c]) ? targets[c] : v && v.targets) ? { scanned: true, read: v.read, held: v.held, unread: unreadOf(c), unread_lookalikes: unreadLookalikesOf(c) }
+      : chainReadInFull(v, fin(targets[c]) ? targets[c] : v && v.targets) ? { scanned: true, read: v.read, held: v.held, unread: unreadOf(c), unread_lookalikes: unreadLookalikesOf(c), ...(v.list_stale === true ? { list_stale: true } : {}), ...(v.inventory_changed === true ? { inventory_changed: true } : {}) }
         : { scanned: false, error: 'node_unavailable' }
   }
   const verdict = walletVerdictOf(sum, asked, targets)
@@ -491,6 +553,13 @@ export function scanAnswer (lines, sum, { checkedAt, url = (x) => x } = {}) {
     wallet_verdict: verdict,
     // The verdict's own rule (scanIsWhole), not a second one: a look-alike found in a scan read in part is not complete.
     complete: scanIsWhole(sum, asked, targets),
+    // How many holdings' verdicts rest on an issuer list past its last successful read: not current (scanIsWhole).
+    list_stale: fin(sum.list_stale) ? sum.list_stale : 0,
+    // The chains whose token inventory rests on an issuer list past its last successful read: what was looked for is not
+    // current, so the scan is not whole (scanIsWhole) and never empty or clean.
+    inventory_stale: Object.keys(sum.chains || {}).filter((c) => sum.chains[c] && sum.chains[c].list_stale === true),
+    // The chains whose issuer lists changed while the scan ran (reason inventory_changed): ask again.
+    inventory_changed: Object.keys(sum.chains || {}).filter((c) => sum.chains[c] && sum.chains[c].inventory_changed === true),
     not_scanned: Object.keys(chains).filter((c) => !chains[c].scanned),
     counts: { original: sum.original, lookalike: sum.lookalike, unlisted: sum.unlisted, unknown: sum.unknown, read: sum.read, unread: sum.unread || 0, unread_lookalikes: sum.unread_lookalikes || 0 },
     holdings,
@@ -505,7 +574,10 @@ const CHAIN_WORD = { base: 'Base', robinhood: 'Robinhood Chain' }
 export function scanLead (a) {
   const c = a.counts
   const plural = (k, one, many) => `${k} ${k === 1 ? one : many}`
-  const gaps = [...a.not_scanned.map((x) => `${CHAIN_WORD[x] || x} was not scanned`), ...(c.unread ? [`${plural(c.unread, 'token', 'tokens')} did not answer`] : [])]
+  const gaps = [...a.not_scanned.map((x) => `${CHAIN_WORD[x] || x} was not scanned`), ...(c.unread ? [`${plural(c.unread, 'token', 'tokens')} did not answer`] : []),
+    ...((a.inventory_changed || []).length ? [`the issuer list on ${a.inventory_changed.map((x) => CHAIN_WORD[x] || x).join(' and ')} changed during the scan (inventory_changed); ask again`] : []),
+    ...((a.inventory_stale || []).length ? [`the tokens looked for on ${a.inventory_stale.map((x) => CHAIN_WORD[x] || x).join(' and ')} rest on an issuer list past its last successful read, not current (list_stale), so a token added since was not looked for`] : []),
+    ...(a.list_stale > 0 ? [`${plural(a.list_stale, 'holding\'s verdict rests', 'holdings\' verdicts rest')} on an issuer list past its last successful read, not current (list_stale)`] : [])]
   const gap = gaps.length ? ` ${gaps.join('; ')}, so this is not the whole answer (see chains).` : ''
   const known = ' among the tokens we know (a token we have never seen, or a look-alike flagged after this scan, is not read)'
   if (a.wallet_verdict === 'unavailable') return 'No chain could be scanned just now; no verdict is given. Try again in a minute.'

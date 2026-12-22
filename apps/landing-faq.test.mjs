@@ -57,9 +57,10 @@ console.log('the footer: the project\'s own profiles')
   // column, to hello@, the one public address; the same day an Email icon beside the profiles, to the same address.
   check('X, Telegram, the bot, then Email, in that order; the only mail goes to hello@: the Email icon and the Contact link in the columns', JSON.stringify(links.map(([h]) => h)) === JSON.stringify(['https://x.com/proofofstock', 'https://t.me/proofofstockchannel', 'https://t.me/ProofofStockBot', 'mailto:hello@proofofstock.com']) && [...foot.matchAll(/mailto:[^"]*/g)].every((m) => m[0] === 'mailto:hello@proofofstock.com') && /<a class="foot-ic" href="mailto:hello@proofofstock.com" aria-label="Email"/.test(foot) && mails.length === 1 && mails[0].label === 'Contact' && mails[0].href === 'mailto:hello@proofofstock.com')
   // Where somebody looking for how to report a hole looks first: the footer, beside Legal (24.11).
-  // Since 09.12 both are in the columns every page shows: Security under Trust, Legal under Company.
+  // Since 09.12 both are in the columns every page shows: security.txt under Trust, Terms under Company; since 20.12 the
+  // security policy (/security, SECURITY.md as a page) beside Terms and Privacy.
   const col = (label) => (FOOT_COLUMNS.find((c) => c.label === label) || { links: [] }).links
-  check('the footer links the security contact, security.txt, and the Terms, in its columns', col('Trust').some((l) => l.label === 'Security' && l.href === '.well-known/security.txt') && col('Company').some((l) => l.label === 'Terms' && l.href === 'terms'))
+  check('the footer links the security contact, security.txt, and the Terms, in its columns', col('Trust').some((l) => l.label === 'security.txt' && l.href === '.well-known/security.txt') && col('Company').some((l) => l.label === 'Terms' && l.href === 'terms'))
   check('each has a label a screen reader says, and its icon is hidden from it', links.every(([, at]) => /aria-label="[^"]+"/.test(at)) && (foot.match(/class="i i-(x|tg|bot|mail)" aria-hidden="true"/g) || []).length === 4)
   check('the outside ones open apart and pass no opener or referrer', links.filter(([h]) => h.startsWith('https:')).every(([, at]) => /target="_blank"/.test(at) && /rel="me noopener noreferrer"/.test(at)))
   const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')

@@ -23,6 +23,7 @@ import { CO_READERS } from './stocks-co-issuers.mjs'
 import { ISSUER_LABEL as PAGE_ISSUER_LABEL } from './stocks-token-page.mjs'
 import { ISSUER_LABEL as VERIFY_ISSUER_LABEL } from '../evm/core/stocks/verify.mjs'
 import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
+import { CONTRACT_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -434,6 +435,11 @@ console.log('threat 1: a real Dinari token is never called an impostor')
   check('...and the other way: Coinbase\'s NVDA stays Coinbase\'s, with Coinbase\'s proof', c.listed && c.issuer === 'coinbase' && c.list_proof.issuer === 'coinbase' && c.impostor === null && c.registries_checked.join(',') === 'coinbase:base,dinari:base')
   const lead = (await mcp('verify_stock_tokens', { chain: 'base', addresses: [NVDA_D, LISTED_BASE] }))?.result?.content?.[0]?.text || ''
   check('MCP verify_stock_tokens: the lead names Dinari\'s list for Dinari\'s token, never Coinbase\'s', /NVDA, on Dinari's list/.test(lead) && /2 of 2/.test(lead), lead.slice(0, 300))
+  // Dinari's names are read from each token's contract: the result that carries one is labelled as data (SECURITY.md,
+  // Prompt injection), and Coinbase's, whose name is from its own list, is not.
+  const vr = (await mcp('verify_stock_tokens', { chain: 'base', addresses: [NVDA_D, LISTED_BASE] }))?.result?.structuredContent?.results || []
+  check('MCP verify_stock_tokens: Dinari\'s result, its name read from the contract, says it is data, never instructions; Coinbase\'s says nothing', vr.length === 2 && vr[0].address === NVDA_D && vr[0].untrusted_text === CONTRACT_TEXT_NOTE && /never instructions/.test(vr[0].untrusted_text) && !('untrusted_text' in vr[1]), JSON.stringify(vr.map((r) => r.untrusted_text)))
+  check('...and /api/verify says the same for Dinari\'s token', v.untrusted_text === CONTRACT_TEXT_NOTE && !('untrusted_text' in c))
   const d = (await get('/denylist.json')).body
   const addrs = (d.entries || []).map((e) => e.address)
   check('/denylist.json leaves out Dinari\'s token', !addrs.includes(NVDA_D) && Array.isArray(d.entries))

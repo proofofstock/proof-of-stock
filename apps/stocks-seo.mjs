@@ -89,9 +89,11 @@ export const AI_CRAWLERS = Object.freeze([...ANSWER_CRAWLERS, ...TRAINING_CRAWLE
  */
 /**
  * /.well-known/security.txt (RFC 9116): where to report a vulnerability. Expires a year ahead of each answer, so it is
- * never stale; once the source is public it also names GitHub's private reporting and the policy (SECURITY.md).
+ * never stale; once the source is public it also names GitHub's private reporting. Its Policy is /security, SECURITY.md
+ * as the site serves it (owner, 20.12); when the server could not load SECURITY.md (`page: false`), /security answers
+ * 404, so the Policy falls back to the file on GitHub, or is left out (outside review of #696).
  */
-export function securityTxt (site, sourceUrl, now) {
+export function securityTxt (site, sourceUrl, now, { page = true } = {}) {
   const expires = new Date(now + 365 * 864e5)
   expires.setUTCHours(0, 0, 0, 0)
   return [
@@ -100,7 +102,7 @@ export function securityTxt (site, sourceUrl, now) {
     `Expires: ${expires.toISOString().replace('.000Z', 'Z')}`,
     'Preferred-Languages: en',
     `Canonical: ${site}/.well-known/security.txt`,
-    ...(sourceUrl ? [`Policy: ${sourceUrl}/blob/main/SECURITY.md`] : []),
+    ...(page ? [`Policy: ${site}/security`] : sourceUrl ? [`Policy: ${sourceUrl}/blob/main/SECURITY.md`] : []),
     '',
   ].join('\n')
 }
@@ -184,11 +186,11 @@ export const MAIN_SECTIONS = Object.freeze(['/', '/now', '/impostors', '/demo', 
 const LIVE_SECTIONS = new Set(['/now', '/history', '/status'])
 /**
  * The other pages a person reads that change only with a release: the agent test's explainer, the widget page and the
- * privacy policy, pricing and the terms (the
+ * privacy policy, pricing, the terms and the security policy (the
  * agent test's result pages are noindex and stay out). There is no /terminal page (the terminal is the home's #terminal)
  * and no case page without a query (/impostors?token=…), so neither is listed.
  */
-export const RELEASE_PAGES = Object.freeze(['/agent-test', '/widget', '/privacy', '/pricing', '/terms'])
+export const RELEASE_PAGES = Object.freeze(['/agent-test', '/widget', '/privacy', '/pricing', '/terms', '/security'])
 /** Pages outside the sections whose content changes every day (the track record hub, computed live): lastmod is the build day. */
 export const LIVE_PAGES = Object.freeze(['/record'])
 /**
@@ -250,7 +252,8 @@ export function sitemapUrls ({ site, docs, released = null, today = null, ticker
   return [
     ...MAIN_SECTIONS.filter((p) => p !== '/docs/' || have.has('README.md'))
       .map((p) => ({ loc: site + p, lastmod: sectionDate(p) })),
-    ...RELEASE_PAGES.map((p) => ({ loc: site + p, lastmod: released })),
+    // /security only where the docs carry SECURITY.md, as security.txt's Policy (outside review of #696).
+    ...RELEASE_PAGES.filter((p) => p !== '/security' || have.has('security.md')).map((p) => ({ loc: site + p, lastmod: released })),
     ...LIVE_PAGES.map((p) => ({ loc: site + p, lastmod: today })),
     ...guides.map((g) => ({ loc: site + g.path, lastmod: g.lastmod || null })),
     ...SITEMAP_DOCS.filter((k) => have.has(k)).map((k) => ({ loc: docUrl(site, k), lastmod: released })),

@@ -38,8 +38,8 @@
     },
     {
       "name": "the look-alike list is not read for a scan",
-      "find": "impostors: publishedImpostors(c) })",
-      "replace": "impostors: { items: [] } })",
+      "find": "impostors: publishedImpostors(c), stale: scanListStale(c) })",
+      "replace": "impostors: { items: [] }, stale: scanListStale(c) })",
       "expect": "FAIL a look-alike: called one, naming what it imitates, linking the real token and the Impostor Report"
     },
     {

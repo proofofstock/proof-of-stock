@@ -1,0 +1,40 @@
+{
+  "_finding": "20.12: the server carries SECURITY.md as docs/security.md, serves it at /security, and llms.txt names it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/security-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the docs do not carry SECURITY.md",
+      "find": "if (sec != null) out.set(SECURITY_DOC, sec)",
+      "replace": "if (sec == null) out.set(SECURITY_DOC, sec)",
+      "expect": "FAIL loadDocs carries SECURITY.md as docs/security.md"
+    },
+    {
+      "name": "no /security route",
+      "find": "    if (sub === '/security' && docs.has(SECURITY_DOC)) {",
+      "replace": "    if (sub === '/security-off' && docs.has(SECURITY_DOC)) {",
+      "expect": "FAIL GET /security is a page"
+    },
+    {
+      "name": "llms.txt does not name /security",
+      "find": "    docs.has(SECURITY_DOC) ? `- [Security](${origin}/security)",
+      "replace": "    docs.has(SECURITY_DOC) ? `- [Security policy](${origin}/security)",
+      "expect": "FAIL llms.txt lists /security"
+    },
+    {
+      "name": "security.txt is told the page is there when it is not",
+      "find": "securityTxt(site, sourceUrl, now(), { page: docs.has(SECURITY_DOC) })",
+      "replace": "securityTxt(site, sourceUrl, now(), { page: true })",
+      "expect": "FAIL a server without SECURITY.md"
+    },
+    {
+      "name": "a page of a server without SECURITY.md keeps the Security link",
+      "find": "    if (!securityServed && typeof body === 'string' && /^text\\/html/.test(type)) body = withoutSecurityLink(body)\n",
+      "replace": "",
+      "expect": "FAIL a server without SECURITY.md: its rendered footer does not link /security"
+    }
+  ]
+}

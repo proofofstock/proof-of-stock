@@ -108,7 +108,8 @@
     const li = el('li', 'sc-row is-reading')
     li.dataset.chain = chain
     li.innerHTML = '<span class="sc-row-mark"><span class="sc-spin" aria-hidden="true"></span></span><span class="sc-row-main"><span class="sc-sk sc-sk-t"></span><span class="sc-sk sc-sk-n"></span></span><span class="sc-row-state"></span>'
-    li.querySelector('.sc-row-state').textContent = 'Balance found · reading the token'
+    // Pending, never a verdict: the server says each holding only after its last check of the lists.
+    li.querySelector('.sc-row-state').textContent = 'Balance found · verdict once every list is checked'
     rows.append(li)
     return li
   }
@@ -155,11 +156,13 @@
       li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))
     } else {
       mark.innerHTML = QUERY
-      main.append(el('b', 'sc-tick', 'Cannot be confirmed yet'), el('span', 'sc-row-n', `Contract ${short(h.address)}: ${/^newly_listed|listing_burst|chain_unconfirmed|awaiting/.test(h.reason || '') ? 'a new listing, still being checked' : 'the issuer\'s list could not be read just now'}`))
+      main.append(el('b', 'sc-tick', 'Cannot be confirmed yet'), el('span', 'sc-row-n', `Contract ${short(h.address)}: ${h.reason === 'inventory_changed' ? 'the issuer\'s list changed during the scan; ask again' : /^newly_listed|listing_burst|chain_unconfirmed|awaiting/.test(h.reason || '') ? 'a new listing, still being checked' : 'the issuer\'s list could not be read just now'}`))
       state.textContent = ''
       state.append(el('span', 'sc-state-word', 'Unknown'), el('span', 'sc-state-sub', 'ask again later'))
       li.append(meta(h, chainTag, [link(h.passport, 'Passport')]))
     }
+    // A verdict on a list past its last successful read: the card says it is not current.
+    if (h.list_stale === true && h.state !== 'unknown') state.append(el('span', 'sc-state-sub sc-stale', 'list not current, ask again later'))
     // Asked of every card, so the one rule that decides is logoOf's: original only.
     const logo = logoOf(h), head = main.querySelector('.sc-row-t')
     if (logo && head) head.prepend(logo)
@@ -188,7 +191,12 @@
     const whole = ['original', 'lookalike', 'unlisted', 'unknown', 'read', 'unread'].every((k) => fin(sum[k])) && sum.read > 0
     const unread = fin(sum.unread) ? sum.unread : 0
     // Not everything asked for was read, by the summary or by a chain's own count: never clean or empty about it.
-    const partial = scanned.length < asked.length || unread > 0 || Object.values(chains).some((c) => c && c.unread > 0)
+    // A verdict on an issuer list past its last successful read (list_stale) is not current: never clean or empty on it.
+    const stale = fin(sum.list_stale) ? sum.list_stale : 0
+    // ...nor on an inventory (the tokens looked for) taken from such a list: a token added since was not looked for.
+    const staleInv = asked.filter((c) => chains[c] && chains[c].list_stale === true)
+    const changedInv = asked.filter((c) => chains[c] && chains[c].inventory_changed === true)
+    const partial = scanned.length < asked.length || unread > 0 || Object.values(chains).some((c) => c && c.unread > 0) || stale > 0 || staleInv.length > 0 || changedInv.length > 0
     // A look-alike found is said first, whatever else could not be read: a hit is never hidden behind "could not scan".
     const fakes = Math.max(fin(sum.lookalike) ? sum.lookalike : 0, fakesSeen)
     const n = sum.original + sum.lookalike + sum.unlisted + sum.unknown
@@ -210,7 +218,14 @@
     const notes = []
     for (const [c, e] of errors) notes.push(`${CHAIN[c]} was not scanned: ${e === 'busy' ? 'the chain reader is busy' : e === 'list_unavailable' ? 'the issuer\'s list or the look-alike list could not be read just now' : 'the chain did not answer'}; try again in a minute.`)
     if (unread) notes.push(`${plural(unread, 'token', 'tokens')} did not answer the chain read (${unread === 1 ? 'its' : 'their'} own contract gave no balance), so ${unread === 1 ? 'it was' : 'they were'} not read.${sum.unread_lookalikes ? ' ' + (sum.unread_lookalikes === 1 ? 'One of them is a look-alike we flagged: it may be in this wallet.' : sum.unread_lookalikes + ' of them are look-alikes we flagged: they may be in this wallet.') : ''}`)
-    if (scanned.length) notes.push(`Read ${sum.read} contracts on ${scanned.join(' and ')} at one block: every issuer's stock token and every look-alike we have flagged. A token we have never seen is not read.`)
+    if (changedInv.length) notes.push(`The issuer list on ${changedInv.map((c) => CHAIN[c]).join(' and ')} changed during the scan; ask again.`)
+    if (staleInv.length) notes.push(`The tokens looked for on ${staleInv.map((c) => CHAIN[c]).join(' and ')} come from an issuer list past its last successful read, so a token added since was not looked for; scan again later.`)
+    if (stale) notes.push(`${plural(stale, 'holding was', 'holdings were')} judged on an issuer list past its last successful read, so ${stale === 1 ? 'its verdict is' : 'their verdicts are'} not current; scan again later.`)
+    // "Every token we know" only of a whole scan (outside review of #696, round 14): a list that changed or went stale
+    // during it, or a token left unread, means not every token we know was looked for and read.
+    // A summary missing a count (no `read`) says neither (round 15): no "Read undefined", no "every token".
+    if (whole && scanned.length && !partial) notes.push(`Read ${sum.read} contracts on ${scanned.join(' and ')} at one block: every issuer's stock token and every look-alike we have flagged. A token we have never seen is not read.`)
+    else if (whole && scanned.length) notes.push(`Read ${sum.read} contracts on ${scanned.join(' and ')}, not every token we know: see above.`)
     foot.textContent = notes.join(' ')
     phase.textContent = kind === 'error' ? 'Scan stopped.' : 'Scan finished.'
     // The strips fold away (scan.css .is-done): what each chain read stays as one line, the verdict comes up under the form.

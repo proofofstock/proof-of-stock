@@ -1,0 +1,22 @@
+{
+  "_finding": "20.12: the footer links /security beside Terms and Privacy.",
+  "target": "apps/stocks-nav.mjs",
+  "runner": [
+    "node",
+    "apps/security-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no Security in the Company column",
+      "find": "    Object.freeze({ id: 'security', label: 'Security', href: 'security' }),\n",
+      "replace": "",
+      "expect": "FAIL the footer links Security beside Terms and Privacy"
+    },
+    {
+      "name": "the footer links /security without SECURITY.md",
+      "find": "  const shown = (l) => l.id !== 'security' || security\n",
+      "replace": "  const shown = (l) => true\n",
+      "expect": "FAIL without SECURITY.md the footer does not link /security"
+    }
+  ]
+}

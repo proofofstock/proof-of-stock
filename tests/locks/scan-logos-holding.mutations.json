@@ -20,8 +20,8 @@
     },
     {
       "name": "the API answer passes the logo on",
-      "find": "    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null })",
-      "replace": "    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null, logo: h.logo ?? null })",
+      "find": "    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null, ",
+      "replace": "    if (h.state === 'original') Object.assign(row, { name: h.name ?? null, issuer: h.issuer ?? null, logo: h.logo ?? null, ",
       "expect": "FAIL the API's answer carries no logo: a program gets names and addresses, not pictures"
     }
   ]
