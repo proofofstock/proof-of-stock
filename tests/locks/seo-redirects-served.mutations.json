@@ -1,0 +1,22 @@
+{
+  "_finding": "SEO T2 (22.12): the server answers the canonical redirect before any page, in one 301 with the location under the public path.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/redirects.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the redirect is not wired",
+      "find": "    if (moved) { res.writeHead(301, { location: publicPath + moved, 'cache-control': 'public, max-age=3600' }); return res.end() }\n",
+      "replace": "",
+      "expect": "FAIL /scan/ answers 301 to /scan"
+    },
+    {
+      "name": "a 302 instead of a 301",
+      "find": "    if (moved) { res.writeHead(301, ",
+      "replace": "    if (moved) { res.writeHead(302, ",
+      "expect": "FAIL /Scan answers 301 to /scan"
+    }
+  ]
+}

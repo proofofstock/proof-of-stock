@@ -1,0 +1,22 @@
+{
+  "_finding": "#691 follow-up: live /pricing said \"30-day key: on sale, 50 USDC once\" in its heading over a body still saying \"planned at 50 USDC\" and \"until it is on sale, write to us\". The body follows the same sale state as the heading.",
+  "target": "apps/stocks-pricing-page.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the body keeps the pre-sale terms under an on-sale heading",
+      "find": "${esc(keyTermsOf(keySale))}",
+      "replace": "${esc(keyTermsOf(null))}",
+      "expect": "FAIL ...and its body follows the sale"
+    },
+    {
+      "name": "the body says on sale whatever the heading says",
+      "find": "${esc(keyTermsOf(keySale))}",
+      "replace": "${esc(keyTermsOf({ usd: KEY_PRICE_USDC }))}",
+      "expect": "FAIL not on sale: the body keeps the planned terms"
+    }
+  ]
+}

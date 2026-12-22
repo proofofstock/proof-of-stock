@@ -59,6 +59,15 @@ if (shards.length === 1) {
   const n = shards[0].length
   check('its shards are 1/n..n/n', JSON.stringify(shards[0]) === JSON.stringify(Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)), JSON.stringify(shards[0]))
 }
+// The private workflow (the self-hosted runner, one job at a time): a PR closed or merged cancels its branch's run, by a
+// closed event in the same concurrency group whose own jobs do nothing. The public copy's hosted runners need no such
+// step, and its workflow (scripts/export-public.sh) has none.
+if (/self-hosted/.test(ci)) {
+  const types = /pull_request:\s*\n\s*(?:#[^\n]*\n\s*)*types: \[([^\]]*)\]/.exec(ci)
+  check("this repository's CI starts a run when a PR closes, so the run still going on its branch is cancelled", !!types && types[1].split(',').map((x) => x.trim()).includes('closed') && /concurrency:\s*\n\s*group: ci-\$\{\{ github\.ref \}\}\s*\n\s*cancel-in-progress: true/.test(ci), types ? types[1] : 'no types')
+  const jobs = ci.slice(ci.indexOf('\njobs:')).split(/\n {2}(?=[a-z][a-z0-9_-]*:\n)/).slice(1)
+  check("...and every job of that closing run is skipped, never run on a closed PR", jobs.length >= 2 && jobs.every((j) => /\n {4}if: github\.event\.action != 'closed'\n/.test(j)), jobs.map((j) => j.split(':')[0]).join(' '))
+}
 // Both CI files (this repository's workflow and the public one written by export-public.sh) give every lock shard 30 minutes
 // and run at least ten of them (08.12: two shards of 20 min were cancelled when the suite grew; 11.12: four shards of
 // about 27 min of work each, after the stop at the required line, left too little room on a busy host; 17.12: six

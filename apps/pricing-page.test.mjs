@@ -10,7 +10,7 @@ import path from 'node:path'
 import { createStocksWeb, FREE_PER_MINUTE, PASSPORT_UNITS, PAID_VERIFY_BATCH, SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from './stocks-web.mjs'
 import { MAX_VERIFY_BATCH } from './stocks-mcp-http.mjs'
 import { SCAN_UNITS } from './stocks-wallet-scan.mjs'
-import { KEY_TERMS, KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
+import { KEY_TERMS, KEY_PRICE_USDC, keyTermsOf } from './stocks-impostors-public.mjs'
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
 import { paidRoutesOf, pricingPage } from './stocks-pricing-page.mjs'
 import { FOOT_COLUMNS, siteFoot } from './stocks-nav.mjs'
@@ -55,6 +55,15 @@ try {
       const on = pricingPage({ version: '0', assets: { css: 'a', docsCss: 'b', beacon: 'c' }, limits: { freePerMinute: 1, passportUnits: 1, simulateUnits: 1, simulateWalletUnits: 1, scanUnits: 1, maxBatch: 1, paidBatch: 1 }, keySale: { usd: KEY_PRICE_USDC, path: '/api/key30' } })
       check('the 30-day key on sale: the page says so, its price once, and where to buy it (the Impostor Report, x402 at /api/key30), never "not sold"',
         on.includes(`30-day key: on sale, ${KEY_PRICE_USDC} USDC once`) && on.includes('href="impostors#key30"') && on.includes('<code>/api/key30</code>') && !/not on sale|Not sold today/.test(on))
+      // The body says what the heading says (#691 follow-up): on sale, the price it is sold at, never "planned" or a letter
+      // to write until it is; not on sale, the planned terms and never "is 50 USDC" as if sold.
+      const keyBody = (html) => (/<section[^>]*id="key"[\s\S]*?<\/section>/.exec(html) || [''])[0].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+      const onBody = keyBody(on), offBody = keyBody(page)
+      check('...and its body follows the sale: "is 50 USDC as one x402 payment", no "planned", no "until it is on sale", no letter to write',
+        onBody.includes(keyTermsOf({ usd: KEY_PRICE_USDC })) && onBody.includes(`is ${KEY_PRICE_USDC} USDC as one x402 payment`) && !/planned|until it is on sale|write to/i.test(onBody), onBody.slice(0, 400))
+      check('not on sale: the body keeps the planned terms and never says the key is sold at a price',
+        offBody.includes(KEY_TERMS) && /planned at/.test(offBody) && /Until it is on sale/.test(offBody) && !offBody.includes(`is ${KEY_PRICE_USDC} USDC as one`), offBody.slice(0, 400))
+      check('KEY_TERMS, the text every answer that does not know the sale state uses, is the not-on-sale sentence', KEY_TERMS === keyTermsOf(null))
     }
     const prices = [...words.matchAll(/(\d+(?:\.\d+)?) USDC/g)].map((m) => Number(m[1]))
     check('no other USDC figure on the page: only the configured price and the key\'s planned one', prices.every((x) => x === fake().priceUsd || x === KEY_PRICE_USDC || KEY_TERMS.includes(`${x} USDC`)), JSON.stringify(prices))

@@ -74,8 +74,8 @@
     },
     {
       "name": "the history 403 offers a subscription again",
-      "find": "with_key: KEY_ONLY }",
-      "replace": "with_key: KEY_ONLY, note: 'part of the monthly subscription' }",
+      "find": "with_key: keyOnlyOf(keySale()) }",
+      "replace": "with_key: keyOnlyOf(keySale()), note: 'part of the monthly subscription' }",
       "expect": "FAIL no page or answer here offers a subscription or a monthly price"
     }
   ]

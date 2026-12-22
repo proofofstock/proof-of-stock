@@ -44,6 +44,7 @@ import fs from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { canonicalRedirect } from './stocks-redirects.mjs'
 import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
 import { createErrorReporter, releaseOf } from './error-report.mjs'
 import { installRpcUsage } from '../scripts/lib/rpc-usage.mjs'
@@ -170,7 +171,7 @@ import { impostorsPage, reportRows, reportSummary, reportMeta, reportHref, CHAIN
 import { caseCard, reportCard } from './stocks-impostor-card.mjs'
 import { createTokenCards, tokenVerdict, verdictAlt } from './stocks-token-card.mjs'
 import { BUYERS_FILE, buyerStatsOf, boughtTotals, boughtPublic } from './stocks-impostor-buyers.mjs'
-import { PUBLIC_WINDOW_DAYS, KEY_WINDOW_DAYS, KEY_ONLY, BEYOND_KEY, publicWindow, inPublicWindow, publicItem, tallyOf } from './stocks-impostors-public.mjs'
+import { PUBLIC_WINDOW_DAYS, KEY_WINDOW_DAYS, keyOnlyOf, BEYOND_KEY, publicWindow, inPublicWindow, publicItem, tallyOf } from './stocks-impostors-public.mjs'
 import { createListingHold } from './stocks-listing-hold.mjs'
 import { createSignedVerdicts, createBlockHashes, identityOfBody, signedAskOf, sinceOf as keySinceOf, KEYS_PATH, SIGNED_ENV, KEY_SINCE_ENV } from './signed-verdicts.mjs'
 import { loadSignerCredential, keyErrorLine } from '../evm/core/stocks/verdict-key.mjs'
@@ -493,7 +494,7 @@ export function mcpDiscovery ({ origin, version, tools, openapi }) {
   }
 }
 /** The llms.txt index: title, one line, then every page with its first sentence. `passLine` is added when paid passes are on. */
-export function llmsTxt (docs, origin, version, passLine = null, { openapi = false } = {}) {
+export function llmsTxt (docs, origin, version, passLine = null, { openapi = false, keySale = null } = {}) {
   const order = ['README.md', 'tutorials/', 'how-to/', 'reference/', 'explanation/', 'legal.md', 'security.md', 'changelog.md']
   const rank = (k) => order.findIndex((o) => k === o || k.startsWith(o))
   const pages = [...docs.keys()].filter((k) => k.endsWith('.md') && k !== 'README.md').sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
@@ -523,9 +524,9 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     `- [Impostor token list](${origin}/tokenlist-impostors.json): the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days in the same token list format, every entry tagged \`impostor\` with the genuine contract it copies: a blocklist to import, never tokens to show; its version history is in /api/history. While it answers 404 (no look-alike can be listed with its decimals yet: its body says "filling", "stalled" or "empty"), ${origin}/denylist.json has the same look-alikes without decimals; every refusal's body names in \`instead\` what answers then, or null when nothing does (a 503: a flag list cannot be checked, and /denylist.json is 503 too)`,
     `- [Look-alike list](${origin}/denylist.json): the look-alikes flagged in the last ${PUBLIC_WINDOW_DAYS} days, on both chains, in one file, with each chain's total, to warn before a swap; not a token list`,
     `- [Scan a wallet](${origin}/scan): what a wallet holds in tokenized stocks, and whether any of it is a look-alike; for a program, POST ${origin}/api/scan_wallet with {"wallet":"0x…","chain":"base"} as a JSON body, or the MCP tool scan_wallet: wallet_verdict, and per holding the ticker, listed true or false and a look-alike's real address. The wallet goes in the body only, and the full address is not stored or logged`,
-    `- [Impostor Report](${origin}/impostors): the counts of every look-alike, and those first seen in the last ${PUBLIC_WINDOW_DAYS} days by name, ranked and dated, each beside the issuer's real contract; how many wallets bought look-alikes and, of them, how many likely real buyers (no round trip within an hour, no bot pattern, not the creator's) paid how many dollars, as totals per chain (the same in /api/impostors \`bought\`; never per look-alike, never an address); older cases need a 30-day key (planned, 50 USDC, one x402 payment) and the per-look-alike fields stay ours; a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
+    `- [Impostor Report](${origin}/impostors): the counts of every look-alike, and those first seen in the last ${PUBLIC_WINDOW_DAYS} days by name, ranked and dated, each beside the issuer's real contract; how many wallets bought look-alikes and, of them, how many likely real buyers (no round trip within an hour, no bot pattern, not the creator's) paid how many dollars, as totals per chain (the same in /api/impostors \`bought\`; never per look-alike, never an address); older cases need a 30-day key (${keySale ? `on sale: ${keySale.usd} USDC, one x402 payment` : 'planned, 50 USDC, one x402 payment, not on sale yet'}) and the per-look-alike fields stay ours; a picture for a link preview; one case: ${origin}/impostors?chain=base&token=0x…`,
     `- [Agent test](${origin}/agent-test): POST ${origin}/api/agent-test (no body needed) for six buying tasks graded against the issuers' own lists, with a result page and a badge; nothing is bought` + (docs.has('how-to/test-your-agent.md') ? `; how: ${origin}/docs/how-to/test-your-agent.md` : ''),
-    `- [Pricing](${origin}/pricing): free at ${FREE_PER_MINUTE} units a minute per caller; past it, paid per call in USDC on Base over x402 (each paid call and its price as /openapi.json lists them); the 30-day key, planned and not on sale yet`,
+    `- [Pricing](${origin}/pricing): free at ${FREE_PER_MINUTE} units a minute per caller; past it, paid per call in USDC on Base over x402 (each paid call and its price as /openapi.json lists them); ${keySale ? `the 30-day key, on sale: ${keySale.usd} USDC once, one x402 payment` : 'the 30-day key, planned and not on sale yet'}`,
     `- [Terms](${origin}/terms): the terms of use, privacy and data use, the same text as ${origin}/docs/legal.md`,
     `- [Privacy](${origin}/privacy): what the site keeps about a visitor and for how long: no cookies, no third-party scripts, a web server log of ${LOG_DAYS} days, a full wallet address sent for a scan or a simulated buy never kept`,
     docs.has(SECURITY_DOC) ? `- [Security](${origin}/security): how to report a vulnerability, the penetration tests, what no one outside has audited, how answers treat a stranger's text (data, never instructions) and where a wallet you send goes; the same text as SECURITY.md and ${origin}/docs/security.md` : null,
@@ -749,7 +750,8 @@ export function createStocksWeb ({
   const buckets = new Map() // client key → { sec, n, slots }: its last second seen, units in the window, units per second
   // The case archive answers through the one publication gate (claimGateOf, below): an open case is never served as
   // open for an address the issuer or a co-issuer lists now, nor while one of those lists cannot be checked.
-  const history = createHistoryStore({ roots, now, log, gate: (c) => claimGateOf(c) })
+  // The note on a history answer names the key as the sale stands (keySale, below: called only once a request comes).
+  const history = createHistoryStore({ roots, now, log, gate: (c) => claimGateOf(c), keySale: () => keySale() })
   // The life of each pool (evm/core/stocks/pool-life.mjs), as the recorder wrote it.
   const poolStore = createPoolStore({ roots, now, log })
   // The paid history series (apps/stocks-series.mjs): the daily summaries in memory, and each pass's series credits.
@@ -915,7 +917,10 @@ export function createStocksWeb ({
   const passLine = x402.enabled
     ? `- [Over the free minute](${publicOrigin + publicPath}/docs/how-to/pay-per-call.md): pay ${x402.priceUsd} USDC on base (x402 v1 or v2) for a ${x402.passMinutes}-minute pass at ${x402.passRate} units a minute; buy one up front at ${publicOrigin + publicPath}/api/pass`
     : null
-  const llms = llmsTxt(docs, publicOrigin + publicPath, appVersion, passLine, { openapi: Boolean(openApi) })
+  // llms.txt says the 30-day key as the sale stands (#703 review: it said "planned" while /api/key30 sold it): one text
+  // per sale state, built the first time it is asked for.
+  const llmsBySale = new Map()
+  const llmsOf = (sale) => { const k = sale ? String(sale.usd) : 'off'; if (!llmsBySale.has(k)) llmsBySale.set(k, llmsTxt(docs, publicOrigin + publicPath, appVersion, passLine, { openapi: Boolean(openApi), keySale: sale && { usd: sale.usd } })); return llmsBySale.get(k) }
   const mcpWellKnown = mcpDiscovery({ origin: publicOrigin + publicPath, version: appVersion, tools: toolsFor(24), openapi: Boolean(openApi) })
   // The MCP Server Card (SEP-2127, apps/mcp-server-card.mjs): from server.json and the live tool list, built once.
   const mcpCard = (() => { try { return servedCard(serverCard({ serverJson: JSON.parse(SERVER_JSON_TEXT), tools: toolsFor(24), origin: publicOrigin + publicPath, protocolVersions: SUPPORTED_VERSIONS })) } catch (_) { return null } })()
@@ -3132,7 +3137,7 @@ export function createStocksWeb ({
     const k = signals.keys.fromRequest(req)
     if (k && k.ok) return false
     if (k && !k.ok) { send(res, k.status, { error: k.error }, undefined, { ...cors, 'cache-control': 'no-store' }); return true }
-    send(res, 403, { error: `${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS, with_key: KEY_ONLY }, undefined, { ...cors, 'cache-control': 'no-store' })
+    send(res, 403, { error: `${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS, with_key: keyOnlyOf(keySale()) }, undefined, { ...cors, 'cache-control': 'no-store' })
     return true
   }
 
@@ -3539,6 +3544,9 @@ export function createStocksWeb ({
       const n = useRoute === 'verify' && url.searchParams.get('addresses') ? url.searchParams.get('addresses').split(',').map((s) => s.trim()).filter(Boolean).length : 1
       countUse(req, res, useRoute, n)
     }
+    // One address per page (apps/stocks-redirects.mjs): /scan/, /Scan, /index.html and /terminal move in one 301.
+    const moved = canonicalRedirect(sub, url.search)
+    if (moved) { res.writeHead(301, { location: publicPath + moved, 'cache-control': 'public, max-age=3600' }); return res.end() }
     if (sub === '/') { if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/', req.url); return send(res, 200, pageFor(url), STATIC['/'][1], { 'cache-control': 'no-cache' }) }
     // The guard's files at their version: kept for good, since another version is another address. Any other version is gone.
     const gv = /^\/guard\/([0-9a-f]{12})(\/.+)$/.exec(sub)
@@ -3598,7 +3606,7 @@ export function createStocksWeb ({
       const key = signals.keys.fromRequest(req)
       if (key && !key.ok) return send(res, key.status, { error: key.error }, undefined, { ...cors, 'cache-control': 'no-store' })
       const keyed = Boolean(key && key.ok)
-      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), windowDays: keyed ? KEY_WINDOW_DAYS : PUBLIC_WINDOW_DAYS, older: keyed ? BEYOND_KEY : KEY_ONLY, chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, listed: pub[c].items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length, items: publicWindow(pub[c].items, { now: now(), keyed }), listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined, ...((f) => ({ listStale: f.stale, listAgeS: f.ageS }))(checkedListsOf(c)) })) })
+      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), windowDays: keyed ? KEY_WINDOW_DAYS : PUBLIC_WINDOW_DAYS, older: keyed ? BEYOND_KEY : keyOnlyOf(keySale()), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, listed: pub[c].items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length, items: publicWindow(pub[c].items, { now: now(), keyed }), listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined, ...((f) => ({ listStale: f.stale, listAgeS: f.ageS }))(checkedListsOf(c)) })) })
       const problems = denylistProblems(d)
       if (problems.length) { log(`[denylist] ${problems.length} problems, first: ${problems[0]}`); return send(res, 500, { error: 'the list failed its own check and is withheld' }, undefined, cors) }
       // A minute, as /verify: a flag the issuer has since listed leaves the file at the next minute (audit, 08.12). A key's
@@ -3648,7 +3656,7 @@ export function createStocksWeb ({
       const part = files.index ? files.parts[Number(smp[1]) - 1] : null
       return part ? send(res, 200, part, 'application/xml; charset=utf-8', { 'cache-control': 'public, max-age=3600' }) : send(res, 404, { error: 'not found' })
     }
-    if (sub === '/llms.txt') return send(res, 200, llms, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
+    if (sub === '/llms.txt') return send(res, 200, llmsOf(keySale()), 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
     if (sub === '/llms-full.txt') return send(res, 200, llmsFull, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
     // /docs without its slash moves to /docs/: the index's links are relative (./how-to/...), and from /docs they would
     // resolve one level up, to pages that do not exist. The query goes along (?format=md).
@@ -4291,7 +4299,7 @@ export function createStocksWeb ({
         const stats = buyerStats.get(c)
         out[c] = items ? { generated_at: j.generated_at, counts: j.counts, listed: j.listed, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, bought: boughtPublic(boughtTotals(stats, items.map((i) => i.address))), bought_as_of: stats?.as_of ?? null,
           new_last_7_days: items.filter((i) => Date.parse(String(i.first_seen_at)) >= week).length, window_days: PUBLIC_WINDOW_DAYS, in_window: recent.length,
-          items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}) } }), older: KEY_ONLY } : { error }
+          items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}) } }), older: keyOnlyOf(keySale()) } : { error }
       }
       // A chain whose list could not be checked is not cached (audit, 08.12, zA2); a checked list a minute, as /verify.
       // Asked for one chain whose list could not be checked, the answer is 503, not a 200 a cache or a client takes for a

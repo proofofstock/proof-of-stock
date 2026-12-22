@@ -20,7 +20,7 @@
 // <meta name="description">, scraped from the origin at registration (evm/core/stocks/page-meta.mjs).
 
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
-import { KEY_TERMS, KEY_CONTACT, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
+import { KEY_TERMS_ANY_STATE, KEY_CONTACT, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 
 /** The one public contact, the address on every page and in security.txt. */
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
@@ -274,7 +274,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
       '/api/history/cases': freeGet({
         operationId: 'historyCases',
         summary: 'Impostor case events: tokens flagged as look-alikes of tokenized stocks, newest first, the last 14 days free',
-        description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 14 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "30_day_key". Events older than 14 days (an older since, or until to walk the archive back) need a 30-day key; without one, 403 with the field with_key. ' + KEY_TERMS,
+        description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 14 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "30_day_key". Events older than 14 days (an older since, or until to walk the archive back) need a 30-day key; without one, 403 with the field with_key. ' + KEY_TERMS_ANY_STATE,
         parameters: [
           { name: 'chain', in: 'query', schema: { type: 'string', enum: ['base', 'robinhood'] } },
           { name: 'event', in: 'query', schema: { type: 'string', enum: ['opened', 'kind_changed', 'listed', 'gone'] } },

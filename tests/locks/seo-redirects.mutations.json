@@ -1,0 +1,52 @@
+{
+  "_finding": "SEO T2 (22.12): /scan/, /Scan, /index.html and /terminal ended in a 404. Each known page answers one 301 to its own address, query kept; /api/..., /mcp and unknown paths are never moved.",
+  "target": "apps/stocks-redirects.mjs",
+  "runner": [
+    "node",
+    "apps/redirects.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the scan drops out of the known pages",
+      "find": "  '/scan', '/impostors',",
+      "replace": "  '/impostors',",
+      "expect": "FAIL the scan, by name: /scan/ and /Scan go to /scan"
+    },
+    {
+      "name": "the letters are no longer folded",
+      "find": "KNOWN.get(bare.toLowerCase())",
+      "replace": "KNOWN.get(bare)",
+      "expect": "FAIL ...and from other letters, slashed or not"
+    },
+    {
+      "name": "the query is dropped",
+      "find": "return hash < 0 ? target + search : target.slice(0, hash) + search + target.slice(hash)",
+      "replace": "return target",
+      "expect": "FAIL the query is kept, before the fragment"
+    },
+    {
+      "name": "the query goes after the fragment",
+      "find": "target.slice(0, hash) + search + target.slice(hash)",
+      "replace": "target + search",
+      "expect": "FAIL the query is kept, before the fragment"
+    },
+    {
+      "name": "the terminal is no longer sent home",
+      "find": "  ['/terminal', TERMINAL_TARGET],\n",
+      "replace": "",
+      "expect": "FAIL /terminal and /terminal/ go to the home's terminal"
+    },
+    {
+      "name": "a canonical page redirects to itself",
+      "find": "  if (!target || target === sub) return null",
+      "replace": "  if (!target) return null",
+      "expect": "FAIL a canonical page stays where it is"
+    },
+    {
+      "name": "a slash is taken off any path, however many",
+      "find": "const bare = sub.endsWith('/') ? sub.slice(0, -1) : sub",
+      "replace": "const bare = sub.replace(/\\/+$/, '')",
+      "expect": "FAIL an unknown path and a doubled slash are not guessed at"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #692: simulate_buy and check_before_buy say \"leave the wallet out and no address leaves this server\", and that was locked only as words. Run as behaviour: without a wallet, nothing sent to KyberSwap or a node names an address but the token, the stable and the contracts the code names.",
+  "target": "apps/simulate/quote-kyberswap.mjs",
+  "runner": [
+    "node",
+    "apps/simulate-wallet-privacy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the quote names a stand-in sender",
+      "find": "&gasInclude=true`",
+      "replace": "&gasInclude=true&origin=0x000000000000000000000000000000000000dEaD`",
+      "expect": "FAIL ...nothing sent to KyberSwap names an address but the token, the stable and the contracts the code names"
+    }
+  ]
+}

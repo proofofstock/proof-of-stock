@@ -71,6 +71,12 @@
       "find": "    const sameVerdict = sv === 'unknown' || sv === r.verdict\n",
       "replace": "    const sameVerdict = sv !== 'listed' || r.verdict === 'listed'\n",
       "expect": "FAIL an \"impostor, deny\" statement over a receipt saying listed"
+    },
+    {
+      "name": "--record takes any revoked key's Stamp as anchored",
+      "find": "  const v = verifyStatement(st, { keys, now, mode, expect })",
+      "replace": "  const v = verifyStatement(st, { keys, now, mode, expect, anchoredBefore: () => true })",
+      "expect": "FAIL --record, the key revoked after the Stamp, no anchor checked: 1, revoked_unanchored, never 0"
     }
   ]
 }

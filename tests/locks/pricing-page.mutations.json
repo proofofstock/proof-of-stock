@@ -20,7 +20,7 @@
     },
     {
       "name": "the key's terms are dropped",
-      "find": "  p(`For impostor case history older than the free window. ${esc(KEY_TERMS)}`),",
+      "find": "  p(`For impostor case history older than the free window. ${esc(keyTermsOf(keySale))}`),",
       "replace": "  p('For impostor case history older than the free window.'),",
       "expect": "FAIL the 30-day key: planned, not on sale"
     },

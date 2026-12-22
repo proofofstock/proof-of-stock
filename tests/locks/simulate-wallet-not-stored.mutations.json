@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #692: with a wallet, simulate_buy and check_before_buy say the address is kept nowhere, and that was locked only as words. Run as behaviour: no file the server writes, in any directory it is set to write to, holds the wallet.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/simulate-wallet-privacy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the MCP row keeps the call's arguments",
+      "find": "const row = { kind: 'mcp', ...b, method, tool, client, app, net,",
+      "replace": "const row = { kind: 'mcp', ...b, method, tool, client, app, net, args: x.params?.arguments,",
+      "expect": "FAIL no file the server wrote, in any directory it is set to write to, holds the wallet"
+    }
+  ]
+}

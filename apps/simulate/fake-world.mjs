@@ -483,7 +483,14 @@ export function world (chain = 'base', o = {}) {
       }
       return reply({ status: 404, body: {} })
     }
-    const body = JSON.parse(init.body)
+    // Anything that is not a JSON-RPC call (a GET, a body that does not parse) is still on the record before it is
+    // refused, so a request to any other host is seen by the privacy checks (outside review of #703).
+    let body = null
+    try { body = JSON.parse(init.body) } catch (_) { body = null }
+    if (!body || typeof body !== 'object' || typeof body.method !== 'string') {
+      wd.requests.push({ kind: 'other', host: u.hostname, path: u.pathname, body: init.body == null ? null : String(init.body), ...wire })
+      return reply({ status: 404, body: {} })
+    }
     wd.requests.push({ kind: 'rpc', host: u.hostname, path: u.pathname, method: body.method, params: body.params, ...wire })
     return reply({ body: { jsonrpc: '2.0', id: 1, ...(await rpc(body)) } })
   }

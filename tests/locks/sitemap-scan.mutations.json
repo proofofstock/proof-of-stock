@@ -1,0 +1,28 @@
+{
+  "_finding": "SEO T1 (22.12): /scan was linked from every page's bar and missing from the sitemap. Every page the home's bar and footer link to is in the sitemap or named with its reason to stay out.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/seo-structure.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the scan drops out of the sitemap",
+      "find": "Object.freeze(['/scan', '/agent-test',",
+      "replace": "Object.freeze(['/agent-test',",
+      "expect": "FAIL every page the bar and the footer link to is in the sitemap, or named with its reason to stay out"
+    },
+    {
+      "name": "the track record drops out of the sitemap",
+      "find": "export const LIVE_PAGES = Object.freeze(['/record'])",
+      "replace": "export const LIVE_PAGES = Object.freeze([])",
+      "expect": "FAIL every page the bar and the footer link to is in the sitemap, or named with its reason to stay out"
+    },
+    {
+      "name": "the machine paths come into the sitemap",
+      "find": "    ...LIVE_PAGES.map((p) => ({ loc: site + p, lastmod: today })),",
+      "replace": "    ...LIVE_PAGES.map((p) => ({ loc: site + p, lastmod: today })), { loc: site + '/terminal', lastmod: null },",
+      "expect": "FAIL no machine path and no page that does not exist"
+    }
+  ]
+}

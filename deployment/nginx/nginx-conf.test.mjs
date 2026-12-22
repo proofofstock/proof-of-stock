@@ -216,7 +216,7 @@ console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine pa
     '/api/verify', '/api/status', '/api/status/b20/events', '/api/find', '/api/passport', '/api/list/' + 'ab'.repeat(32) + '/addresses',
     '/api/simulate', '/api/agent-test', `/api/agent-test/${ID}`, `/api/agent-test/${ID}/answers`, `/api/agent-test/${ID}/hide`,
     '/api/exam/badge.json', '/anchors', '/anchors/', '/anchors/manifest-2026-11-20.json', `/agent-test/${ID}`, `/agent-test/${ID}/badge.svg`,
-    '/.well-known/security.txt', '/.well-known/tdmrep.json', '/.well-known/mcp-registry-auth', '/.well-known/mcp.json', '/.well-known/agent-registration.json', '/.well-known/402index-verify.txt', '/mcp/.well-known/glama.json', '/.well-known/mcp/server-card.json', '/mcp/server-card',
+    '/.well-known/security.txt', '/.well-known/tdmrep.json', '/.well-known/pos-eas-attesters.json', '/.well-known/pos-verdict-keys.json', '/.well-known/mcp-registry-auth', '/.well-known/mcp.json', '/.well-known/agent-registration.json', '/.well-known/402index-verify.txt', '/mcp/.well-known/glama.json', '/.well-known/mcp/server-card.json', '/mcp/server-card',
     '/style.css', '/docs.css', '/agent-test.css', '/favicon.svg', '/fonts/onest-latin.woff2']
   // Pages and the pages' own files: these move to proofofstock.com with a 301.
   const PAGES = ['/', '/demo', '/agent-test', '/agent-test/', '/docs', '/docs/', '/docs/reference/http-api.md', '/api', '/history', '/status',
@@ -225,6 +225,12 @@ console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine pa
   const proxied = (l) => Boolean(l) && /\n\s+proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks/.test(l.text) && !/\breturn\b/.test(l.text)
   const MOVE = 'return 301 https://proofofstock.com$request_uri;'
   check('the .xyz, .com and www.proofofstock.com blocks exist, one each', Boolean(xyz && com && wwwCom) && conf.split('    server_name proofofstock.xyz;').length === 2 && conf.split('    server_name proofofstock.com;').length === 2)
+  // Every /.well-known path the app names, read from its own source: each must reach the app on both hosts, never the
+  // dot-path refusal (22.12: /record linked /.well-known/pos-eas-attesters.json, which the app served and nginx refused).
+  const appDir = new URL('../../apps/', import.meta.url)
+  const wellKnown = [...new Set(fs.readdirSync(appDir).filter((f) => f.endsWith('.mjs') && !f.includes('.test.')).flatMap((f) => [...fs.readFileSync(new URL(f, appDir), 'utf8').matchAll(/['`](\/(?:mcp\/)?\.well-known\/[a-z0-9./-]+)['`]/g)].map((m) => m[1])))]
+  const wkOff = wellKnown.filter((p) => !proxied(choose(xyz, p)) || !proxied(choose(com, p)))
+  check('every /.well-known path the app serves is proxied to it on proofofstock.xyz and proofofstock.com', wellKnown.length >= 8 && wellKnown.includes('/.well-known/pos-eas-attesters.json') && wkOff.length === 0, wkOff.join(' '))
   const notProxied = MACHINE.filter((p) => !proxied(choose(xyz, p)))
   check('every machine path on proofofstock.xyz lands in a location that proxies to the app, none in a redirect', notProxied.length === 0, notProxied.join(' '))
   const notMoved = PAGES.filter((p) => { const l = choose(xyz, p); return !l || !l.text.includes(MOVE) || /proxy_pass/.test(l.text) })

@@ -9,7 +9,7 @@
 //   collector", never "flagged by us", and carries no flag time.
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
-import { KEY_TERMS } from './stocks-impostors-public.mjs'
+import { keyTermsOf } from './stocks-impostors-public.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -38,7 +38,9 @@ export const CASES_FREE_DAYS = 14
 /** What a free answer says about the rest: these fields are documented in docs/reference/http-api.md#route-history.
  * The name is older than the rule: it holds '30_day_key', not the $0.01 pass (17.12). */
 export const OLDER_PASS = '30_day_key'
-export const OLDER_PASS_NOTE = `Events older than ${CASES_FREE_DAYS} days need a 30-day key. ${KEY_TERMS} One address's whole case stays free at /verify.`
+export const OLDER_PASS_NOTE = olderPassNoteOf(null)
+/** The note with the key's terms as the sale stands (keyTermsOf): the history answer is handed the server's sale state. */
+export function olderPassNoteOf (sale) { return `Events older than ${CASES_FREE_DAYS} days need a 30-day key. ${keyTermsOf(sale)} One address's whole case stays free at /verify.` }
 export const freeFloor = (t) => t - CASES_FREE_DAYS * 86400e3
 /** How far back a partner key reaches (the 30-day key's window): the full archive is never served (owner, 17.12). */
 export const CASES_KEY_DAYS = 30
@@ -80,7 +82,7 @@ export const publicEvent = (e) => ({ event: e.event, at: e.at, source: e.source,
   // A co-issuer's own list named it (evm/core/stocks/history.mjs caseEvents): which one.
   ...(e.event === 'listed' && typeof e.listed_by === 'string' ? { listed_by: e.listed_by } : {}) })
 
-export function createHistoryStore ({ roots, now = () => Date.now(), log = () => {}, gate = CLOSED_GATE }) {
+export function createHistoryStore ({ roots, now = () => Date.now(), log = () => {}, gate = CLOSED_GATE, keySale = () => null }) {
   // A gate that throws or answers nothing is a gate that says no.
   const gateOf = (chain) => {
     try { const g = gate(chain); if (typeof g === 'function') return (a) => { try { return g(a) } catch (_) { return CLAIM.unchecked } } } catch (_) { /* below */ }
@@ -150,7 +152,7 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     // key cannot see (audit of #588). beyond_window is true when since or until falls before the key's floor.
     const kf = keyFloor(now())
     const beyondWindow = full && ((since != null && start < kf) || (end !== Infinity && end <= kf))
-    const reach = full ? { keyed: true, key_window_days: CASES_KEY_DAYS, key_from: new Date(kf).toISOString(), beyond: BEYOND_KEY_NOTE, beyond_window: beyondWindow, ...(end !== Infinity ? { until: new Date(end).toISOString() } : {}) } : { free_window_days: CASES_FREE_DAYS, free_from: new Date(freeFloor(now())).toISOString(), older: OLDER_PASS, older_note: OLDER_PASS_NOTE }
+    const reach = full ? { keyed: true, key_window_days: CASES_KEY_DAYS, key_from: new Date(kf).toISOString(), beyond: BEYOND_KEY_NOTE, beyond_window: beyondWindow, ...(end !== Infinity ? { until: new Date(end).toISOString() } : {}) } : { free_window_days: CASES_FREE_DAYS, free_from: new Date(freeFloor(now())).toISOString(), older: OLDER_PASS, older_note: olderPassNoteOf(keySale()) }
     return { chain, archive_started_at: s.startedAt, counts, window_days: BULK_WINDOW_DAYS, window_from: new Date(t).toISOString(), count: list.length, untrusted_text: UNTRUSTED_TEXT_NOTE, events: page.map((e) => gated(publicEvent(e), e, g)), ...reach, error: s.error }
   }
 

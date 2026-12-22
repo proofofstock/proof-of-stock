@@ -14,8 +14,8 @@
     },
     {
       "name": "the key terms stop saying the 0.01 pass does not open older records",
-      "find": " the 0.01 USDC per-call pass does not open older records.",
-      "replace": " any x402 pass opens older records.",
+      "find": " the 0.01 USDC per-call pass does not open older records. Until",
+      "replace": " any x402 pass opens older records. Until",
       "expect": "FAIL the sentence names the 30-day key, its one payment, the contact and the free check, never a recurring plan"
     },
     {
@@ -32,8 +32,8 @@
     },
     {
       "name": "the free list drops the batch call",
-      "find": ", or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`\n\n/** One sentence for a key holder",
-      "replace": ".`\n\n/** One sentence for a key holder",
+      "find": ", or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`\n}\n\n/** One sentence for a key holder",
+      "replace": ".`\n}\n\n/** One sentence for a key holder",
       "expect": "FAIL ...the key holder's sentence and the list's both name the header and the batch call with its parameter"
     }
   ]

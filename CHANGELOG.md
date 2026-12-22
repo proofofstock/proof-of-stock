@@ -1530,6 +1530,20 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - The mutant harness runs each test unmutated first and counts a kill only for a named failing test, the expected one
   where a mutant names it; a compile error is not a kill. Testnet only.
 - **The pre-trade layer for AI agents** (owner, 09.12). Proof of Stock no longer presents itself as a check of whether a token is real. The landing's h1 is now "The pre-trade layer for AI agents buying tokenized stocks.", with the line under it "We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed." and a main button, "Connect your agent". Under the line, one short sentence instead of two paragraphs: "Proof in every answer: the issuer's own list by its hash, the pool's quote at a pinned block, a buy simulated unsigned." The eyebrow is one short line, "RWA: tokenized stocks · Base", with " · Robinhood Chain" shown only where the page shows that chain. The old headline, "Is this stock token the real one?", is now the question the agent asks in the hero's MCP card. Each verb names one thing the code does: the issuer's list, by its hash, as read at a time; Aerodrome's quoter at a named block, with KyberSwap beside it; the very swap with a wallet address, never signed or sent; and the guard package's spending policy. The same words are in the page's title, description, link preview (a new og.png), JSON-LD, the web app manifest, llms.txt, the docs home, the MCP server's instructions and its registry description (server.json), the README and the Bankr skill. Tool names and routes are unchanged. The guard's own README and package description are not changed here: they ship with the package, so they wait for its next version.
+- **The wallet promises of simulate_buy and check_before_buy are now tested as behaviour, not only as words.** Against
+  the real server and a fake KyberSwap, on both chains, over HTTP and MCP: without a wallet nothing sent out names an
+  address but the token, the stable and the contracts the code names; with one, the full address is in no line the
+  server logs or prints and in no file it writes, in every directory it is set to write to.
+- **The logo refresh command:** a list that does not read, and Ondo's CSV link redirected off Dropbox, each exit 1, run
+  through the command itself.
+- **CI:** a pull request closed or merged cancels the run still going on its branch.
+- **The 30-day key's terms follow its sale everywhere they are said.** On sale, /pricing, `/api/impostors`,
+  `/denylist.json`, `/llms.txt`, the history answer's note and the 403 of `/api/history/cases` say the key is 50 USDC as one x402
+  payment, with no "planned" and no letter to write; not on sale, the planned terms as before. The OpenAPI description
+  and the reference docs, written once, say the terms in a way true in either state and point to /pricing.
+- **`/.well-known/pos-eas-attesters.json` and `/.well-known/pos-verdict-keys.json` reach the site.** /record linked the
+  attesters file, which the server refused as a dot-path; both are now served, and /record says the attesters are on
+  the Base Sepolia test network only.
 - **robots.txt now refuses the crawlers that collect pages to train models** (owner, 21.12). They are named in one
   group with `Disallow: /`: `GPTBot`, `ClaudeBot`, `anthropic-ai`, `CCBot`, `Google-Extended`, `GoogleOther`,
   `Applebot-Extended`, `meta-externalagent`, `FacebookBot`, `Amazonbot`, `Bytespider`, `cohere-ai`,
@@ -2347,6 +2361,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   one judged while the list was fresh. The home page terminal now says a scan is not the whole answer when a list is
   stale or changed during the scan, as /scan and `/api/scan_wallet` do, and the `scan_wallet` tool says what these
   flags mean. A look-alike moved to imitate another original counts as a list change.
+- **/scan is in the sitemap, and every page has one address** (SEO work, 22.12). The wallet scan was linked from every
+  page's bar but missing from sitemap.xml; it is listed now, and a test fails if the bar or the footer links to a page
+  the sitemap does not list. A link written with a trailing slash or in other letters (`/scan/`, `/Scan`, `/Docs`)
+  answers one 301 to the page's own address, query kept; `/index.html` goes home, and `/terminal` goes to the home's
+  terminal (`/#terminal`). The API and `/mcp` are never redirected.
 - **No allow on Base while the sequencer is not up, whatever the policy turns off** (post-deploy audit, 09.12). A
   policy with `max_premium`, `max_reference_age_s` and `max_price_impact` all off got `allow` from `check_before_buy`
   while Base's sequencer was down or in its grace hour, because only those three rules were held to it. Now

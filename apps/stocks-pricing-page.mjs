@@ -4,12 +4,12 @@
 // ⚠ NO PRICE IS WRITTEN HERE. Every paid call and its price comes from /openapi.json as the site builds it
 //   (paidRoutesOf below, reading each operation's x-payment-info), which is built from the same x402 configuration the
 //   402 answers are (apps/stocks-web.mjs: x402.priceUsd, passMinutes, passRate). The free limits come from the rate
-//   limiter's own constants, handed in by the server. The key's terms are KEY_TERMS, the sentence the impostor lists and
+//   limiter's own constants, handed in by the server. The key's terms are keyTermsOf(keySale): KEY_TERMS, the sentence the impostor lists and
 //   the history answer already use. apps/pricing-page.test.mjs ties each figure on this page to its source.
 // Pure: handed the figures, it returns HTML.
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
-import { KEY_TERMS, KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
+import { keyTermsOf, KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -90,7 +90,8 @@ ${sec('pay', 'How to pay', [
   p('Step by step, with an example client: <a href="docs/how-to/pay-per-call.md">Pay per call</a>.'),
 ].join('\n      '))}
 ${sec('key', keySale ? `30-day key: on sale, ${esc(String(keySale.usd))} USDC once` : '30-day key: planned, not on sale yet', [
-  p(`For impostor case history older than the free window. ${esc(KEY_TERMS)}`),
+  // The body follows the heading's sale state (#691 follow-up), never "planned" under "on sale".
+  p(`For impostor case history older than the free window. ${esc(keyTermsOf(keySale))}`),
   keySale ? p(`Buy it on the <a href="impostors#key30">Impostor Report</a> with a wallet, or over x402 at <code>${esc(keySale.path)}</code>. One payment, no renewal, no account.`)
     : p(`Price when it goes on sale: ${esc(KEY_PRICE_USDC)} USDC, once. Not sold today.`),
 ].join('\n      '))}

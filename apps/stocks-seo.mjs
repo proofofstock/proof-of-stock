@@ -185,12 +185,12 @@ export const MAIN_SECTIONS = Object.freeze(['/', '/now', '/impostors', '/demo', 
 /** The sections whose content changes with the chain, not with a release: their lastmod is the day the sitemap is built. */
 const LIVE_SECTIONS = new Set(['/now', '/history', '/status'])
 /**
- * The other pages a person reads that change only with a release: the agent test's explainer, the widget page and the
- * privacy policy, pricing, the terms and the security policy (the
+ * The other pages a person reads that change only with a release: the wallet scan, the agent test's explainer, the
+ * widget page and the privacy policy, pricing, the terms and the security policy (the
  * agent test's result pages are noindex and stay out). There is no /terminal page (the terminal is the home's #terminal)
  * and no case page without a query (/impostors?token=…), so neither is listed.
  */
-export const RELEASE_PAGES = Object.freeze(['/agent-test', '/widget', '/privacy', '/pricing', '/terms', '/security'])
+export const RELEASE_PAGES = Object.freeze(['/scan', '/agent-test', '/widget', '/privacy', '/pricing', '/terms', '/security'])
 /** Pages outside the sections whose content changes every day (the track record hub, computed live): lastmod is the build day. */
 export const LIVE_PAGES = Object.freeze(['/record'])
 /**

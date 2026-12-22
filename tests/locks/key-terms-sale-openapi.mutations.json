@@ -1,0 +1,16 @@
+{
+  "_finding": "#703 review: with the 30-day key on sale, answers still said \"planned at 50 USDC... until it is on sale\" while /pricing said \"on sale\". Every answer that names the key's terms is handed the server's sale state. The OpenAPI text, written once at start, says the terms in a way true in either state.",
+  "target": "apps/x402-discovery.mjs",
+  "runner": [
+    "node",
+    "apps/key-terms-surfaces.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the OpenAPI description says planned",
+      "find": "403 with the field with_key. ' + KEY_TERMS_ANY_STATE,",
+      "replace": "403 with the field with_key. ' + KEY_TERMS_ANY_STATE.replace('for 50 USDC', 'planned at 50 USDC'),",
+      "expect": "FAIL no surface says \"planned at\" or \"until it is on sale\" while the key is on sale"
+    }
+  ]
+}

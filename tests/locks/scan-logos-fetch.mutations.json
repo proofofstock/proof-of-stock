@@ -91,6 +91,24 @@
       "expect": "FAIL an image the issuer answers 404 for: the command exits 0, the card keeps its plain look"
     },
     {
+      "name": "a list that does not read exits 0",
+      "find": "  } catch (e) { err('fetch-logos: ' + e.message); return 1 }",
+      "replace": "  } catch (e) { err('fetch-logos: ' + e.message); return 0 }",
+      "expect": "FAIL a list that does not read: the command exits 1 and writes no logo"
+    },
+    {
+      "name": "--dir with no folder exits 0",
+      "find": "err('fetch-logos: --dir needs a folder'); return 1 }",
+      "replace": "err('fetch-logos: --dir needs a folder'); return 0 }",
+      "expect": "FAIL --dir with no folder: exit 1, nothing written to the site's own folder"
+    },
+    {
+      "name": "the CSV link's redirect followed to any host",
+      "find": "JSON_MAX, csvUrlOk))",
+      "replace": "JSON_MAX, (u) => u === csvUrl || /^https:/.test(u)))",
+      "expect": "FAIL the Ondo CSV link redirected to another host: the command exits 1, the other host never read"
+    },
+    {
       "name": "a first URL is not checked",
       "find": "  if (source && !allowed(url)) throw new Error(`${new URL(url).host} is not a host this list may be read from`)\n",
       "replace": "",

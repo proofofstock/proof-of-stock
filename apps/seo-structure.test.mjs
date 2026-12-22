@@ -68,6 +68,22 @@ try {
   check('a ticker page carries the day its listing or look-alikes last changed, not the build day', urls.find((u) => u.loc === SITE + '/token/NVDA')?.lastmod === '2026-11-07', JSON.stringify(urls.filter((u) => u.loc.includes('/token/'))))
   check('the guides are listed, with the day each was checked', urls.some((u) => u.loc === SITE + '/guides/') && urls.filter((u) => u.loc.startsWith(SITE + '/guides/') && /^\d{4}-\d{2}-\d{2}$/.test(u.lastmod || '')).length >= 5)
   check('robots.txt names the sitemap', (await (await get(SITE + '/robots.txt')).text()).includes(`Sitemap: ${SITE}/sitemap.xml`))
+  // T1 (SEO, 22.12): /scan was linked from every page's bar and missing from the sitemap. Every page the home's bar and
+  // footer link to is in the sitemap, or named below with the reason it stays out: a new footer page cannot drop out.
+  const home = await (await get(SITE + '/')).text()
+  const navHtml = [...home.matchAll(/<header class="site-bar[\s\S]*?<\/header>|<div class="sf-cols">[\s\S]*?<\/div>/g)].map((m) => m[0]).join('\n')
+  const OUT_OF_SITEMAP = new Map([
+    // None yet: each entry is a path and why it is not a page for a search result.
+  ])
+  const listed = new Set(urls.map((u) => u.loc))
+  const linked = [...new Set([...navHtml.matchAll(/<a [^>]*href="([^"]*)"/g)].map((m) => text(m[1])))]
+    .filter((h) => !/^(https?:|mailto:|#)/.test(h)).map((h) => new URL(h, SITE + '/'))
+    .filter((u) => !u.search && !u.hash && !/\.(json|txt)$/.test(u.pathname) && !u.pathname.startsWith('/.well-known/'))
+  check('the home links to its pages from the bar and the footer (the check below has something to check)', linked.length >= 10 && linked.some((u) => u.pathname === '/scan'), linked.map((u) => u.pathname).join(' '))
+  const missing = linked.filter((u) => !listed.has(SITE + u.pathname) && !OUT_OF_SITEMAP.has(u.pathname)).map((u) => u.pathname)
+  check('every page the bar and the footer link to is in the sitemap, or named with its reason to stay out', missing.length === 0, missing.join(' '))
+  check('/scan is in the sitemap', listed.has(SITE + '/scan'))
+  check('no machine path and no page that does not exist: no /terminal, /api/..., /mcp, /verify', urls.every((u) => !/^\/(terminal|mcp|verify)(\/|$)|^\/api\//.test(u.loc.slice(SITE.length))), urls.map((u) => u.loc).filter((l) => /terminal|\/mcp|\/verify|\/api\//.test(l)).join(' '))
   check('the docs are the key pages, not every file: no changelog, no legal page', urls.some((u) => u.loc === SITE + '/docs/reference/tools.md') && !urls.some((u) => /changelog|legal/.test(u.loc)))
 
   console.log('every page in the sitemap')

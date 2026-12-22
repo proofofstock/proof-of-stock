@@ -1,0 +1,16 @@
+{
+  "_finding": "#703 review: with the 30-day key on sale, answers still said \"planned at 50 USDC... until it is on sale\" while /pricing said \"on sale\". Every answer that names the key's terms is handed the server's sale state.",
+  "target": "apps/stocks-history.mjs",
+  "runner": [
+    "node",
+    "apps/key-terms-surfaces.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the history note keeps the pre-sale terms",
+      "find": "older_note: olderPassNoteOf(keySale()) }",
+      "replace": "older_note: olderPassNoteOf(null) }",
+      "expect": "FAIL every answer that names the key carries the on-sale terms"
+    }
+  ]
+}

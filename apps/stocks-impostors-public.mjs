@@ -40,10 +40,39 @@ export const KEY_INCLUDES = Object.freeze([
  * What a 30-day key is, in one sentence every text that names it uses (audit of #617: one credential, one name, where
  * it goes, what it is not). "30 days" is both how long it is valid and how far back it reaches.
  */
-export const KEY_TERMS = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days, planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. Until it is on sale, write to ${KEY_CONTACT}; a partner key you already hold works the same.`
+export const KEY_TERMS = keyTermsOf(null)
+
+/**
+ * The key's terms where the text is written once and served for a long time (the OpenAPI description, the reference
+ * docs): true in either sale state, so it never says "planned" while the key is on sale, nor "on sale" before it is.
+ */
+export const KEY_TERMS_ANY_STATE = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days, for ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; /pricing says whether it is on sale now, and while it is not, write to ${KEY_CONTACT}. The 0.01 USDC per-call pass does not open older records; a partner key you already hold works the same.`
+
+/**
+ * KEY_TERMS for an answer that knows whether the key is on sale (#691 follow-up: /pricing's heading said "on sale" over a
+ * body still saying "planned" and "until it is on sale"). On sale ({ usd }), the price it is sold at, with no "planned"
+ * and no letter to write; not on sale (null), KEY_TERMS as every other text says it.
+ * @param {{ usd: number|string } | null} sale
+ */
+export function keyTermsOf (sale) {
+  const head = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days`
+  return sale
+    ? `${head}, and is ${sale.usd} USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.`
+    : `${head}, planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. Until it is on sale, write to ${KEY_CONTACT}; a partner key you already hold works the same.`
+}
 
 /** One sentence for an answer that stops at the window: where the rest is. */
-export const KEY_ONLY = `Look-alikes first seen more than ${PUBLIC_WINDOW_DAYS} days ago are not in the free lists; they need a 30-day key. ${KEY_TERMS} Per look-alike, how many bought it and the same-deployer count are in no list, with or without a key. Any one address is still checked free at /verify, at any age, or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`
+export const KEY_ONLY = keyOnlyOf(null)
+
+/**
+ * KEY_ONLY with the key's terms as the sale stands (keyTermsOf): what /api/impostors, /denylist.json and the 403 of
+ * the case archive say, each handed the server's own sale state (#703 review: no answer says "planned" while /pricing
+ * says "on sale").
+ * @param {{ usd: number|string } | null} sale
+ */
+export function keyOnlyOf (sale) {
+  return `Look-alikes first seen more than ${PUBLIC_WINDOW_DAYS} days ago are not in the free lists; they need a 30-day key. ${keyTermsOf(sale)} Per look-alike, how many bought it and the same-deployer count are in no list, with or without a key. Any one address is still checked free at /verify, at any age, or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`
+}
 
 /** One sentence for a key holder's answer that stops at its window. */
 export const BEYOND_KEY = `This 30-day key (X-POS-Key) reaches back ${KEY_WINDOW_DAYS} days; older records are not served through the API to any key. Any one address is still checked at /verify at any age, or up to 50 at once with /api/verify?chain=<chain>&addresses=<a,b,...>.`

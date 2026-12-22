@@ -233,23 +233,35 @@ const CB = 'https://api.coinbase.com/v1/tokenized-stocks'
 const png = encodePng({ width: 2, height: 2, rgba: Buffer.alloc(16, 90) })
 globalThis.fetch = async (url) => {
   const u = String(url)
+  // Every URL the command asks, on a file a test names: what a host was never asked is read from here.
+  if (process.env.FAKE_ASKED) (await import('node:fs')).appendFileSync(process.env.FAKE_ASKED, u + '\\n')
   if (u.startsWith(CB + '/images/')) return process.env.FAKE_IMAGE === 'ok' ? new Response(png) : new Response('x', { status: Number(process.env.FAKE_IMAGE) })
-  if (u.startsWith(CB)) return new Response(JSON.stringify({ tokens: [{ isin: 'US0000000001', icon_url: CB + '/images/a.png' }] }))
+  if (u.startsWith(CB)) return process.env.FAKE_LIST === 'down' ? new Response('x', { status: 500 }) : new Response(JSON.stringify({ tokens: [{ isin: 'US0000000001', icon_url: CB + '/images/a.png' }] }))
   if (u.startsWith('https://api.robinhood.com/')) return new Response(JSON.stringify({ assets: [] }))
   if (u.startsWith('https://docs.ondo.finance/')) return new Response('[list](https://www.dropbox.com/scl/fi/x/ondo.csv?rlkey=k&dl=0)')
   // As the real link does: one redirect to Dropbox's file host, which serves the CSV.
-  if (u.startsWith('https://www.dropbox.com/')) return new Response(null, { status: 302, headers: { location: 'https://uc1.dl.dropboxusercontent.com/f' } })
-  if (u.startsWith('https://uc1.dl.dropboxusercontent.com/')) return new Response('Name,ISIN,Link to image (png),Robinhood Chain Deployed Address\\n')
+  // FAKE_CSV=offhost: the link redirects off Dropbox, to a host that would serve a good CSV if it were asked.
+  if (u.startsWith('https://www.dropbox.com/')) return new Response(null, { status: 302, headers: { location: process.env.FAKE_CSV === 'offhost' ? 'https://files.example/f' : 'https://uc1.dl.dropboxusercontent.com/f' } })
+  if (u.startsWith('https://uc1.dl.dropboxusercontent.com/') || u.startsWith('https://files.example/')) return new Response('Name,ISIN,Link to image (png),Robinhood Chain Deployed Address\\n')
   throw new Error('the fake issuer was asked for ' + u)
 }`)
     const script = fileURLToPath(new URL('../scripts/stocks/fetch-logos.mjs', import.meta.url))
-    const run = (image, dir = path.join(tmpd, 'out-' + image)) => spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, script, '--dir', dir], { env: { ...process.env, FAKE_IMAGE: image }, encoding: 'utf8', timeout: 60e3 })
+    const run = (image, dir = path.join(tmpd, 'out-' + image), more = {}) => spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, script, '--dir', dir], { env: { ...process.env, FAKE_IMAGE: image, ...more }, encoding: 'utf8', timeout: 60e3 })
     const busy = run('429')
     check('an image that answers 429: the command exits 1 and says to run again before committing', busy.status === 1 && /Run again before committing/.test(busy.stderr), `status ${busy.status} ${busy.stderr.slice(-200)}`)
     const gone = run('404')
     check('an image the issuer answers 404 for: the command exits 0, the card keeps its plain look', gone.status === 0, `status ${gone.status} ${gone.stderr.slice(-200)}`)
     const fine = run('ok')
     check('every image fetched: exit 0, and the logo is in the folder named by --dir', fine.status === 0 && fs.existsSync(path.join(tmpd, 'out-ok', 'US0000000001.png')), `status ${fine.status} ${fine.stderr.slice(-200)}`)
+    // A list that does not read is no run at all: exit 1, never a 0 an operator would commit by (outside review of #693).
+    const down = run('ok', path.join(tmpd, 'out-down'), { FAKE_LIST: 'down' })
+    check('a list that does not read: the command exits 1 and writes no logo', down.status === 1 && /answered 500/.test(down.stderr) && !fs.existsSync(path.join(tmpd, 'out-down', 'US0000000001.png')), `status ${down.status} ${down.stderr.slice(-200)}`)
+    // Ondo's CSV link redirected to a host that is not Dropbox's: refused by the command itself, never read.
+    const asked = path.join(tmpd, 'asked-offhost.txt')
+    const off = run('ok', path.join(tmpd, 'out-offhost'), { FAKE_CSV: 'offhost', FAKE_ASKED: asked })
+    const urls = fs.existsSync(asked) ? fs.readFileSync(asked, 'utf8').split('\n').filter(Boolean) : []
+    check('the Ondo CSV link redirected to another host: the command exits 1, the other host never read', off.status === 1 && /redirected off/.test(off.stderr) && !fs.existsSync(path.join(tmpd, 'out-offhost', 'US0000000001.png')) &&
+      urls.some((x) => x.startsWith('https://www.dropbox.com/')) && !urls.some((x) => new URL(x).hostname === 'files.example'), `status ${off.status} asked ${urls.map((x) => new URL(x).hostname).join(' ')} ${off.stderr.slice(-200)}`)
     const noDir = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href, script, '--dir'], { env: { ...process.env, FAKE_IMAGE: 'ok' }, encoding: 'utf8', timeout: 60e3 })
     check('--dir with no folder: exit 1, nothing written to the site\'s own folder', noDir.status === 1 && /--dir needs a folder/.test(noDir.stderr))
   } finally { fs.rmSync(tmpd, { recursive: true, force: true }) }

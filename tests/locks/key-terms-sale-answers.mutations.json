@@ -1,0 +1,64 @@
+{
+  "_finding": "#703 review: with the 30-day key on sale, answers still said \"planned at 50 USDC... until it is on sale\" while /pricing said \"on sale\". Every answer that names the key's terms is handed the server's sale state.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-terms-surfaces.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the 403 of the case archive keeps the pre-sale terms",
+      "find": "with_key: keyOnlyOf(keySale()) }",
+      "replace": "with_key: keyOnlyOf(null) }",
+      "expect": "FAIL every answer that names the key carries the on-sale terms"
+    },
+    {
+      "name": "/denylist.json keeps the pre-sale terms",
+      "find": "older: keyed ? BEYOND_KEY : keyOnlyOf(keySale()), chains:",
+      "replace": "older: keyed ? BEYOND_KEY : keyOnlyOf(null), chains:",
+      "expect": "FAIL every answer that names the key carries the on-sale terms"
+    },
+    {
+      "name": "/api/impostors keeps the pre-sale terms",
+      "find": "older: keyOnlyOf(keySale()) } : { error }",
+      "replace": "older: keyOnlyOf(null) } : { error }",
+      "expect": "FAIL every answer that names the key carries the on-sale terms"
+    },
+    {
+      "name": "the history store is not told the sale state",
+      "find": "gate: (c) => claimGateOf(c), keySale: () => keySale() })",
+      "replace": "gate: (c) => claimGateOf(c) })",
+      "expect": "FAIL every answer that names the key carries the on-sale terms"
+    },
+    {
+      "name": "/api/impostors says on sale whatever the state",
+      "find": "older: keyOnlyOf(keySale()) } : { error }",
+      "replace": "older: keyOnlyOf({ usd: 50 }) } : { error }",
+      "expect": "FAIL every answer that names the key carries the not-on-sale terms"
+    },
+    {
+      "name": "/llms.txt is built without the sale state",
+      "find": "return send(res, 200, llmsOf(keySale()), 'text/plain; charset=utf-8',",
+      "replace": "return send(res, 200, llmsOf(null), 'text/plain; charset=utf-8',",
+      "expect": "FAIL /llms.txt says the key is on sale"
+    },
+    {
+      "name": "/llms.txt's Pricing line keeps planned",
+      "find": "${keySale ? `the 30-day key, on sale: ${keySale.usd} USDC once, one x402 payment` : 'the 30-day key, planned and not on sale yet'}",
+      "replace": "the 30-day key, planned and not on sale yet",
+      "expect": "FAIL /llms.txt says the key is on sale"
+    },
+    {
+      "name": "/llms.txt's Impostor Report line keeps planned",
+      "find": "${keySale ? `on sale: ${keySale.usd} USDC, one x402 payment` : 'planned, 50 USDC, one x402 payment, not on sale yet'}",
+      "replace": "planned, 50 USDC, one x402 payment",
+      "expect": "FAIL /llms.txt says the key is on sale"
+    },
+    {
+      "name": "/llms.txt says on sale whatever the state",
+      "find": "return send(res, 200, llmsOf(keySale()), 'text/plain; charset=utf-8',",
+      "replace": "return send(res, 200, llmsOf({ usd: 50 }), 'text/plain; charset=utf-8',",
+      "expect": "FAIL /llms.txt says the key is planned and not on sale yet"
+    }
+  ]
+}

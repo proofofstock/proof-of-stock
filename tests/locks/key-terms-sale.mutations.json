@@ -1,0 +1,52 @@
+{
+  "_finding": "#691 follow-up: the 30-day key's sentence on sale says the price it is sold at, never \"planned\" or a letter to write until it is on sale; KEY_TERMS, used where the sale state is not known, stays the not-on-sale sentence. Each branch, and the sale-neutral text, is held to a sentence written out in the test, never to the function's own output (outside review of #703).",
+  "target": "apps/stocks-impostors-public.mjs",
+  "runner": [
+    "node",
+    "apps/key-terms-surfaces.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the on-sale sentence still says planned",
+      "find": "${head}, and is ${sale.usd} USDC as one x402 payment",
+      "replace": "${head}, planned at ${sale.usd} USDC as one x402 payment",
+      "expect": "FAIL the on-sale terms, word for word"
+    },
+    {
+      "name": "the on-sale sentence still asks for a letter",
+      "find": "does not open older records. A partner key you already hold works the same.`",
+      "replace": "does not open older records. Until it is on sale, write to ${KEY_CONTACT}; a partner key you already hold works the same.`",
+      "expect": "FAIL the on-sale terms, word for word"
+    },
+    {
+      "name": "KEY_TERMS becomes the on-sale sentence",
+      "find": "export const KEY_TERMS = keyTermsOf(null)",
+      "replace": "export const KEY_TERMS = keyTermsOf({ usd: KEY_PRICE_USDC })",
+      "expect": "FAIL the not-on-sale terms, word for word"
+    },
+    {
+      "name": "on sale, the pass clause is dropped",
+      "find": "USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.`",
+      "replace": "USDC as one x402 payment with no renewal. A partner key you already hold works the same.`",
+      "expect": "FAIL the on-sale terms, word for word"
+    },
+    {
+      "name": "on sale, the pass is said to open older records",
+      "find": "USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.`",
+      "replace": "USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass opens older records too. A partner key you already hold works the same.`",
+      "expect": "FAIL the on-sale terms, word for word"
+    },
+    {
+      "name": "on sale, the no-renewal clause is dropped",
+      "find": "? `${head}, and is ${sale.usd} USDC as one x402 payment with no renewal;",
+      "replace": "? `${head}, and is ${sale.usd} USDC as one x402 payment;",
+      "expect": "FAIL the on-sale terms, word for word"
+    },
+    {
+      "name": "the sale-neutral text drops the pass clause",
+      "find": "The 0.01 USDC per-call pass does not open older records; a partner key you already hold works the same.`",
+      "replace": "A partner key you already hold works the same.`",
+      "expect": "FAIL the sale-neutral terms, word for word"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "_finding": "22.12: /record linked /.well-known/pos-eas-attesters.json, which the app served and nginx refused as a dot-path (404 live). Every /.well-known path the app names, read from its source, reaches the app on both hosts.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the EAS attesters file is refused again",
+      "find": "    location = /.well-known/pos-eas-attesters.json {",
+      "replace": "    location = /.well-known/pos-eas-attesters-unused.json {",
+      "occurrences": 2,
+      "expect": "FAIL every /.well-known path the app serves is proxied to it"
+    },
+    {
+      "name": "the verdict keys file is refused again",
+      "find": "    location = /.well-known/pos-verdict-keys.json {",
+      "replace": "    location = /.well-known/pos-verdict-keys-unused.json {",
+      "occurrences": 2,
+      "expect": "FAIL every /.well-known path the app serves is proxied to it"
+    }
+  ]
+}

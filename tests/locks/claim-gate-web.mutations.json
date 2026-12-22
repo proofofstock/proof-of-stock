@@ -32,8 +32,8 @@
     },
     {
       "name": "the archive is not handed the gate",
-      "find": "gate: (c) => claimGateOf(c) })",
-      "replace": "gate: () => () => CLAIM.ok })",
+      "find": "gate: (c) => claimGateOf(c), keySale: () => keySale() })",
+      "replace": "gate: () => () => CLAIM.ok, keySale: () => keySale() })",
       "expect": "FAIL A /verify: no open case beside listed: true (listLocks true)"
     }
   ]
