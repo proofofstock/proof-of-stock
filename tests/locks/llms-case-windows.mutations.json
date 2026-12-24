@@ -1,0 +1,28 @@
+{
+  "_finding": "22.12, second pricing review: /llms.txt said the case events were a 7-day window, as the MCP list is; they are free back to 14 days.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-terms-surfaces.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the two windows said as one again",
+      "find": "`list_recent_impostors` is a ' + BULK_WINDOW_DAYS + '-day window, not the whole list (the answer carries `window_days` and `listed_total`), and `/api/history/cases` gives the last ' + BULK_WINDOW_DAYS + ' days by default and back to ' + CASES_FREE_DAYS + ' free (older events need the 30-day key); and",
+      "replace": "`list_recent_impostors` and `/api/history/cases` are a 7-day window, not the whole list (the answer carries `window_days` and `listed_total`), and",
+      "expect": "FAIL /llms.txt keeps the two free windows apart"
+    },
+    {
+      "name": "the case window written in",
+      "find": "' days by default and back to ' + CASES_FREE_DAYS + ' free",
+      "replace": "' days by default and back to 7 free",
+      "expect": "FAIL /llms.txt keeps the two free windows apart"
+    },
+    {
+      "name": "/openapi.json built once, the key's route never shown",
+      "find": "openApiOf_(keySale())",
+      "replace": "openApiOf_(null)",
+      "expect": "FAIL /openapi.json sells the key while it is on sale"
+    }
+  ]
+}

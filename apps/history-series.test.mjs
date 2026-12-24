@@ -17,6 +17,8 @@ import { summarizeRows, buildDay, daysToBuild, aggregate, dailyName, DAILY_DIR, 
 import { parseSeriesQuery, createSeriesBudget, createSeriesStore, SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_SINCE, SERIES_UNITS } from './stocks-series.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { apiPage } from './stocks-api-page.mjs'
+import { ADDRESSES_PER_UNIT } from './stocks-mcp-http.mjs'
+import { WIDGET_PER_MIN } from './stocks-widget.mjs'
 import { seriesBazaar, openApiOf } from './x402-discovery.mjs'
 
 let passed = 0, failed = 0
@@ -294,7 +296,7 @@ console.log('the hooks and the page')
   check('...spends credits only after the answer is built', route.indexOf('seriesAnswer(') < route.indexOf('seriesBudget.take('))
   check(`...and charges ${SERIES_UNITS} units of the rate beside the credits`, /limitGate\(req, res, \{ units: SERIES_UNITS, cors(, keyRead: sentKey)? \}\)/.test(route))
   check('the series is routed before the generic 1-unit gate', server.indexOf("if (sub === '/api/history/series') return routeSeries") < server.indexOf("if (await limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1 })) return"))
-  const page = apiPage({ origin: 'https://proofofstock.com', version: '0', assets: { css: 'a', docsCss: 'b' }, tools: [], limits: { perMinute: 60, passportUnits: 3, freeBatch: 50, paidBatch: 150 }, pass: { priceUsd: 0.01, passMinutes: 10, passRate: 600 } })
+  const page = apiPage({ origin: 'https://proofofstock.com', version: '0', assets: { css: 'a', docsCss: 'b' }, tools: [], limits: { perMinute: 60, passportUnits: 3, freeBatch: 50, paidBatch: 150, addressesPerUnit: ADDRESSES_PER_UNIT, widgetPerMinute: WIDGET_PER_MIN }, pass: { priceUsd: 0.01, passMinutes: 10, passRate: 600 } })
   const card = (page.match(/<article class="[^"]*" id="r-series">[\s\S]*?<\/article>/) || [''])[0]
   check('/api states the price plainly: about the pass price for a full request', card.includes('about 0.01 USDC a request') && card.includes('About 0.01 USDC for a full request'))
   check('/api lists the series with its price units, from the module\'s constants', card.includes(`${SERIES_CREDITS_PER_PASS} series credits`) && card.includes(`a day costs ${SERIES_COST_PER_DAY.day} by the day, ${SERIES_COST_PER_DAY.hour} by the hour`) && card.includes(`${SERIES_MAX_DAYS.day} days by the day or ${SERIES_MAX_DAYS.hour} by the hour`))

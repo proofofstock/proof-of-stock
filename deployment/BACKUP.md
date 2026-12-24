@@ -27,6 +27,10 @@ ledger are 0700 for user `pos`, and a path that exists but cannot be read is not
 exits 3, the run counts as failed). With that capability it could read any root-only file, so `/etc/pos`, `/etc/stp`,
 `/etc/shadow` and `/etc/gshadow` do not exist for it; systemd reads `/etc/pos/backup.env` before that applies.
 `/var/lib/stp-analytics` (visit counts) stays out by choice: nothing in it is worth a restore.
+`/var/lib/stp-wallet-watch` (the Telegram bot's wallet watch: full wallet addresses and encrypted chat ids, owner 22.12)
+stays out on purpose, and [legal.md](../docs/legal.md#wallet-watch) says so: a deleted watch must be gone at once, not
+kept in snapshots for months. A lost host loses the watches; their users send `/watch` again.
+`/var/lib/stp-on-behalf` (end-agent counts per partner key) and `/var/lib/stp-wallet-scans` (wallet scan counts) stay out by choice too: they are counts of use with a 360-day end, nothing in them is worth a restore.
 
 | Piece | What |
 |---|---|

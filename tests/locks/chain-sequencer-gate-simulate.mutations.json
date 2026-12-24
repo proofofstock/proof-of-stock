@@ -1,0 +1,22 @@
+{
+  "_finding": "The sequencer gate reads the chain table's sequencer field (review of #734): a gate written as a chain name would let a new L2 skip the sequencer-must-be-up refusal. Here: simulate_buy's reading of the sequencer.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/chains-consistency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the reading names Base again",
+      "find": "const sequencer = !hasSequencer(chain) ? null :",
+      "replace": "const sequencer = chain !== 'base' ? null :",
+      "expect": "FAIL no sequencer decision names a chain"
+    },
+    {
+      "name": "the read itself names Base again",
+      "find": "const seqRead = hasSequencer(chain) && typeof data.sequencer",
+      "replace": "const seqRead = chain === 'base' && typeof data.sequencer",
+      "expect": "FAIL no sequencer decision names a chain"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_finding": "Audit of main cc24e347, 23.12: /verify?signed=1&receipt=1 built its receipt without withAttestation and without listsRead, so with both signers on the receipt had no attestation and a negative verdict no lists_read. Both branches now use one receiptOf().",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/eas-attestation-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the signed branch builds its receipt without the attestation",
+      "find": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = receiptOf()\n",
+      "replace": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = { receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now(), listsRead: receiptOf().receipt.lists_read }), extra: {} }\n",
+      "expect": "FAIL a signed verdict with a receipt: the receipt carries its attestation"
+    },
+    {
+      "name": "the signed branch without the lists a negative verdict rests on",
+      "find": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = receiptOf()\n",
+      "replace": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = withAttestation(easSigner, makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }), now(), clientKey(clientIp(req)), { coverage: r.body.coverage_verdict })\n",
+      "expect": "FAIL ...and a not-listed one names every list read on the chain"
+    }
+  ]
+}

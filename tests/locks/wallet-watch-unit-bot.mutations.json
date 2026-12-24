@@ -1,0 +1,16 @@
+{
+  "_finding": "Wallet watch (owner, 22.12): the store is the bot's own StateDirectory (0700) at the path the bot is given.",
+  "target": "deployment/systemd/stp-tg-bot.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the store path not given",
+      "find": "Environment=STP_WATCH_DIR=/var/lib/stp-wallet-watch\n",
+      "replace": "",
+      "expect": "FAIL ...the wallet watch's store is the bot's StateDirectory"
+    }
+  ]
+}

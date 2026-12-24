@@ -11,7 +11,7 @@
     },
     {
       "name": "a served 5xx is not counted",
-      "find": "if (!thrown) { const k = faultKindOf(res.statusCode, res.getHeader('retry-after')); if (k) faults.note(route, k, res.statusCode) }",
+      "find": "if (!thrown) { const k = faultKindOf(res.statusCode, res.getHeader('retry-after'), taggedReason(res)); if (k) faults.note(route, k, res.statusCode) }",
       "replace": "",
       "expect": "FAIL a 200 is not counted, a 500 is"
     },

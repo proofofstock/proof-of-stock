@@ -1,0 +1,52 @@
+{
+  "_finding": "Wallet watch (owner, 22.12): the bot hands the four commands to the watch, and a watch that cannot start leaves the bot answering.",
+  "target": "scripts/stocks/tg-bot.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/wallet-watch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the watch commands answered as checks",
+      "find": "else if (isWatchCommand(m.text)) text = await watch.command(",
+      "replace": "else if (false) text = await watch.command(",
+      "expect": "FAIL the bot sends /watch to the watch"
+    },
+    {
+      "name": "a group chat taken for a private one",
+      "find": "{ privateChat: m.chat.type === 'private' }",
+      "replace": "{ privateChat: true }",
+      "expect": "FAIL ...and a group chat is pointed to a private one"
+    },
+    {
+      "name": "Telegram's retry_after not passed on",
+      "find": "      if (Number.isFinite(ra) && ra > 0) e.retry_after = ra\n",
+      "replace": "",
+      "expect": "FAIL in the bot: a 429 from Telegram holds the alert by its retry_after"
+    },
+    {
+      "name": "a 400 held like a 429",
+      "find": "if (status === 400 || status === 403) {",
+      "replace": "if (false) {",
+      "expect": "FAIL in the bot: a 4xx Telegram would give again"
+    },
+    {
+      "name": "the fallback forgets the store",
+      "find": "dir: (watchOpts && watchOpts.dir) || null, keyDir: null, now, log",
+      "replace": "dir: null, keyDir: null, now, log",
+      "expect": "FAIL a watch whose key will not load"
+    },
+    {
+      "name": "a rotated token burns alerts",
+      "find": "if (status === 400 || status === 403) {",
+      "replace": "if (status >= 400 && status < 500 && status !== 429) {",
+      "expect": "FAIL in the bot: a 401 holds the alert"
+    },
+    {
+      "name": "a 4xx retry_after ignored",
+      "find": "if (e && e.retry_after) throw e\n",
+      "replace": "",
+      "expect": "FAIL in the bot: a 400 with retry_after holds"
+    }
+  ]
+}

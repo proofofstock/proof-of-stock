@@ -218,14 +218,14 @@ async function dataFor (client, name, args) {
         const rows = r.status === 200 && r.body && Array.isArray(r.body.results) ? r.body.results : null
         // One row per address asked, each the row for THAT address: a batch answer of another length, or a row for
         // another address, is no answer for the batch, never a verdict moved onto a neighbour.
-        const whole = rows && rows.length === args.addresses.length && rows.every((x, k) => x && typeof x.address === 'string' && x.address.toLowerCase() === String(args.addresses[k]).toLowerCase())
+        const whole = rows && rows.length === args.addresses.length && rows.every((/** @type {{ address?: unknown } | null} */ x, /** @type {number} */ k) => x && typeof x.address === 'string' && x.address.toLowerCase() === String(args.addresses[k]).toLowerCase())
         return {
           // The batch's one answer stands in for the site's one registry snapshot.
           snapshot: () => r.body,
           verify: (/** @type {string} */ _c, /** @type {string} */ a) => {
             if (rows) {
               if (!whole) throw publicError('the batch answer did not match the addresses asked; no answer is given for the batch')
-              const row = rows.find((x) => x.address.toLowerCase() === String(a).toLowerCase())
+              const row = rows.find((/** @type {{ address: string }} */ x) => x.address.toLowerCase() === String(a).toLowerCase())
               if (!row) throw publicError('the batch answer did not match the addresses asked; no answer is given for the batch')
               return { status: 'ok', body: strip(row) }
             }
@@ -377,7 +377,7 @@ export function createStdioServer ({ client = createClient() } = {}) {
    */
   async function handleLine (line) {
     const m = mcpMessage(line)
-    if (m.shape) return m.shape.json ? JSON.stringify(m.shape.json) : null
+    if ('shape' in m) return m.shape.json ? JSON.stringify(m.shape.json) : null
     try {
       const res = await handleMessage(m.msg)
       return res ? JSON.stringify(res) : null

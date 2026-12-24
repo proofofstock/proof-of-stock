@@ -10,6 +10,10 @@ import { USD_MIN, USD_MAX } from '../evm/core/stocks/simulate.mjs'
 // The codes and actions are the answer's own, from the closed list: a renamed code renames the prompt too (review of #539, r2).
 import { buyCodeOf, ACTION_OF } from '../evm/core/stocks/answer-codes.mjs'
 
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
+
+// safe_buy walks one check_before_buy call, so it takes that capability's chains; the names are one per chain
+// (apps/chains-consistency.test.mjs holds the keys equal to chainsFor('check_before_buy')).
 const CHAIN_NAME = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const TOKEN = /^(0x[0-9a-fA-F]{40}|[A-Za-z0-9.-]{1,16})$/
 const USD = /^\d{1,7}(\.\d{1,2})?$/
@@ -36,7 +40,7 @@ export function getPrompt (params) {
   if (p.name !== SAFE_BUY.name) return { error: { code: -32602, message: /^[A-Za-z0-9_.-]{1,60}$/.test(p.name) ? `unknown prompt: ${p.name}` : 'unknown prompt' } }
   const a = p.arguments && typeof p.arguments === 'object' && !Array.isArray(p.arguments) ? p.arguments : {}
   const chain = a.chain
-  if (typeof chain !== 'string' || !Object.hasOwn(CHAIN_NAME, chain)) return { error: { code: -32602, message: 'invalid arguments for safe_buy: chain must be one of base, robinhood' } }
+  if (typeof chain !== 'string' || !chainsFor('check_before_buy').includes(chain) || !Object.hasOwn(CHAIN_NAME, chain)) return { error: { code: -32602, message: `invalid arguments for safe_buy: chain must be one of ${chainsFor('check_before_buy').join(', ')}` } }
   if (typeof a.token !== 'string' || !TOKEN.test(a.token)) return { error: { code: -32602, message: 'invalid arguments for safe_buy: token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes)' } }
   const usdText = typeof a.usd === 'number' ? String(a.usd) : a.usd
   const usd = typeof usdText === 'string' && USD.test(usdText.trim()) ? Number(usdText.trim()) : NaN

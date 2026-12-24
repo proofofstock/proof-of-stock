@@ -11,6 +11,8 @@
 // and on a phone the wallet field is the form's main element: at 375 and 390 px it is at least 44 px tall and at least
 // 40% of the field and button block, in 16px type (iOS zooms in on a smaller one), with a rim of its own and the button
 // under it, the whole width; the placeholder says what to paste.
+// 23.12 (Pricing, the fifth tab): every width from 320 to 1600 px in steps of 10, on every page with the bar, /scan too:
+// the tabs never wrap or scroll inside their row, no item of the bar overlaps another or leaves it, no sideways scroll.
 // A headless Chrome (or Edge, or Chromium) loads the app on the loopback, as apps/scan-page-browser.test.mjs does; every
 // request off the loopback is failed. With no browser the suite says SKIP and passes, unless POS_BROWSER_TEST=required or
 // --required is given: the lock manifest passes --required.
@@ -21,6 +23,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
+import { TABS } from './stocks-nav.mjs'
+// Five tabs since 23.12 (Pricing), read from the bar's own list.
+const TAB_COUNT = TABS.length
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
 import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
 
@@ -161,7 +166,7 @@ try {
     await sleep(150)
     const f = await js(FORM)
     const at = `${w} px, ${SCAN}`
-    check(`${at}: no "Scan a wallet" in the bar, the tabs still there`, !f.entry && f.tabs === 4, JSON.stringify({ entry: f.entry, tabs: f.tabs }))
+    check(`${at}: no "Scan a wallet" in the bar, the tabs still there`, !f.entry && f.tabs === TAB_COUNT, JSON.stringify({ entry: f.entry, tabs: f.tabs }))
     check(`${at}: the field at least 44 px tall and at least 40% of the field and button block`, f.h >= 44 && f.share >= 0.4, JSON.stringify({ h: f.h, share: f.share }))
     check(`${at}: the field the whole width, the button under it`, f.full && f.below && f.sideways <= 0, JSON.stringify({ full: f.full, below: f.below, sideways: f.sideways }))
     check(`${at}: 16px type, so iOS does not zoom in on focus`, f.font >= 16, String(f.font))
@@ -171,7 +176,32 @@ try {
   await send('Page.navigate', { url: ORIGIN + SCAN })
   await until(`document.readyState === 'complete' && !!document.getElementById('sc-wallet')`)
   const ds = await js(FORM)
-  check('1366 px, /scan: no "Scan a wallet" in the bar on a desktop either', !ds.entry && ds.tabs === 4, JSON.stringify({ entry: ds.entry, tabs: ds.tabs }))
+  check('1366 px, /scan: no "Scan a wallet" in the bar on a desktop either', !ds.entry && ds.tabs === TAB_COUNT, JSON.stringify({ entry: ds.entry, tabs: ds.tabs }))
+  // Every width, every page with the bar (23.12, five tabs): measured on the bar's own items.
+  {
+    const SWEEP = `(() => { const bar = document.querySelector('.site-bar'), b = bar.getBoundingClientRect(), nav = bar.querySelector('.site-tabs')
+      const items = [bar.querySelector('.site-brand'), ...bar.querySelectorAll('.site-tab'), bar.querySelector('.site-scan'), bar.querySelector('.site-cta'), bar.querySelector('.site-extra')].filter((e) => e && e.getBoundingClientRect().width)
+      const R = items.map((e) => e.getBoundingClientRect()), o = []
+      for (let i = 0; i < R.length; i++) { if (R[i].left < b.left - 0.5 || R[i].right > b.right + 0.5) o.push('out ' + items[i].className); for (let j = i + 1; j < R.length; j++) if (Math.min(R[i].right, R[j].right) - Math.max(R[i].left, R[j].left) > 0.5 && Math.min(R[i].bottom, R[j].bottom) - Math.max(R[i].top, R[j].top) > 0.5) o.push(items[i].className + ' x ' + items[j].className) }
+      const tops = [...bar.querySelectorAll('.site-tab')].map((e) => Math.round(e.getBoundingClientRect().top))
+      if (Math.max(...tops) - Math.min(...tops) > 2) o.push('tabs wrap')
+      if (nav.scrollWidth > nav.clientWidth + 1) o.push('tabs scroll')
+      if (document.documentElement.scrollWidth > innerWidth) o.push('sideways')
+      return o })()`
+    /** @type {string[]} */
+    const bad = []
+    for (const p of PAGES) {
+      await send('Page.navigate', { url: ORIGIN + p })
+      if (!(await until(`document.readyState === 'complete' && !!document.querySelector('.site-bar .site-cta')`))) throw new Error(p + ' did not load')
+      for (let w = 320; w <= 1600; w += 10) {
+        await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 768 })
+        await sleep(30)
+        const o = await js(SWEEP)
+        if (o.length) bad.push(`${p} ${w}: ${o.join('; ')}`)
+      }
+    }
+    check('every width from 320 to 1600 px, every page with the bar: the tabs never wrap or scroll, nothing overlaps or leaves the bar', bad.length === 0, bad.slice(0, 6).join(' | '))
+  }
   await send('Page.navigate', { url: ORIGIN + PAGES[1] })
   await until(`document.readyState === 'complete' && !!document.querySelector('.site-bar .site-scan')`)
   const d = await js(MEASURE)

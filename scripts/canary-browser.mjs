@@ -23,6 +23,7 @@ import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { launchBrowser, CHROME_FLAGS } from '../apps/demo-browser-launch.mjs'
 import { chromeEnv, closeBrowser } from '../apps/browser-teardown.mjs'
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
 
 export const SITE = 'https://proofofstock.com'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -109,7 +110,8 @@ const FIT_PAGES = Object.freeze([['/', `!!document.getElementById('cmd')`, 'the 
   // would ask the host's node for a wallet's balances on every run.
   ['/scan', `!!document.getElementById('sc-wallet')`, 'the scan\'s address field']])
 const FIT_WIDTHS = Object.freeze([1280, 390])
-const CHAINS = Object.freeze(['base', 'robinhood'])
+// peg: the browser canary opens the live price board of each chain the recorder prices.
+const CHAINS = chainsFor('peg')
 export const EXPECTED = Object.freeze({
   // The console checks too: a passing group answers every name here and no other (outside review of #577).
   demo: [N.demoOriginal, N.demoBuy, N.console('the Demo Agent')],

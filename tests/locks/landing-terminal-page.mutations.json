@@ -32,8 +32,8 @@
     },
     {
       "name": "a chip is put back into the hero",
-      "find": "      <div class=\"wire\" role=\"img\"",
-      "replace": "      <button type=\"button\" class=\"chip\" data-run=\"NVDA\">NVDA</button>\n      <div class=\"wire\" role=\"img\"",
+      "find": "<p class=\"hero-run\">",
+      "replace": "<button type=\"button\" class=\"chip\" data-run=\"NVDA\">NVDA</button><p class=\"hero-run\">",
       "expect": "FAIL the hero has none"
     },
     {

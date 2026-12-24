@@ -219,12 +219,18 @@ export async function pinBlock (fetchImpl, url) {
   const time = /^0x[0-9a-f]{1,16}$/i.test(String(b?.timestamp)) ? parseInt(b.timestamp, 16) : null
   return { number, hash: b.hash.toLowerCase(), time }
 }
-/** Every call at one block, in chunks; results in order, each { success, data }. */
-export async function multicall (fetchImpl, url, calls, blockNumber) {
+/**
+ * Every call at one block, in chunks of `chunk` (CHUNK unless the caller sizes its own: the wallet scan sends one
+ * batch per eth_call); results in order, each { success, data }.
+ */
+// `blockNumber` is a height, or an EIP-1898 tag ({ blockHash, requireCanonical }) to read one block by its hash.
+export async function multicall (fetchImpl, url, calls, blockNumber, { chunk = CHUNK } = {}) {
+  if (!Number.isInteger(chunk) || chunk < 1) throw new Error('multicall: chunk must be a whole number of at least 1')
+  const at = blockNumber && typeof blockNumber === 'object' ? blockNumber : '0x' + blockNumber.toString(16)
   const out = []
-  for (let i = 0; i < calls.length; i += CHUNK) {
-    const part = calls.slice(i, i + CHUNK)
-    const res = decodeAggregate3Result(await rpcAtBlock(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, '0x' + blockNumber.toString(16)], part.length > LARGE_CALL ? RPC_LARGE_TIMEOUT_MS : RPC_TIMEOUT_MS))
+  for (let i = 0; i < calls.length; i += chunk) {
+    const part = calls.slice(i, i + chunk)
+    const res = decodeAggregate3Result(await rpcAtBlock(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, at], part.length > LARGE_CALL ? RPC_LARGE_TIMEOUT_MS : RPC_TIMEOUT_MS))
     if (res.length !== part.length) throw new Error('aggregate3: result count')
     out.push(...res)
   }

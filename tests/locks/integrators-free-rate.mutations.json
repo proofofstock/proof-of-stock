@@ -1,0 +1,22 @@
+{
+  "_finding": "/integrators said the free minute as the bare constant and kept the first page it built, so a free-rate raise (STP_FREE_PER_MINUTE) was never on it. It now takes the limiter's rate as it stands and rebuilds when that changes, like /pricing.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page is handed the bare constant",
+      "find": "integratorsPage({ version: appVersion, freePerMinute: freeNow,",
+      "replace": "integratorsPage({ version: appVersion, freePerMinute: FREE_PER_MINUTE,",
+      "expect": "FAIL ...and the server hands it the limiter's rate as it stands"
+    },
+    {
+      "name": "the page keeps the rate it was first built with",
+      "find": "if (!integratorsHtml || integratorsHtml.rate !== freeNow) integratorsHtml =",
+      "replace": "if (!integratorsHtml) integratorsHtml =",
+      "expect": "FAIL ...and the server hands it the limiter's rate as it stands"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "_finding": "Owner's spec of 23.12 for /stats: a list or table scrolls only inside its own box, which the keyboard can reach and which has a name; a value under a bar is short (1.2k, 123k) with the exact one on hover.",
+  "target": "apps/stats-parts.mjs",
+  "runner": [
+    "node",
+    "apps/stats-redesign.test.mjs"
+  ],
+  "timeoutMs": 120000,
+  "mutations": [
+    {
+      "name": "a list's box is no keyboard stop",
+      "find": "<div class=\"sx-list\" tabindex=\"0\" role=\"region\"",
+      "replace": "<div class=\"sx-list\" role=\"region\"",
+      "expect": "FAIL every list and table scrolls in a box that is a keyboard stop with a name"
+    },
+    {
+      "name": "a table's box is no keyboard stop",
+      "find": "<div class=\"sx-tscroll\" tabindex=\"0\" role=\"region\"",
+      "replace": "<div class=\"sx-tscroll\" role=\"region\"",
+      "expect": "FAIL every list and table scrolls in a box that is a keyboard stop with a name"
+    },
+    {
+      "name": "big numbers are written out under the bars",
+      "find": "if (a < 1000) return String(Math.round(n * 10) / 10)",
+      "replace": "if (a < Infinity) return String(Math.round(n * 10) / 10)",
+      "expect": "FAIL a value under a bar is short, its exact number on hover or a tap"
+    },
+    {
+      "name": "a short number loses its decimal",
+      "find": "Math.abs(x) < 9.95 ?",
+      "replace": "Math.abs(x) < 0 ?",
+      "expect": "FAIL short numbers: 999, 1.2k, 12k, 123k, 1M, 1.2M"
+    },
+    {
+      "name": "a card's top sits in among its views again",
+      "find": "${top}<div class=\"sx-vs\">",
+      "replace": "<div class=\"sx-vs\">${top}",
+      "expect": "FAIL every view card: one view box, as many views as radios (four for two switches of two), nothing else in it"
+    },
+    {
+      "name": "a card's views lose their own box",
+      "find": "${top}<div class=\"sx-vs\">${views.map((v) => `<div class=\"sx-v\">${v.body}</div>`).join('')}</div></section>",
+      "replace": "${top}${views.map((v) => `<div class=\"sx-v\">${v.body}</div>`).join('')}</section>",
+      "expect": "FAIL every view card: one view box, as many views as radios (four for two switches of two), nothing else in it"
+    }
+  ]
+}

@@ -25,9 +25,9 @@
       "expect": "FAIL mono text in it wraps"
     },
     {
-      "name": "the big figures stop wrapping",
-      "find": "letter-spacing: -.03em; color: var(--text); overflow-wrap: anywhere; }",
-      "replace": "letter-spacing: -.03em; color: var(--text); white-space: nowrap; }",
+      "name": "the question line stops wrapping",
+      "find": ".cmp-q { font: 500 var(--fs-h4)/1.4 var(--mono); color: var(--text); overflow-wrap: anywhere;",
+      "replace": ".cmp-q { font: 500 var(--fs-h4)/1.4 var(--mono); color: var(--text); white-space: nowrap;",
       "expect": "FAIL mono text in it wraps"
     },
     {

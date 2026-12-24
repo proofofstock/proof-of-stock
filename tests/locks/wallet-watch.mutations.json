@@ -1,0 +1,220 @@
+{
+  "_finding": "Wallet watch (owner, 22.12): caps, one alert per fact, recovery lines only after a told halt or pause, /stop and /unwatch delete at once, idle chats deleted, no address in a log line, closed templates with an issuer ticker only, and alerts matched with no node call.",
+  "target": "scripts/stocks/wallet-watch.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/wallet-watch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no cap per chat",
+      "find": "if (mine(h).length >= caps.perChat) return",
+      "replace": "if (false) return",
+      "expect": "FAIL per chat: past WATCH_PER_CHAT"
+    },
+    {
+      "name": "no cap in all",
+      "find": "if (st.watches.length >= caps.maxWallets) { today().refused++; save(); return FULL }",
+      "replace": "if (false) { today().refused++; save(); return FULL }",
+      "expect": "FAIL in all: past WATCH_MAX_WALLETS"
+    },
+    {
+      "name": "no cap on scans an hour",
+      "find": "if (hourScans() >= caps.scansPerHour) return false",
+      "replace": "if (false) return false",
+      "expect": "FAIL scans an hour: past WATCH_SCANS_PER_HOUR"
+    },
+    {
+      "name": "an alert sent again for the same fact",
+      "find": "    if (w.sent[key]) return 'skip'",
+      "replace": "    if (false) return 'skip'",
+      "expect": "FAIL the pool past the line: only an alertable crossing, once a day"
+    },
+    {
+      "name": "a recovery line with no pause told",
+      "find": "      else if (!level && flags.paused) hit('pause_end'",
+      "replace": "      else if (!level) hit('pause_end'",
+      "expect": "FAIL no recovery line without the pause told first"
+    },
+    {
+      "name": "the pool told when the feed says not alertable",
+      "find": "if (d.alertable !== true || !Number.isFinite(d.premium)) continue",
+      "replace": "if (!Number.isFinite(d.premium)) continue",
+      "expect": "FAIL the pool past the line"
+    },
+    {
+      "name": "old news told",
+      "find": "at < now - SIGNAL_MAX_AGE_MS",
+      "replace": "false",
+      "expect": "FAIL old news: a fact after the watch began"
+    },
+    {
+      "name": "a fact from before the watch told",
+      "find": " || at < w.created_at) continue",
+      "replace": ") continue",
+      "expect": "FAIL a fact from before the watch began"
+    },
+    {
+      "name": "the first pass over the feed tells everything",
+      "find": "      if (st.primed) {",
+      "replace": "      if (true) {",
+      "expect": "FAIL the first pass over the feed tells nothing"
+    },
+    {
+      "name": "matching asks for a scan",
+      "find": "for (const a of matchSignal(s, st.watches, now())) {",
+      "replace": "if (st.watches[0]) await scan(st.watches[0].wallet, 'both'); for (const a of matchSignal(s, st.watches, now())) {",
+      "expect": "FAIL ...matched with no fetch and no scan"
+    },
+    {
+      "name": "/stop deletes nothing",
+      "find": "dropChat(h); save()\n      return 'Done:",
+      "replace": "save()\n      return 'Done:",
+      "expect": "FAIL /stop: everything of that chat deleted at once"
+    },
+    {
+      "name": "/unwatch keeps the watch",
+      "find": "      dropWatch(w)\n      if (!mine(h).length)",
+      "replace": "      if (!mine(h).length)",
+      "expect": "FAIL /unwatch: stopped"
+    },
+    {
+      "name": "an idle chat kept",
+      "find": "if (idle >= IDLE_DAYS * 86400e3) { dropChat(h); gone++; continue }",
+      "replace": "if (false) { dropChat(h); gone++; continue }",
+      "expect": "FAIL ...and deleted at 90 days"
+    },
+    {
+      "name": "a chat that blocked the bot kept",
+      "find": "if (e.blocked) { dropChat(w.chat); save();",
+      "replace": "if (e.blocked) {",
+      "expect": "FAIL a chat that blocked the bot"
+    },
+    {
+      "name": "off, /stop no longer deletes",
+      "find": "(!enabled && cmd !== 'stop' && cmd !== 'unwatch')",
+      "replace": "(!enabled)",
+      "expect": "FAIL .../stop still deletes at once"
+    },
+    {
+      "name": "a group chat watched",
+      "find": "if (!privateChat) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a group chat is told"
+    },
+    {
+      "name": "the wallet in a log line",
+      "find": "log('[watch] scan unavailable')",
+      "replace": "log('[watch] scan unavailable ' + wallet)",
+      "expect": "FAIL log lines are fixed words"
+    },
+    {
+      "name": "any text taken as a ticker",
+      "find": "const cashtag = (t) => (TICKER_RE.test(String(t ?? '')) ?",
+      "replace": "const cashtag = (t) => (true ?",
+      "expect": "FAIL a template takes a ticker"
+    },
+    {
+      "name": "a token's own name kept as its ticker",
+      "find": "ticker: TICKER_RE.test(String(h.ticker ?? '')) ? String(h.ticker) : null",
+      "replace": "ticker: h.name || h.ticker || null",
+      "expect": "FAIL holdingsOf: originals and look-alikes"
+    },
+    {
+      "name": "a mint-only pause said as a full one",
+      "find": "  return to.every((f) => MINT_BURN.test(String(f))) ? 'part' : 'full'",
+      "replace": "  return 'full'",
+      "expect": "FAIL pauseLevelOf: none, mint or burn only"
+    },
+    {
+      "name": "the same pause level told again",
+      "find": "if (level && flags.paused !== level)",
+      "replace": "if (level)",
+      "expect": "FAIL ...the same level again: not told"
+    },
+    {
+      "name": "a pending multiplier said as a change",
+      "find": "hit('split_announced', ['split_pending', d.pending_to])",
+      "replace": "hit('split', ['split_pending', d.pending_to])",
+      "expect": "FAIL a pending multiplier: said as announced"
+    },
+    {
+      "name": "the announced change told a second time",
+      "find": "if (flags.split_pending != null && flags.split_pending === d.to) hit('split_settled'",
+      "replace": "if (false) hit('split_settled'",
+      "expect": "FAIL ...the change landing on the value announced"
+    },
+    {
+      "name": "a cleared pending value told",
+      "find": "const changed = d.from != null && d.to != null && d.from !== d.to",
+      "replace": "const changed = d.from != null && d.to != null",
+      "expect": "FAIL ...a pending value that clears with no change: nothing"
+    },
+    {
+      "name": "the cursor moved past a page whose alert failed",
+      "find": "      if (held) break\n      if (typeof p.cursor === 'string' && p.cursor) st.cursor = p.cursor",
+      "replace": "      if (typeof p.cursor === 'string' && p.cursor) st.cursor = p.cursor\n      if (held) break",
+      "expect": "FAIL Telegram says 429: nothing lost"
+    },
+    {
+      "name": "Telegram's retry_after ignored",
+      "find": "holdUntil = now() + (Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, MAX_BACKOFF_MS) : RETRY_SEND_MS)",
+      "replace": "holdUntil = now() + RETRY_SEND_MS",
+      "expect": "FAIL ...after it, the same page again: both told"
+    },
+    {
+      "name": "no cap on a retry_after",
+      "find": "Math.min(ra * 1000, MAX_BACKOFF_MS)",
+      "replace": "ra * 1000",
+      "expect": "FAIL ...a retry_after past an hour is held an hour at most"
+    },
+    {
+      "name": "sends not paced",
+      "find": "    if (wait > 0) await sleep(Math.min(wait, CHAT_GAP_MS))",
+      "replace": "",
+      "expect": "FAIL ...paced: two sends to one chat"
+    },
+    {
+      "name": "a rescan whose alert failed replaces the holdings",
+      "find": "    if (held) { due.next_scan_at = Math.max(now() + RETRY_MS, holdUntil); save(); return told }",
+      "replace": "",
+      "expect": "FAIL a rescan whose look-alike could not be told keeps the holdings"
+    },
+    {
+      "name": "off with no key, idle chats kept",
+      "find": "  const hasStore = Boolean(dir && fs.existsSync(path.join(dir, STORE_FILE)))",
+      "replace": "  const hasStore = Boolean(dir && keyDir && fs.existsSync(path.join(dir, STORE_FILE)) && fs.existsSync(path.join(keyDir, KEY_FILE)))",
+      "expect": "FAIL ...and an idle chat is still deleted"
+    },
+    {
+      "name": "a delisting said as \"no longer the issuer's\"",
+      "find": "`⚠️ The issuer's list no longer holds ${cashtag(t)}, held in ${w} on ${c}.`",
+      "replace": "`⚠️ The issuer removed ${cashtag(t)} from its list: the token in ${w} on ${c} is no longer the issuer's.`",
+      "expect": "FAIL a pause on the list and its end"
+    },
+    {
+      "name": "a refused alert tried again",
+      "find": "if (e.permanent) { w.sent[key] = now(); save();",
+      "replace": "if (e.permanent) { save();",
+      "expect": "FAIL ...and is not tried again"
+    },
+    {
+      "name": "a refused alert holds every send",
+      "find": "if (e.blocked || e.permanent) throw e",
+      "replace": "if (e.blocked) throw e",
+      "expect": "FAIL in the bot: a 4xx Telegram would give again"
+    },
+    {
+      "name": "the owner's line sent inside a hold",
+      "find": "else if (d.prev && ownerChat && !holding()) {",
+      "replace": "else if (d.prev && ownerChat) {",
+      "expect": "FAIL a new day inside a hold"
+    },
+    {
+      "name": "the chain list a literal again",
+      "find": "export const CHAINS = Object.freeze(chainsFor('wallet_scan'))",
+      "replace": "export const CHAINS = Object.freeze(['base'])",
+      "expect": "FAIL the watch reads the chains a wallet can be scanned on"
+    }
+  ]
+}

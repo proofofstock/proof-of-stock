@@ -50,14 +50,14 @@
     },
     {
       "name": "protocols as a list of strings, which fails the schema x402scan reads",
-      "find": "protocols: [{ x402: {} }]",
-      "replace": "protocols: ['x402']",
+      "find": "const paymentInfo = { protocols: [{ x402: {} }]",
+      "replace": "const paymentInfo = { protocols: ['x402']",
       "expect": "FAIL /openapi.json lists the paid route with its price over x402 and its 402, at the public origin"
     },
     {
       "name": "the description states a free rate the server does not run",
-      "find": "Free at ${freeRate} units a minute; a pass",
-      "replace": "Free at 100 units a minute; a pass",
+      "find": "Free at ${freeRate} units a minute; ${passLifts",
+      "replace": "Free at 100 units a minute; ${passLifts",
       "expect": "FAIL ...with the terms the server runs on: the free rate, the pass rate and minutes, the price"
     },
     {
@@ -68,27 +68,27 @@
     },
     {
       "name": "the catalogue text sells the old case archive with the pass",
-      "find": "(GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. ${KEY_OPENS_PASS} The API:",
+      "find": "(GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header${keyHowOf(keySale)}. The pass does not open them. ${KEY_OPENS_PASS} The API:",
       "replace": "(GET /api/history/series), and the impostor case archive older than 30 days. ${KEY_OPENS_PASS} The API:",
       "expect": "FAIL ...older impostor case events: a 30-day key, never sold with the pass, in the description and the guidance"
     },
     {
       "name": "the x-guidance sells old case events with the pass",
-      "find": "sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them.`",
+      "find": "sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key, a partner key sent in the X-POS-Key header${keyHowOf(keySale)}. The pass does not open them.`",
       "replace": "sold with a pass, as are impostor case events older than 30 days (GET /api/history/cases with an older since, or any until).`",
       "expect": "FAIL ...older impostor case events: a 30-day key, never sold with the pass, in the description and the guidance"
     },
     {
       "name": "the description gives no way to get the key",
-      "find": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. ${KEY_OPENS_PASS} The API:",
-      "replace": "Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key. The pass does not open them. ${KEY_OPENS_PASS} The API:",
-      "expect": "FAIL ...and how to get one: the X-POS-Key header and the address to ask, in both; the sentence sells nothing with a pass"
+      "find": "a partner key sent in the X-POS-Key header${keyHowOf(keySale)}. The pass does not open them. ${KEY_OPENS_PASS} The API:",
+      "replace": "a partner key. The pass does not open them. ${KEY_OPENS_PASS} The API:",
+      "expect": "FAIL ...and how to get one: the X-POS-Key header and, with no key on sale here"
     },
     {
       "name": "the guidance gives no way to get the key",
-      "find": "need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them.`",
-      "replace": "need a 30-day key. The pass does not open them.`",
-      "expect": "FAIL ...and how to get one: the X-POS-Key header and the address to ask, in both; the sentence sells nothing with a pass"
+      "find": "a partner key sent in the X-POS-Key header${keyHowOf(keySale)}. The pass does not open them.`",
+      "replace": "a 30-day key. The pass does not open them.`",
+      "expect": "FAIL ...and how to get one: the X-POS-Key header and, with no key on sale here"
     }
   ]
 }

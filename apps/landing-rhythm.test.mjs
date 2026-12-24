@@ -26,7 +26,8 @@ console.log('one gap between sections')
   check('the gap is set once, 112-128 px on a wide screen and 64-72 px on a phone', wide >= 112 && wide <= 128 && phone >= 64 && phone <= 72 && css.split('--sec-gap:').length === 3, `${wide} ${phone}`)
   check('every section takes it, after every section\'s own margin, so none keeps an old one', /\n\.sec \{ position: relative; margin-top: var\(--sec-gap\); \}/.test(block) && css.lastIndexOf('.sec {') > css.lastIndexOf('.faq {') && css.lastIndexOf('.sec {') > css.lastIndexOf('.foot {'))
   const secs = [...html.matchAll(/<(section|div|footer) class="((?:[^"]* )?sec(?: [^"]*)?)"/g)].map((m) => m[2])
-  check('seven sections and the footer take it (16.12: after the home cuts, with how it works back)', secs.length === 8 && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
+  // 23.12 (hero C): the live example, the terminal, connecting an agent, the look-alikes, the trust questions, the footer.
+  check('five sections and the footer take it (23.12, hero C), in the owner\'s order', JSON.stringify(secs) === JSON.stringify(['dry sec', 'sec sec-head', 'agents sec', 'board sec', 'faq sec', 'site-foot foot sec']) && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
 }
 
 console.log('each section opens the same way')
@@ -35,9 +36,10 @@ console.log('each section opens the same way')
   const starts = [...html.matchAll(/\n {2}<(?:section|div|footer) class="(?:[^"]* )?sec[ "]/g)].map((m) => m.index)
   const groups = starts.map((s, i) => html.slice(s, starts[i + 1] ?? html.length))
   const open = groups.slice(0, -1)
-  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h3[ >]/.test(g))
-  check('an eyebrow, then the heading, in every section but the footer', open.length === 7 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
-  check('...with a lead line after the heading', open.every((g) => /<p class="sec-lead">|<div class="why-text">[\s\S]*?<\/h3>\s*<p>/.test(g)))
+  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h2[ >]/.test(g))
+  check('an eyebrow, then the heading, in every section but the footer', open.length === 5 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
+  // The trust section's lead is its one line on the seal.
+  check('...with a lead line after the heading (the look-alikes\' after their counts)', open.every((g) => /<\/h2>\s*(?:<p class="board-counts"[^\n]*<\/p>\s*<\/div>\s*)?<p class="(?:sec-lead|seal-line)"/.test(g)))
   check('the eyebrows are numbered by a counter, never by digits in the page, and screen readers skip them', [...html.matchAll(/<p class="sec-eye" aria-hidden="true">([^<]*)<\/p>/g)].every((m) => !/\d/.test(m[1])) && /body \{ counter-reset: sec; \}/.test(block) && /\.sec-eye::before \{ counter-increment: sec; content: counter\(sec, decimal-leading-zero\) " · ";/.test(block))
 }
 
@@ -54,7 +56,7 @@ check('nothing is held for a program, a page opened scrolled or at a link, or a 
 check('...and never for long: held only once it is close, and let stand after at most 1.5 s of some of it showing with no scroll, or at once when passed by', /var HOLD_MAX_MS = (\d+)/.test(code) && Number(code.match(/var HOLD_MAX_MS = (\d+)/)[1]) <= 1500 && /var wait = function \(\) \{ window\.clearTimeout\(timer\); timer = window\.setTimeout\(function \(\) \{ go\(false\) \}, HOLD_MAX_MS\) \}/.test(code) && /if \(el\.getBoundingClientRect\(\)\.bottom < 0\) \{ go\(false\); return \}\n\s*if \(showing\) wait\(\)/.test(code) && /showing = es\.some\(function \(e\) \{ return e\.isIntersecting \}\)\n\s*if \(held && showing\) wait\(\)\n\s*\}, \{ threshold: 0 \}\)/.test(code) && /rootMargin: '0px 0px 15% 0px'/.test(code) && !/\n {4}holder\.classList\.add\(cls\)\n {4}var done/.test(code))
 // Owner, 16.12: on a phone, at a reading pace, the $100 block never played. It plays on 120 px of it or its share,
 // whichever comes first, and the wait is counted from its first pixel on screen, not from coming close.
-check('the $100 block plays once 120 px of it shows or its share, whichever first: its height and the reader\'s pace decide nothing', /var SHOWN_PX = 120\n/.test(code) && /once\(hero, b, 'cmp-wait-hero', \[\{ rootMargin: '0px 0px -' \+ SHOWN_PX \+ 'px 0px' \}, \{ threshold: 0\.4 \}\]/.test(code) && /once\(table, b, 'cmp-wait-table', \[\{ rootMargin: '0px 0px -' \+ SHOWN_PX \+ 'px 0px' \}, \{ threshold: 0\.15 \}\]/.test(code) && /var seen = when\.map\(/.test(code))
+check('the $100 block plays once 120 px of it shows or its share, whichever first: its height and the reader\'s pace decide nothing', /var SHOWN_PX = 120\n/.test(code) && !/cmp-wait-hero/.test(code) && /once\(table, b, 'cmp-wait-table', \[\{ rootMargin: '0px 0px -' \+ SHOWN_PX \+ 'px 0px' \}, \{ threshold: 0\.15 \}\]/.test(code) && /var seen = when\.map\(/.test(code))
 check('...and coming close only holds it: no wait is counted before it shows', /held = true\n\s*holder\.classList\.add\(cls\)\n\s*window\.addEventListener\('scroll', moved, \{ passive: true \}\)\n\s*\}, \{ rootMargin: '0px 0px 15% 0px' \}\)/.test(code))
 check('never for prefers-reduced-motion, in the script and in the stylesheet', /var mayHold = canMove && !still\.matches && /.test(code) && /function revealSections \(\) \{\n {4}if \(!mayHold\) return/.test(code) && /@media \(prefers-reduced-motion: reduce\) \{ \.sec-wait \{ opacity: 1; \} \}/.test(block))
 check('a section rises by transform and opacity only, 12-16 px', /play\(sec, \[\{ opacity: 0, transform: 'translateY\((1[2-6])px\)' \}, \{ opacity: 1, transform: 'none' \}\]/.test(code))
@@ -62,22 +64,23 @@ check('a section rises by transform and opacity only, 12-16 px', /play\(sec, \[\
 console.log('the footer')
 check('on a wide screen the brand stands beside the columns, the note and the line under both', /\.site-foot\.sec \{[^}]*display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2\.6fr\);/.test(block) && /\.site-foot \.foot-note, \.site-foot \.sf-bottom \{ grid-column: 1 \/ -1; \}/.test(block))
 // ...filled down one half and then the other, the head across both (owner, 22.12); measured in apps/landing-rhythm-browser.test.mjs.
-check('a long column runs in two, filled down each half', /\.site-foot \.sf-col:has\(> :nth-child\(10\)\) \{ grid-column: span 2; display: block; columns: 2;/.test(block) && /\.site-foot \.sf-col:has\(> :nth-child\(10\)\) > \.sf-head \{ column-span: all;/.test(block))
+// A long column: more than nine links (23.12: Company's nine stay one column, Developers' ten run in two).
+check('a long column runs in two, filled down each half', /\.site-foot \.sf-col:has\(> :nth-child\(11\)\) \{ grid-column: span 2; display: block; columns: 2;/.test(block) && /\.site-foot \.sf-col:has\(> :nth-child\(11\)\) > \.sf-head \{ column-span: all;/.test(block))
 check('on a phone each column\'s links run on in a line under its head', /@media \(max-width: 640px\) \{[\s\S]*?\.site-foot \.sf-col \{ flex-direction: row; flex-wrap: wrap;/.test(block))
 
 console.log('the new lines say only what the code does')
 {
   // Outside review of #569: the heads added on 16.12 are sentences on a page whose rule is that each is held to the code.
-  const lead = (h) => (html.match(new RegExp('<h3[^>]*>' + h + '</h3>\\s*<p class="sec-lead">([^<]*)</p>')) || [])[1] || ''
+  const lead = (h) => (html.match(new RegExp('<h2[^>]*>' + h + '</h2>\\s*<p class="sec-lead">([^<]*)</p>')) || [])[1] || ''
   const check1 = lead('Check any token')
   const rec = { symbol: 'TSLAc', name: 'Tesla, Inc.', address: '0x' + 'a'.repeat(40), ticker: 'TSLA' }
   const q = (s) => findAcross({ base: { records: [rec] } }, s).matches.map((m) => m.match_quality).join()
   check('"a ticker, a company name or a contract address": the search finds a share by its ticker and by its company\'s name, and the terminal takes an address',
     check1 === 'A ticker, a company name or a contract address: every answer names its source and time.' && q('TSLA') !== '' && q('Tesla') === 'name' && /placeholder="[^"]*0x address[^"]*"/.test(html), check1)
-  const dry = lead('Before your agent signs, we run the exact swap on chain, and show if it would fail\\.')
-  const sim = read('../apps/stocks-simulate.mjs')
-  check('"would fill or would revert; when a source can\'t answer, unknown": the dry run answers unknown, with a reason, when a source cannot',
-    dry === 'Your agent’s buy goes in, the very swap runs on chain unsigned, and it would fill or it would revert; when a source can’t answer, the answer is unknown.' && /result: 'unknown', reason: 'timed_out'/.test(sim) && /result: 'unknown', reason: 'decimals_unavailable'/.test(sim), dry)
+  const dry = lead('What the card above checks, and what a scanner misses')
+  const ex = read('../apps/stocks-dry-run.mjs')
+  check('"read again about every 10 minutes", "no wallet is given here, so it is quotes without the dry run": the example\'s own cadence and ask',
+    dry === 'The card’s live answer, read again about every 10 minutes, beside a typical token scanner. No wallet is given here, so it is quotes without the dry run.' && /export const EXAMPLE_TTL_MS = 10 \* 60e3\n/.test(ex) && /export const EXAMPLE = Object\.freeze\(\{ chain: 'base', token: 'NVDAc', usd: 100 \}\)/.test(ex), dry)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

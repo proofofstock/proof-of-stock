@@ -7,22 +7,22 @@
   ],
   "mutations": [
     {
-      "name": "the paid routes are not read from /openapi.json",
-      "find": "        paid: paidRoutesOf(openApi),\n",
-      "replace": "        paid: [],\n",
-      "expect": "FAIL every paid call in /openapi.json is a row on /pricing"
+      "name": "the pass's figures not the x402 configuration's",
+      "find": "{ lifts: passLifts(), passMinutes: x402.passMinutes, passRate: x402.passRate, priceUsd: x402.priceUsd,",
+      "replace": "{ lifts: passLifts(), passMinutes: 10, passRate: 600, priceUsd: 0.01,",
+      "expect": "FAIL the pass's price on the page is the one /openapi.json sells it at"
     },
     {
       "name": "the pass is described by a copy",
-      "find": "pass: x402.enabled ? { passMinutes: x402.passMinutes, passRate: x402.passRate, priceUsd: x402.priceUsd } : null,",
-      "replace": "pass: x402.enabled ? { passMinutes: 10, passRate: 600, priceUsd: x402.priceUsd } : null,",
+      "find": "{ lifts: passLifts(), passMinutes: x402.passMinutes, passRate: x402.passRate, priceUsd: x402.priceUsd,",
+      "replace": "{ lifts: passLifts(), passMinutes: 10, passRate: 600, priceUsd: x402.priceUsd,",
       "expect": "FAIL the pass's minutes and rate are the x402 configuration's"
     },
     {
       "name": "a free limit is a copy",
       "find": "scanUnits: SCAN_UNITS, maxBatch: MAX_VERIFY_BATCH",
       "replace": "scanUnits: 12, maxBatch: MAX_VERIFY_BATCH",
-      "expect": "FAIL the free limits are the limiter's constants"
+      "expect": "FAIL the units table"
     },
     {
       "name": "/legal moves for now only",

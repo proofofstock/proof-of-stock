@@ -93,9 +93,14 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
   put('site:down', !status, status ? 'the site answers again.' : `the site does not answer on the host (${siteError || 'no answer'}). Every verdict is unavailable until it does.`)
   // The B20 reader (docs/b20-transfers-tz.md): blind when its last successful cycle is older than B20_BLIND_S, or it has
   // never had one. It clears when a cycle succeeds.
+  // No cycle yet on a site up for less than B20_BLIND_S (strictly, as the co-list grace) is its first cycle under way after a restart (23.12: a deploy
+  // restart, then this check eight seconds later, told a false ALERT): no entry at all, neither an alert nor a "read
+  // again" that would clear one still due, as the co-list grace does. An old last_ok_at is blind whatever the uptime; a
+  // site without uptime_s (an older release) is told as before.
   const b20 = status?.base?.b20
   if (b20 && b20.reader === 'on') {
     const okAt = b20.last_ok_at ? Date.parse(b20.last_ok_at) : NaN
+    const starting = !Number.isFinite(okAt) && Number.isFinite(b20.uptime_s) && b20.uptime_s >= 0 && b20.uptime_s < B20_BLIND_S
     const blind = !Number.isFinite(okAt) || now - okAt > B20_BLIND_S * 1000
     // One of the pair has given no usable head for an hour of cycles and the third stands in: it reads on, but one more
     // failure leaves it blind. Told in the daily message (alert-digest), not at once. A site without the field: no check.
@@ -117,7 +122,7 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
       if (Number.isInteger(dv.dark_cycles)) put('b20:base:derivation-dark', dv.dark_cycles >= DERIVE_DARK_CYCLES, dv.dark_cycles >= DERIVE_DARK_CYCLES ? `Base: the B20 precompile has not been read for every listed token for ${dv.dark_cycles} cycles in a row (state ${String(dv.state).slice(0, 20)}, ${dv.unavailable ?? '?'} record(s) unchecked). Holds already made stay; a new contradiction is not seen until it reads again.` : 'Base: the B20 precompile is read for every listed token again.')
       if (Number.isInteger(dv.salt_unknown)) put('b20:base:salts', dv.salt_unknown > 0, dv.salt_unknown > 0 ? `Base: ${dv.salt_unknown} record(s) on Coinbase's list: salt not found, so creation by Coinbase's factory can't be proven on the B20 precompile yet (salt_unknown: this says nothing against them and holds nothing; the factory mirror still checks each creation). Usually a new listing the mirror has not read yet; if it stays, rebuild the table: node scripts/stocks/b20-salts.mjs --write, in a PR.` : 'Base: every listed record has a salt again.')
     }
-    put('b20:base:blind', blind, blind ? `Base: the B20 transfer rules have not been read from both RPCs ${Number.isFinite(okAt) ? 'for ' + Math.round((now - okAt) / 60000) + ' min' : 'since the site started'}${b20.last_error ? ' (' + String(b20.last_error).slice(0, 40) + ')' : ''}. Passports say unknown and no change is seen until a read succeeds.` : 'Base: the B20 transfer rules are read again.')
+    if (!starting) put('b20:base:blind', blind, blind ? `Base: the B20 transfer rules have not been read from both RPCs ${Number.isFinite(okAt) ? 'for ' + Math.round((now - okAt) / 60000) + ' min' : 'since the site started'}${b20.last_error ? ' (' + String(b20.last_error).slice(0, 40) + ')' : ''}. Passports say unknown and no change is seen until a read succeeds.` : 'Base: the B20 transfer rules are read again.')
   }
   for (const c of Object.keys(CHAIN_NAME)) {
     const n = CHAIN_NAME[c], s = status?.[c], run = runs[c]

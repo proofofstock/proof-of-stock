@@ -23,6 +23,9 @@ for (const n of [2, 3, 4, 5]) {
   const table = JSON.parse(fs.readFileSync('scripts/lock-weights.json', 'utf8'))
   const w = lockWeights(all, manifests, table)
   check('every lock has a positive weight', w.every((x) => x > 0))
+  // A lock that was removed or renamed takes its weight with it: a stale row only misleads the next reader of the table.
+  const stale = Object.keys(table.lock_s || {}).filter((f) => !all.includes(f))
+  check('the table weighs no lock that no longer exists', stale.length === 0, stale.join(' '))
   for (const n of [2, 4, 6]) {
     const plan = planShards(all, w, n)
     const s = plan.map((p) => p.seconds)
@@ -67,6 +70,13 @@ if (/self-hosted/.test(ci)) {
   check("this repository's CI starts a run when a PR closes, so the run still going on its branch is cancelled", !!types && types[1].split(',').map((x) => x.trim()).includes('closed') && /concurrency:\s*\n\s*group: ci-\$\{\{ github\.ref \}\}\s*\n\s*cancel-in-progress: true/.test(ci), types ? types[1] : 'no types')
   const jobs = ci.slice(ci.indexOf('\njobs:')).split(/\n {2}(?=[a-z][a-z0-9_-]*:\n)/).slice(1)
   check("...and every job of that closing run is skipped, never run on a closed PR", jobs.length >= 2 && jobs.every((j) => /\n {4}if: github\.event\.action != 'closed'\n/.test(j)), jobs.map((j) => j.split(':')[0]).join(' '))
+  // The list of untyped modules only shrinks (scripts/ts-ratchet.mjs): the test job compares it with the parent's, which
+  // a checkout of one commit does not have. The rest of the ratchet runs in npm test, in both workflows.
+  const test = jobs.find((j) => j.startsWith('test:')) || ''
+  check("this repository's test job checks out the parent too and compares the untyped list with it", /\n {6}- uses: actions\/checkout@[^\n]*\n {8}with:\n(?: {10}[^\n]*\n)*? {10}fetch-depth: 2\n/.test(test) && /\n {8}run: node scripts\/ts-ratchet\.mjs --base HEAD\^1\n/.test(test) && test.indexOf('ts-ratchet.mjs --base') < test.indexOf('- run: npm test'), test.slice(0, 300))
+  // ...and nothing lets that step pass when it fails, or skips it.
+  const step = (/\n {6}- name: [^\n]*\n(?: {8}[^\n]*\n)*? {8}run: node scripts\/ts-ratchet\.mjs --base HEAD\^1\n(?: {8}[^\n]*\n)*/.exec(test) || [''])[0]
+  check('...and the step can neither be skipped nor fail softly: no if, no continue-on-error', step.length > 0 && !/\n {8}(?:if|continue-on-error):/.test(step), step)
 }
 // Both CI files (this repository's workflow and the public one written by export-public.sh) give every lock shard 30 minutes
 // and run at least ten of them (08.12: two shards of 20 min were cancelled when the suite grew; 11.12: four shards of

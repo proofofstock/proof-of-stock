@@ -13,6 +13,7 @@
 // The HTML it photographs is written to a temporary folder and removed; the fonts go in as data: URLs, so the browser
 // reads nothing but those files.
 
+import { NO_OS_PASSWORD_PROBE } from '../../apps/demo-browser-launch.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -137,7 +138,7 @@ function atlasHtml () {
 function main () {
   const chrome = chromePath()
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-og-'))
-  const flags = ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--virtual-time-budget=8000', '--blink-settings=preferredColorScheme=0']
+  const flags = ['--headless=new', NO_OS_PASSWORD_PROBE, '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--virtual-time-budget=8000', '--blink-settings=preferredColorScheme=0']
   try {
     fs.mkdirSync(ASSET_DIR, { recursive: true })
     for (const [name, html] of [['impostor-case', caseHtml()], ['impostor-report', reportHtml()]]) {

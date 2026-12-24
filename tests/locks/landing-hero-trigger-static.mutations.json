@@ -7,12 +7,6 @@
   ],
   "mutations": [
     {
-      "name": "the hero plays on its share only",
-      "find": "once(hero, b, 'cmp-wait-hero', [{ rootMargin: '0px 0px -' + SHOWN_PX + 'px 0px' }, { threshold: 0.4 }]",
-      "replace": "once(hero, b, 'cmp-wait-hero', [{ threshold: 0.4 }]",
-      "expect": "FAIL the $100 block plays once 120 px of it shows"
-    },
-    {
       "name": "the table plays on its share only",
       "find": "once(table, b, 'cmp-wait-table', [{ rootMargin: '0px 0px -' + SHOWN_PX + 'px 0px' }, { threshold: 0.15 }]",
       "replace": "once(table, b, 'cmp-wait-table', [{ threshold: 0.15 }]",

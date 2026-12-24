@@ -22,12 +22,12 @@
       "name": "no Server tab content",
       "find": "server: (() => { try { return serverPanel(timings.days(7), { now: now(), uptimeS: Math.round(process.uptime()), since: timings.since() }) } catch (_) { return null } })(), ",
       "replace": "",
-      "expect": "FAIL /stats has a Server tab with the request table"
+      "expect": "FAIL /stats has a Server section under System with the request table"
     },
     {
       "name": "the refresh not timed",
-      "find": "    const t = (name, fn) => Promise.resolve(timings.timed(name, fn))\n",
-      "replace": "    const t = (name, fn) => Promise.resolve(fn())\n",
+      "find": "    const t = (name, fn) => Promise.resolve(timings.timed(name, fn)).finally(bumpPages)\n",
+      "replace": "    const t = (name, fn) => Promise.resolve(fn()).finally(bumpPages)\n",
       "expect": "FAIL the refresh's parts are timed by name"
     },
     {

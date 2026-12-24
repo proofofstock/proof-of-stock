@@ -61,10 +61,10 @@
       "expect": "FAIL every label from outside is escaped"
     },
     {
-      "name": "more than ten apps are listed",
-      "find": "(cur.top_apps || []).slice(0, 10)",
-      "replace": "(cur.top_apps || []).slice(0, 20)",
-      "expect": "FAIL top apps: at most ten"
+      "name": "the apps list stops at ten again",
+      "find": "const appRows = cur.top_apps || []",
+      "replace": "const appRows = (cur.top_apps || []).slice(0, 10)",
+      "expect": "FAIL top apps: every row, counted in the heading, in a list box"
     },
     {
       "name": "a week with no data reads as zero growth",
@@ -128,8 +128,8 @@
     },
     {
       "name": "the external list shows first-party payers",
-      "find": "list((cur.top_payers || []).slice(0, 10)",
-      "replace": "list([...(cur.top_payers || []), ...(cur.fp_top || [])].slice(0, 10)",
+      "find": "list((cur.top_payers || []).map(",
+      "replace": "list([...(cur.top_payers || []), ...(cur.fp_top || [])].map(",
       "expect": "FAIL the external tile and list hold no first-party payer"
     },
     {

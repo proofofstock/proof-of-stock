@@ -21,6 +21,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { RULES } from './rule-modes.mjs'
 
 export const LIMITS_FILE_NAME = 'limits.json'
 export const SCHEMA = 1
@@ -46,7 +47,11 @@ const ID_RE = /^[0-9a-f]{8}$/
 /** A partner's name as the owner wrote it, cut to what a Telegram line and an alert key can carry. Never a key. */
 export const nameOf = (s) => String(s == null ? '' : s).replace(/pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]+/g, '[key]').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60)
 
-const emptyHour = (hour) => ({ hour, partners: {}, free: { refused: 0, units: 0, limit: 0 }, passes: {} })
+// `rules`: the new refusals' counts (apps/rule-modes.mjs), per rule: would (shadow: served, would have been refused) and
+// refused (enforced). Counts only, never a caller. Present on every hour the site writes, so a day with none of them is
+// told as zeros, not as silence.
+const emptyRules = () => Object.fromEntries(RULES.map((r) => [r, { would: 0, refused: 0 }]))
+const emptyHour = (hour) => ({ hour, partners: {}, free: { refused: 0, units: 0, limit: 0 }, passes: {}, rules: emptyRules() })
 
 /** One hour read from the file, malformed fields dropped. */
 function normalHour (h) {
@@ -59,6 +64,8 @@ function normalHour (h) {
     }
   }
   if (h.free && typeof h.free === 'object') o.free = { refused: int(h.free.refused), units: int(h.free.units), limit: int(h.free.limit) }
+  if (h.rules && typeof h.rules === 'object') for (const r of RULES) { const v = h.rules[r]; if (v && typeof v === 'object') o.rules[r] = { would: int(v.would), refused: int(v.refused) } }
+  else delete o.rules // an hour written before the rules came: not "zero", unknown
   if (h.passes && typeof h.passes === 'object') {
     for (const [id, p] of Object.entries(h.passes).slice(0, PASSES_MAX + 1)) {
       if (!(ID_RE.test(id) || id === OTHER) || !p || typeof p !== 'object') continue
@@ -195,6 +202,13 @@ export function createLimitLog ({ file = null, now = Date.now, log = () => {}, s
       const p = h.passes[id] || (h.passes[id] = { refused: 0, units: 0, limit: 0 })
       p.refused++; p.units += int(units) || 1
       if (int(limit)) p.limit = int(limit)
+    },
+    /** A new rule's hit (apps/rule-modes.mjs): enforced is a refusal, else a would-have-refused. Never the caller. */
+    ruleHit (rule, enforced) {
+      if (!RULES.includes(rule)) return
+      const h = hourNow()
+      if (!h.rules) h.rules = emptyRules()
+      h.rules[rule][enforced === true ? 'refused' : 'would']++
     },
     /** What the file holds: counts only. */
     snapshot () {

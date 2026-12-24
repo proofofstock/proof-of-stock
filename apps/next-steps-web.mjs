@@ -3,6 +3,7 @@
 
 import { nextOfCheck, nextOfSimulate, nextOfVerify, nextOfFind, nextOfPassport, nextOfTickerRefusal, nextOfNoVerdict, step, clean } from '../evm/core/stocks/next-steps.mjs'
 import { TICKER_REFUSALS } from '../evm/core/stocks/ticker-arg.mjs'
+import { chainWords } from '../evm/core/stocks/chains.mjs'
 
 /** The tools whose answers carry `next`. */
 export const NEXT_FOR_TOOLS = Object.freeze(['check_before_buy', 'simulate_buy', 'verify_stock_tokens', 'find_stock_token', 'get_stock_passport'])
@@ -48,19 +49,19 @@ function withNextBodyUnguarded (tool, r, args = {}) {
  * tools that take a token, so an agent never has to guess what to change. Ours, fixed, never built from the request.
  */
 export const FIX_OF = Object.freeze({
-  check_before_buy: 'To fix: pass chain (base or robinhood), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, call find_stock_token with its name.',
-  simulate_buy: 'To fix: pass chain (base or robinhood), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, call find_stock_token with its name.',
-  get_stock_passport: 'To fix: pass chain (base or robinhood) and address (the 0x contract) or ticker (TSLA); if you know neither, call find_stock_token with the company name.',
-  verify_stock_tokens: 'To fix: pass chain (base or robinhood) and addresses, a list of 0x contract addresses; with only a ticker or a name, call find_stock_token first.',
-  find_stock_token: 'To fix: pass chain (base or robinhood) and query, a ticker (TSLA), an ISIN or a company name; no match means no issuer lists it on that chain.',
+  check_before_buy: `To fix: pass chain (${chainWords('check_before_buy')}), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, call find_stock_token with its name.`,
+  simulate_buy: `To fix: pass chain (${chainWords('simulate')}), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, call find_stock_token with its name.`,
+  get_stock_passport: `To fix: pass chain (${chainWords('passport')}) and address (the 0x contract) or ticker (TSLA); if you know neither, call find_stock_token with the company name.`,
+  verify_stock_tokens: `To fix: pass chain (${chainWords('verify')}) and addresses, a list of 0x contract addresses; with only a ticker or a name, call find_stock_token first.`,
+  find_stock_token: `To fix: pass chain (${chainWords('verify')}) and query, a ticker (TSLA), an ISIN or a company name; no match means no issuer lists it on that chain.`,
 })
 /** The same over HTTP, naming the routes' own parameters. */
 export const FIX_HTTP_OF = Object.freeze({
-  check_before_buy: 'To fix: send chain (base or robinhood), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, ask /api/find?q= with its name.',
-  simulate_buy: 'To fix: send chain (base or robinhood), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, ask /api/find?q= with its name.',
-  get_stock_passport: 'To fix: send chain (base or robinhood) and address (the 0x contract) or ticker (TSLA); if you know neither, ask /api/find?q= with the company name.',
-  verify_stock_tokens: 'To fix: send chain (base or robinhood) and address, or addresses as 0x contract addresses separated by commas; with only a ticker or a name, ask /api/find?q= first.',
-  find_stock_token: 'To fix: send q, a ticker (TSLA), an ISIN or a company name, and chain (base or robinhood) to search one list.',
+  check_before_buy: `To fix: send chain (${chainWords('check_before_buy')}), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, ask /api/find?q= with its name.`,
+  simulate_buy: `To fix: send chain (${chainWords('simulate')}), token as a ticker (TSLA) or the 0x contract address, and usd as a number; if you do not know the token, ask /api/find?q= with its name.`,
+  get_stock_passport: `To fix: send chain (${chainWords('passport')}) and address (the 0x contract) or ticker (TSLA); if you know neither, ask /api/find?q= with the company name.`,
+  verify_stock_tokens: `To fix: send chain (${chainWords('verify')}) and address, or addresses as 0x contract addresses separated by commas; with only a ticker or a name, ask /api/find?q= first.`,
+  find_stock_token: `To fix: send q, a ticker (TSLA), an ISIN or a company name, and chain (${chainWords('verify')}) to search one list.`,
 })
 const FIXABLE = new Set(['bad_arguments', 'not_found'])
 

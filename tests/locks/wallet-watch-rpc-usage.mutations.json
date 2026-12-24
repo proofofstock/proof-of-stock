@@ -1,0 +1,28 @@
+{
+  "_finding": "Wallet watch (owner, 22.12): stp-web's node calls for the watch are counted under their own service name, apart from its own, and that name is a fixed word.",
+  "target": "scripts/lib/rpc-usage.mjs",
+  "runner": [
+    "node",
+    "scripts/lib/rpc-usage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the watch's calls counted as the site's",
+      "find": "const s = subs.get(service); w = s.window; a = s.all",
+      "replace": "const s = subs.get(service)",
+      "expect": "FAIL the calls made inside asService are counted under its name"
+    },
+    {
+      "name": "any name taken",
+      "find": "if (!SERVICE_NAME.test(String(service))) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL ...and its name is a fixed lower-case word"
+    },
+    {
+      "name": "a quiet hour written",
+      "find": "if (counted(w)) write(usageLine({ service: k,",
+      "replace": "write(usageLine({ service: k,",
+      "expect": "FAIL ...a quiet hour of the sub-service writes no line"
+    }
+  ]
+}

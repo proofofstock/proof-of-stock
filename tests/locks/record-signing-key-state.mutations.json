@@ -1,0 +1,16 @@
+{
+  "_finding": "Live audit 24.12, outside review of #758: with signing off, no public text says a test key signs today.",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "record says today's signing key while signing is off",
+      "find": "${signed ? 'The signing key is a test key, on a test network, and no outside audit has been published' : 'No outside audit of the signing has been published'}",
+      "replace": "Today's signing key is a test key, on a test network, and no outside audit has been published",
+      "expect": "FAIL ...with signing off, no sentence says a test key signs today"
+    }
+  ]
+}

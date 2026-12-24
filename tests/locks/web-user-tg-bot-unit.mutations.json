@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the summary's directory a StateDirectory again",
-      "find": "StateDirectory=stp-tg-bot\n",
-      "replace": "StateDirectory=stp-tg-bot stp-tg-bot-stats\n",
+      "find": "StateDirectory=stp-tg-bot stp-wallet-watch\n",
+      "replace": "StateDirectory=stp-tg-bot stp-wallet-watch stp-tg-bot-stats\n",
       "expect": "FAIL the bot's summary directory is the bot's to write, nobody's StateDirectory"
     }
   ]

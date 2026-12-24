@@ -1,0 +1,15 @@
+{
+  "target": "docs/explanation/methodology.md",
+  "runner": [
+    "node",
+    "apps/landing-old-anchors.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the folded steps leave the methodology",
+      "find": "## What we check, in short",
+      "replace": "## What we check",
+      "expect": "FAIL ...and the methodology carries what the folded steps said"
+    }
+  ]
+}

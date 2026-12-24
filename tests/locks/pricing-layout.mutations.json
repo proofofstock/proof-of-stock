@@ -1,0 +1,41 @@
+{
+  "_finding": "22.12: /pricing at 1440, 768 and 375 px: the tier cards in one row on a wide screen and stacked on a tablet and a phone, nothing overlapping or spilling.",
+  "target": "apps/stocks-web/docs.css",
+  "runner": [
+    "node",
+    "apps/pricing-layout-browser.test.mjs",
+    "--required"
+  ],
+  "mutations": [
+    {
+      "name": "the cards stay three abreast on a phone",
+      "find": "@media (max-width: 980px) { .pr-tiers, .pr-steps, .pr-calc-form {",
+      "replace": "@media (max-width: 980px) { .pr-steps, .pr-calc-form {",
+      "expect": "FAIL 375 px, dark: the cards stack one under the other"
+    },
+    {
+      "name": "the FREE figure wider than its card on a phone",
+      "find": ".pr-big { margin: 0; color: var(--ok); font: 800 var(--fs-hero)/1 var(--sans);",
+      "replace": ".pr-big { margin: 0; color: var(--ok); font: 800 9rem/1 var(--sans);",
+      "expect": "FAIL 375 px, dark: nothing spills out of a card"
+    },
+    {
+      "name": "the tier row tall again",
+      "find": ".pr-tier { display: flex; flex-direction: column; gap: 12px;",
+      "replace": ".pr-tier { display: flex; flex-direction: column; gap: 44px;",
+      "expect": "FAIL 1440 px, dark: the tier row is short"
+    },
+    {
+      "name": "the key's buttons stacked",
+      "find": ".pr-key-go .pr-go { flex: 1 1 auto;",
+      "replace": ".pr-key-go .pr-go { flex: 1 1 100%;",
+      "expect": "FAIL 1440 px, dark: the tier row is short"
+    },
+    {
+      "name": "the wallet toggle a loose item in the chips again",
+      "find": ".pr-chip-group { display: inline-flex; flex-wrap: nowrap;",
+      "replace": ".pr-chip-group { display: contents; flex-wrap: nowrap;",
+      "expect": "FAIL every width from 320 to 1600 px: each choice's own toggle"
+    }
+  ]
+}

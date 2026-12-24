@@ -1,0 +1,22 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "node busy untold",
+      "find": "headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'busy') }",
+      "replace": "headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'other') }",
+      "expect": "FAIL a node-busy answer is counted busy among the day's 5xx (apps/server-5xx-reasons.mjs)"
+    },
+    {
+      "name": "aggregator busy untold",
+      "find": "headers: { 'retry-after': String(BUSY_RETRY_S) } }, 'busy')",
+      "replace": "headers: { 'retry-after': String(BUSY_RETRY_S) } }, 'other')",
+      "expect": "FAIL the aggregator's busy answer is counted busy among the day's 5xx"
+    }
+  ]
+}

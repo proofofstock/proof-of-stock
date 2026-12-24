@@ -32,7 +32,7 @@
     },
     {
       "name": "the passport is read from a second registry snapshot",
-      "find": "    if (snap && snap !== reg) return { status: 503, body: { error: 'the issuer list was read again while answering; ask again', chain } }\n",
+      "find": "    if (snap && snap !== reg) return tag5xx({ status: 503, body: { error: 'the issuer list was read again while answering; ask again', chain } }, 'registry_stale')\n",
       "replace": "",
       "expect": "FAIL one snapshot"
     },

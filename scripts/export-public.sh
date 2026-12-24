@@ -68,7 +68,7 @@ rm -f "$DEST/tests/locks/ci-closing-run.mutations.json"
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
 # its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each
-# job gets its own machine, so the tests and all fourteen lock shards run side by side.
+# job gets its own machine, so the tests and all sixteen lock shards run side by side.
 mkdir -p "$DEST/.github/workflows"
 cat > "$DEST/.github/workflows/ci.yml" <<'YML'
 name: CI
@@ -94,16 +94,18 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       # GitHub's Ubuntu image carries Google Chrome, so the Demo Agent's browser test runs here too, never skips.
+      # npm ci installs typescript, so the type check of every file with // @ts-check runs here too.
       - run: npm test
         env:
           POS_BROWSER_TEST: required
+          POS_TYPES_TEST: required
   locks:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/14', '2/14', '3/14', '4/14', '5/14', '6/14', '7/14', '8/14', '9/14', '10/14', '11/14', '12/14', '13/14', '14/14']
+        shard: ['1/16', '2/16', '3/16', '4/16', '5/16', '6/16', '7/16', '8/16', '9/16', '10/16', '11/16', '12/16', '13/16', '14/16', '15/16', '16/16']
     name: locks ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -19,6 +19,12 @@
       "replace": "    location = /.well-known/pos-verdict-keys-unused.json {",
       "occurrences": 2,
       "expect": "FAIL every /.well-known path the app serves is proxied to it"
+    },
+    {
+      "name": "the EAS attesters file is refused again on proofofstock.com only",
+      "find": "    # linked from /record and /api. Public addresses only, no key. A dot-path served (22.12: it answered 404 here), here as on .xyz.\n    location = /.well-known/pos-eas-attesters.json {",
+      "replace": "    # linked from /record and /api. Public addresses only, no key. A dot-path served (22.12: it answered 404 here), here as on .xyz.\n    location = /.well-known/pos-eas-attesters-unused.json {",
+      "expect": "FAIL every /.well-known path the app serves is proxied to it"
     }
   ]
 }

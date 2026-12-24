@@ -308,7 +308,8 @@ console.log('a list that comes back, and a token on a chain not read')
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-impostors-back-'))
   const REAL1 = '0xb200000000000000000000' + 'a1'.repeat(9)
   const FAKE = hexOf('c3', 20), OTHER = hexOf('99', 20)
-  const fetchImpl = async (url) => String(url).startsWith(COINBASE_URL)
+  let down = false
+  const fetchImpl = async (url) => String(url).startsWith(COINBASE_URL) && !down
     ? { ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: REAL1, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '100', nav_price_updated_at: '2026-12-08T11:00:00Z', total_supply: '5' }] }) }
     : { ok: false, status: 503, json: async () => ({}) }
   let clock = NOW
@@ -326,6 +327,15 @@ console.log('a list that comes back, and a token on a chain not read')
     clock = NOW + 31e3
     const back = await (await get('/impostors')).text()
     check('the list back: the page built in the outage is not served again', back.includes(`t-${FAKE}`) && !/<b class="">unknown<\/b>/.test(back))
+    // A refresh a few seconds after the last build (outside review of #748): the report's model is of the page
+    // generation, so the page built under the new one shows the new list, never one built from the model read before.
+    const FAKE_B = hexOf('c4', 20)
+    const listB = JSON.parse(fs.readFileSync(path.join(tmp, 'base', 'stock-peg', 'impostors.json'), 'utf8'))
+    fs.writeFileSync(path.join(tmp, 'base', 'stock-peg', 'impostors.json'), JSON.stringify({ ...listB, items: [...listB.items, { ...listB.items[0], address: FAKE_B }] }))
+    clock = NOW + 36e3
+    await app.refreshAll()
+    const afterRefresh = await (await get('/impostors')).text()
+    check('a refresh within 30 s of the last build: the page shows the new list, not the model read before it', !back.includes(`t-${FAKE_B}`) && afterRefresh.includes(`t-${FAKE_B}`) && afterRefresh.includes(`t-${FAKE}`))
     const said = [], text = Canvas.prototype.text
     Canvas.prototype.text = function (st, t, ...r) { said.push(t); return text.call(this, st, t, ...r) }
     let partial
@@ -341,6 +351,18 @@ console.log('a list that comes back, and a token on a chain not read')
     check('...and on the chain that was read: not on the list', /not on the look-alike list right now/.test(onBase) && !/cannot be checked against/.test(onBase))
     const onRh = await (await get(`/impostors?chain=robinhood&token=${OTHER}`)).text()
     check('...and on the chain that was not: cannot be checked', /cannot be checked against the look-alike list right now/.test(onRh) && !/not on the look-alike list right now/.test(onRh))
+    // The list going stale on the clock alone, between two refreshes (pages are kept until their inputs change, 23.12):
+    // Coinbase stops answering, a refresh keeps the last good list, the page is built from it, and once that list is
+    // older than REGISTRY_FRESH_S the page built before is not served again, with no refresh in between.
+    // Both within one minute, so the generation's minute does not move: only the list's freshness does.
+    down = true
+    clock = NOW + 9 * 60e3
+    await app.refreshAll()
+    clock = NOW + 930e3 // the list read at NOW + 36 s: still fresh
+    const lastGood = await (await get('/impostors')).text()
+    clock = NOW + 940e3 // now older than REGISTRY_FRESH_S, ten seconds later, no refresh in between
+    const stale = await (await get('/impostors')).text()
+    check('a list gone stale on the clock: the page built while it was fresh is not served again', lastGood.includes(`t-${FAKE}`) && !stale.includes(`t-${FAKE}`) && /<b class="">unknown<\/b>/.test(stale))
   } finally {
     await app.stop()
     fs.rmSync(tmp, { recursive: true, force: true })
@@ -378,7 +400,7 @@ console.log('the site links to it')
 {
   const index = read('./stocks-web/index.html')
   // Since 09.12 the report is a tab in the bar on every page (apps/site-tabs.test.mjs), so the footer no longer repeats it.
-  check('the bar and the look-alike board link the report', TABS.some((t) => t.id === 'impostors' && t.href === 'impostors') && /<a href="impostors">The Impostor Report<\/a>/.test(index))
+  check('the bar and the look-alike board link the report', TABS.some((t) => t.id === 'impostors' && t.href === 'impostors') && /<a class="inline-link" href="impostors">All on Impostors, and how we flag them →<\/a>/.test(index))
   check('the script asks nothing of the network and connects no wallet', !/fetch\(|XMLHttpRequest|window\.ethereum/.test(read('./stocks-web/impostors.js')))
 }
 

@@ -1,0 +1,70 @@
+{
+  "_finding": "23.12: ship.sh deployed code and never touched a unit, so an installed unit behind the release's went unseen for a day. ship.sh now runs scripts/units-drift.sh on the host before deploy.sh, for a deploy and a gate alike, and stops with no switch and no \"gate OK\"; it never installs a unit itself. On --rollback a drift (exit 4 only) is a WARNING and the rollback goes on (outside review of #747).",
+  "target": "scripts/ship.sh",
+  "runner": [
+    "node",
+    "scripts/ship-units.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the drift check is not run",
+      "find": " && sh \\$D/units-drift.sh \\$D/deployment/systemd /etc/systemd/system </dev/null\"",
+      "replace": "\"",
+      "expect": "FAIL ship.sh runs units-drift.sh on the host"
+    },
+    {
+      "name": "a drift does not stop ship.sh",
+      "find": "    echo \"STOPPED before deploy.sh: $SHORT is neither gated nor switched (see above)\"\n    ssh \"$HOST\" \"rm -rf $IN $IN.tar\" || true; exit \"$RC\"\n",
+      "replace": "    echo \"STOPPED before deploy.sh: $SHORT is neither gated nor switched (see above)\"\n    ssh \"$HOST\" \"rm -rf $IN $IN.tar\" || true\n",
+      "expect": "FAIL ...a drift stops ship.sh with the step's exit code and cleans the upload"
+    },
+    {
+      "name": "a gate skips the drift check",
+      "find": "ssh \"$HOST\" \"set -e; D=\\$(mktemp -d); trap 'rm -rf \\\"\\$D\\\"' EXIT; cat > \\$D/units-drift.sh;",
+      "replace": "[ \"$MODE\" = --gate-only ] || ssh \"$HOST\" \"set -e; D=\\$(mktemp -d); trap 'rm -rf \\\"\\$D\\\"' EXIT; cat > \\$D/units-drift.sh;",
+      "expect": "FAIL ...for a gate too"
+    },
+    {
+      "name": "the units are compared before the archive is checked",
+      "find": "printf '%s  %s\\n' $HASH $IN.tar | sha256sum -c --status - || { echo 'REFUSED: the archive on the host does not hash to the one sent; no unit compared'; exit 3; }; tar -x -C \\$D -f $IN.tar deployment/systemd",
+      "replace": "tar -x -C \\$D -f $IN.tar deployment/systemd",
+      "expect": "FAIL ...the units come out of the archive after its hash is checked"
+    },
+    {
+      "name": "no drift script here skips the check",
+      "find": "[ -s \"$DRIFT\" ] || { echo \"REFUSED: no $DRIFT here to compare the host's units with\"; exit 2; }",
+      "replace": "[ -s \"$DRIFT\" ] || DRIFT=/dev/null",
+      "expect": "FAIL ...a missing units-drift.sh here is a refusal"
+    },
+    {
+      "name": "ship.sh installs the units itself",
+      "find": "tar -x -C \\$D -f $IN.tar deployment/systemd && sh",
+      "replace": "tar -x -C \\$D -f $IN.tar deployment/systemd && cp \\$D/deployment/systemd/* /etc/systemd/system/ && sh",
+      "expect": "FAIL ship.sh never copies a unit into /etc/systemd"
+    },
+    {
+      "name": "a rollback stops on drift",
+      "find": "  if [ \"$MODE\" = --rollback ] && [ \"$RC\" = 4 ]; then\n    echo \"WARNING: rolling back to $SHORT with the unit drift above; reinstall those units by hand after the rollback\"\n  else\n",
+      "replace": "  if false; then\n    :\n  else\n",
+      "expect": "FAIL a rollback goes on past a unit drift, with a WARNING"
+    },
+    {
+      "name": "a rollback goes on past a hash failure",
+      "find": "  if [ \"$MODE\" = --rollback ] && [ \"$RC\" = 4 ]; then",
+      "replace": "  if [ \"$MODE\" = --rollback ] || [ \"$RC\" = 4 ]; then",
+      "expect": "FAIL ...only past a drift (exit 4)"
+    },
+    {
+      "name": "a rollback goes on past any failure",
+      "find": " && [ \"$RC\" = 4 ]; then",
+      "replace": "; then",
+      "expect": "FAIL ...only past a drift (exit 4)"
+    },
+    {
+      "name": "the STOPPED line comes after the cleanup",
+      "find": "    echo \"STOPPED before deploy.sh: $SHORT is neither gated nor switched (see above)\"\n    ssh \"$HOST\" \"rm -rf $IN $IN.tar\" || true; exit \"$RC\"\n",
+      "replace": "    ssh \"$HOST\" \"rm -rf $IN $IN.tar\"\n    echo \"STOPPED before deploy.sh: $SHORT is neither gated nor switched (see above)\"; exit \"$RC\"\n",
+      "expect": "FAIL ...the STOPPED line comes before the cleanup"
+    }
+  ]
+}

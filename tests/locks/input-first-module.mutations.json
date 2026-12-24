@@ -1,0 +1,58 @@
+{
+  "_finding": "23.12: the pure refusals answered before the rate gate (apps/input-first.mjs) are the exact prefix of each route's own checks.",
+  "target": "apps/input-first.mjs",
+  "runner": [
+    "node",
+    "apps/input-first.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a bad address on /verify is left to the gate",
+      "find": "    if (r && (r.status === 'bad_address' || r.status === 'bad_chain')) return refusal(r.body, true, 'verify_fix')\n",
+      "replace": "",
+      "expect": "FAIL bad address past the free minute with a payment: 400, and no pass is bought"
+    },
+    {
+      "name": "the verify 400 loses its fix",
+      "find": "return refusal(r.body, true, 'verify_fix')",
+      "replace": "return refusal(r.body, true)",
+      "expect": "FAIL a malformed address on /verify: 400 with its words and its fix"
+    },
+    {
+      "name": "an empty address is taken for a bare request",
+      "find": "    if (q.get('address') == null) return refusal(ctx.bareVerify(), true)\n",
+      "replace": "    if (!q.get('address')) return refusal(ctx.bareVerify(), true)\n",
+      "expect": "FAIL a bare /verify is its example; an empty address is the address error, not the example"
+    },
+    {
+      "name": "the passport's address is checked before its list state",
+      "find": "    if (!ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, false, 'passport_next')\n",
+      "replace": "    if (!ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, false, 'passport_next')\n    if (!HEX40.test(String(q.get('address') || ''))) return refusal({ error: 'address must be 0x followed by 40 hex characters' }, false)\n",
+      "expect": "FAIL ...a malformed address on the passport is left after the gate"
+    },
+    {
+      "name": "the pools' token form is left to the gate",
+      "find": "      if (!HEX40.test(token)) return refusal({ error: 'token must be a 0x address' }, true)\n",
+      "replace": "",
+      "expect": "FAIL pools: a token needs a chain and a 0x form"
+    },
+    {
+      "name": "the passport chain refusal is not decorated",
+      "find": "    if (!ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, false, 'passport_next')\n",
+      "replace": "    if (!ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, false)\n",
+      "expect": "FAIL an unknown chain on /api/passport: its 400 carries the passport's fix line"
+    },
+    {
+      "name": "the history cases and registry 400 drops CORS",
+      "find": "  if (sub === '/api/history/cases' || sub === '/api/history/registry') {\n    if (chain && !ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, true)\n",
+      "replace": "  if (sub === '/api/history/cases' || sub === '/api/history/registry') {\n    if (chain && !ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, false)\n",
+      "expect": "FAIL the history and archive 400s are open to any origin"
+    },
+    {
+      "name": "the archive 400 drops CORS",
+      "find": "    if (chain == null || !ctx.chains.includes(chain)) return refusal({ error: chainWords(ctx.chains) }, true)\n",
+      "replace": "    if (chain == null || !ctx.chains.includes(chain)) return refusal({ error: chainWords(ctx.chains) }, false)\n",
+      "expect": "FAIL the history and archive 400s are open to any origin"
+    }
+  ]
+}

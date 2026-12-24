@@ -1,0 +1,81 @@
+{
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-faq.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a fourth question comes back",
+      "find": "    <details class=\"qa\">\n      <summary>Is it paid?</summary>",
+      "replace": "    <details class=\"qa\">\n      <summary>Where does the data come from?</summary>\n      <p>From each issuer's own public list of its tokens and its price, and from public DEX pool data.</p>\n    </details>\n    <details class=\"qa\">\n      <summary>Is it paid?</summary>",
+      "expect": "FAIL three questions, the owner's, in order"
+    },
+    {
+      "name": "the paid answer loses its Pricing link",
+      "find": "<p class=\"qa-link\"><a class=\"inline-link\" href=\"pricing\">",
+      "replace": "<p class=\"qa-link\"><a class=\"inline-link\" href=\"docs\">",
+      "expect": "FAIL ...the connect answer links Security and the paid one Pricing"
+    },
+    {
+      "name": "the old questions lose their link",
+      "find": "href=\"docs/explanation/methodology.md#questions-the-home-page-used-to-answer\"",
+      "replace": "href=\"docs/\"",
+      "expect": "FAIL ...and the questions it no longer asks are a link away"
+    },
+    {
+      "name": "the keys stop saying they cannot change the payment",
+      "find": ", and cannot change who is paid or how much. If you give a public wallet address for a dry run, that address goes to the quote source and the chain's node for that one answer.</p>",
+      "replace": ". If you give a public wallet address for a dry run, that address goes to the quote source and the chain's node for that one answer.</p>",
+      "expect": "FAIL ...and both keys we hold are disclosed"
+    },
+    {
+      "name": "a tab loses its radio",
+      "find": "<input class=\"ctab-r\" type=\"radio\" name=\"ctab\" id=\"ct-cursor\">",
+      "replace": "",
+      "expect": "FAIL four tabs, Claude, ChatGPT, Cursor and Code"
+    },
+    {
+      "name": "the default tab moves",
+      "find": "id=\"ct-claude\" checked>",
+      "replace": "id=\"ct-claude\">",
+      "expect": "FAIL four tabs, Claude, ChatGPT, Cursor and Code"
+    },
+    {
+      "name": "a panel names the URL twice",
+      "find": "→ No authentication → Create as a plugin</pre>",
+      "replace": "→ No authentication → Create as a plugin __MCP_URL__</pre>",
+      "expect": "FAIL ...each panel names the server URL once"
+    },
+    {
+      "name": "an inline handler in the tabs",
+      "find": "<label for=\"ct-gpt\">ChatGPT</label>",
+      "replace": "<label for=\"ct-gpt\" onclick=\"x()\">ChatGPT</label>",
+      "expect": "FAIL ...the radios come before the labels and panels"
+    },
+    {
+      "name": "the curl tab asks another server",
+      "find": "<pre id=\"mcp-curl\" class=\"wrap\">curl -s __MCP_URL__ ",
+      "replace": "<pre id=\"mcp-curl\" class=\"wrap\">curl -s https://example.com/mcp ",
+      "expect": "FAIL ...every tab names the same URL"
+    },
+    {
+      "name": "the board moves under the questions",
+      "find": "  <section class=\"faq sec\" id=\"faq\"",
+      "replace": "  <section class=\"faq-x sec\" id=\"faq\"",
+      "expect": "FAIL it sits after connecting an agent and before the trust questions"
+    },
+    {
+      "name": "the centralised line goes",
+      "find": "<p class=\"seal-line\" id=\"seal\">We are a centralized service, so",
+      "replace": "<p class=\"seal-line\" id=\"seal\">So",
+      "expect": "FAIL the page says it is centralised"
+    },
+    {
+      "name": "the FAQ says units again",
+      "find": "a passport counts as 3 calls and a live quote as 10. An agent that needs more can buy itself a 10-minute pass for 0.01 USDC on Base, still with no account.</p>",
+      "replace": "a passport counts as 3 units and a live quote as 10. An agent that needs more can buy itself a 10-minute pass for 0.01 USDC on Base, still with no account.</p>",
+      "expect": "FAIL the FAQ says calls, not units"
+    }
+  ]
+}

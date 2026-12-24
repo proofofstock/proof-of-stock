@@ -372,7 +372,7 @@
     const out = block(input)
     out.append(
       line('Stock tokens trade on-chain all day and all week. The exchange does not.', ''),
-      line('1. Identity. A token is the issuer\'s stock token only if its contract address is in the issuer\'s registry (Coinbase on Base, Robinhood on Robinhood Chain). The name does not count.', 'muted'),
+      line('1. Identity. A token is the issuer\'s stock token only if its contract address is in the issuer\'s own list (Coinbase\'s and Dinari\'s on Base, Robinhood\'s and Ondo\'s on Robinhood Chain). The name does not count.', 'muted'),
       line('2. Reference. The issuer\'s price for one token and how old it is. It stops moving while the US market is closed.', 'muted'),
       line('3. Premium. How far the deepest on-chain pool is from that price, checked every 15 minutes.', 'muted'),
       line('Data with its time and source. Not advice.', 'faint'))
@@ -1209,22 +1209,25 @@
       const dot = document.querySelector('#foot-status .foot-dot')
       if (dot && st) dot.classList.add(down ? 'down' : late ? 'late' : 'ok')
     } catch (_) { /* the dot is decoration */ }
-    const counted = (c) => `${c?.registry_records ?? '?'}` + (c?.readings_tokens != null ? ` (${c.readings_tokens} with prices)` : '')
+    // Every issuer list, each with its own count, so the greeting adds up to the front card's issuer tokens; it used to
+    // name Coinbase's and Robinhood's alone (outside review, 23.12). The helpers are the issuer-lists block below.
+    const counted = listsCounted
     // On a phone the full greeting is five wrapped lines before the reader has typed anything, so the counts lose
     // their sentence and the invitation loses its examples. The window is read once, at boot (owner, 15.11).
     const narrow = (window.innerWidth || 1024) < 560
     const counts = st
       ? (narrow
         ? `${counted(st.base)} on Base · ${counted(st.robinhood)} on Robinhood Chain`
-        : `Coinbase lists ${counted(st.base)} on Base · Robinhood lists ${counted(st.robinhood)} on Robinhood Chain`)
+        : `issuer lists: ${listsGreeting(st, 'base')} · ${listsGreeting(st, 'robinhood')}`)
       : 'issuer registries'
-    const hello = narrow ? `proof-of-stock · ${counts}` : `proof-of-stock · ${counts} · recorded every 15 min`
+    const hello = narrow ? `proof-of-stock · ${counts}` : `proof-of-stock · ${counts} · prices every 15 min`
     const lines = narrow ? [
       'Is this token the stock it claims to be, and what does it trade at?',
       'Type a ticker, or paste a 0x address. Try: now · help',
     ] : [
       'Is this token the stock it claims to be, and what does it trade at right now?',
       'Type a ticker (NVDA), a company (Tesla) or paste a 0x address. Try: now · impostors · help',
+      'A ticker search lists Coinbase\'s and Robinhood\'s tokens; a pasted address is checked against every issuer list above.',
     ]
     if (animate) {
       await typewrite(first, hello)
@@ -1287,16 +1290,34 @@
   // the hover title.
   // A chain's entry in /api/status is the object that carries registry_records; anything else is not a chain (20.11).
   const chainsOf = (st) => Object.entries(st || {}).filter(([, v]) => v && typeof v === 'object' && 'registry_records' in v)
+  // ── issuer lists: begin (apps/landing-terminal-lists.test.mjs runs this block as it stands) ──
+  // A chain's issuer lists as /api/status gives them: its own issuer's (registry_records) and each co-issuer's
+  // (co_lists, counted only while fresh), so the terminal names every list the front card sums (outside review, 23.12).
+  const OWN_ISSUER = { base: 'Coinbase', robinhood: 'Robinhood' }
+  const listsOn = (c, v) => [{ who: (c && OWN_ISSUER[c]) || String(c), n: Number.isInteger(v?.registry_records) ? v.registry_records : null }]
+    .concat((v && Array.isArray(v.co_lists) ? v.co_lists : []).filter(Boolean).map((l) => ({ who: ISSUER_LABEL[l.issuer] || String(l.issuer), n: l.fresh && Number.isInteger(l.count) ? l.count : null })))
+  // Their sum, or '?' while any of them is not read: never a partial sum that looks like a total.
+  const listsSum = (ls) => (ls.every((l) => l.n != null) ? ls.reduce((a, l) => a + l.n, 0).toLocaleString('en-US') : '?')
+  // The greeting's part for one chain: "Coinbase 569 and Dinari 494 on Base (247 with prices)". The tokens with prices
+  // are the chain's price readings, said after the chain, not taken for one list's.
+  const listsGreeting = (st, c) => listsOn(c, st[c]).map((l) => `${l.who} ${l.n ?? '?'}`).join(' and ') + ' on ' + CHAIN_LABEL[c] +
+    (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} with prices)` : '')
+  // A chain's lists summed, for the short greeting: every list on it, or '?' while one is not read.
+  const listsCounted = (v) => listsSum(listsOn(null, v))
+  // The status bar's sentence for one chain, for screen readers and as its title.
+  const listsStatus = (c, v, lastRead) => `${c}: ${listsSum(listsOn(c, v))} listed, last price read ${lastRead}; lists: ${listsOn(c, v).map((l) => `${l.who} ${l.n ?? '?'}`).join(', ')}`
+  // ── issuer lists: end ──
   const ago = (s) => (s < 90 ? s + 's' : s < 5400 ? Math.round(s / 60) + 'm' : s < 172800 ? Math.round(s / 3600) + 'h' : Math.round(s / 86400) + 'd') + ' ago'
   function status (st) {
     const el = $('#status')
     el.removeAttribute('title')
     if (!st) { el.textContent = 'offline'; return }
     const parts = chainsOf(st).map(([c, v]) => {
-      const n = v.registry_records ?? '?'
+      const n = listsSum(listsOn(c, v))
       const none = v.readings_age_s == null ? 'loading' : 'none yet'
       return {
-        full: `${c}: ${n} listed, last price read ${v.newest_reading_age_s == null ? none : age(v.newest_reading_age_s)}`,
+        // "listed, last price read": the sentence, whole, is listsStatus's
+        full: listsStatus(c, v, v.newest_reading_age_s == null ? none : age(v.newest_reading_age_s)),
         short: h('span', { class: 'seg' }, h('span', { class: 'ch ch-' + c }, c), ` ${n} listed · ` + (v.newest_reading_age_s == null ? (v.readings_age_s == null ? 'price loading' : 'no price yet') : 'price ' + ago(v.newest_reading_age_s))),
       }
     })
@@ -1503,11 +1524,10 @@
 // themselves, or a few seconds pass. A link on the page to a section here is handled the same way, from the first click.
 ;(function () {
   function landingAnchors(win, opts) {
-    // Old links to sections that are now pages of their own (home cuts, 16.12). A stub on the page keeps the old id and
-    // names the page in data-moved (#how did so from 16.12 until its drawing came back the same day; none does now);
-    // #pay, where the page carries no paid-pass line
-    // (a host without the payment module), has no stub and is sent on from here.
-    const MOVED = { pay: 'docs/how-to/pay-per-call.md' }
+    // Old links to sections that are now pages of their own (home cuts, 16.12; hero C, 23.12). A stub on the page may keep
+    // the old id and name the page in data-moved (none does now); an id the page no longer has is sent on from here:
+    // #how to how it works, #checks to what we check (the methodology), #pay to how to pay.
+    const MOVED = { how: 'docs/explanation/how-it-works.md', checks: 'docs/explanation/methodology.md', pay: 'docs/how-to/pay-per-call.md' }
     const o = Object.assign({ settleMs: 10000, gap: 12 }, opts)
     const doc = win.document, root = doc.documentElement
     const reduce = Boolean(win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches)
@@ -1602,33 +1622,43 @@
 })()
 
 // ---------- the trust strip's count-up ----------
-// The numbers under the hero are in the markup as the server wrote them (apps/stocks-trust-strip.mjs): this only counts
-// each up to its own number once, the first time it is on screen. Nothing at all under prefers-reduced-motion or
-// without IntersectionObserver, and nothing without script: the number simply stands. Only the digits change; the
-// width is held at the final number's, so nothing around it moves.
+// The numbers under the hero are in the markup as the server wrote them (apps/stocks-trust-strip.mjs): this only rolls
+// each up to its own number once, quickly (owner, 24.12: a roll from zero showed 2,959 for 23,268 for seconds, so a quick
+// look or a screenshot read a wrong number). It starts at 88% of the number and lands on it within 650 ms. A count not on
+// screen when the page loads is never rolled: the number simply stands, as it does under prefers-reduced-motion, without
+// IntersectionObserver and without script. Only the digits change; the width is held at the final number's, so nothing
+// around it moves.
 ;(function () {
   function trustCountUp(win, opts) {
-    const o = Object.assign({ ms: 900 }, opts)
+    const o = Object.assign({ ms: 650, from: 0.88 }, opts)
     const doc = win.document
     const els = Array.prototype.slice.call(doc.querySelectorAll('.trust .ts-n[data-n]'))
     if (!els.length || !win.IntersectionObserver || !win.requestAnimationFrame) return false
     if (win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
     const fmt = (n) => n.toLocaleString('en-US')
+    // Each number rolls at most once: a second entry for it can never take a partial figure for its final text.
+    const done = new WeakSet()
     const run = (el) => {
+      if (done.has(el)) return
+      done.add(el)
       const to = Number(el.getAttribute('data-n'))
       if (!Number.isSafeInteger(to) || to < 10) return
       const final = el.textContent
+      const from = Math.round(to * o.from)
       el.style.minWidth = final.length + 'ch'
+      el.textContent = fmt(from)
+      // Timed from the first figure shown, not the first frame, so a slow first frame cannot stretch the roll.
       const t0 = win.performance.now()
       const step = (t) => {
-        const p = Math.min(1, (t - t0) / o.ms)
-        el.textContent = p < 1 ? fmt(Math.round(to * (1 - Math.pow(1 - p, 3)))) : final
+        const p = Math.max(0, Math.min(1, (t - t0) / o.ms))
+        el.textContent = p < 1 ? fmt(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)))) : final
         if (p < 1) win.requestAnimationFrame(step)
       }
       win.requestAnimationFrame(step)
     }
+    // The observer's first word on each number is where it stands at load: on screen, it rolls; off screen, it stands.
     const io = new win.IntersectionObserver((es) => {
-      for (const e of es) if (e.isIntersecting) { io.unobserve(e.target); run(e.target) }
+      for (const e of es) { io.unobserve(e.target); if (e.isIntersecting) run(e.target) }
     }, { threshold: 0.5 })
     els.forEach((el) => io.observe(el))
     return true

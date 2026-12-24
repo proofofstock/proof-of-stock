@@ -1,0 +1,22 @@
+{
+  "_finding": "SEO 23.12 (audit section 2, item 8): the Organization says its slogan and what it knows about.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no slogan",
+      "find": "slogan: SITE_HEADLINE, knowsAbout: [...KNOWS_ABOUT],",
+      "replace": "knowsAbout: [...KNOWS_ABOUT],",
+      "expect": "FAIL ...with the site's headline as its slogan"
+    },
+    {
+      "name": "nothing it knows about",
+      "find": "slogan: SITE_HEADLINE, knowsAbout: [...KNOWS_ABOUT],",
+      "replace": "slogan: SITE_HEADLINE,",
+      "expect": "FAIL ...and what it knows about"
+    }
+  ]
+}

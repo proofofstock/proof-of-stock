@@ -10,13 +10,13 @@
       "name": "the token list leaves the footer",
       "find": "    Object.freeze({ id: 'tokenlist', label: 'Token list', href: 'tokenlist.json' }),\n",
       "replace": "",
-      "expect": "FAIL /tokenlist.json: linked from the landing and named in llms.txt"
+      "expect": "FAIL the other pages' footer links the token list"
     },
     {
       "name": "the badge row no longer names /badge.svg",
       "find": ", title: '/badge.svg: the verdict on an address as an image to embed' }",
       "replace": " }",
-      "expect": "FAIL each is named or linked on the landing page"
+      "expect": "FAIL the other pages' footer links the token list"
     }
   ]
 }

@@ -194,15 +194,17 @@ console.log('the deploy actually calls it, and before the gate')
   const deploy = fs.readFileSync(path.join(HERE, 'deploy.sh'), 'utf8')
   const carry = deploy.indexOf('host-files.sh" copy')
   const npmci = deploy.indexOf('npm ci --omit=dev')
-  const gate = deploy.indexOf('npm test')
+  const gate = deploy.indexOf('POS_BROWSER_TEST=off npm test )')
   check('the build copies the host files in', carry > 0)
   check('...before the gate runs, so the tests see what will run', carry < npmci && carry < gate, `copy ${carry}, ci ${npmci}, gate ${gate}`)
   check('...and the status of a host reports them, with a word when it cannot', /host-files\.sh" check/.test(deploy) && /COULD NOT BE READ/.test(deploy))
   // A release already on disk is reused as it is, so the copy cannot live only in the branch that builds one: a host
   // file installed after that release was built would never reach it (outside review, 16.11).
+  // Three copies: a gate-only build (scripts/deploy.sh --gate-only, which tests what would run too), a fresh build,
+  // and the release about to be switched in, whether built now, taken from a gate, or found on disk.
   const copies = (deploy.match(/host-files\.sh" copy/g) || []).length
   const buildEnd = deploy.indexOf('mv "$REL.tmp" "$REL"')
-  check('...and a release reused from disk is carried into as well, not only a fresh build', copies === 2 && deploy.lastIndexOf('host-files.sh" copy') > buildEnd, `${copies} copy calls`)
+  check('...and a release reused from disk is carried into as well, not only a fresh build', copies === 3 && /sh "\$G\/tree\/scripts\/host-files\.sh" copy "\$BASE" "\$G\/tree"\n  \( cd "\$G\/tree" && npm ci/.test(deploy) && deploy.lastIndexOf('host-files.sh" copy') > buildEnd, `${copies} copy calls`)
   // A release is built from this archive, so the script itself must be in it: it is called from the release tree.
   check('the script is in the repository, so every release has it', fs.existsSync(SCRIPT) && /host-files\.sh/.test(deploy))
 }

@@ -13,6 +13,8 @@ import { mintedOf, mintedBasisOf } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { STRONG_RESEMBLANCE_KINDS } from './impostor.mjs'
 import { heldError } from './listing-hold.mjs'
+import { normAddress } from './address.mjs'
+import { chainsFor, hasCapability } from './chains.mjs'
 
 export const REGISTRY_FRESH_S = 900
 // Only these kinds are called impostors on a badge: the token copies an issuer-listed symbol, or the issuer's own way of
@@ -63,11 +65,14 @@ export function issuerPrefixOf (records, chain = null) {
  * @param {object|null} [p.impostor]  the impostor-list entry for this address, if any
  * @param {Array<{chain:string, records:object[]}>} [p.otherChains]
  * @param {{at:number, symbol:string}|null} [p.delisted]  set when this address was listed and has left the registry
- * @returns {{ status: 'ok'|'unavailable'|'bad_address', body: object }}
+ * @returns {{ status: 'ok'|'unavailable'|'bad_address'|'bad_chain', body: object }}
  */
 export function verifyToken ({ chain, issuer, address, records, registryAt, now, impostor = null, otherChains = [], delisted = null, freshS = REGISTRY_FRESH_S, held = null }) {
-  const addr = String(address || '').toLowerCase()
-  if (!ADDRESS.test(addr)) return { status: 'bad_address', body: { error: 'address must be 0x followed by 40 hex characters' } }
+  // The chain's canonical form (address.mjs): lowercase hex on an EVM chain, exactly as before.
+  // A chain this service does not verify is its own error, never "bad address": the routes refuse it before here.
+  if (!hasCapability(chain, 'verify')) return { status: 'bad_chain', body: { error: `chain must be one of ${chainsFor('verify').join(', ')}` } }
+  const addr = normAddress(chain, String(address || ''))
+  if (addr == null) return { status: 'bad_address', body: { error: 'address must be 0x followed by 40 hex characters' } }
   const ageS = registryAt != null ? Math.max(0, Math.round((now - registryAt) / 1000)) : null
   const checked = `${issuer}:${chain}`
   if (!records || ageS == null || ageS > freshS) {

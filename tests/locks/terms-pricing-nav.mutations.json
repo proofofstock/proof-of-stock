@@ -1,5 +1,5 @@
 {
-  "_finding": "18.12: the footer links Pricing and Terms.",
+  "_finding": "18.12: the footer links Pricing and Terms. Since 23.12 the landing footer row (apps/stocks-landing-foot.mjs) refuses to build without a link it names, so a Pricing link taken out of the columns stops the server at start with that error, before the footer check can print: the row expects that error.",
   "target": "apps/stocks-nav.mjs",
   "runner": [
     "node",
@@ -10,7 +10,7 @@
       "name": "no Pricing in the footer",
       "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n",
       "replace": "",
-      "expect": "FAIL the footer links Pricing and Terms"
+      "expect": "landing footer: no footer link \"pricing\""
     },
     {
       "name": "Terms still points at the docs page",

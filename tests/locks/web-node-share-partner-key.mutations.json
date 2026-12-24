@@ -1,0 +1,28 @@
+{
+  "_finding": "Red-team review, 22.12: a partner key's share of node answers must be the key's, from any address; keyed by address, one key spread over a few addresses would take the whole reserve.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a partner is keyed by its address",
+      "find": "partner === true && typeof partnerId === 'string' && partnerId ? `partner:${partnerId}` : key || 'anonymous'",
+      "replace": "key || 'anonymous'",
+      "expect": "FAIL ...one key is one caller from any address"
+    },
+    {
+      "name": "the gate never names the key",
+      "find": "if (who) { who.partner = true; who.partnerId = pk.key.id }",
+      "replace": "if (who) { who.partner = true }",
+      "expect": "FAIL ...one key is one caller from any address"
+    },
+    {
+      "name": "MCP drops the key's id",
+      "find": "partner: who.partner === true, partnerId: who.partnerId ?? null, msg })",
+      "replace": "partner: who.partner === true, msg })",
+      "expect": "FAIL ...one key is one caller from any address"
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+{
+  "_finding": "22.12: the calculator's choices are the limiter's units, and the wallet-scan ceiling is the scans' node budget over a scan's calls, never below one. 24.12 (an outside test of about 35 cases): token checks are counted one by one unless \"in batches\" is ticked; the scans name their chains and each chain its own ceiling, with the meter in \"talk to us\" past it; no \"rest of the day free\" at 24 hours; several addresses priced together, with the wallets they need (a wallet keeps passMinutes / cooldown addresses paid) and the 30-day key compared; the scans' daily cap and the node's share said beside the result. Review of #752 (24.12): scans from several addresses share the whole scan budget, so past data-scan-site together they are talk to us; the notes, the daily cap, the node share (enforced only) and the foot in shorter words; slider 2 says tokens in batches.",
+  "target": "apps/stocks-pricing-page.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-calc.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a choice's units written in",
+      "find": "{ key: 'passport', label: 'Passports', units: L.passportUnits,",
+      "replace": "{ key: 'passport', label: 'Passports', units: 3,",
+      "expect": "FAIL the page's free limit, pass price and minutes reach the words"
+    },
+    {
+      "name": "token checks not batched",
+      "find": "{ key: 'check', label: 'Token checks', units: 1, tone: 'ok', batch: true, first: true },",
+      "replace": "{ key: 'check', label: 'Token checks', units: 1, tone: 'ok', first: true },",
+      "expect": "FAIL four choices as rendered, each toggle grouped with its own choice"
+    },
+    {
+      "name": "a scan not marked as one, held to no ceiling",
+      "find": "{ key: 'scan', label: 'Wallet scans', units: L.scanUnits, tone: 'warn', scan: true },",
+      "replace": "{ key: 'scan', label: 'Wallet scans', units: L.scanUnits, tone: 'warn' },",
+      "expect": "FAIL four choices as rendered, each toggle grouped with its own choice"
+    },
+    {
+      "name": "the ceiling from one chain's calls",
+      "find": "Math.floor(clientCap / calls.reduce((a, b) => a + b, 0))",
+      "replace": "Math.floor(clientCap / calls[0])",
+      "expect": "FAIL scanCapOf: that budget over the calls of a scan of both chains"
+    },
+    {
+      "name": "a ceiling of none",
+      "find": "return Math.max(1, Math.floor(clientCap",
+      "replace": "return Math.max(0, Math.floor(clientCap",
+      "expect": "FAIL ...never below one"
+    },
+    {
+      "name": "the batch's limit not handed to the calculator",
+      "find": " data-max-batch=\"${esc(L.maxBatch)}\"",
+      "replace": " data-max-batch=\"50\"",
+      "expect": "FAIL the page's batch size and addresses a unit reach the words"
+    },
+    {
+      "name": "the calculator opens on a paid choice",
+      "find": "{ key: 'check', label: 'Token checks', units: 1, tone: 'ok', batch: true, first: true },",
+      "replace": "{ key: 'check', label: 'Token checks', units: 1, tone: 'ok', batch: true },",
+      "expect": "FAIL it opens on token checks: the one choice checked as rendered"
+    },
+    {
+      "name": "the simulated buy's wallet units dropped",
+      "find": ", walletUnits: L.simulateWalletUnits },",
+      "replace": " },",
+      "expect": "FAIL ...with a wallet, at its own units"
+    },
+    {
+      "name": "the key's key-page attributes dropped from the calculator",
+      "find": "${keySale ? ` data-key-usd=\"${esc(usdc(keySale.usd))}\" data-key-rate=\"${esc(SOLD_UNITS_PER_MINUTE)}\"` : ''}",
+      "replace": "",
+      "expect": "FAIL from 5 addresses, in the pass zone"
+    },
+    {
+      "name": "Base's ceiling not handed to the calculator",
+      "find": "${scanCap?.both && scanCap?.base ? ` data-scan-cap-base=\"${esc(scanCap.base)}\"` : ''}",
+      "replace": "",
+      "expect": "FAIL the chains offered"
+    },
+    {
+      "name": "the question no longer says each address",
+      "find": ">2 \u00b7 Calls a minute from each address, when busy</span>",
+      "replace": ">2 \u00b7 Calls a minute, when busy</span>",
+      "expect": "FAIL the question says the calls are each address"
+    },
+    {
+      "name": "the batch toggle dropped from token checks",
+      "find": "const toggleOf = (k) => k.batch ? `<label class=\"pr-toggle\" data-batch-toggle><input type=\"checkbox\" name=\"batch\"${k.first ? '' : ' disabled'}><span>in batches</span></label>`",
+      "replace": "const toggleOf = (k) => false ? ''",
+      "expect": "FAIL four choices as rendered, each toggle grouped with its own choice"
+    },
+    {
+      "name": "the chains offered without their ceilings",
+      "find": ".filter((o, i) => i === 0 || o[2])",
+      "replace": ".filter((o, i) => i === 0)",
+      "expect": "FAIL the chains offered"
+    },
+    {
+      "name": "the meter's zones share the free minute again",
+      "find": "seg('pass', `Pass \u00b7 ${esc(L.freePerMinute + 1)}",
+      "replace": "seg('pass', `Pass \u00b7 ${esc(L.freePerMinute)}",
+      "expect": "FAIL the meter's zones do not share a figure"
+    },
+    {
+      "name": "\"u = units\" unsaid",
+      "find": " <i class=\"pr-legend-k\">u = units</i>",
+      "replace": "",
+      "expect": "FAIL four choices as rendered, each toggle grouped with its own choice"
+    },
+    {
+      "name": "the daily cap not said beside the scans",
+      "find": "${scanDailyText(scanDaily) ? `          <p class=\"pr-fit-aside\" data-aside=\"scan\" hidden>",
+      "replace": "${false ? `          <p class=\"pr-fit-aside\" data-aside=\"scan\" hidden>",
+      "expect": "FAIL two lines, one for the scans and one for the simulated buys"
+    },
+    {
+      "name": "what the whole site serves not handed to the calculator",
+      "find": "${scanCap?.both && scanCap?.site ? ` data-scan-site=\"${esc(scanCap.site)}\"` : ''}",
+      "replace": "",
+      "expect": "FAIL the form carries what the whole site serves"
+    },
+    {
+      "name": "what Base alone serves site-wide not handed to the calculator",
+      "find": "${scanCap?.both && scanCap?.siteBase ? ` data-scan-site-base=\"${esc(scanCap.siteBase)}\"` : ''}",
+      "replace": "",
+      "expect": "FAIL the form carries what the whole site serves"
+    },
+    {
+      "name": "slider 2 says calls in batches too",
+      "find": "data-k-batch=\"2 \u00b7 Tokens a minute from each address, when busy\"",
+      "replace": "data-k-batch=\"2 \u00b7 Calls a minute from each address, when busy\"",
+      "expect": "FAIL slider 2 reads \"Tokens a minute\" in batches"
+    },
+    {
+      "name": "what unpaid callers get not handed to the calculator",
+      "find": "${scanCap?.both && scanCap?.siteFree ? ` data-scan-site-free=\"${esc(scanCap.siteFree)}\"` : ''}",
+      "replace": "",
+      "expect": "FAIL the form carries what unpaid callers get"
+    }
+  ]
+}

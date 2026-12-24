@@ -1,0 +1,52 @@
+{
+  "_finding": "22.12 review of #719: a refused X-POS-On-Behalf-Of is answered before the partner key is charged, so it costs the key nothing and a spent key gets 400 for it, not 429. Coordinator review, 22.12: a personal-looking value is dropped, not refused (served, not counted, X-POS-On-Behalf-Of-Status on the answer), and an MCP batch is counted once.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the refusal only after a successful charge",
+      "find": "      if (obo && !obo.ok && obo.kind === 'form') { send(res, 400,",
+      "replace": "      if (obo && !obo.ok && obo.kind === 'form' && signals.keys.charge(pk.key, units)) { send(res, 400,",
+      "expect": "FAIL a refused header is answered before the charge"
+    },
+    {
+      "name": "the header never checked: junk served on the key",
+      "find": "const obo = pk.ok && req.headers[OBO_HEADER] != null ? oboCheck(req.headers[OBO_HEADER]) : null",
+      "replace": "const obo = null",
+      "expect": "FAIL with a key, junk is a 400"
+    },
+    {
+      "name": "a personal-looking value refused again",
+      "find": "      if (obo && !obo.ok && obo.kind === 'form') { send(res, 400,",
+      "replace": "      if (obo && !obo.ok) { send(res, 400,",
+      "expect": "FAIL with a key, a wallet, a UUID or digits only is served"
+    },
+    {
+      "name": "a dropped value served without saying so",
+      "find": "      if (obo && !obo.ok) res.setHeader(OBO_STATUS_HEADER, OBO_IGNORED)\n",
+      "replace": "",
+      "expect": "FAIL with a key, a wallet, a UUID or digits only is served"
+    },
+    {
+      "name": "a dropped value counted anyway",
+      "find": "if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value)",
+      "replace": "if (obo && countOnBehalf) oboLog.record(pk.key.id, obo.ok ? obo.value : 'dropped-value')",
+      "expect": "FAIL the key's served calls with a good header"
+    },
+    {
+      "name": "an MCP batch counted twice",
+      "find": "charge, countOnBehalf: false })",
+      "replace": "charge })",
+      "expect": "FAIL one MCP batch is one call in the count"
+    },
+    {
+      "name": "the status header hidden from a browser caller",
+      "find": "if (res.getHeader?.(OBO_STATUS_HEADER) && headers['access-control-allow-origin'])",
+      "replace": "if (false)",
+      "expect": "FAIL ...in a header a browser caller can read"
+    }
+  ]
+}

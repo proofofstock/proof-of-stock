@@ -1,0 +1,34 @@
+{
+  "_finding": "23.12 review of #707: /pricing printed FREE_PER_MINUTE while limitGate meters RATE.perMinute, which a free-raise drop-in lifts for a while. The page takes the limiter's rate and its cache is keyed by it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page's free rate the bare constant",
+      "find": "      const free = RATE.perMinute\n",
+      "replace": "      const free = FREE_PER_MINUTE\n",
+      "expect": "FAIL /pricing takes the free rate from the limiter as it stands"
+    },
+    {
+      "name": "the cache not keyed by the free rate",
+      "find": "const state = `${sale ? 'on' : 'off'}:${free}:${calls.base}",
+      "replace": "const state = `${sale ? 'on' : 'off'}:${calls.base}",
+      "expect": "FAIL /pricing takes the free rate from the limiter as it stands"
+    },
+    {
+      "name": "the module left to its own pacing",
+      "find": "x402Module({ purchaseCooldownMs: PASS_COOLDOWN_MIN * 60e3, ...x402Opts,",
+      "replace": "x402Module({ ...x402Opts,",
+      "expect": "FAIL the purchase pacing the questions state is the one the payment module is given"
+    },
+    {
+      "name": "the page given another pacing than the module",
+      "find": "cooldownMinutes: (x402Opts.purchaseCooldownMs ?? PASS_COOLDOWN_MIN * 60e3) / 60e3 }",
+      "replace": "cooldownMinutes: 7 }",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    }
+  ]
+}

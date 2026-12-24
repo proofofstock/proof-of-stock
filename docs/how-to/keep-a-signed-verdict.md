@@ -2,13 +2,13 @@
 
 When your agent buys a tokenized stock on our answer, it may later have to show what it was told. A
 [receipt](keep-a-receipt.md) lets anyone re-derive a verdict from the frozen issuer list. A **signed verdict** adds
-proof of who said it: a statement signed by Proof of Stock's published key (a test-stage key today, see below), over the verdict, the token, the block, the
+proof of who said it: a statement signed by Proof of Stock's published key (a test-stage key while signing is on, see below), over the verdict, the token, the block, the
 issuer lists read and the time, that a contract can check too.
 
 **A signature proves we said it, not that it is true.** It is not a certification, an audit or advice, and it never
 replaces checking the token again right before you sign a transaction.
 
-**Today's key is a test key** (the key file says `"stage": "test"`). The format and the checks are the real ones; the
+**While signing is on, the key is a test key** (the key file then says `"stage": "test"`). The format and the checks are the real ones; the
 key carries no standing beyond showing them work, so the check below trusts it only with `--allow-test-keys`. When the
 key file at `https://proofofstock.com/.well-known/pos-verdict-keys.json` answers 404, the server does not sign at all,
 and asking it to is a 400 (MCP: -32602) that names `signing_off`, before any payment: never an answer that only looks

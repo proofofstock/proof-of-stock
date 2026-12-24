@@ -1,0 +1,64 @@
+{
+  "_finding": "On Base a bare ticker (NVDA) resolved by its literal symbol to another issuer's token (Dinari's NVDA), whose list publishes no pause state, so check_before_buy and simulate_buy answered UNKNOWN or paused_unknown every time while Coinbase's NVDAc was the token we fully check (UNKNOWN diagnosis, 22.12). The two buy tools now take Coinbase's and name the other as also_listed; two of Coinbase's stay ambiguous.",
+  "target": "evm/core/stocks/ticker-arg.mjs",
+  "runner": [
+    "node",
+    "apps/ticker-arg.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no preference at all",
+      "find": "if (sameShare && others.length) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a decision on Base: NVDA is Coinbase's NVDAc"
+    },
+    {
+      "name": "two of Coinbase's own: the first is picked",
+      "find": "if (checked.length > 1) return { refusal: 'ticker_ambiguous'",
+      "replace": "if (false) return { refusal: 'ticker_ambiguous'",
+      "expect": "FAIL two of Coinbase's own tokens for the ticker"
+    },
+    {
+      "name": "the preference without prefer",
+      "find": "if (prefer === 'checked' && chain === 'base' &&",
+      "replace": "if (chain === 'base' &&",
+      "expect": "FAIL ...without prefer, the literal rule is unchanged"
+    },
+    {
+      "name": "the preference on Robinhood Chain",
+      "find": "prefer === 'checked' && chain === 'base' && found",
+      "replace": "prefer === 'checked' && found",
+      "expect": "FAIL on Robinhood Chain: no preference"
+    },
+    {
+      "name": "a held row beside Coinbase's: Coinbase's picked",
+      "find": " && !heldExact.some((h) => sy(h) === q || bare(h) === q)) {",
+      "replace": " && !kept.some((r) => heldExact.includes(r))) {",
+      "expect": "FAIL a held Coinbase row the bare ticker names, beside the live one"
+    },
+    {
+      "name": "the other token's text carried",
+      "find": "also_listed: others.slice(0, 5).map((r) => ({ address: lower(r.address), issuer:",
+      "replace": "also_listed: others.slice(0, 5).map((r) => ({ symbol: r.symbol, address: lower(r.address), issuer:",
+      "expect": "FAIL a decision on Base: NVDA is Coinbase's NVDAc"
+    },
+    {
+      "name": "a held row beside Coinbase's, by its literal symbol, is ignored",
+      "find": "!heldExact.some((h) => sy(h) === q || bare(h) === q)",
+      "replace": "!heldExact.some((h) => bare(h) === q && sy(h) !== q)",
+      "expect": "FAIL another issuer's token in its hold beside Coinbase's"
+    },
+    {
+      "name": "the same literal symbol on two lists is preferred",
+      "find": " && sy(r) !== q && bare(r) === q)",
+      "replace": " && (sy(r) === q || bare(r) === q))",
+      "expect": "FAIL the same literal symbol on two lists, with prefer"
+    },
+    {
+      "name": "another share is preferred",
+      "find": " && (!isinOf(r) || !isinOf(checked[0]) || isinOf(r) === isinOf(checked[0])))",
+      "replace": ")",
+      "expect": "FAIL another share (both ISINs known and different)"
+    }
+  ]
+}

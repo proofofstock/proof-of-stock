@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 22.12: over MCP the day's cap is an error coded rate_limited with its words, not 'unavailable'.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the cap's 429 read as unavailable",
+      "find": "        if (r.status === 429) {\n          const f = fail(",
+      "replace": "        if (false) {\n          const f = fail(",
+      "expect": "FAIL ...and over MCP an error with the same words, coded rate_limited"
+    },
+    {
+      "name": "the MCP refusal loses its reset time",
+      "find": "structuredContent: { ...f.structuredContent, ...(reset ? { reset_at: reset } : {}), ...(after ? { retry_after_s: after } : {}) } }",
+      "replace": "structuredContent: f.structuredContent }",
+      "expect": "FAIL ...with reset_at and retry_after_s beside the code"
+    }
+  ]
+}

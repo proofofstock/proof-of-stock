@@ -1,0 +1,28 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/server-5xx-reasons.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unread list counted as other",
+      "find": "typeof unreadReason === 'function' ? unreadReason(input.chain) : 'other'",
+      "replace": "'other'",
+      "expect": "FAIL ...at check_before_buy by ticker, /api/find, the token list and /healthz"
+    },
+    {
+      "name": "the route drops the tag",
+      "find": "send(carry5xx(r, res), r.status, withNextBody('check_before_buy'",
+      "replace": "send(res, r.status, withNextBody('check_before_buy'",
+      "expect": "FAIL ...at check_before_buy by ticker, /api/find, the token list and /healthz"
+    },
+    {
+      "name": "a bug's throw counted as an unread list",
+      "find": "caughtReason(e, () => (typeof unreadReason === 'function' ? unreadReason(input.chain) : 'other'))",
+      "replace": "(typeof unreadReason === 'function' ? unreadReason(input.chain) : 'other')",
+      "expect": "FAIL simulate_buy and check_before_buy: a non-public throw from the search is a 503 counted unhandled"
+    }
+  ]
+}

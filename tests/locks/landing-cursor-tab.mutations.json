@@ -1,0 +1,28 @@
+{
+  "_finding": "The landing's Cursor tab (agent connection as tabs, 23.12) leads with the one-click buttons, then mcp.json for every other client. The check that holds that order had no lock.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-faq.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the one-click row moves under mcp.json",
+      "find": "        <p class=\"install\" aria-label=\"Add the server in one click\"><a class=\"btn install-btn\" href=\"__MCP_ADD_CURSOR__\" target=\"_blank\" rel=\"noopener noreferrer\">Add to Cursor</a><a class=\"btn install-btn\" href=\"__MCP_ADD_VSCODE__\" rel=\"noopener noreferrer\">Add to VS Code</a><a class=\"btn install-btn\" href=\"__MCP_ADD_LMSTUDIO__\" target=\"_blank\" rel=\"noopener noreferrer\">Add to LM Studio</a><a class=\"install-alt\" href=\"__MCP_ADD_VSCODE_INSIDERS__\" rel=\"noopener noreferrer\">VS Code Insiders</a></p>\n        <div class=\"code-head\"><span>mcp.json · Cursor, VS Code, LM Studio</span><button type=\"button\" class=\"btn\" data-copy=\"mcp-json\">copy</button></div>\n        <pre id=\"mcp-json\" class=\"wrap\">{\n  \"mcpServers\": {\n    \"proofofstock\": {\n      \"type\": \"http\",\n      \"url\": \"__MCP_URL__\"\n    }\n  }\n}</pre>\n",
+      "replace": "        <div class=\"code-head\"><span>mcp.json · Cursor, VS Code, LM Studio</span><button type=\"button\" class=\"btn\" data-copy=\"mcp-json\">copy</button></div>\n        <pre id=\"mcp-json\" class=\"wrap\">{\n  \"mcpServers\": {\n    \"proofofstock\": {\n      \"type\": \"http\",\n      \"url\": \"__MCP_URL__\"\n    }\n  }\n}</pre>\n        <p class=\"install\" aria-label=\"Add the server in one click\"><a class=\"btn install-btn\" href=\"__MCP_ADD_CURSOR__\" target=\"_blank\" rel=\"noopener noreferrer\">Add to Cursor</a><a class=\"btn install-btn\" href=\"__MCP_ADD_VSCODE__\" rel=\"noopener noreferrer\">Add to VS Code</a><a class=\"btn install-btn\" href=\"__MCP_ADD_LMSTUDIO__\" target=\"_blank\" rel=\"noopener noreferrer\">Add to LM Studio</a><a class=\"install-alt\" href=\"__MCP_ADD_VSCODE_INSIDERS__\" rel=\"noopener noreferrer\">VS Code Insiders</a></p>\n",
+      "expect": "FAIL ...Cursor: the one-click buttons, then mcp.json for every other client"
+    },
+    {
+      "name": "the Cursor tab loses its one-click row",
+      "find": "        <p class=\"install\" aria-label=\"Add the server in one click\"><a class=\"btn install-btn\" href=\"__MCP_ADD_CURSOR__\" target=\"_blank\" rel=\"noopener noreferrer\">Add to Cursor</a><a class=\"btn install-btn\" href=\"__MCP_ADD_VSCODE__\" rel=\"noopener noreferrer\">Add to VS Code</a><a class=\"btn install-btn\" href=\"__MCP_ADD_LMSTUDIO__\" target=\"_blank\" rel=\"noopener noreferrer\">Add to LM Studio</a><a class=\"install-alt\" href=\"__MCP_ADD_VSCODE_INSIDERS__\" rel=\"noopener noreferrer\">VS Code Insiders</a></p>\n",
+      "replace": "",
+      "expect": "FAIL ...Cursor: the one-click buttons, then mcp.json for every other client"
+    },
+    {
+      "name": "the Cursor tab loses its label",
+      "find": "<label for=\"ct-cursor\">Cursor</label>",
+      "replace": "",
+      "expect": "FAIL four tabs, Claude, ChatGPT, Cursor and Code"
+    }
+  ]
+}

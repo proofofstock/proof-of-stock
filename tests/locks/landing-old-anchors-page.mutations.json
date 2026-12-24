@@ -14,27 +14,21 @@
     },
     {
       "name": "a second h1",
-      "find": "<h3 id=\"faq-title\">",
+      "find": "<h2 id=\"faq-title\">",
       "replace": "<h1 id=\"faq-title\">",
       "expect": "FAIL the landing has exactly one h1"
     },
     {
-      "name": "#how is on the page twice",
-      "find": "<p class=\"how-line\">",
-      "replace": "<p class=\"how-line\" id=\"how\">",
-      "expect": "FAIL #how is the drawing of how it works again"
+      "name": "#how comes back as an element",
+      "find": "<section class=\"dry sec\" id=\"dry-run\"",
+      "replace": "<section class=\"dry sec\" id=\"dry-run\"><span id=\"how\"></span",
+      "expect": "FAIL #how and #checks are on no element"
     },
     {
-      "name": "#checks lost",
-      "find": "<details class=\"cmp-more cmp-checks\" id=\"checks\">",
-      "replace": "<details class=\"cmp-more cmp-checks\">",
-      "expect": "FAIL each one is still on the page"
-    },
-    {
-      "name": "the drawing loses #how",
-      "find": "<section class=\"flow sec\" id=\"how\"",
-      "replace": "<section class=\"flow sec\" id=\"how-it-works\"",
-      "expect": "FAIL #how is the drawing of how it works again"
+      "name": "the terminal line drops what we check",
+      "find": " · <a class=\"inline-link\" href=\"docs/explanation/methodology.md\">What we check</a>",
+      "replace": "",
+      "expect": "FAIL ...the line under the terminal links how it works and what we check"
     }
   ]
 }

@@ -26,16 +26,55 @@
 //   from these lines, not from a timer.
 import { MULTICALL3, SEL, call, args, multicall, pinBlock, rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
 import { holdingHealth } from './scan-health.mjs'
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
+import { decide, MODES } from './rule-modes.mjs'
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 /** What a scan costs of the free minute: a passport costs 3, simulate_buy with a wallet 15; a scan reads as much. */
 export const SCAN_UNITS = 15
 /** The largest body a scan request may have: a wallet and a chain. */
 export const SCAN_MAX_BODY = 512
-/** balanceOf calls per multicall: each batch is one node call, and one progress line. */
-export const SCAN_BATCH = 100
+/**
+ * balanceOf calls per multicall: each batch is one node call (one eth_call to Multicall3, sent whole: multicall's
+ * chunk is the batch), and one progress line. 500 since 22.12 (red-team review: at 100 a scan of both chains cost a
+ * whole site's budget in a handful of scans). Checked before the change against both chains' public endpoints: one
+ * eth_call of 500 balanceOf reads, and of 1000, answered whole, every result decoded, far inside the large-call timeout
+ * and the nodes' default eth_call gas cap. A batch is about 440 bytes of calldata a read (hex), so 500 is a request of
+ * about 220 KB; a keyed node with a smaller body limit fails the scan as node_unavailable, never as clean.
+ */
+export const SCAN_BATCH = 500
+/**
+ * The host may size the batch (STP_SCAN_BATCH, a whole number from SCAN_BATCH_MIN to SCAN_BATCH_MAX; unset is
+ * SCAN_BATCH; anything else stops the start). And a batch the node does not answer (an error, a refusal of its size or
+ * gas, a revert of the whole call) is not the end of the chain's scan: it is asked again at half the size, down to
+ * SCAN_BATCH_MIN, before the chain is node_unavailable as before (coordinator's audit of #720: the keyed node has no
+ * failover, so one size it refuses would fail every scan of that chain at once). The smaller size is kept for that
+ * chain for SCAN_BATCH_STEP_HOLD_MS, so the scans after it reserve the calls they make, and the log says each step once,
+ * in fixed words.
+ */
+export const SCAN_BATCH_MIN = 50
+export const SCAN_BATCH_MAX = 1000
+export const SCAN_BATCH_STEP_HOLD_MS = 60 * 60_000
+/** The batch from the host's environment: SCAN_BATCH unless STP_SCAN_BATCH says otherwise; a value out of range throws. */
+export function scanBatchOf (env = process.env) {
+  const raw = env.STP_SCAN_BATCH
+  if (raw == null || String(raw).trim() === '') return SCAN_BATCH
+  const v = String(raw).trim()
+  const n = /^\d+$/.test(v) ? Number(v) : NaN
+  if (!Number.isInteger(n) || n < SCAN_BATCH_MIN || n > SCAN_BATCH_MAX) throw new Error(`STP_SCAN_BATCH must be a whole number from ${SCAN_BATCH_MIN} to ${SCAN_BATCH_MAX}`)
+  return n
+}
 /** The calls one chain's scan makes to the node: two to pin a block, one per batch, one for the decimals. */
 export const chainCalls = (targets, batch = SCAN_BATCH) => 2 + Math.ceil(targets / batch) + 1
+/**
+ * The share of the scans' budget kept for paid callers (a live pass, or a partner key the site verified), as simulate_buy
+ * keeps one of its node answers (red-team review and its economics, 22.12): unpaid scans stop at the budget less this
+ * share, so a crowd of free callers cannot leave a paying agent with "busy". Paid callers still keep to their own client
+ * share. A server that sells no pass keeps none. It is reached only on a contended minute (three quarters of the budget
+ * already taken), and it ships behind its switch (apps/rule-modes.mjs, STP_MODE_SCAN_RESERVE: shadow by default, the
+ * scan served and counted as would-have-refused).
+ */
+export const SCAN_PAID_RESERVE_PCT = 25
 /**
  * The scans' own budget of node calls a minute, apart from simulate_buy's node answers (audit of #595: one of those per
  * chain did not cover a scan's several calls, and taking one per call would starve simulate_buy). The whole site's
@@ -43,7 +82,8 @@ export const chainCalls = (targets, batch = SCAN_BATCH) => 2 + Math.ceil(targets
  *
  * Sized from what a scan costs, not guessed (delta audit of #595): a chain is chainCalls(its list) calls, so with the
  * lists at about five hundred tokens on Base and two hundred on Robinhood Chain a scan of both chains is about fourteen
- * calls, and 600 is about forty such scans a minute for the whole site. Each is one Multicall3 eth_call of up to
+ * calls (the lists have grown since: /api/status wallet_scan.calls_per_scan says what a scan costs now), and the
+ * budget is that many scans a minute over the whole site. Each is one Multicall3 eth_call of up to
  * SCAN_BATCH balanceOf reads, or a block read: ten a second at the most, well inside the host's keyed node. A list
  * that grows raises a scan's cost: /api/status wallet_scan.calls_per_scan, and stp-health alerts past
  * SCAN_COST_ALERT_SHARE of this budget (scripts/stocks/health-check.mjs). A scan stays possible past a client's share
@@ -69,18 +109,26 @@ export const SCAN_COST_ALERT_SHARE = SCAN_CLIENT_SHARE / 2
  * reservation past it: a scan that costs more than a share is then one a minute per client, never none. Calls leave the
  * window 60 s after they were reserved, so the budget refills.
  */
-export function createScanBudget ({ perMin = SCAN_NODE_CALLS_PER_MIN, share = SCAN_CLIENT_SHARE, now = Date.now } = {}) {
+// `reserveMode`: the reserve's switch (enforce unless the site passes its configured mode); `onRule(rule, enforced)`
+// counts a reserve hit, never with the caller.
+export function createScanBudget ({ perMin = SCAN_NODE_CALLS_PER_MIN, share = SCAN_CLIENT_SHARE, reservePct = 0, reserveMode = 'enforce', onRule = () => {}, now = Date.now } = {}) {
   const raw = String(perMin ?? '').trim()
   const cap = raw === '' ? SCAN_NODE_CALLS_PER_MIN : /^\d+$/.test(raw) ? Number(raw) : NaN
   if (!Number.isInteger(cap) || cap < 1 || cap > SCAN_NODE_CALLS_MAX) throw new Error(`STP_SCAN_NODE_CALLS_PER_MIN must be a whole number from 1 to ${SCAN_NODE_CALLS_MAX}`)
   const clientCap = Math.max(1, Math.floor(cap * share))
+  if (!Number.isInteger(reservePct) || reservePct < 0 || reservePct > 80) throw new Error('the scans\' paid reserve must be a whole number of per cent from 0 to 80')
+  if (!MODES.includes(reserveMode)) throw new Error('the scans\' reserve mode must be off, shadow or enforce')
+  const reserve = reserveMode === 'off' ? 0 : Math.floor(cap * reservePct / 100)
   const taken = [] // [time, calls, client], oldest first
   const byClient = new Map() // client -> calls in the window; a client leaves it with its last call
   let used = 0
   return {
     cap,
     clientCap,
-    take (n = 1, client = null) {
+    reserve,
+    reserveMode,
+    // `paid`: true only for what the server verified (a live pass, a partner key); anything else stops short of the reserve.
+    take (n = 1, client = null, paid = false) {
       const t = now()
       while (taken.length && t - taken[0][0] >= 60_000) {
         const [, k, c] = taken.shift()
@@ -88,6 +136,8 @@ export function createScanBudget ({ perMin = SCAN_NODE_CALLS_PER_MIN, share = SC
         if (c != null) { const left = (byClient.get(c) || 0) - k; if (left > 0) byClient.set(c, left); else byClient.delete(c) }
       }
       if (!(n > 0) || used + n > cap) return false
+      // Into the reserve unpaid: refused when enforced; in shadow served, and only counted.
+      if (paid !== true && used + n > cap - reserve && decide(reserveMode, 'scan_reserve', onRule) === 'refuse') return false
       const held = client != null ? (byClient.get(client) || 0) : 0
       if (client != null && held > 0 && held + n > clientCap) return false
       taken.push([t, n, client]); used += n
@@ -106,7 +156,8 @@ export const HEALTH_MS = 2000
 export const SCAN_HEALTH_CAP = 20
 /** The whole scan's time, every chain: past it, the chains not finished answer node_unavailable. */
 export const SCAN_BUDGET_MS = 25_000
-export const SCAN_CHAINS = Object.freeze(['base', 'robinhood'])
+// wallet_scan: a chain whose holdings can be read for a wallet, which is more than having a list.
+export const SCAN_CHAINS = chainsFor('wallet_scan')
 /** The states a holding can be in. */
 export const STATES = Object.freeze(['original', 'lookalike', 'unlisted', 'unknown'])
 /** The chain errors, as codes the page words. */
@@ -125,7 +176,7 @@ export function parseScan (raw) {
   if (!w) return { error: 'paste a wallet address: 0x followed by 40 hex characters' }
   if (!ADDRESS.test(w)) return { error: 'that is not a wallet address: it must be 0x followed by 40 hex characters' }
   const c = raw.chain == null || raw.chain === '' ? 'both' : raw.chain
-  if (c !== 'both' && !SCAN_CHAINS.includes(c)) return { error: 'chain must be base, robinhood or both' }
+  if (c !== 'both' && !SCAN_CHAINS.includes(c)) return { error: `chain must be ${SCAN_CHAINS.join(', ')} or both` }
   return { input: { wallet: w.toLowerCase(), chains: c === 'both' ? [...SCAN_CHAINS] : [c] } }
 }
 
@@ -232,12 +283,18 @@ export function holdingOf (chain, address, v, links) {
  *                          (apps/scan-health.mjs), read from memory, never from the node }
  * @param {Function} o.fetchImpl
  * @param {object} [o.env]  STP_RPC_<CHAIN>: the host's node; unset, the chain's public one
- * @param {Function} [o.permit] permit(n, client): n node calls of the scans' budget, reserved; false: busy
+ * @param {Function} [o.permit] permit(n, client, paid): n node calls of the scans' budget, reserved; false: busy
  * @param {number} [o.budgetPerMin] the budget behind permit, to log a list grown past its share of it
  * @param {Function} [o.now]
  * @param {Function} [o.log]
  */
-export function createWalletScan ({ data, fetchImpl, env = process.env, permit = () => true, budgetPerMin = null, now = Date.now, log = () => {}, batch = SCAN_BATCH, budgetMs = SCAN_BUDGET_MS }) {
+export function createWalletScan ({ data, fetchImpl, env = process.env, permit = () => true, budgetPerMin = null, now = Date.now, log = () => {}, batch = null, budgetMs = SCAN_BUDGET_MS }) {
+  // `batch`: the tests size it directly; the site leaves it to the host's STP_SCAN_BATCH.
+  const configured = batch == null ? scanBatchOf(env) : batch
+  if (!Number.isInteger(configured) || configured < 1) throw new Error('the scan batch must be a whole number of at least 1')
+  // A chain whose node did not answer a batch: the smaller size it answered, until when (SCAN_BATCH_STEP_HOLD_MS).
+  const stepped = new Map()
+  const batchFor = (chain) => { const s = stepped.get(chain); return s && now() < s.until ? s.size : configured }
   /**
    * Scans each chain in turn, calling `emit` with one plain object per line of progress. Never throws: a chain that
    * cannot be scanned emits its error and the next goes on. The wallet is in no line.
@@ -304,12 +361,13 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     if (on) for (const [a] of u.m) if (!on.has(a)) u.m.delete(a)
     return {
       targets: list ? list.length : null,
-      calls_per_scan: list ? chainCalls(list.length, batch) : null,
+      calls_per_scan: list ? chainCalls(list.length, batchFor(chain)) : null,
+      batch: batchFor(chain),
       unread_tokens: u.shown.filter((x) => u.m.has(x.address)),
     }
   }
 
-  async function run ({ wallet, chains, client = null }, emit) {
+  async function run ({ wallet, chains, client = null, paid = false }, emit) {
     const deadline = now() + budgetMs
     const built = { n: 0 }
     const summary = { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: {} }
@@ -317,7 +375,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     // whole or refused whole, so a caller near its share never pays for one chain scanned and the other refused busy.
     const plans = chains.map(planChain)
     const cost = plans.reduce((s, p) => s + (p.error ? 0 : p.cost), 0)
-    const granted = cost > 0 && permit(cost, client)
+    const granted = cost > 0 && permit(cost, client, paid === true)
     const rowsOf = new Map() // chain → its holdings, said only once the final list check is done
     for (const plan of plans) {
       const chain = plan.chain
@@ -398,7 +456,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     if (!url) return { chain, error: 'node_unavailable' }
     // Every call this chain's scan makes to the node, reserved before the first one, so a scan never stops halfway for
     // want of budget: pinning a block is two calls (the head, then the block behind it), each batch one, decimals one.
-    const cost = chainCalls(targets.length, batch)
+    const cost = chainCalls(targets.length, batchFor(chain))
     // A list grown past its share of the budget is said in the log once an hour too, not only by stp-health.
     if (budgetPerMin && cost > budgetPerMin * SCAN_COST_ALERT_SHARE && now() - (costLogged.get(chain) || 0) >= HOUR) {
       costLogged.set(chain, now())
@@ -450,10 +508,21 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     try {
       const block = await pinBlock(fetchImpl, url)
       emit({ t: 'chain', chain, targets: targets.length, listed: tg.listed.length, lookalikes: tg.lookalikes.length })
-      for (let i = 0; i < targets.length; i += batch) {
+      let size = batchFor(chain)
+      for (let i = 0; i < targets.length; i += size) {
         if (now() > deadline) throw new Error('budget')
-        const part = targets.slice(i, i + batch)
-        const res = await multicall(fetchImpl, url, part.map((t) => balanceCall(t, wallet)), block.number)
+        let part = targets.slice(i, i + size), res
+        // A batch not answered is asked again at half the size, down to SCAN_BATCH_MIN; past that the chain fails as before.
+        for (;;) {
+          try { res = await multicall(fetchImpl, url, part.map((t) => balanceCall(t, wallet)), block.number, { chunk: size }); break } catch (e) {
+            const next = Math.max(SCAN_BATCH_MIN, Math.floor(size / 2))
+            if (next >= size || now() > deadline) throw e
+            log(`[scan] ${chain}: a batch of ${size} not answered; stepping down to ${next}`)
+            size = next
+            stepped.set(chain, { size, until: now() + SCAN_BATCH_STEP_HOLD_MS })
+            part = targets.slice(i, i + size)
+          }
+        }
         // `hits`: where in the chain's list each holding of this batch sits, so the page lights that contract.
         const hits = [], miss = []
         part.forEach((t, k) => {
@@ -462,7 +531,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
           // chain is not called clean (a hostile contract could hide itself this way: audit of #595).
           if (v == null) { unread.push(t); miss.push(i + k) } else if (v > 0n) { held.push({ address: t, raw: v }); hits.push(i + k) }
         })
-        emit({ t: 'read', chain, done: Math.min(i + batch, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })
+        emit({ t: 'read', chain, done: Math.min(i + size, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })
       }
       if (held.length) {
         if (now() > deadline) throw new Error('budget')

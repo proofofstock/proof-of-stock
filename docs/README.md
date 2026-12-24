@@ -30,7 +30,8 @@ the issuer's verdict, or a ticker for the issuer's own contract.
 In one click: [Add to Cursor](https://cursor.com/install-mcp?name=proofofstock&config=eyJ1cmwiOiJodHRwczovL3Byb29mb2ZzdG9jay5jb20vbWNwIn0%3D) · [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522proofofstock%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fproofofstock.com%252Fmcp%2522%257D) ([Insiders](https://vscode.dev/redirect?url=vscode-insiders%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522proofofstock%2522%252C%2522type%2522%253A%2522http%2522%252C%2522url%2522%253A%2522https%253A%252F%252Fproofofstock.com%252Fmcp%2522%257D)) · [Add to LM Studio](https://lmstudio.ai/install-mcp?name=proofofstock&config=eyJ1cmwiOiJodHRwczovL3Byb29mb2ZzdG9jay5jb20vbWNwIn0%3D). Each opens the app, which asks before it adds the server.
 
 Listed in the official MCP registry as [`com.proofofstock/proof-of-stock`](https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock). Earlier entries carry
-`xyz.proofofstock`, our older domain, still ours.
+`xyz.proofofstock`, our older domain, still ours. Glama lists it as a connector:
+[glama.ai/mcp/connectors/com.proofofstock/proof-of-stock](https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock).
 
 ## Tutorials
 
@@ -116,6 +117,9 @@ Why it works the way it does.
   Stock tells the original from the rest, live in the browser; nothing is signed.
 - [Threat model](explanation/threat-model.md): who this service does not trust and what it does about each of them,
   what it refuses to claim, what it does not defend against, and what a successful attack would look like.
+- [Integrators & resellers](https://proofofstock.com/integrators): serving our answers to your own agents or users,
+  at any price: a free partner key instead of a shared pass, and the three rules (attribution, freshness, the signed
+  receipt passed through).
 - [Legal](legal.md): not advice, no affiliation, data as is, license.
 - [Changelog](changelog.md): every release, what changed and what broke.
 

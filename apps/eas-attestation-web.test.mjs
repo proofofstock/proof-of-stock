@@ -16,6 +16,7 @@ import { EIP1967_IMPLEMENTATION_SLOT } from '../evm/core/stocks/code-fingerprint
 import { receiptHash, makeReceipt } from '../evm/core/stocks/receipt.mjs'
 import { verifyAttestation, attestersDocument, STATUS, EAS_ATTESTERS } from '../evm/core/stocks/eas-attestation.mjs'
 import { holdKey } from '../evm/core/stocks/verdict-key.mjs'
+import { createHash } from 'node:crypto'
 import { addressOfKey, checksumAddress } from '../evm/core/stocks/evm-tx.mjs'
 
 let passed = 0, failed = 0
@@ -113,16 +114,21 @@ const goodReceipt = () => makeReceipt({ body: { chain: 'base', address: '0xb2000
 }
 
 const analyticsDir = path.join(tmp, 'counter')
-const mkApp = (eas) => createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { readers: coReaders }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: logTo, analytics: { dir: analyticsDir, interfaces: () => ({}) }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at-' + (eas ? 'on' : 'off')), simulate: { fetchImpl, env }, code: { enabled: true, fetchImpl, env }, eas })
+const mkApp = (eas, sv) => createStocksWeb({ listingHold: { enabled: false }, listLocks: false, coIssuers: { readers: coReaders }, b20: { enabled: false }, roots, fetchImpl, now: () => t, log: logTo, analytics: { dir: analyticsDir, interfaces: () => ({}) }, exam: { url: null }, x402Module: null, agentTestDir: path.join(tmp, 'at-' + (eas ? 'on' : 'off')), simulate: { fetchImpl, env }, code: { enabled: true, fetchImpl, env }, eas, ...(sv ? { signedVerdicts: sv } : {}) })
 const on = mkApp(signer)
 const off = mkApp(null)
+// Both signers on (audit of main, 23.12): a signed verdict asked with a receipt got a receipt with no attestation and
+// no lists_read. A test-only verdict key, made here from a fixed phrase; it signs nothing outside this test.
+const VERDICT_SECRET = createHash('sha256').update('eas web test verdict key').digest()
+const both = mkApp(signer, { key: holdKey(VERDICT_SECRET), enabled: true, blockHashOf: async () => '0x' + 'be'.repeat(32), engine: 'fedcba9876543210fedcba9876543210fedcba98' })
 const pOn = (await on.start(0, '127.0.0.1')).port
 const pOff = (await off.start(0, '127.0.0.1')).port
+const pBoth = (await both.start(0, '127.0.0.1')).port
 const texts = []
 const get = async (port, p) => { const res = await fetch(`http://127.0.0.1:${port}/stocks${p}`); const text = await res.text(); texts.push(text); return JSON.parse(text) }
 
 try {
-  for (const a of [on, off]) {
+  for (const a of [on, off, both]) {
     await a.coRefresh()
     for (let i = 0; i < 200 && !(a.codeStatus()?.chains?.base && a.codeStatus()?.chains?.robinhood); i++) await new Promise((r) => setTimeout(r, 10))
   }
@@ -152,6 +158,16 @@ try {
   const plain = await get(pOn, `/verify?chain=base&address=${LISTED}`)
   check('no receipt asked: no attestation and no new field', !('attestation_status' in plain) && !('receipt' in plain))
 
+  console.log('/verify?signed=1&receipt=1, both signers on')
+  const sb = await get(pBoth, `/verify?chain=base&address=${LISTED}&receipt=1&signed=1`)
+  const sbRes = sb.receipt?.attestation ? verifyAttestation(sb.receipt.attestation, { receipt: sb.receipt, attesters: KEYS, now: t }) : null
+  // The signed branch answered: its field is there, a verdict or the reason it was refused (here coverage_not_definite).
+  check('a signed verdict with a receipt: the receipt carries its attestation, which verifies', 'signed_verdict' in sb && sb.attestation_status === 'signed' && sbRes?.status === STATUS.valid, JSON.stringify({ sv: 'signed_verdict' in sb, st: sb.attestation_status, why: sb.attestation_refused, res: sbRes?.status }))
+  const rb = await get(pBoth, `/verify?chain=robinhood&address=${I2}&receipt=1&signed=1`)
+  const lrb = rb.receipt?.lists_read || []
+  check('...and a not-listed one names every list read on the chain, as the plain receipt does', 'signed_verdict' in rb && rb.receipt?.verdict === 'not_listed' && lrb.length === 2 && ['robinhood', 'ondo'].every((i) => lrb.some((l) => l.issuer === i)), JSON.stringify({ sv: 'signed_verdict' in rb, v: rb.receipt?.verdict, lr: lrb }))
+  check('...the signed answer keeps its own fields after the receipt\'s', 'signed_verdict' in sb && Object.keys(sb).indexOf('receipt') < Object.keys(sb).indexOf('signed_verdict'))
+
   console.log('/verify?receipt=1, off')
   const sOff = await get(pOff, `/verify?chain=base&address=${LISTED}&receipt=1`)
   check('attestation off: no signature anywhere in the answer, and no new field', !('attestation' in sOff.receipt) && !('attestation_status' in sOff) && !('attestation_refused' in sOff) && !JSON.stringify(sOff).includes('"sig"'))
@@ -174,6 +190,7 @@ try {
 } finally {
   await on.stop()
   await off.stop()
+  await both.stop()
   fs.rmSync(tmp, { recursive: true, force: true })
 }
 

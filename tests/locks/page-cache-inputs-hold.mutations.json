@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #748: a new-listing chain check that settles between two refreshes changes what a page says; the hold's version is in the page generation.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/listing-hold.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hold's version left out of the page generation",
+      "find": "${refreshGen}.${listingHold.versionOf()}.",
+      "replace": "${refreshGen}.",
+      "expect": "FAIL a chain check that settles with no refresh moves the page generation"
+    }
+  ]
+}

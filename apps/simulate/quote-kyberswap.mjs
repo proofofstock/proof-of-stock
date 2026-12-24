@@ -137,6 +137,30 @@ export function outputProblem (rs) {
   return d >= -1n && d <= 1n ? null : 'quote_mismatch'
 }
 
+/** A KyberSwap DEX id as includedSources takes it. */
+const SOURCE_ID = /^[a-z0-9][a-z0-9_.-]{0,63}$/
+
+/**
+ * The stock pools of an ok quote's route that pool life does not track (`tracked`, a Set of pool ids): [] when every
+ * one is tracked, null when the route's stock pools cannot all be named (a hop with no pool we can read).
+ */
+export function untrackedStockPools (q, tracked) {
+  const ids = q && q.result === 'ok' && q.route ? q.route.stock_pool_ids : null
+  if (!Array.isArray(ids) || !ids.length) return null
+  return ids.map(low).filter((x) => !(tracked instanceof Set) || !tracked.has(x))
+}
+
+/**
+ * The venues (DEX ids, as the route's hops name them in `exchange`) of the route's hops that trade `stock` through a
+ * pool pool life tracks: what a retry restricts the route to. [] when no such hop names a plain id.
+ */
+export function trackedSourcesOf (q, tracked, stock) {
+  const hops = q && q.result === 'ok' && q.routeSummary && Array.isArray(q.routeSummary.route) ? q.routeSummary.route.flat() : []
+  const token = low(stock)
+  if (!(tracked instanceof Set)) return []
+  return [...new Set(hops.filter((h) => h && (low(h.tokenIn) === token || low(h.tokenOut) === token) && tracked.has(low(h.pool))).map((h) => low(h.exchange)).filter((x) => SOURCE_ID.test(x)))].sort()
+}
+
 /** The one pool a whole route goes through, every path a single hop in it; null for any other route. */
 export function singlePoolOf (rs) {
   const swaps = rs.route.flat()
@@ -149,10 +173,13 @@ export function singlePoolOf (rs) {
  * One quote: { result: 'ok', source, amountOut, amountIn, gasUnits, gasUsd, route: { kind, pools, hops }, poolAddresses,
  * deliveringPool, routeSummary, quotedAt } or { result: 'no_route' | 'unknown', reason }.
  */
-export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountIn, stock = tokenOut, now = Date.now }) {
+export async function kyberQuote ({ fetchImpl, chain, tokenIn, tokenOut, amountIn, stock = tokenOut, now = Date.now, includedSources = null }) {
   const p = CHAIN_PATH[chain]
   if (!p) return { result: 'unknown', reason: 'aggregator_unavailable', source: 'kyberswap' }
-  const url = `${KYBER_API}/${p}/api/v1/routes?tokenIn=${low(tokenIn)}&tokenOut=${low(tokenOut)}&amountIn=${String(amountIn)}&gasInclude=true`
+  // `includedSources`: the venues (KyberSwap's DEX ids) a route may go through, for the retry toward tracked pools. Its
+  // routes API has no filter by pool; anything that is not a list of plain ids is not sent, and the route is unfiltered.
+  const only = Array.isArray(includedSources) && includedSources.length && includedSources.every((x) => SOURCE_ID.test(x)) ? includedSources : null
+  const url = `${KYBER_API}/${p}/api/v1/routes?tokenIn=${low(tokenIn)}&tokenOut=${low(tokenOut)}&amountIn=${String(amountIn)}&gasInclude=true${only ? '&includedSources=' + only.join(',') : ''}`
   const r = await getJson(fetchImpl, url, { headers: headers() })
   const at = now()
   if (r.busy || r.status === 429) return { result: 'unknown', reason: 'aggregator_busy', source: 'kyberswap', quotedAt: null }

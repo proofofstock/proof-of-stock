@@ -14,14 +14,14 @@
     },
     {
       "name": "what we check says nothing of the transfer rules",
-      "find": " For Coinbase's tokens on Base we also read the transfer rules (B20) from the chain: open, restricted or paused.",
-      "replace": "",
+      "find": " Where a token on Base carries the issuer's transfer rules (B20), we read them from the chain too: open, restricted or paused. Proof of Stock is independent: no issuer has reviewed or endorsed this site. It is not investment advice.</p>",
+      "replace": " Proof of Stock is independent: no issuer has reviewed or endorsed this site. It is not investment advice.</p>",
       "expect": "FAIL the B20 transfer rules: in what the landing checks, with what the chain can say (open, restricted or paused)"
     },
     {
       "name": "the simulated buy only on a wide screen",
-      "find": "a pinned block, a buy simulated unsigned.</p>",
-      "replace": "a pinned block<span class=\"wide-only\">, a buy simulated unsigned</span>.</p>",
+      "find": "dry-run the swap before anything is signed.</p>",
+      "replace": "</p>",
       "expect": "FAIL the lede names the check against the issuer's list and the simulated buy"
     }
   ]

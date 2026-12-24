@@ -38,8 +38,8 @@
     },
     {
       "name": "/llms.txt is built without the sale state",
-      "find": "return send(res, 200, llmsOf(keySale()), 'text/plain; charset=utf-8',",
-      "replace": "return send(res, 200, llmsOf(null), 'text/plain; charset=utf-8',",
+      "find": "return send(res, 200, llmsOf(keySale(), digestIssues().length > 0), 'text/plain; charset=utf-8',",
+      "replace": "return send(res, 200, llmsOf(null, digestIssues().length > 0), 'text/plain; charset=utf-8',",
       "expect": "FAIL /llms.txt says the key is on sale"
     },
     {
@@ -56,8 +56,8 @@
     },
     {
       "name": "/llms.txt says on sale whatever the state",
-      "find": "return send(res, 200, llmsOf(keySale()), 'text/plain; charset=utf-8',",
-      "replace": "return send(res, 200, llmsOf({ usd: 50 }), 'text/plain; charset=utf-8',",
+      "find": "return send(res, 200, llmsOf(keySale(), digestIssues().length > 0), 'text/plain; charset=utf-8',",
+      "replace": "return send(res, 200, llmsOf({ usd: 50 }, digestIssues().length > 0), 'text/plain; charset=utf-8',",
       "expect": "FAIL /llms.txt says the key is planned and not on sale yet"
     }
   ]

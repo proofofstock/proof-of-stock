@@ -32,8 +32,8 @@
     },
     {
       "name": "the test key goes unsaid",
-      "find": "Today's signing key is a test key, on a test network, and no outside audit has been published: ",
-      "replace": "",
+      "find": "'The signing key is a test key, on a test network, and no outside audit has been published'",
+      "replace": "'No outside audit of the signing has been published'",
       "expect": "FAIL receipts: the key file linked only while this host signs"
     }
   ]

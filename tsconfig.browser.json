@@ -1,0 +1,16 @@
+{
+  "//": "Type check of the site's browser scripts in apps/stocks-web/ (plain classic scripts, no modules, no build). A script opts in with // @ts-check on its first line; scripts/typecheck.mjs runs tsc on the opted-in ones with this config. The server-side code has tsconfig.json.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "noEmit": true,
+    "target": "es2022",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "skipLibCheck": true,
+    "types": []
+  },
+  "include": ["apps/stocks-web/*.js"],
+  "//sw": "The service worker (sw.js) has a worker's globals, not a page's: scripts/typecheck.mjs leaves it out of this group and refuses it if it opts in. The exclude below is for editors.",
+  "exclude": ["apps/stocks-web/sw.js"]
+}

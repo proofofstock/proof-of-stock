@@ -14,7 +14,7 @@
     },
     {
       "name": "the key terms stop saying the 0.01 pass does not open older records",
-      "find": " the 0.01 USDC per-call pass does not open older records. Until",
+      "find": " a pass does not open older records. Until",
       "replace": " any x402 pass opens older records. Until",
       "expect": "FAIL the sentence names the 30-day key, its one payment, the contact and the free check, never a recurring plan"
     },

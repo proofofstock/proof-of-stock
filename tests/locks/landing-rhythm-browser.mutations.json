@@ -32,7 +32,7 @@
     },
     {
       "name": "the long footer column runs in one again",
-      "find": ".site-foot .sf-col:has(> :nth-child(10)) { grid-column: span 2;",
+      "find": ".site-foot .sf-col:has(> :nth-child(11)) { grid-column: span 2;",
       "replace": ".site-foot .sf-col:has(> :nth-child(99)) { grid-column: span 2;",
       "expect": "FAIL 1280: the footer stays under"
     },
@@ -62,14 +62,14 @@
     },
     {
       "name": "the long footer column fills row by row again",
-      "find": ".site-foot .sf-col:has(> :nth-child(10)) { grid-column: span 2; display: block; columns: 2; column-gap: 18px; }",
-      "replace": ".site-foot .sf-col:has(> :nth-child(10)) { grid-column: span 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 5px 18px; }",
+      "find": ".site-foot .sf-col:has(> :nth-child(11)) { grid-column: span 2; display: block; columns: 2; column-gap: 18px; }",
+      "replace": ".site-foot .sf-col:has(> :nth-child(11)) { grid-column: span 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 5px 18px; }",
       "expect": "FAIL 1280: the long footer column reads down the first half"
     },
     {
       "name": "the long footer column's head falls into its first half",
-      "find": ".site-foot .sf-col:has(> :nth-child(10)) > .sf-head { column-span: all; margin-bottom: 7px; }",
-      "replace": ".site-foot .sf-col:has(> :nth-child(10)) > .sf-head { margin-bottom: 7px; }",
+      "find": ".site-foot .sf-col:has(> :nth-child(11)) > .sf-head { column-span: all; margin-bottom: 7px; }",
+      "replace": ".site-foot .sf-col:has(> :nth-child(11)) > .sf-head { margin-bottom: 7px; }",
       "expect": "FAIL 1024: the long footer column runs in two halves that start on one line"
     },
     {
@@ -87,8 +87,20 @@
     {
       "name": "between 641 and 900 px the long footer column breaks after its sixth link",
       "find": "@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); }",
-      "replace": "@media (max-width: 900px) { .site-foot .sf-col:has(> :nth-child(10)) > a.sf-link:nth-of-type(6) { break-before: auto; } .site-foot .sf-col:has(> :nth-child(10)) > a.sf-link:nth-of-type(7) { break-before: column; } }\n@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); }",
+      "replace": "@media (max-width: 900px) { .site-foot .sf-col:has(> :nth-child(11)) > a.sf-link:nth-of-type(6) { break-before: auto; } .site-foot .sf-col:has(> :nth-child(11)) > a.sf-link:nth-of-type(7) { break-before: column; } }\n@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); }",
       "expect": "FAIL 800: the long footer column splits five and five"
+    },
+    {
+      "name": "the landing's footer row spreads over more than two lines on a wide screen",
+      "find": ".site-foot .sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px;",
+      "replace": ".site-foot .sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 120px;",
+      "expect": "FAIL 1280: the footer is one row of about a dozen links"
+    },
+    {
+      "name": "a phone's footer row lists every link on its own line",
+      "find": ".site-foot .sf-row { display: flex; flex-wrap: wrap;",
+      "replace": ".site-foot .sf-row { display: flex; flex-direction: column; flex-wrap: wrap;",
+      "expect": "FAIL 390: the footer is one row of about a dozen links"
     }
   ]
 }

@@ -1,3 +1,4 @@
+// @ts-check
 // apps/stocks-api-page.mjs: /api, every call the service offers with its price, on one page (owner, 22.11: "a page with
 // every API call and its price, beautiful and stylish"). Pure: handed the origin, the pass terms and the MCP tools, it
 // returns HTML. Server-rendered so a reader that runs no script (a crawler, an agent, a judge's AI helper) reads all of
@@ -15,16 +16,37 @@ import { KEY30_PATH } from './stocks-key-sale.mjs'
 import { KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
 import { SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_SINCE } from './stocks-series.mjs'
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+/** @type {Record<string, string>} */
+const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+/** @param {unknown} s */
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ENTITIES[c])
+
+/** What one call takes from the free minute: units, 'passport', 'batch', or 0 outside the limit. @typedef {number | 'passport' | 'batch'} Cost */
+/**
+ * @typedef {object} HttpRoute
+ * @property {string} id
+ * @property {string} path
+ * @property {string} [method]
+ * @property {string} [variant]
+ * @property {string} [params]
+ * @property {Cost} cost
+ * @property {string} doc
+ * @property {string} ask
+ * @property {(o: string) => string} example
+ */
+/** @typedef {{ cost: Cost, ask: string, args: Record<string, unknown> }} ToolInfo */
+/** @typedef {{ priceUsd: number, passMinutes: number, passRate: number }} Pass */
+/** @typedef {{ perMinute: number, passportUnits: number, freeBatch: number, paidBatch: number, addressesPerUnit: number, widgetPerMinute: number }} Limits */
 
 /** NVDAc on Base, the issuer's own contract: the examples name a token that answers. */
 export const EXAMPLE_ADDRESS = '0xb20000000000000000000078ee7ce2fe4908108c'
 
 /**
  * The free HTTP routes, in reading order. `cost` is what one call takes from the free minute: a number of units, 'batch'
- * (⌈n/10⌉ for n addresses) or 0 for a route outside the limit. `doc` is its anchor in docs/reference/http-api.md.
+ * (⌈n/addressesPerUnit⌉ for n addresses) or 0 for a route outside the limit. `doc` is its anchor in docs/reference/http-api.md.
  * `example` gets the public origin as `o`.
  */
+/** @type {readonly HttpRoute[]} */
 export const HTTP_ROUTES = Object.freeze([
   { id: 'verify', path: '/verify', params: 'chain, address', cost: 1, doc: 'route-verify',
     ask: 'Is this exact contract the issuer\'s token on this chain? Listed or not, a look-alike or not, with the issuer list it was decided against.',
@@ -96,13 +118,13 @@ export const HTTP_ROUTES = Object.freeze([
     ask: 'A badge for your own page: issuer-listed, a look-alike, not listed. Cached at the edge and outside the limit. Every token\'s passport offers its badge to copy: see docs/how-to/embed-a-badge.md.',
     example: (o) => `<img src="${o}/badge.svg?chain=base&address=${EXAMPLE_ADDRESS}" alt="Proof of Stock">` },
   { id: 'widget', path: '/api/widget', params: 'chain, address or ticker', cost: 0, doc: 'route-widget',
-    ask: 'The verdict as the widget shows it on a partner\'s token page: issuer-listed, a look-alike, not listed, or amber when the list is not fresh, with the full checksummed address and, for a ticker, the look-alikes of the last 14 days counted. It has its own limit per client address, outside the API\'s free minute (240 a minute); past it, a 429 with an amber card. The drop-in card: see /widget and docs/how-to/embed-the-widget.md.',
+    ask: 'The verdict as the widget shows it on a partner\'s token page: issuer-listed, a look-alike, not listed, or amber when the list is not fresh, with the full checksummed address and, for a ticker, the look-alikes of the last 14 days counted. It has its own limit per client address, outside the API\'s free minute ({widgetPerMinute} a minute); past it, a 429 with an amber card. The drop-in card: see /widget and docs/how-to/embed-the-widget.md.',
     example: (o) => `curl -s '${o}/api/widget?chain=base&ticker=NVDA'` },
   { id: 'anchors', path: '/anchors/', params: '', cost: 0, doc: 'route-anchors',
     ask: 'A daily record of our data files, timestamped in Bitcoin (OpenTimestamps) so it cannot be rewritten later: the manifests and their proofs; /anchors/<file> serves each one. An anchor timestamps what we said and when, not that it was true. If our server were compromised, a wrong answer would be anchored too; that is why the guard re-checks the issuer\'s source.',
     example: (o) => `curl -s '${o}/anchors/'` },
   { id: 'verdict-keys', path: '/.well-known/pos-verdict-keys.json', params: '', cost: 0, doc: 'route-verdict-keys',
-    ask: 'The keys a signed verdict may be signed with (signed=1 on /verify and check_before_buy), each with its status. Served only while signing is on; today a test key. A signature proves we said it, not that it is true: see docs/how-to/keep-a-signed-verdict.md.',
+    ask: 'The keys a signed verdict may be signed with (signed=1 on /verify and check_before_buy), each with its status. Served only while signing is on, and then a test key; a 404 means this server signs nothing. A signature proves we said it, not that it is true: see docs/how-to/keep-a-signed-verdict.md.',
     example: (o) => `curl -s '${o}/.well-known/pos-verdict-keys.json'` },
   { id: 'tokenlist', path: '/tokenlist.json', params: '', cost: 0, doc: 'route-tokenlist',
     ask: 'The issuer-listed tokens that trade in a pool, as a Uniswap token list for a wallet or DEX front end to import. Never an impostor; no list at all when an issuer list is stale.',
@@ -149,6 +171,7 @@ export const HTTP_ROUTES = Object.freeze([
 ])
 
 /** What each MCP tool answers, in a line, and the arguments its example sends. Every tool the server lists has one. */
+/** @type {Readonly<Record<string, ToolInfo>>} */
 export const TOOL_INFO = Object.freeze({
   find_stock_token: { cost: 1, ask: 'Find the issuer\'s tokens on one chain by ticker, company name or ISIN.', args: { chain: 'base', query: 'nvda' } },
   list_stock_tokens: { cost: 1, ask: 'The whole issuer list for one chain, in one answer.', args: { chain: 'base' } },
@@ -166,38 +189,70 @@ export const TOOL_INFO = Object.freeze({
   get_address_on_date: { cost: 1, ask: 'What an address was on a past UTC day, from the archive recorded then; UNKNOWN when nothing was.', args: { chain: 'base', address: EXAMPLE_ADDRESS, date: '2026-11-20' } },
 })
 
-/** One call's price on the free minute, as words. */
-export function costWords (cost, { passportUnits }) {
+/**
+ * A batch's price as words: one unit per `addressesPerUnit` addresses, rounded up.
+ * @param {number} addressesPerUnit
+ */
+export const batchWords = (addressesPerUnit) => `⌈n/${addressesPerUnit}⌉`
+
+/**
+ * How the pass's rate compares with the free one, as the clause after "units a minute": "10 times the free rate" when
+ * it is a whole multiple, "above the free rate" when not, and nothing while a raise has brought the free rate up to it.
+ * @param {number} passRate
+ * @param {number} perMinute
+ */
+export function passOverFree (passRate, perMinute) {
+  if (!(perMinute > 0) || !(passRate > perMinute)) return ''
+  const times = passRate / perMinute
+  return Number.isInteger(times) ? `, ${times} times the free rate` : ', above the free rate'
+}
+
+/**
+ * One call's price on the free minute, as words.
+ * @param {number | 'batch' | 'passport'} cost
+ * @param {{ passportUnits: number, addressesPerUnit: number }} units
+ */
+export function costWords (cost, { passportUnits, addressesPerUnit }) {
   if (cost === 0) return 'outside the limit'
-  if (cost === 'batch') return '⌈n/10⌉ units'
+  if (cost === 'batch') return `${batchWords(addressesPerUnit)} units`
   const n = cost === 'passport' ? passportUnits : cost
   return `${n} unit${n === 1 ? '' : 's'}`
 }
+/** @param {Cost} cost */
 const costClass = (cost) => (cost === 0 ? 'zero' : cost === 'passport' ? 'heavy' : cost === 'batch' ? 'batch' : 'one')
 
+/** @param {string} o @param {string} name @param {Record<string, unknown>} args */
 const mcpExample = (o, name, args) => `curl -s ${o}/mcp -H 'content-type: application/json' \\\n  -d '${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })}'`
 
-/** Plain USDC words for a price in dollars: 0.01 → "0.01 USDC". */
+/**
+ * Plain USDC words for a price in dollars: 0.01 → "0.01 USDC".
+ * @param {number} priceUsd
+ */
 export const usdc = (priceUsd) => `${Number(priceUsd).toString()} USDC`
 
 /**
  * @param {object} p
  * @param {string} p.origin     the public site, e.g. https://proofofstock.com
  * @param {string} p.version
- * @param {object} p.assets     { css, docsCss, apiJs, beacon }
- * @param {object[]} p.tools    the MCP server's tools (stocks-mcp-http.mjs toolsFor)
- * @param {object} p.limits     { perMinute, passportUnits, freeBatch, paidBatch }
- * @param {object|null} p.pass  { priceUsd, passMinutes, passRate } where passes are sold, else null
+ * @param {{ css?: string, docsCss?: string, apiJs?: string, beacon?: string }} p.assets
+ * @param {{ name: string, annotations?: { title?: string } }[]} p.tools    the MCP server's tools (stocks-mcp-http.mjs toolsFor)
+ * @param {Limits} p.limits     the limiter's figures, handed in: the page writes none of its own
+ * @param {Pass | null} [p.pass]  where passes are sold, else null
  */
 export function apiPage ({ origin, version, assets, tools, limits, pass = null }) {
-  const { perMinute, passportUnits, freeBatch, paidBatch } = limits
-  const fill = (s) => s.replaceAll('{freeBatch}', String(freeBatch))
-  const words = (c) => costWords(c, { passportUnits })
+  const { perMinute, passportUnits, freeBatch, paidBatch, addressesPerUnit, widgetPerMinute } = limits
+  /** @param {string} s */
+  const fill = (s) => s.replaceAll('{freeBatch}', String(freeBatch)).replaceAll('{widgetPerMinute}', String(widgetPerMinute))
+  /** @param {Cost} c */
+  const words = (c) => costWords(c, { passportUnits, addressesPerUnit })
+  const perBatch = batchWords(addressesPerUnit), freeBatchUnits = Math.ceil(freeBatch / addressesPerUnit)
   let n = 0
+  /** @param {string} text */
   const codeBlock = (text) => {
     const id = `ex-${++n}`
     return `<div class="ap-ex"><pre id="${id}"><code>${esc(text)}</code></pre><button type="button" class="ap-copy" data-copy="${id}" hidden>Copy</button></div>`
   }
+  /** @param {HttpRoute} r */
   const route = (r) => `
       <article class="ap-route" id="r-${esc(r.id)}">
         <div class="ap-route-head"><span class="ap-m">${esc(r.method || 'GET')}</span><code class="ap-path">${esc(r.path)}</code>${r.variant ? `<span class="ap-variant">${esc(r.variant)}</span>` : ''}<span class="ap-cost ${costClass(r.cost)}">${esc(words(r.cost))}</span></div>
@@ -206,6 +261,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
         ${codeBlock(r.example(origin))}
         <a class="ap-doc" href="docs/reference/http-api.md#${esc(r.doc)}">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
       </article>`
+  /** @param {{ name: string, annotations?: { title?: string } }} t */
   const toolCard = (t) => {
     const info = TOOL_INFO[t.name]
     return `
@@ -222,7 +278,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
     ? `
     <section class="ap-sec" id="paid" aria-labelledby="paid-title">
       <div class="ap-sec-head"><h2 id="paid-title">Paid: a pass over x402</h2><span class="ap-badge paid">${esc(usdc(pass.priceUsd))}</span></div>
-      <p class="ap-sec-lede">When the free minute is not enough, an agent pays for itself: ${esc(usdc(pass.priceUsd))} on Base buys ${esc(String(pass.passMinutes))} minutes at ${esc(String(pass.passRate))} units a minute, ten times the free rate. No account, no key, no card. The payment is x402, version 1 or 2; the answers are the same verdicts as on the free minute.</p>
+      <p class="ap-sec-lede">When the free minute is not enough, an agent pays for itself: ${esc(usdc(pass.priceUsd))} on Base buys ${esc(String(pass.passMinutes))} minutes at ${esc(String(pass.passRate))} units a minute${esc(passOverFree(pass.passRate, perMinute))}. No account, no key, no card. The payment is x402, version 1 or 2; the answers are the same verdicts as on the free minute.</p>
       <div class="ap-list">
       <article class="ap-route ap-paid" id="r-pass">
         <div class="ap-route-head"><span class="ap-m">GET</span><code class="ap-path">/api/pass</code><span class="ap-cost paid">${esc(usdc(pass.priceUsd))}</span></div>
@@ -233,7 +289,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
       </article>
       <article class="ap-route ap-paid" id="r-verify-big">
         <div class="ap-route-head"><span class="ap-m">GET</span><code class="ap-path">/verify</code><span class="ap-variant">${esc(String(freeBatch + 1))} to ${esc(String(paidBatch))} addresses</span><span class="ap-cost paid">with a pass</span></div>
-        <p class="ap-ask">A batch bigger than the free ${esc(String(freeBatch))}, up to ${esc(String(paidBatch))} addresses in one call (⌈n/10⌉ units of the pass). Without a live pass the answer is the pass's 402, saying why. Only the size is paid for, never the verdict.</p>
+        <p class="ap-ask">A batch bigger than the free ${esc(String(freeBatch))}, up to ${esc(String(paidBatch))} addresses in one call (${esc(perBatch)} units of the pass). Without a live pass the answer is the pass's 402, saying why. Only the size is paid for, never the verdict.</p>
         ${codeBlock(`curl -s "${origin}/verify?chain=base&addresses=$ADDRS"   # ADDRS: ${freeBatch + 1} to ${paidBatch} addresses, comma-separated`)}
         <a class="ap-doc" href="docs/reference/http-api.md#route-verify">Reference<span class="i i-arrow" aria-hidden="true"></span></a>
       </article>
@@ -272,7 +328,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
   const tierPass = pass
     ? `<div class="ap-tier pass"><span class="ap-tier-k">Pass · x402</span><b>${esc(usdc(pass.priceUsd))}</b><span>on Base for ${esc(String(pass.passMinutes))} minutes at ${esc(String(pass.passRate))} units a minute. Version 1 or 2, no account.</span></div>`
     : '<div class="ap-tier pass"><span class="ap-tier-k">Pass · x402</span><b>off</b><span>not sold on this server.</span></div>'
-  const batchMinute = Math.floor(perMinute / Math.ceil(freeBatch / 10)) * freeBatch
+  const batchMinute = Math.floor(perMinute / freeBatchUnits) * freeBatch
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -296,7 +352,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
       <h1>Every call, <em>with its price</em></h1>
       <p class="ap-lede">One read-only service, three ways in: an HTTP API for code, an MCP server for agents, and a pass over x402 for when the free minute is not enough. No key, no account, no cookies. Every answer carries its time and its source.</p>
       <div class="ap-tiers">
-        <div class="ap-tier free"><span class="ap-tier-k">Free</span><b>${esc(String(perMinute))} units</b><span>a minute per client (one IP address; IPv6 by its /56), HTTP and MCP together. A call costs 1 unit, a passport ${esc(String(passportUnits))}, a batch of n addresses ⌈n/10⌉ (${esc(String(freeBatch))} addresses: ${esc(String(Math.ceil(freeBatch / 10)))} units).</span></div>
+        <div class="ap-tier free"><span class="ap-tier-k">Free</span><b>${esc(String(perMinute))} units</b><span>a minute per client (one IP address; IPv6 by its /56), HTTP and MCP together. A call costs 1 unit, a passport ${esc(String(passportUnits))}, a batch of n addresses ${esc(perBatch)} (${esc(String(freeBatch))} addresses: ${esc(String(freeBatchUnits))} units).</span></div>
         ${tierPass}
         <div class="ap-tier mcp"><span class="ap-tier-k">MCP</span><b>${esc(String(tools.length))} tools</b><span>read-only (one quotes live and runs a dry run, signing nothing), on the same limit and the same pass, at <code>${esc(origin)}/mcp</code>.</span></div>
       </div>
@@ -323,7 +379,7 @@ ${paid}
       <div class="ap-buys">
         <div class="ap-buy"><b>${esc(String(perMinute))}</b><span>single checks: <code>/verify</code>, <code>/api/find</code> and the other 1-unit reads</span></div>
         <div class="ap-buy"><b>${esc(String(Math.floor(perMinute / passportUnits)))}</b><span>passports, at ${esc(String(passportUnits))} units each</span></div>
-        <div class="ap-buy"><b>${esc(String(batchMinute))}</b><span>addresses checked, in batches of ${esc(String(freeBatch))} at ⌈${esc(String(freeBatch))}/10⌉ = ${esc(String(Math.ceil(freeBatch / 10)))} units</span></div>
+        <div class="ap-buy"><b>${esc(String(batchMinute))}</b><span>addresses checked, in batches of ${esc(String(freeBatch))} at ⌈${esc(String(freeBatch))}/${esc(String(addressesPerUnit))}⌉ = ${esc(String(freeBatchUnits))} units</span></div>
       </div>
       <p class="ap-sec-lede">The window slides by the second: any 60 seconds, wherever a minute begins. The limit is per client address, HTTP and MCP share it, and a pass raises it for that client alone.</p>
     </section>

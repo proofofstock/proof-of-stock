@@ -1,7 +1,10 @@
 {
-  "_finding": "A ticker not found while a chain's issuer list, or a co-issuer's list on it, is not read is a 503 to retry, never a 404 \"no issuer lists it\"; the served page's JSON-LD carries what was not checked, and a page cached while every list was read is not served once one is not (found 09.12, audits of #408 and #440).",
+  "_finding": "A ticker not found while a chain's issuer list, or a co-issuer's list on it, is not read is a 503 to retry, never a 404 \"no issuer lists it\"; the served page's JSON-LD carries what was not checked, and a page cached while every list was read is not served once one is not (found 09.12, audits of #408 and #440). Since 23.12 what was not checked is in the page generation (each chain's list freshness and its stale co-issuer lists), not in the /token key.",
   "target": "apps/stocks-web.mjs",
-  "runner": ["node", "apps/token-page.test.mjs"],
+  "runner": [
+    "node",
+    "apps/token-page.test.mjs"
+  ],
   "mutations": [
     {
       "name": "a 404 while a list is not read",
@@ -28,9 +31,9 @@
       "expect": "FAIL ...and its title, description and JSON-LD description say which chains were read"
     },
     {
-      "name": "the page cache ignores what was not checked",
-      "find": "const key = `/token/${T}|${read.missing.join(',')}|${read.staleCo.map((x) => `${x.issuer}:${x.chain}`).join(',')}`",
-      "replace": "const key = `/token/${T}`",
+      "name": "the page generation ignores what was not checked",
+      "find": ".${listsFresh()}.",
+      "replace": ".",
       "expect": "FAIL a page built with every list read is not served once a list is stale"
     }
   ]

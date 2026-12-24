@@ -1,0 +1,34 @@
+{
+  "_finding": "22.12 (owner): new modules are typed and the list of old untyped ones only shrinks. scripts/ts-unchecked.txt is that list; scripts/ts-ratchet.mjs holds the tree to it.",
+  "target": "scripts/ts-unchecked.txt",
+  "runner": [
+    "node",
+    "scripts/typecheck.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a module without // @ts-check that the list does not name (a new one)",
+      "find": "apps/x402-discovery.mjs\n",
+      "replace": "",
+      "expect": "FAIL every module outside the baseline carries // @ts-check"
+    },
+    {
+      "name": "the list names a module that is typed",
+      "find": "apps/x402-discovery.mjs\n",
+      "replace": "apps/x402-discovery.mjs\nevm/core/stocks/signed-enums.mjs\n",
+      "expect": "FAIL the baseline names no module that has // @ts-check now or is gone"
+    },
+    {
+      "name": "the list names a module that is gone",
+      "find": "apps/x402-discovery.mjs\n",
+      "replace": "apps/x402-discovery.mjs\napps/x402-gone.mjs\n",
+      "expect": "FAIL the baseline names no module that has // @ts-check now or is gone"
+    },
+    {
+      "name": "the list out of order",
+      "find": "apps/x402-discovery.mjs\n",
+      "replace": "apps/x402-discovery.mjs\napps/stocks-wallet-scan.mjs\n",
+      "expect": "FAIL the baseline is in order with no repeats"
+    }
+  ]
+}

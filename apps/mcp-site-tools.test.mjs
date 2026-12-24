@@ -7,7 +7,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createMcpHttp, freshnessOf, freshnessLead, gapsLead, onDateLead, SITE_TOOLS, toolsFor, TOOL_ORDER, CALL_FIRST_HTTP } from './stocks-mcp-http.mjs'
+import { createMcpHttp, ADDRESSES_PER_UNIT, freshnessOf, freshnessLead, gapsLead, onDateLead, SITE_TOOLS, toolsFor, TOOL_ORDER, CALL_FIRST_HTTP } from './stocks-mcp-http.mjs'
 import { TOOLS, EXAMPLE_TOKEN, CALL_FIRST, handle as stdioHandle } from '../scripts/stocks/passport-mcp.mjs'
 import { invalid } from '../scripts/lib/mcp-args.mjs'
 import { statusOf } from './stocks-status.mjs'
@@ -49,7 +49,7 @@ console.log('descriptions that tell an agent which tool to use (24.11)')
   const opener = (n) => (d[n].match(/^Call [^?]+\? Returns [^.]+\.\s/) || [''])[0]
   const body = (n) => d[n].slice(opener(n).length)
   check('verify_anchor asks whether a day changed, then says what omitting day does, and that an unanchored day is an error', /has our record of a UTC day changed since it was anchored\?/.test(opener('verify_anchor')) && /^Omit day for the newest anchored day; a day with no anchor is an error/.test(body('verify_anchor')))
-  check('verify_stock_tokens says what a malformed address does and what a call costs', /refuses the whole call before any is checked/.test(d.verify_stock_tokens) && /one unit of the rate limit per ten addresses/.test(d.verify_stock_tokens))
+  check('verify_stock_tokens says what a malformed address does and what a call costs', /refuses the whole call before any is checked/.test(d.verify_stock_tokens) && d.verify_stock_tokens.includes(`one unit of the rate limit per ${ADDRESSES_PER_UNIT} addresses`))
   // The third pass (08.12), after the directory's review: the neighbours it found overlapping each say, in their first
   // sentence, when to take them and when the other one, by name. Since 12.12 that is the first sentence after the opener.
   const first = (n) => body(n).split(/(?<=[.?])\s/)[0]

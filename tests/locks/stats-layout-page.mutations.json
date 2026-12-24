@@ -1,24 +1,24 @@
 {
-  "_finding": "Owner, 11.12: on /stats a six-digit value under a day's bar ran into the next day's, and a wide table or chart needs a strip of its own to scroll in rather than widening its card.",
+  "_finding": "Owner's spec of 23.12 for /stats: a value under a bar is short so it never runs into the next day's, and Overview shows two charts and three lists a row from 1280 px.",
   "target": "apps/stocks-stats.mjs",
   "runner": [
     "node",
     "apps/stats-layout-browser.test.mjs",
     "--required"
   ],
-  "timeoutMs": 300000,
+  "timeoutMs": 400000,
   "mutations": [
     {
-      "name": "big values under the bars are not grouped",
-      "find": "Math.abs(Number(v)) >= 1000 ?",
-      "replace": "Math.abs(Number(v)) >= Infinity ?",
+      "name": "values under the bars are written out in full",
+      "find": "${esc(shortNum(s.value)).replace(/([kMB])$/, '<wbr>$1')}",
+      "replace": "${esc(fullNum(s.value))}",
       "expect": "FAIL full page at 1280: no text is cut short"
     },
     {
-      "name": "a chart has no strip to scroll in on a phone",
-      "find": "<div class=\"sx-chartbody sx-scroll\">",
-      "replace": "<div class=\"sx-chartbody\">",
-      "expect": "FAIL full page at 390: no block hides content inside itself"
+      "name": "Overview's third list takes a whole row",
+      "find": "    blk('overview product', 'third', prod ? prod.weekCard : ''),",
+      "replace": "    blk('overview product', 'full', prod ? prod.weekCard : ''),",
+      "expect": "FAIL full page at 1280: Overview has 2 chart(s) and 3 list(s) a row"
     }
   ]
 }

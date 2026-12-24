@@ -1,0 +1,16 @@
+{
+  "_finding": "Live audit 24.12, re-review of #759: /api/check_before_buy refuses a cut-off address in simulate_buy's words, saying a ticker never starts with 0x.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/input-first.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "check_before_buy keeps its own older wording",
+      "find": "export const TOKEN_ERROR = TOKEN_FORM_ERROR",
+      "replace": "export const TOKEN_ERROR = 'token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes)'",
+      "expect": "FAIL /api/check_before_buy with token=0x1234: 400, saying a ticker never starts with 0x"
+    }
+  ]
+}

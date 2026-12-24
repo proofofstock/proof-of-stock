@@ -28,7 +28,7 @@
       "name": "/stats without the block",
       "find": "      const html = statsPage({ product, days:",
       "replace": "      const html = statsPage({ days:",
-      "expect": "FAIL /stats opens with \"Product, per week\""
+      "expect": "FAIL /stats shows the weekly tiles in its top row and \"Product, per week\" on Overview"
     },
     {
       "name": "a server without passes builds the chain reader",

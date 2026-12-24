@@ -32,8 +32,8 @@
     },
     {
       "name": "an MCP tool call searches before the tool is charged",
-      "find": "    if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return",
-      "replace": "    if (false && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge })) return",
+      "find": "    if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false })) return",
+      "replace": "    if (false && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false })) return",
       "expect": "FAIL the free minute runs out on refused tickers"
     }
   ]

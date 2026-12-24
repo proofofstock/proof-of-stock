@@ -32,8 +32,8 @@
     },
     {
       "name": "names not escaped on the panel",
-      "find": "<td${i ? ' class=\"n\"' : ''}>${esc(c)}</td>",
-      "replace": "<td${i ? ' class=\"n\"' : ''}>${c}</td>",
+      "find": "<td${i ? ' class=\"n\"' : ''}${titleOf(c) ? ` title=\"${esc(titleOf(c))}\"` : ''}>${esc(c instanceof Titled ? c.v : c)}</td>",
+      "replace": "<td${i ? ' class=\"n\"' : ''}${titleOf(c) ? ` title=\"${esc(titleOf(c))}\"` : ''}>${c instanceof Titled ? c.v : c}</td>",
       "expect": "FAIL ...every name escaped"
     },
     {

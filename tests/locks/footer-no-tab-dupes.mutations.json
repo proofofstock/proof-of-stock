@@ -8,26 +8,26 @@
   "mutations": [
     {
       "name": "the lead repeats the Impostors link",
-      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-cols-->",
-      "replace": "        </div>\n      </div>\n      <nav class=\"foot-nav\"><a class=\"foot-link\" href=\"impostors\">Impostor Report</a></nav>\n    </div>\n    <!--site-foot-cols-->",
+      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-row-->",
+      "replace": "        </div>\n      </div>\n      <nav class=\"foot-nav\"><a class=\"foot-link\" href=\"impostors\">Impostor Report</a></nav>\n    </div>\n    <!--site-foot-row-->",
       "expect": "FAIL the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)"
     },
     {
-      "name": "the landing loses the shared columns",
-      "find": "    <!--site-foot-cols-->\n",
+      "name": "the landing loses its row of links",
+      "find": "    <!--site-foot-row-->\n",
       "replace": "",
-      "expect": "FAIL every page has the same footer"
+      "expect": "FAIL the landing footer: its lead"
     },
     {
       "name": "the landing loses the shared line",
       "find": "      <!--site-foot-line-->\n",
       "replace": "      <span>© 2026 Proof of Stock. Code under the MIT license.</span>\n",
-      "expect": "FAIL every page has the same footer"
+      "expect": "FAIL /stocks/: the footer is one row"
     },
     {
-      "name": "the lead repeats llms.txt, which the columns carry",
-      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-cols-->",
-      "replace": "        </div>\n      </div>\n      <a class=\"foot-link\" href=\"llms.txt\">llms.txt</a>\n    </div>\n    <!--site-foot-cols-->",
+      "name": "the lead repeats llms.txt",
+      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-row-->",
+      "replace": "        </div>\n      </div>\n      <a class=\"foot-link\" href=\"llms.txt\">llms.txt</a>\n    </div>\n    <!--site-foot-row-->",
       "expect": "FAIL the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)"
     },
     {

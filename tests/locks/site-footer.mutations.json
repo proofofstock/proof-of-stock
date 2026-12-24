@@ -16,7 +16,7 @@
       "name": "a column is dropped on the pages, the list left as it is",
       "find": "<div class=\"sf-cols\">${FOOT_COLUMNS.map((c) =>",
       "replace": "<div class=\"sf-cols\">${FOOT_COLUMNS.slice(0, 3).map((c) =>",
-      "expect": "FAIL every page has the same footer"
+      "expect": "FAIL every page but the landing has the same footer"
     },
     {
       "name": "History is dropped from the footer",

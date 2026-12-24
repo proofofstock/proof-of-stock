@@ -16,7 +16,7 @@
       "name": "Impostors is dropped from the tabs",
       "find": "tokens, ranked and dated: the case archive and its history are under it.\n  Object.freeze({ id: 'impostors', label: 'Impostors', href: 'impostors' }),\n",
       "replace": "tokens, ranked and dated: the case archive and its history are under it.\n",
-      "expect": "FAIL four tabs in the owner's order"
+      "expect": "FAIL five tabs in the owner's order"
     },
     {
       "name": "Impostors is dropped from the bar on the pages, the list of tabs left as it is",

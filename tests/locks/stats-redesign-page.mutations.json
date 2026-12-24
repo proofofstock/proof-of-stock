@@ -1,0 +1,101 @@
+{
+  "_finding": "Owner's spec of 23.12 for /stats (stages 1 to 3): every block in one place on the tabs the move table names, today never set against a whole yesterday, averages over full days only, person-days over 7 and 14 days, a status line whose problems lead to their System section, summed day tops said to be approximate, and one \"No data\" line per tab instead of empty blocks.",
+  "target": "apps/stocks-stats.mjs",
+  "runner": [
+    "node",
+    "apps/stats-redesign.test.mjs"
+  ],
+  "timeoutMs": 120000,
+  "mutations": [
+    {
+      "name": "the people chart is not on Overview",
+      "find": "    blk('overview audience', 'half', peopleChart),",
+      "replace": "    blk('audience', 'half', peopleChart),",
+      "expect": "FAIL each block of the move table is drawn once, on its tabs"
+    },
+    {
+      "name": "a block is drawn on two tabs twice",
+      "find": "    blk('overview agents', 'third', agentLists),\n",
+      "replace": "    blk('overview agents', 'third', agentLists),\n    blk('agents', 'third', agentLists),\n",
+      "expect": "FAIL no block is drawn twice"
+    },
+    {
+      "name": "today is set against a whole yesterday",
+      "find": "if (p === 'today') change = s ? '<span class=\"px-tr\">day not finished</span>' : 'no data today'",
+      "replace": "if (p === 'today') { const b = byDay.get(dayMinus(today, 1)); change = s && b ? arrow(num(f(s)) - num(f(b)), 'vs the day before') : 'no data today' }",
+      "expect": "FAIL today is \"day not finished\", never set against a whole yesterday"
+    },
+    {
+      "name": "the average takes in today",
+      "find": "const fullDays = real.filter((d) => d.day < today)",
+      "replace": "const fullDays = real",
+      "expect": "FAIL the average leaves today out: full days only"
+    },
+    {
+      "name": "the 14 days' average takes in today",
+      "find": "const fullOf = (win) => win.filter((d) => d < today)",
+      "replace": "const fullOf = (win) => win.filter(() => true)",
+      "expect": "FAIL ...and so does the 14 days' average"
+    },
+    {
+      "name": "summed days read as people, not person-days",
+      "find": "`${PERIOD_WORD[p]}, ${unit}-days`",
+      "replace": "PERIOD_WORD[p]",
+      "expect": "FAIL over 7 and 14 days a person is a person-day, an agent an agent-day"
+    },
+    {
+      "name": "a problem in the status line leads nowhere",
+      "find": "<label class=\"sx-prob ${p.cls}\" for=\"sx-t-${p.to}\">${esc(p.text)}</label>",
+      "replace": "<span class=\"sx-prob ${p.cls}\">${esc(p.text)}</span>",
+      "expect": "FAIL a problem is a link to its System section"
+    },
+    {
+      "name": "5xx answers are not on the status line",
+      "find": "  if (health && num(health.s5xx) && (!judged || health.level)) problems.push(",
+      "replace": "  if (false) problems.push(",
+      "expect": "FAIL a problem is a link to its System section"
+    },
+    {
+      "name": "an unreadable own-address list is not a problem",
+      "find": "  if (ignoring && ignoring.unreadable) problems.push(",
+      "replace": "  if (false) problems.push(",
+      "expect": "FAIL an own-address list the server cannot read is a problem"
+    },
+    {
+      "name": "summed day tops are not said to be approximate",
+      "find": "'day tops summed, approximate'",
+      "replace": "'day tops summed'",
+      "expect": "FAIL a list says its row count and that a day keeps only its top rows"
+    },
+    {
+      "name": "an empty tab says nothing",
+      "find": "missing[t].length ? ",
+      "replace": "false ? ",
+      "expect": "FAIL empty: every tab and section says what is left out and why"
+    },
+    {
+      "name": "the agents chart's views lose their own box",
+      "find": "</header><div class=\"sx-vs\">${views.map((v) => `<div class=\"sx-v\">${v}</div>`).join('')}</div></section>",
+      "replace": "</header>${views.map((v) => `<div class=\"sx-v\">${v}</div>`).join('')}</section>",
+      "expect": "FAIL every view card: one view box, as many views as radios (four for two switches of two), nothing else in it"
+    },
+    {
+      "name": "a 7-day sum does not say it takes in today",
+      "find": "const sofar = !single(p) && byDay.has(today) ? 'incl. today so far · ' : ''",
+      "replace": "const sofar = ''",
+      "expect": "FAIL a 7- or 14-day tile says it takes in today so far; a single day does not"
+    },
+    {
+      "name": "today's dot reads as a finished day",
+      "find": "{ partial: byDay.has(today) && days[days.length - 1]?.day === today }",
+      "replace": "{ partial: false }",
+      "expect": "FAIL the small line marks its last dot, today, as not finished"
+    },
+    {
+      "name": "agents that called a tool without checkers are no number again",
+      "find": "      cell('called a tool, without checkers', fullNum(total((s) => s.mcp_agent_use_agents, ss))),\n",
+      "replace": "",
+      "expect": "FAIL the agents row says how many agents called a tool, with and without the checkers"
+    }
+  ]
+}

@@ -26,27 +26,51 @@
     },
     {
       "name": "on sale, the pass clause is dropped",
-      "find": "USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.`",
-      "replace": "USDC as one x402 payment with no renewal. A partner key you already hold works the same.`",
+      "find": "(or see /pricing); a pass does not open older records. A partner key you already hold works the same.`",
+      "replace": "(or see /pricing). A partner key you already hold works the same.`",
       "expect": "FAIL the on-sale terms, word for word"
     },
     {
       "name": "on sale, the pass is said to open older records",
-      "find": "USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.`",
-      "replace": "USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass opens older records too. A partner key you already hold works the same.`",
+      "find": "(or see /pricing); a pass does not open older records. A partner key you already hold works the same.`",
+      "replace": "(or see /pricing); a pass opens older records too. A partner key you already hold works the same.`",
       "expect": "FAIL the on-sale terms, word for word"
     },
     {
       "name": "on sale, the no-renewal clause is dropped",
-      "find": "? `${head}, and is ${sale.usd} USDC as one x402 payment with no renewal;",
-      "replace": "? `${head}, and is ${sale.usd} USDC as one x402 payment;",
+      "find": "? `${head}, and is ${sale.usd} USDC as one x402 payment with no renewal${",
+      "replace": "? `${head}, and is ${sale.usd} USDC as one x402 payment${",
       "expect": "FAIL the on-sale terms, word for word"
     },
     {
       "name": "the sale-neutral text drops the pass clause",
-      "find": "The 0.01 USDC per-call pass does not open older records; a partner key you already hold works the same.`",
+      "find": "A pass does not open older records; a partner key you already hold works the same.`",
       "replace": "A partner key you already hold works the same.`",
       "expect": "FAIL the sale-neutral terms, word for word"
+    },
+    {
+      "name": "the on-sale sentence gives a price and nowhere to buy",
+      "find": ": buy it at ${sale.path || '/api/key30'} (or see /pricing);",
+      "replace": ";",
+      "expect": "FAIL the on-sale terms, word for word, with where to buy it"
+    },
+    {
+      "name": "the on-sale sentence names a route of its own, not the sale's",
+      "find": "buy it at ${sale.path || '/api/key30'}",
+      "replace": "buy it at /api/key",
+      "expect": "FAIL the on-sale terms, word for word, with where to buy it"
+    },
+    {
+      "name": "a test-network price is shown unmarked",
+      "find": "${sale.testnet ? ' (Base Sepolia test network, test USDC)' : ''}",
+      "replace": "",
+      "expect": "FAIL ...on the test network, marked as such at its test price"
+    },
+    {
+      "name": "the key's rate written in the terms",
+      "find": "reaching back ${KEY_WINDOW_DAYS} days, at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address it is used from`",
+      "replace": "reaching back ${KEY_WINDOW_DAYS} days, at 600 units a minute shared by every address it is used from`",
+      "expect": "FAIL the key's rate in the terms is the sold key's constant"
     }
   ]
 }

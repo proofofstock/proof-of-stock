@@ -26,6 +26,9 @@ import fs from 'node:fs'
 import { verifyAttestation, STATUS } from '../evm/core/stocks/eas-attestation.mjs'
 import { RECEIPT_FORMAT } from '../evm/core/stocks/receipt.mjs'
 import { isEntryPoint } from './lib/invoked-directly.mjs'
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
+// signed: only chains whose verdicts are attested can be expected in a receipt.
+const EXPECT_CHAIN = chainsFor('signed').join('|')
 
 export const COULD_NOT_CHECK = 4
 
@@ -68,7 +71,7 @@ export function parseArgs (argv) {
     const a = argv[i]
     if (a === '--current') o.mode = 'current'
     else if (a === '--expect-token') { o.expectToken = argv[++i]; if (!/^0x[0-9a-fA-F]{40}$/.test(String(o.expectToken))) return null }
-    else if (a === '--expect-chain') { o.expectChain = argv[++i]; if (!['base', 'robinhood'].includes(o.expectChain)) return null }
+    else if (a === '--expect-chain') { o.expectChain = argv[++i]; if (!chainsFor('signed').includes(o.expectChain)) return null }
     else if (a === '--now') { const n = Number(argv[++i]); if (!Number.isSafeInteger(n) || n <= 0) return null; o.now = n * 1000 }
     else if (a.startsWith('--') || o.file) return null
     else o.file = a
@@ -104,7 +107,7 @@ export function run (doc, o) {
 
 if (isEntryPoint(import.meta.url)) {
   const o = parseArgs(process.argv.slice(2))
-  if (!o) { console.error('usage: node scripts/attestation-check.mjs receipt.json [--current] [--expect-token 0x...] [--expect-chain base|robinhood] [--now <unix seconds>]'); process.exit(COULD_NOT_CHECK) }
+  if (!o) { console.error(`usage: node scripts/attestation-check.mjs receipt.json [--current] [--expect-token 0x...] [--expect-chain ${EXPECT_CHAIN}] [--now <unix seconds>]`); process.exit(COULD_NOT_CHECK) }
   const got = readCapped(o.file)
   if (got.error) { console.error('cannot read the file: ' + got.error + ' (a regular JSON file of at most ' + MAX_FILE_BYTES + ' bytes)'); process.exit(COULD_NOT_CHECK) }
   const r = run(got.doc, o)

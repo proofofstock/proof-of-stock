@@ -14,51 +14,57 @@
     },
     {
       "name": "the pass never reaches the simulator",
-      "find": "{ client: key || 'anonymous', startedAt, paid })",
-      "replace": "{ client: key || 'anonymous', startedAt })",
+      "find": "shareKey: callerOf(key, partner, partnerId), startedAt, paid })",
+      "replace": "shareKey: callerOf(key, partner, partnerId), startedAt })",
       "expect": "FAIL ...a caller with a pass the server sold still gets its answer"
     },
     {
       "name": "no pass link given to the simulator",
-      "find": "    paidPass: sitePass,\n",
+      "find": "    paidPass: sitePass && { ...sitePass, offered: passLifts },\n",
       "replace": "",
       "expect": "FAIL ...the busy answer says in one line that paying skips the queue"
     },
     {
       "name": "the gate never tells a partner key",
-      "find": " if (who) who.partner = true;",
+      "find": " if (who) { who.partner = true; who.partnerId = pk.key.id };",
       "replace": "",
       "expect": "FAIL ...a verified partner key still gets its answer"
     },
     {
       "name": "simulateOf ignores a partner",
-      "find": "    const paid = partner === true || Boolean(",
-      "replace": "    const paid = Boolean(",
+      "find": "const paidOf = (key, partner) => partner === true || Boolean(",
+      "replace": "const paidOf = (key, partner) => Boolean(",
       "expect": "FAIL ...a verified partner key still gets its answer"
     },
     {
       "name": "MCP drops the partner",
-      "find": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true, msg })",
-      "replace": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, msg })",
+      "find": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null, msg })",
+      "replace": "    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partnerId: who.partnerId ?? null, msg })",
       "expect": "FAIL ...a verified partner key still gets its answer"
     },
     {
       "name": "/api/simulate drops the partner",
-      "find": "    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partner: who.partner === true })",
-      "replace": "    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt })",
+      "find": "    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null })",
+      "replace": "    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partnerId: who.partnerId ?? null })",
       "expect": "FAIL ...a verified partner key still gets its answer"
     },
     {
       "name": "the MCP check tool drops the partner",
-      "find": "startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),\n    // simulate_buy or check_before_buy threw",
-      "replace": "startedAt: ctx.startedAt ?? null }),\n    // simulate_buy or check_before_buy threw",
+      "find": "startedAt: ctx.startedAt ?? null, partner: ctx.partner === true, partnerId: ctx.partnerId ?? null }),\n    // simulate_buy or check_before_buy threw",
+      "replace": "startedAt: ctx.startedAt ?? null, partnerId: ctx.partnerId ?? null }),\n    // simulate_buy or check_before_buy threw",
       "expect": "FAIL ...a verified partner key still gets its answer"
     },
     {
       "name": "the MCP simulate tool drops the partner",
-      "find": "startedAt: ctx.startedAt ?? null, partner: ctx.partner === true }),\n    signals:",
-      "replace": "startedAt: ctx.startedAt ?? null }),\n    signals:",
+      "find": "startedAt: ctx.startedAt ?? null, partner: ctx.partner === true, partnerId: ctx.partnerId ?? null }),\n    signals:",
+      "replace": "startedAt: ctx.startedAt ?? null, partnerId: ctx.partnerId ?? null }),\n    signals:",
       "expect": "FAIL ...a verified partner key still gets its answer"
+    },
+    {
+      "name": "the simulator offers a pass that adds no rate",
+      "find": "paidPass: sitePass && { ...sitePass, offered: passLifts },",
+      "replace": "paidPass: sitePass,",
+      "expect": "FAIL a pass that adds no rate: the busy answer offers none over HTTP"
     }
   ]
 }

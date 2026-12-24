@@ -1,0 +1,64 @@
+{
+  "_finding": "23.12 review of #707: an owner's raise of the free minute may reach the pass rate (freeRateOf allows up to 600). limitGate then showed the pass's 402 and took the payment, and the same limit refused the call again: a pass sold for nothing. While the pass rate is not above the free minute the limit is the plain 429 with no offer and no payment taken, and a live pass is never measured below the free minute.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/pass-under-free.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the pass offered whatever the free minute",
+      "find": "    if (!x402.passActive(key) && !(x402.passRate > RATE.perMinute)) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL past the raised free minute, a plain 429 with no pass offer"
+    },
+    {
+      "name": "the pass offered when it only equals the free minute",
+      "find": "    if (!x402.passActive(key) && !(x402.passRate > RATE.perMinute)) {",
+      "replace": "    if (!x402.passActive(key) && !(x402.passRate >= RATE.perMinute)) {",
+      "expect": "FAIL ...and a payment sent is not taken: a 429, and no purchase"
+    },
+    {
+      "name": "the pass refused below the raise too",
+      "find": "    if (!x402.passActive(key) && !(x402.passRate > RATE.perMinute)) {",
+      "replace": "    if (!x402.passActive(key)) {",
+      "expect": "FAIL past the raised free minute, the 402 with the pass offer"
+    },
+    {
+      "name": "a live pass measured at its rate below the raise",
+      "find": "? Math.max(x402.passRate, RATE.perMinute) : RATE.perMinute",
+      "replace": "? x402.passRate : RATE.perMinute",
+      "expect": "FAIL a live pass is measured at the free minute when that is higher"
+    },
+    {
+      "name": "/api/pass sold where it buys nothing",
+      "find": "      if (!x402.passActive(clientKey(clientIp(req))) && !(x402.passRate > RATE.perMinute)) return send(res, 429,",
+      "replace": "      if (false) return send(res, 429,",
+      "expect": "FAIL GET /api/pass sells nothing either"
+    },
+    {
+      "name": "/pricing shows a pass that adds no rate",
+      "find": "        pass: x402.enabled ? { lifts: passLifts(), passMinutes:",
+      "replace": "        pass: x402.enabled ? { lifts: true, passMinutes:",
+      "expect": "FAIL /pricing shows no pass"
+    },
+    {
+      "name": "/openapi.json told a pass lifts the limit whatever the free minute",
+      "find": "keySale: sale, passLifts: passLifts() })",
+      "replace": "keySale: sale, passLifts: true })",
+      "expect": "FAIL /openapi.json lists no /api/pass"
+    },
+    {
+      "name": "/llms.txt keeps the pass line",
+      "find": "passLifts() ? passLine : null",
+      "replace": "passLine",
+      "expect": "FAIL /llms.txt names no pass"
+    },
+    {
+      "name": "/pricing says passes are off during a raise",
+      "find": "        pass: x402.enabled ? { lifts: passLifts(), passMinutes:",
+      "replace": "        pass: passLifts() ? { lifts: passLifts(), passMinutes:",
+      "expect": "FAIL ...but never the passes-off words"
+    }
+  ]
+}

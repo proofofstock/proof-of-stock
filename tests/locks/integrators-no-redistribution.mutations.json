@@ -1,0 +1,22 @@
+{
+  "_finding": "22.12 review of #719: with resale allowed to anyone under the three rules, no surface bans redistribution outright; it is named only as bulk mirroring, pointing to /integrators.",
+  "target": "docs/reference/http-api.md",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the API reference bans redistribution again",
+      "find": "bulk collection into a dataset or bulk mirroring (copying the dataset or the history wholesale). Serving the answers\nonward",
+      "replace": "bulk collection into a dataset or redistribution. Serving the answers\nonward",
+      "expect": "FAIL no doc, README or app source names redistribution without"
+    },
+    {
+      "name": "the header documented without the wallets it refuses",
+      "find": "JSON-RPC error. Obvious wallets (EVM, Bitcoin, Solana), hashes and phones are not counted, nor UUIDs and digits-only ids\n",
+      "replace": "JSON-RPC error. Some values are not counted\n",
+      "expect": "FAIL the HTTP reference documents X-POS-On-Behalf-Of"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner, 22.12: at most 5 distinct wallets a UTC day scanned from one address (IPv6 by its /56), a re-scan of one of them allowed, a pass or a key not counted; only keyed digests under a day's salt, in memory, bounded.",
+  "target": "apps/scan-daily-cap.mjs",
+  "runner": [
+    "node",
+    "apps/scan-daily-cap.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "six a day",
+      "find": "export const SCAN_DAILY_WALLETS = 5\n",
+      "replace": "export const SCAN_DAILY_WALLETS = 6\n",
+      "expect": "FAIL five a day by default"
+    },
+    {
+      "name": "the cap never refuses",
+      "find": "      if (set.size >= max) return { ok: false, ...resetOf() }\n",
+      "replace": "",
+      "expect": "FAIL the sixth distinct wallet is refused"
+    },
+    {
+      "name": "a re-scan counted again",
+      "find": "      if (set && set.has(w)) return { ok: true, added: false }\n",
+      "replace": "",
+      "expect": "FAIL a wallet of today's five may be scanned again"
+    },
+    {
+      "name": "the day never turns",
+      "find": "    if (d !== day) { day = d; key = salt(); table = new Map(); capped = 0 }",
+      "replace": "    if (day == null) { day = d; key = salt(); table = new Map(); capped = 0 }",
+      "expect": "FAIL the next UTC day starts empty"
+    },
+    {
+      "name": "the wallet kept as it came",
+      "find": "const c = h('c', client), w = h('w', client, String(wallet).toLowerCase())",
+      "replace": "const c = h('c', client), w = String(wallet).toLowerCase()",
+      "expect": "FAIL the table holds digests only"
+    },
+    {
+      "name": "the reset a day late",
+      "find": "const t = now(), at = Date.parse(dayOf(t) + 'T00:00:00Z') + DAY_MS",
+      "replace": "const t = now(), at = Date.parse(dayOf(t) + 'T00:00:00Z') + 2 * DAY_MS",
+      "expect": "FAIL the sixth distinct wallet is refused"
+    },
+    {
+      "name": "strangers share the last slot past the table",
+      "find": "        if (table.size >= clientsMax) { capped++; return { ok: true, added: false } }\n",
+      "replace": "",
+      "expect": "FAIL a new caller past the table is served"
+    },
+    {
+      "name": "the words lose the way out",
+      "find": "this one resets at 00:00 UTC. A pass lifts it.`",
+      "replace": "this one resets at 00:00 UTC.`",
+      "expect": "FAIL the words: the limit"
+    }
+  ]
+}

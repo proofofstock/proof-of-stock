@@ -1,0 +1,81 @@
+{
+  "target": "apps/stocks-hero-card.mjs",
+  "runner": [
+    "node",
+    "apps/landing-hero-card.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a missing quote is shown as zero tokens",
+      "find": "const get = quoted ? `${esc(amount(tokens))} ${esc(sym)}` : quiet('no quote for this size')",
+      "replace": "const get = quoted ? `${esc(amount(tokens))} ${esc(sym)}` : `0 ${esc(sym)}`",
+      "expect": "FAIL no quote: what you get, the fill and the size are words"
+    },
+    {
+      "name": "a fit on the buy alone gets a tick",
+      "find": "if (quoted && q && q.fit === true && q.exit_measured === false) fits = SOME + 'by the buy alone'",
+      "replace": "if (false) fits = SOME",
+      "expect": "FAIL a fit on the buy alone is never a plain tick"
+    },
+    {
+      "name": "the card claims the swap was run",
+      "find": "Add a wallet address and the very swap is dry-run, unsigned.",
+      "replace": "The very swap was dry-run and signed.",
+      "expect": "FAIL it claims no run and no signature"
+    },
+    {
+      "name": "a symbol is written unescaped",
+      "find": "const symbolOf = (s) => (typeof s === 'string' && /^[A-Za-z0-9.]{1,16}$/.test(s) ? s : EXAMPLE.token)",
+      "replace": "const symbolOf = (s) => (typeof s === 'string' ? s : EXAMPLE.token)",
+      "expect": "FAIL a symbol, an issuer or a hash that is not plain is not shown at all"
+    },
+    {
+      "name": "a loss is called a gain",
+      "find": "if (cents > 0) return `you'd lose ${say(cents)}`",
+      "replace": "if (cents > 0) return `you'd get ${say(cents)} more`",
+      "expect": "FAIL the sell-back in dollars and in plain words"
+    },
+    {
+      "name": "the fallback gains a figure",
+      "find": "<small>no live answer on the page right now</small>",
+      "replace": "<small>about $218.96 a token</small>",
+      "expect": "FAIL ...with no figure but the question's size"
+    },
+    {
+      "name": "a dollar sign in the card rewrites the page",
+      "find": "return String(html).replace(HERO_SLOT, () => cardHtml)",
+      "replace": "return String(html).replace(HERO_SLOT, cardHtml)",
+      "expect": "FAIL a dollar sign in the card is only a dollar sign"
+    },
+    {
+      "name": "a block named by its number alone is shown",
+      "find": "const blockOk = (b) => !!b && Number.isSafeInteger(b.number) && typeof b.hash === 'string' && HASH.test(b.hash)",
+      "replace": "const blockOk = (b) => !!b && Number.isSafeInteger(b.number)",
+      "expect": "FAIL a block named by its number alone is no block"
+    },
+    {
+      "name": "the card's name for a screen reader says live again",
+      "find": "aria-label=\"The ${esc(dollars(EXAMPLE.usd))} answer: ",
+      "replace": "aria-label=\"A live answer: ",
+      "expect": "FAIL its name for a screen reader never says live"
+    },
+    {
+      "name": "the other chain's list is named with a count we did not read",
+      "find": "Number.isSafeInteger(l.records) && /** @type {number} */ (l.records) > 0 && !l.error)",
+      "replace": "true)",
+      "expect": "FAIL a list not held fresh, read with an error or empty gives no line"
+    },
+    {
+      "name": "the line under the checklist names the answer's own chain as read too",
+      "find": "l.chain !== on && ",
+      "replace": "",
+      "expect": "FAIL the answer's own chain is never named as \"read too\""
+    },
+    {
+      "name": "a second line shows its leading dot again",
+      "find": "const quiet = (words) => words.startsWith('· ') ? `<em><span class=\"ev-sep\">· </span>${words.slice(2)}</em>` : `<em>${words}</em>`",
+      "replace": "const quiet = (words) => `<em>${words}</em>`",
+      "expect": "FAIL no second line in the card starts with a dot you can see"
+    }
+  ]
+}

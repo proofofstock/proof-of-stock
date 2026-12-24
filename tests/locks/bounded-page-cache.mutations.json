@@ -1,5 +1,5 @@
 {
-  "_finding": "Post-deploy audit, 08.12: a case page of the Impostor Report was built on every request. Pages are kept a ttl, at most max of them, the least recently used dropped first; an unbounded cache is refused.",
+  "_finding": "Post-deploy audit, 08.12: a case page of the Impostor Report was built on every request. Pages are kept a ttl, at most max of them, the least recently used dropped first; an unbounded cache is refused. Kept by inputs since 23.12: the generation of the data a page is built from is part of every key, so a refresh invalidates every page; the ttl is only the safety cap.",
   "target": "apps/bounded-page-cache.mjs",
   "runner": [
     "node",
@@ -32,27 +32,45 @@
     },
     {
       "name": "a rebuilt page adds its bytes again",
-      "find": "      drop(key)\n      const html = build()",
+      "find": "      drop(k)\n      const html = build()",
       "replace": "      const html = build()",
       "expect": "FAIL a page built again replaces its bytes, never adds to them"
     },
     {
       "name": "a hit does not move the page to the end",
-      "find": "if (fresh) { pages.delete(key); pages.set(key, c); return c.html }",
-      "replace": "if (fresh) return c.html",
+      "find": "if (c && fresh) { pages.delete(k); pages.set(k, c); return c.html }",
+      "replace": "if (c && fresh) return c.html",
       "expect": "FAIL the least recently used goes first, the one just read stays"
     },
     {
       "name": "a page never goes stale",
-      "find": "const fresh = Boolean(c && now() - c.at < ttlMs)",
+      "find": "const fresh = Boolean(c && now() - c.at < ttl)",
       "replace": "const fresh = Boolean(c)",
-      "expect": "FAIL ...until it is older than the ttl"
+      "expect": "FAIL the safety cap: a page older than ttlMs is built again with no refresh"
     },
     {
       "name": "a cache with no byte bound is accepted",
       "find": "  if (!(Number.isInteger(maxBytes) && maxBytes > 0)) throw new Error('maxBytes must be a positive integer')\n",
       "replace": "",
       "expect": "FAIL a cache with no bound, in pages or bytes, is refused"
+    },
+    {
+      "name": "the generation dropped from the key",
+      "find": "const k = `${generation()}\\n${key}`",
+      "replace": "const k = key",
+      "expect": "FAIL a refresh invalidates every cached page"
+    },
+    {
+      "name": "a call may ask for longer than the cap",
+      "find": "Math.min(callTtl, ttlMs)",
+      "replace": "callTtl",
+      "expect": "FAIL ...a call asking longer than the cap gets the cap"
+    },
+    {
+      "name": "a call's shorter time ignored",
+      "find": "const ttl = callTtl != null && callTtl > 0 ? Math.min(callTtl, ttlMs) : ttlMs",
+      "replace": "const ttl = ttlMs",
+      "expect": "FAIL ...and builds it again after"
     }
   ]
 }

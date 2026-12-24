@@ -1,0 +1,22 @@
+{
+  "_finding": "22.12: /pricing's route 1 for the 30-day key says what the wallet route does on a test server once the payment settles: the key shown on the Impostor Report once, with a Copy button.",
+  "target": "apps/stocks-pricing-page.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-wallet-route.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the browser way no longer sends the reader to the Impostor Report",
+      "find": "<p><b>In a browser:</b> buy on the <a href=\"impostors#key30\">Impostor Report</a>. Your wallet signs each one-hour session by hand.</p>",
+      "replace": "<p><b>In a browser:</b> buy here.</p>",
+      "expect": "FAIL /pricing route 1 sends the reader to where the key was shown"
+    },
+    {
+      "name": "the browser way points away from the order card",
+      "find": "<p><b>In a browser:</b> buy on the <a href=\"impostors#key30\">",
+      "replace": "<p><b>In a browser:</b> buy on the <a href=\"impostors\">",
+      "expect": "FAIL /pricing route 1 sends the reader to where the key was shown"
+    }
+  ]
+}

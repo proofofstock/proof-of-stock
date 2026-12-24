@@ -1,0 +1,46 @@
+{
+  "_finding": "22.12: selectOnly measures KyberSwap's line on Robinhood Chain against a route mid (route_mid) only when that mid names exactly the route's own pools, and says a mid read at our head as its own basis. Each mutation takes a mid of other pools, or hides that it was read at our head.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a route mid naming fewer pools is taken",
+      "find": "  return a.size === b.size && [...a].every((x) => b.has(x))",
+      "replace": "  return [...b].every((x) => a.has(x))",
+      "expect": "FAIL ...a route mid naming fewer pools than the route"
+    },
+    {
+      "name": "a route mid naming more pools is taken",
+      "find": "  return a.size === b.size && [...a].every((x) => b.has(x))",
+      "replace": "  return [...a].every((x) => b.has(x))",
+      "expect": "FAIL ...a route mid naming more pools than the route"
+    },
+    {
+      "name": "a mid need not say it is a route's",
+      "find": "if (!mid || mid.route !== true || !Array.isArray(mid.pools)",
+      "replace": "if (!mid || !Array.isArray(mid.pools)",
+      "expect": "FAIL ...a route mid that does not say route: true"
+    },
+    {
+      "name": "a head read is said as the quote's block",
+      "find": "  const basis = route ? (atHead ? 'route_mid_at_head' : 'route_mid') : atHead ? 'single_pool_mid_at_head' : 'single_pool_mid'",
+      "replace": "  const basis = route ? 'route_mid' : 'single_pool_mid'",
+      "expect": "FAIL the one pool's mid read at our head: single_pool_mid_at_head"
+    },
+    {
+      "name": "routeRatio takes any number",
+      "find": "  return n > 0n && d > 0n && o > 0n ? [n, d * o] : null",
+      "replace": "  return [n, d * o]",
+      "expect": "FAIL routeRatio"
+    },
+    {
+      "name": "routeRatio inverted",
+      "find": "  return n > 0n && d > 0n && o > 0n ? [n, d * o] : null",
+      "replace": "  return n > 0n && d > 0n && o > 0n ? [d * o, n] : null",
+      "expect": "FAIL a route across pools against its route mid naming exactly its pools"
+    }
+  ]
+}

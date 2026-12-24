@@ -147,7 +147,7 @@ const temps = new Set()
 const startBrowser = () => {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-buy-chrome-'))
   temps.add(profile)
-  proc = spawn(badStarts-- > 0 ? process.execPath : BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', 'about:blank'], { stdio: 'ignore' })
+  proc = spawn(badStarts-- > 0 ? process.execPath : BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--disable-features=AutofillAiWalletPrivatePasses,AutofillAmbientAutofill', 'about:blank'], { stdio: 'ignore' })
   const p = proc
   browserExited = new Promise((resolve) => { p.once('exit', resolve); p.once('error', (e) => { p.failedToSpawn = e; resolve() }) })
 }

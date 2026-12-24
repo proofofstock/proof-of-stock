@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 22.12: every new refusal ships behind a switch, off, shadow or enforce, shadow by default: in shadow the call is served and only counted; a value not in the list stops the start.",
+  "target": "apps/rule-modes.mjs",
+  "runner": [
+    "node",
+    "apps/scan-daily-cap.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the default is enforce",
+      "find": "export const DEFAULT_MODE = 'shadow'",
+      "replace": "export const DEFAULT_MODE = 'enforce'",
+      "expect": "FAIL the rules and their host switches"
+    },
+    {
+      "name": "shadow refuses",
+      "find": "  if (mode === 'enforce') { note(rule, true); return 'refuse' }",
+      "replace": "  if (mode !== 'off') { note(rule, true); return 'refuse' }",
+      "expect": "FAIL enforce refuses and counts a refusal"
+    },
+    {
+      "name": "shadow counts nothing",
+      "find": "  if (mode === 'shadow') note(rule, false)\n",
+      "replace": "",
+      "expect": "FAIL enforce refuses and counts a refusal"
+    },
+    {
+      "name": "a value not in the list read as the default",
+      "find": "  if (!MODES.includes(m)) throw new Error(`${envNameOf(rule)} must be off, shadow or enforce`)",
+      "replace": "  if (!MODES.includes(m)) return DEFAULT_MODE",
+      "expect": "FAIL a value not in the list stops the start"
+    }
+  ]
+}

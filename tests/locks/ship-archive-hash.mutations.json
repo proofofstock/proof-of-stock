@@ -14,8 +14,8 @@
     },
     {
       "name": "deploy.sh runs from the incoming directory again",
-      "find": "sh \\$D/deploy.sh $FULL $IN $RUNNING $HASH </dev/null\"",
-      "replace": "sh $IN/scripts/deploy.sh $FULL $IN $RUNNING $HASH </dev/null\"",
+      "find": "sh \\$D/deploy.sh $FULL $IN $RUNNING $HASH $GATE </dev/null\"",
+      "replace": "sh $IN/scripts/deploy.sh $FULL $IN $RUNNING $HASH $GATE </dev/null\"",
       "expect": "FAIL deploy.sh is sent from this repository into a private directory and run from there, never from incoming"
     },
     {

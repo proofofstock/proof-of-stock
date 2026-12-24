@@ -6,7 +6,7 @@
 // ⚠ THE ONLY CONTACT IS hello@proofofstock.com, and the only profiles the project's own (PROFILES). No person, host or
 //   other project is named here.
 
-import { SITE_NAME, SITE_DESCRIPTION } from '../evm/core/stocks/page-meta.mjs'
+import { SITE_NAME, SITE_DESCRIPTION, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
 // The project's own profiles (owner, 11.11): shown in the footer and as the organisation's sameAs.
@@ -190,7 +190,7 @@ const LIVE_SECTIONS = new Set(['/now', '/history', '/status'])
  * agent test's result pages are noindex and stay out). There is no /terminal page (the terminal is the home's #terminal)
  * and no case page without a query (/impostors?token=…), so neither is listed.
  */
-export const RELEASE_PAGES = Object.freeze(['/scan', '/agent-test', '/widget', '/privacy', '/pricing', '/terms', '/security'])
+export const RELEASE_PAGES = Object.freeze(['/scan', '/agent-test', '/widget', '/privacy', '/pricing', '/terms', '/security', '/integrators', '/about'])
 /** Pages outside the sections whose content changes every day (the track record hub, computed live): lastmod is the build day. */
 export const LIVE_PAGES = Object.freeze(['/record'])
 /**
@@ -246,7 +246,7 @@ export const notAfter = (d, today) => (d && today && d > today ? today : d || nu
  * @param {string|null} [p.impostorsAt]  YYYY-MM-DD the newest published look-alike was first seen (null: the build day)
  * @param {{ path: string, lastmod: string|null }[]} [p.guides]  the guides' paths (/guides/x) and the day each was checked
  */
-export function sitemapUrls ({ site, docs, released = null, today = null, tickers = [], tokenDates = null, impostorsAt = null, guides = [] }) {
+export function sitemapUrls ({ site, docs, released = null, today = null, tickers = [], tokenDates = null, impostorsAt = null, guides = [], digest = [] }) {
   const have = new Set(docs)
   const sectionDate = (p) => (LIVE_SECTIONS.has(p) ? today : p === '/impostors' ? impostorsAt || today : released)
   return [
@@ -256,16 +256,37 @@ export function sitemapUrls ({ site, docs, released = null, today = null, ticker
     ...RELEASE_PAGES.filter((p) => p !== '/security' || have.has('security.md')).map((p) => ({ loc: site + p, lastmod: released })),
     ...LIVE_PAGES.map((p) => ({ loc: site + p, lastmod: today })),
     ...guides.map((g) => ({ loc: site + g.path, lastmod: g.lastmod || null })),
+    // The weekly digest: its index while one issue is published, dated by the newest, and each issue by its own day.
+    ...(digest.length ? [{ loc: `${site}/impostors/digest`, lastmod: [...digest].sort().pop() }] : []),
+    ...digest.map((d) => ({ loc: `${site}/impostors/digest/${d}`, lastmod: d })),
     ...SITEMAP_DOCS.filter((k) => have.has(k)).map((k) => ({ loc: docUrl(site, k), lastmod: released })),
     ...[...new Set(tickers)].filter(Boolean).sort().map((t) => ({ loc: `${site}/token/${encodeURIComponent(t)}`, lastmod: (tokenDates && tokenDates.get(t)) || null })),
   ].filter((u) => !u.loc.includes('?')).map((u) => ({ ...u, lastmod: notAfter(u.lastmod, today) }))
 }
+
+/**
+ * What the organisation knows about, as an answer engine reads it from its Organization (SEO, 23.12): the subjects the
+ * site's own pages already cover, named in their words. No new claim: each one is a section, a doc or a guide.
+ */
+export const KNOWS_ABOUT = Object.freeze([
+  'Tokenized stocks',
+  'Real-world assets (RWA) on chain',
+  'Issuer registries of tokenized stocks',
+  'Look-alike and impostor tokens',
+  'Pre-trade checks for AI agents',
+  'Swap dry runs before signing',
+  'Model Context Protocol (MCP) servers',
+  'x402 payments',
+  'Base',
+  'Robinhood Chain',
+])
 
 /** The nodes every page shares, so its own node can point at them by @id. */
 function siteNodes (site, { logo }) {
   return [
     {
       '@type': 'Organization', '@id': `${site}/#organization`, name: SITE_NAME, url: `${site}/`, email: CONTACT_EMAIL,
+      slogan: SITE_HEADLINE, knowsAbout: [...KNOWS_ABOUT],
       logo: { '@type': 'ImageObject', url: logo, width: 512, height: 512 },
       contactPoint: { '@type': 'ContactPoint', email: CONTACT_EMAIL, contactType: 'customer support', availableLanguage: 'en' },
       sameAs: [...PROFILES],
@@ -395,7 +416,7 @@ export const plainText = (s) => String(s).replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, 
  * @param {object} p
  * @param {string} p.site
  * @param {string} p.url
- * @param {{ title: string, h1: string, description: string, checked: string, type?: 'Article'|'HowTo', steps?: { name: string, text: string }[], faq?: { q: string, a: string }[] }} p.guide
+ * @param {{ title: string, h1: string, description: string, checked: string, type?: 'Article'|'HowTo', steps?: { name: string, text: string }[], faq?: { q: string, a: string }[], terms?: { term: string, text: string }[] }} p.guide
  * @param {string} p.logo
  * @param {string} [p.image]
  */
@@ -428,6 +449,48 @@ export function guideJsonLd ({ site, url, guide, logo, image }) {
         '@type': 'FAQPage', '@id': `${url}#faq`,
         mainEntity: faq.map((f) => ({ '@type': 'Question', name: plainText(f.q), acceptedAnswer: { '@type': 'Answer', text: plainText(f.a) } })),
       }] : []),
+      // A glossary (guide.terms): each word a DefinedTerm at its own anchor, the same words as the page (guideTermId).
+      ...(guide.terms && guide.terms.length ? [{
+        '@type': 'DefinedTermSet', '@id': `${url}#terms`, name: guide.h1, url, inLanguage: 'en',
+        hasDefinedTerm: guide.terms.map((t) => ({ '@type': 'DefinedTerm', '@id': `${url}#${guideTermId(t.term)}`, name: plainText(t.term),
+          description: termText(t.text), url: `${url}#${guideTermId(t.term)}`, inDefinedTermSet: { '@id': `${url}#terms` } })),
+      }] : []),
+    ],
+  }
+}
+
+/**
+ * A glossary word's sense for its DefinedTerm: the words, without a trailing sentence that is only a link to the page
+ * that explains it ("[Pricing](/pricing)."), which as plain text would read as a stray title.
+ * @param {string} s
+ */
+export const termText = (s) => plainText(String(s).replace(/(\s*\[[^\]]+\]\([^)\s]+\)\.)+\s*$/, ''))
+
+/**
+ * A glossary word's anchor: `term-` and its words in lower case, joined by dashes.
+ * @param {string} term
+ */
+export const guideTermId = (term) => 'term-' + String(term).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+
+/**
+ * /about (apps/stocks-about-page.mjs): an AboutPage whose subject is the Organization, under the home in its breadcrumb.
+ * @param {{ site: string, url: string, title: string, description: string, logo: string }} p
+ */
+export function aboutJsonLd ({ site, url, title, description, logo }) {
+  const org = { '@id': `${site}/#organization` }
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      ...siteNodes(site, { logo }),
+      { '@type': 'AboutPage', '@id': `${url}#page`, name: title, description, url, inLanguage: 'en', isPartOf: { '@id': `${site}/#website` },
+        publisher: org, about: org, mainEntity: org, breadcrumb: { '@id': `${url}#breadcrumb` } },
+      {
+        '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: SITE_NAME, item: `${site}/` },
+          { '@type': 'ListItem', position: 2, name: 'About', item: url },
+        ],
+      },
     ],
   }
 }

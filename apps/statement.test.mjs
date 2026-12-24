@@ -8,7 +8,6 @@
 // Run: node apps/statement.test.mjs          (UPDATE_VECTORS=1 rewrites the vectors file; only for a deliberate change)
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { typedDataDigest, toHex, signTypedData, recoverSigner, addressOfKey, keccak256, encodeType, fromHex, hashStruct } from '../evm/core/stocks/stamp-eip712.mjs'
 import { secp256k1 } from '@noble/curves/secp256k1.js'
@@ -300,16 +299,9 @@ console.log('the published key set')
 
 console.log('typed')
 {
-  const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
+  // The type check itself is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
   const mods = ['../evm/core/stocks/stamp-eip712.mjs', '../evm/core/stocks/statement.mjs'].map((f) => fileURLToPath(new URL(f, import.meta.url)))
   for (const f of mods) check(`${path.basename(f)} opts in with // @ts-check`, fs.readFileSync(f, 'utf8').startsWith('// @ts-check\n'))
-  if (!fs.existsSync(tsc)) {
-    if (process.env.POS_TYPES_TEST === 'required') check('typescript is installed for the type check (npm ci)', false)
-    else console.log('  SKIP the type check: typescript is not installed (npm ci installs it; CI sets POS_TYPES_TEST=required)')
-  } else {
-    const r = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--strict', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext', '--skipLibCheck', ...mods], { encoding: 'utf8', env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' } })
-    check('they pass tsc --strict', r.status === 0, (r.stdout + r.stderr).slice(0, 1500))
-  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -38,7 +38,7 @@
     },
     {
       "name": "on Base a missing sequencer is up",
-      "find": ": input.chain === 'base' ? { state: 'unknown', reason: 'not_read' } : null",
+      "find": ": hasSequencer(input.chain) ? { state: 'unknown', reason: 'not_read' } : null",
       "replace": ": null",
       "expect": "FAIL on Base a context with no sequencer field is not read, never up: the price rules unknown (sequencer_not_up), never allow (pre-merge audit, 09.12)"
     }

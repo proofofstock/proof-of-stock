@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #745: two FAQ questions are allowed only for the three guides the owner approved on 23.12; every other guide keeps three at least.",
+  "target": "apps/stocks-guides-content.mjs",
+  "runner": [
+    "node",
+    "apps/guides-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an older guide down to two questions",
+      "find": "      { q: 'Can a stock token on Base be paused?', a: 'Yes. Base\\'s documentation describes B20 tokens whose issuer can pause or restrict transfers. check_before_buy reads those rules for the buyer before a purchase.' },\n",
+      "replace": "",
+      "expect": "FAIL tokenized-stocks-on-base: three to five questions"
+    }
+  ]
+}

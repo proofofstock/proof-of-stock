@@ -238,10 +238,21 @@ console.log('a blind reader')
   const now = Date.parse('2026-12-01T15:00:00Z')
   const st = (o) => ({ base: { b20: { reader: 'on', ...o } }, robinhood: {} })
   const key = (s) => evaluate({ status: s, now }).find((c) => c.key === 'b20:base:blind')
-  check('no successful cycle since the start: bad', key(st({ last_ok_at: null, last_error: 'single_source' })).bad === true)
+  check('no successful cycle since the start: bad', key(st({ last_ok_at: null, last_error: 'single_source' }))?.bad === true)
   check(`a last successful cycle older than ${B20_BLIND_S / 60} min: bad`, key(st({ last_ok_at: new Date(now - (B20_BLIND_S + 60) * 1000).toISOString() })).bad === true)
   check('a recent successful cycle: clears', key(st({ last_ok_at: new Date(now - 300e3).toISOString() })).bad === false)
   check('the reader off: no such check', evaluate({ status: { base: { b20: { reader: 'off' } }, robinhood: {} }, now }).every((c) => c.key !== 'b20:base:blind'))
+  // A grace after the site starts (23.12: a deploy restart, then the check before the reader's first cycle).
+  const ago = (s) => new Date(now - s * 1000).toISOString()
+  check('a fresh start, no cycle yet, up 10 s: not blind (no entry, neither alert nor clear)', key(st({ last_ok_at: null, uptime_s: 10 })) === undefined)
+  check(`...the grace is the blind limit itself (${B20_BLIND_S / 60} min): one second short, still waiting`, key(st({ last_ok_at: null, uptime_s: B20_BLIND_S - 1 })) === undefined)
+  check('...up exactly the blind limit, no cycle: blind (the grace ends strictly before, as the co-list grace)', key(st({ last_ok_at: null, uptime_s: B20_BLIND_S }))?.bad === true)
+  { const k = key(st({ last_ok_at: null, uptime_s: 25 * 60 })); check('no cycle and up 25 min: blind, since the site started', k?.bad === true && /since the site started/.test(k.text), k && k.text) }
+  { const k = key(st({ last_ok_at: ago(30 * 60), uptime_s: 300 })); check('a last cycle 30 min old, up 5 min: blind whatever the uptime', k?.bad === true && /for 30 min/.test(k.text), k && k.text) }
+  { const k = key(st({ last_ok_at: null })); check('uptime unknown (an older site), no cycle: blind, as before', k?.bad === true && /since the site started/.test(k.text), k && k.text) }
+  check('an uptime_s that is not a number opens no grace', key(st({ last_ok_at: null, uptime_s: 'x' }))?.bad === true)
+  check('a negative uptime_s opens no grace', key(st({ last_ok_at: null, uptime_s: -5 }))?.bad === true)
+  check('a recent cycle inside the grace: clears as before', key(st({ last_ok_at: ago(60), uptime_s: 90 }))?.bad === false)
 }
 
 console.log('a pair that lost one RPC')

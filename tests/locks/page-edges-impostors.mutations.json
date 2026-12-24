@@ -1,0 +1,19 @@
+{
+  "_finding": "Outside layout review, 24.12: /impostors had a 20px gutter where its sibling tabs have 24px. From 761px it takes the shared gutter; a phone keeps its 14px.",
+  "target": "apps/stocks-web/impostors.css",
+  "runner": ["node", "apps/page-edges.test.mjs"],
+  "mutations": [
+    {
+      "name": "/impostors keeps its own 20px gutter",
+      "find": "padding: 40px var(--gutter) 24px; }",
+      "replace": "padding: 40px 20px 24px; }",
+      "expect": "FAIL /impostors takes the gutter"
+    },
+    {
+      "name": "the phone takes the desktop gutter",
+      "find": "@media (max-width: 760px) { .ir { padding-left: 14px; padding-right: 14px; } }",
+      "replace": "",
+      "expect": "FAIL /impostors on a phone: its 14px gutter as before"
+    }
+  ]
+}

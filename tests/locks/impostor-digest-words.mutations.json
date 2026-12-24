@@ -1,0 +1,22 @@
+{
+  "_finding": "The digest's figures are said one way in the post, on the cards and on the site's digest pages: lower bounds rounded down to two figures, billions as B.",
+  "target": "apps/impostor-digest-words.mjs",
+  "runner": [
+    "node",
+    "scripts/outreach/impostor-digest.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "rounded up",
+      "find": "  return Math.floor(x / step) * step",
+      "replace": "  return Math.ceil(x / step) * step",
+      "expect": "FAIL rounded down"
+    },
+    {
+      "name": "billions as thousands of millions (N12)",
+      "find": "  if (v >= 1e9) return '$' + short(1e9) + 'B'\n",
+      "replace": "",
+      "expect": "FAIL dollars in short, two figures"
+    }
+  ]
+}

@@ -9,6 +9,6 @@ url=${1:?the address of /compare-card}
 out=${2:?the PNG to write, outside the repository}
 chrome=${CHROME:-$(command -v chromium || command -v google-chrome || command -v chrome || echo chrome)}
 # preferredColorScheme=0 is dark: the site's own look, whatever the machine is set to.
-"$chrome" --headless=new --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --virtual-time-budget=5000 \
+"$chrome" --headless=new --disable-features=AutofillAiWalletPrivatePasses,AutofillAmbientAutofill --disable-gpu --hide-scrollbars --force-device-scale-factor=1 --virtual-time-budget=5000 \
   --blink-settings=preferredColorScheme=0 --window-size=1200,675 --screenshot="$out" "$url" >/dev/null 2>&1
 echo "wrote $out"

@@ -1,0 +1,88 @@
+{
+  "_finding": "23.12: the stp-web.service installed on the host had fallen behind the release's, so two Environment lines and a StateDirectory never took effect and a feature was off for a day. ship.sh deploys code and never a unit; scripts/units-drift.sh now stops a deploy and a gate on a unit that differs or is not installed, unless deployment/systemd/NOT-INSTALLED.txt names it with a reason. A unit whose file matches but which systemd says needs a daemon-reload is drift too (outside review of #747).",
+  "target": "scripts/units-drift.sh",
+  "runner": [
+    "node",
+    "scripts/ship-units.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a unit that differs passes",
+      "find": "    if ! cmp -s \"$f\" \"$ETC/$n\"; then printf '%s\\n' \"unit drift: $n differs from $ETC/$n\"; BAD=1\n",
+      "replace": "    if ! cmp -s \"$f\" \"$ETC/$n\"; then printf '%s\\n' \"unit drift: $n differs from $ETC/$n\"\n",
+      "expect": "FAIL one unit that differs fails"
+    },
+    {
+      "name": "a unit not installed passes",
+      "find": "    printf '%s\\n' \"unit drift: $n not installed in $ETC\"; BAD=1\n",
+      "replace": "    printf '%s\\n' \"unit drift: $n not installed in $ETC\"\n",
+      "expect": "FAIL a unit missing and not allowlisted fails"
+    },
+    {
+      "name": "an allowlisted unit is never compared",
+      "find": "  if [ -e \"$ETC/$n\" ] || [ -L \"$ETC/$n\" ]; then\n    if ! cmp",
+      "replace": "  if allowed \"$n\"; then\n    SKIP=$((SKIP + 1))\n  elif [ -e \"$ETC/$n\" ] || [ -L \"$ETC/$n\" ]; then\n    if ! cmp",
+      "expect": "FAIL an allowlisted unit that is installed and differs fails"
+    },
+    {
+      "name": "the allowlist is not read",
+      "find": "  elif allowed \"$n\"; then\n",
+      "replace": "  elif false; then\n",
+      "expect": "FAIL a unit missing but allowlisted passes"
+    },
+    {
+      "name": "the allowlist matches a prefix",
+      "find": "if (i > 1 && substr($0, 1, i - 1) == ENVIRON[\"UNIT_NAME\"]) f = 1",
+      "replace": "if (i > 1 && index(ENVIRON[\"UNIT_NAME\"], substr($0, 1, i - 1)) == 1) f = 1",
+      "expect": "FAIL only the exact name is allowlisted, not a prefix or a longer name"
+    },
+    {
+      "name": "an allowlist line with no reason counts",
+      "find": "  [ -z \"$NOREASON\" ] || { printf '%s\\n' \"REFUSED: NOT-INSTALLED.txt has a line with no reason: $NOREASON\"; exit 2; }\n",
+      "replace": "",
+      "expect": "FAIL an allowlist line with no reason is refused"
+    },
+    {
+      "name": "only the first drift is named",
+      "find": "    if ! cmp -s \"$f\" \"$ETC/$n\"; then printf '%s\\n' \"unit drift: $n differs from $ETC/$n\"; BAD=1\n",
+      "replace": "    if ! cmp -s \"$f\" \"$ETC/$n\"; then printf '%s\\n' \"unit drift: $n differs from $ETC/$n\"; BAD=1; break\n",
+      "expect": "FAIL every drifting unit is named, not only the first"
+    },
+    {
+      "name": "the allowlist file counts as a unit",
+      "find": "  [ \"$n\" = NOT-INSTALLED.txt ] && continue\n",
+      "replace": "",
+      "expect": "FAIL NOT-INSTALLED.txt itself is no unit"
+    },
+    {
+      "name": "a release with no unit directory passes",
+      "find": "[ -d \"$REL\" ] || { printf '%s\\n' \"REFUSED: the release has no unit directory $REL\"; exit 2; }",
+      "replace": "[ -d \"$REL\" ] || { printf '%s\\n' \"REFUSED: the release has no unit directory $REL\"; exit 0; }",
+      "expect": "FAIL a release with no unit directory is refused, not a pass"
+    },
+    {
+      "name": "drift does not tell the operator what to do",
+      "find": "  echo \"  install it by hand with a backup, systemctl daemon-reload, restart what it runs, then ship again\"\n",
+      "replace": "",
+      "expect": "FAIL ...and the operator is told to review and install it by hand"
+    },
+    {
+      "name": "the drift script installs the unit",
+      "find": "    if ! cmp -s \"$f\" \"$ETC/$n\"; then printf",
+      "replace": "    if ! cmp -s \"$f\" \"$ETC/$n\" && ! cp \"$f\" \"$ETC/$n\"; then printf",
+      "expect": "FAIL units-drift.sh never copies, links or reloads a unit"
+    },
+    {
+      "name": "a unit not reloaded passes",
+      "find": "    elif reload_pending \"$n\"; then printf '%s\\n' \"unit drift: $n installed but not reloaded (systemctl daemon-reload)\"; BAD=1\n",
+      "replace": "",
+      "expect": "FAIL a unit installed but not reloaded fails"
+    },
+    {
+      "name": "the reload check reloads",
+      "find": "reload_pending () { [ \"$($SYSTEMCTL show -p NeedDaemonReload --value \"$1\"",
+      "replace": "reload_pending () { $SYSTEMCTL daemon-reload; [ \"$($SYSTEMCTL show -p NeedDaemonReload --value \"$1\"",
+      "expect": "FAIL units-drift.sh never copies, links or reloads a unit"
+    }
+  ]
+}

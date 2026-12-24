@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Transform and opacity only, CLS 0, the figures in the page never rewritten by the count, the rows staggered, nothing for prefers-reduced-motion, and a fresh answer ticks only the figures that changed.",
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Transform and opacity only, CLS 0, the figures in the page never rewritten, the rows staggered, nothing for prefers-reduced-motion, and a fresh answer ticks only the figures that changed. Outside review, 23.12: no figure is counted up (mid-count the dollars back read as a loss that was not there); a changed figure is only lit.",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
@@ -13,16 +13,10 @@
       "expect": "FAIL 390: under reduced motion nothing plays and the final values show at once"
     },
     {
-      "name": "the count writes into the figure itself",
-      "find": "    val.appendChild(roll)\n",
-      "replace": "    val.textContent = ''\n    val.appendChild(roll)\n",
-      "expect": "FAIL 390: ...while the figures in the page stay the answer's, untouched"
-    },
-    {
-      "name": "the count's digits are read aloud",
-      "find": "    roll.setAttribute('aria-hidden', 'true')\n    roll.textContent",
-      "replace": "    roll.textContent",
-      "expect": "FAIL 390: it plays when scrolled to"
+      "name": "a figure counts up again",
+      "find": "  function playTable (b) {\n",
+      "replace": "  function playTable (b) {\n    var v = b.querySelector('.cmp-us .cmp-num'); if (v && v.firstChild) v.firstChild.nodeValue = '0'\n",
+      "expect": "FAIL 390: it plays when scrolled to, and mid-way each figure in it is already the answer's"
     },
     {
       "name": "a row animates a layout property",
@@ -37,22 +31,10 @@
       "expect": "FAIL 390: the rows come in one after another"
     },
     {
-      "name": "the hero plays out of order",
-      "find": "    draw(arrows[1], 1080)",
-      "replace": "    draw(arrows[1], 300)",
-      "expect": "FAIL 390: the hero runs left to right"
-    },
-    {
-      "name": "a figure that did not change ticks too",
-      "find": "if (a && z && a.value !== z.value) count(",
-      "replace": "if (a && z) count(",
-      "expect": "FAIL ...and the one that did not change stays still"
-    },
-    {
-      "name": "a changed figure jumps instead of ticking",
-      "find": "if (a && z && a.value !== z.value) count(after, a.value, 0, true)",
-      "replace": "if (a && z && a.value !== z.value) void after",
-      "expect": "FAIL the figure that changed ticks to its new value"
+      "name": "a fresh block leaves the hero card as it was",
+      "find": "here.parentNode.replaceChild(document.importNode(card, true), here)",
+      "replace": "void here",
+      "expect": "FAIL the hero card is the fresh answer's too"
     }
   ]
 }

@@ -142,7 +142,7 @@ console.log('one agent definition')
   const u = { apps: 8, apps_returning: 3, apps_known: ['Cursor'], days: 7, days_with_data: 7, agent_days: 110, tool_calls: 500, api_requests: 900, api_checks: 50, api_client_days: 348, people_days: 20 }
   const html = page({ usage: u })
   const lead = html.indexOf('class="st-lead"'), more = html.indexOf('<details class="st-more"')
-  check('the block leads with the front card\'s count: AI, bots, N d', lead > 0 && /<b>42<\/b><span>AI, bots, 12 d: programs that called our API or MCP, the same count as the front page/.test(html))
+  check('the block leads with the count of every program: AI, bots, N d, and says the front card shows those that ran a check', lead > 0 && /<b>42<\/b><span>AI, bots, 12 d: programs that called our API or MCP, as <a href="api\/status\/agents">\/api\/status\/agents<\/a> gives it; the front page shows those of them that ran a check/.test(html))
   check('...with what it counts in its title: AI agents, catalogs and scanners, our own monitors left out', html.includes('title="Programs that called our API or MCP in the last 12 days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out."'))
   check('...and the other counts are a labelled breakdown under it, folded', more > lead && /<summary>Breakdown, last 7 days: what each count is<\/summary>/.test(html) && html.indexOf('agents that called an MCP tool (once a day)') > more && html.indexOf('programs that called the API (once a day)') > more)
   check('...which says why its numbers differ from the count above', /not the count above/.test(html))

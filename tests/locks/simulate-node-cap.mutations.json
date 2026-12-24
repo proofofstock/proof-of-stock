@@ -8,13 +8,13 @@
   "mutations": [
     {
       "name": "no server-wide cap",
-      "find": "    if (!nodePermit(paid)) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }\n",
-      "replace": "",
+      "find": "    const np = nodePermit(paid, shareKey)\n",
+      "replace": "    const np = true\n",
       "expect": "FAIL past the minute's node answers, every client is \"busy\""
     },
     {
       "name": "the window never slides",
-      "find": "    while (nodeAnswers.length && t - nodeAnswers[0] >= 60_000) nodeAnswers.shift()\n",
+      "find": "    while (nodeAnswers.length && t - nodeAnswers[0].t >= 60_000) nodeAnswers.shift()\n",
       "replace": "",
       "expect": "FAIL ...and a minute later the node is asked again"
     },

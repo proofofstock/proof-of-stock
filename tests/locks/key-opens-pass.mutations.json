@@ -32,8 +32,8 @@
     },
     {
       "name": "a key's batch is not charged to its minute",
-      "find": "if (await limitGate(req, res, { units: Math.ceil(list.length / 10), cors, keyRead: sentKey })) return",
-      "replace": "if (!keyed && await limitGate(req, res, { units: Math.ceil(list.length / 10), cors, keyRead: sentKey })) return",
+      "find": "if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return",
+      "replace": "if (!keyed && await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return",
       "expect": "FAIL a key at 20 units a minute"
     },
     {
@@ -74,8 +74,8 @@
     },
     {
       "name": "/api/pass sells a pass beside a refused key",
-      "find": "      if (keyRefused(req, res, cors)) return\n      if (await passGate(req, res, { cors, why: 'a pass is sold here',",
-      "replace": "      if (await passGate(req, res, { cors, why: 'a pass is sold here',",
+      "find": "      if (keyRefused(req, res, cors)) return\n      // Never sold where it buys nothing",
+      "replace": "      // Never sold where it buys nothing",
       "expect": "FAIL /api/pass, a revoked key"
     },
     {

@@ -665,6 +665,27 @@ console.log('the production entry point')
   check('every verdict still reads listedRecords, where the hold is applied', /const h = t\.trusted \? listingHold\.holdFor\(c, CHAINS\[c\]\.issuer, r\.address\) : null/.test(src) && /if \(t\.trusted && !h\) trusted\.push\(r\)/.test(src))
 }
 
+console.log('the hold\'s own state moves the page generation')
+{
+  // Pages are kept until their inputs change (23.12): a chain check that settles between two refreshes changes what a
+  // page says about a new listing, so the hold's version is in the page generation; nothing else moves it here.
+  let release = () => {}
+  const gate = new Promise((r) => { release = r })
+  const gated = async (_f, { now }) => { await gate; return { status: 'confirmed', at: iso(now()), operators: ['publicnode.com', 'drpc.org'], block: 1, why: null, node_errors: [] } }
+  const r = roots('hold-generation')
+  const app = createStocksWeb({ roots: r, fetchImpl, now: () => NOW, log: () => {}, listLocks: false, analytics: { enabled: false }, exam: { url: null },
+    agentTestDir: path.join(tmp, 'at-gen'), coIssuers: { readers: { ondo: ondoReader }, everyMs: 1000, dir: null },
+    decisionsFile: path.join(tmp, 'no-decisions.jsonl'), listingHold: { checker: gated, dir: null, creationOf } })
+  await app.start(0, '127.0.0.1')
+  try {
+    for (let i = 0; i < 100; i++) { const g = app.pageGeneration(); await new Promise((res) => setTimeout(res, 20)); if (app.pageGeneration() === g) break }
+    const before = app.pageGeneration()
+    release(); await app.holdSettled()
+    const after = app.pageGeneration()
+    check('a chain check that settles with no refresh moves the page generation, the refresh count unchanged', before !== after && before.split('.')[0] === after.split('.')[0], `${before} → ${after}`)
+  } finally { await app.stop() }
+}
+
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

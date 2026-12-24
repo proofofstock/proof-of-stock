@@ -141,6 +141,16 @@ console.log('the site itself')
   check('no address and no key in the file or the journal', !raw.includes('203.0.113') && !raw.includes('198.51.100') && !raw.includes(key) && !logs.some((m) => m.includes(key)), raw.slice(0, 300))
 }
 
+console.log('the new rules\' hits: counts per rule, never a caller')
+{
+  const t = Date.parse('2026-12-22T10:00:00Z')
+  const lg = createLimitLog({ now: () => t, log: () => {}, file: null })
+  lg.ruleHit('node_share', false); lg.ruleHit('node_share', false); lg.ruleHit('scan_daily', true); lg.ruleHit('no_such_rule', true); lg.ruleHit('scan_reserve', '203.0.113.9')
+  const h = lg.snapshot().hours.at(-1)
+  check('shadow counts would, enforce counts refused; an unknown rule is dropped; only true is a refusal', JSON.stringify(h.rules) === '{"node_share":{"would":2,"refused":0},"scan_reserve":{"would":1,"refused":0},"scan_daily":{"would":0,"refused":1}}', JSON.stringify(h.rules))
+  check('...and nothing of a caller is in the state', !JSON.stringify(lg.snapshot()).includes('203.0.113'))
+}
+
 fs.rmSync(tmp, { recursive: true, force: true })
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failures.length) console.log(failures.join('\n'))

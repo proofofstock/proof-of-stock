@@ -7,16 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "the packet moved by left again",
-      "find": "@keyframes wire-packet { 0% { transform: translateX(0); opacity: 0; }",
-      "replace": "@keyframes wire-packet { 0% { left: 0; opacity: 0; }",
+      "name": "the cursor blinks by repainting",
+      "find": "@keyframes blink { 50% { opacity: 0; } }",
+      "replace": "@keyframes blink { 50% { opacity: 0; left: 2px; } }",
       "expect": "FAIL every endless animation changes only transform and opacity"
     },
     {
-      "name": "the packet's carrier no longer as wide as the cable",
-      "find": ".wire-packet { position: absolute; top: -2px; left: 0; width: 100%;",
-      "replace": ".wire-packet { position: absolute; top: -2px; left: 0; width: 5px;",
-      "expect": "FAIL the packet is carried by a box as wide as its cable"
+      "name": "the evidence card starts to move",
+      "find": ".ev { min-width: 0;",
+      "replace": ".ev { animation: rise .4s; min-width: 0;",
+      "expect": "FAIL the wire and its packet left with the old hero"
     }
   ]
 }

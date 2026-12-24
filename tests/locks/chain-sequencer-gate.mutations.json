@@ -1,0 +1,16 @@
+{
+  "_finding": "The sequencer gate reads the chain table's sequencer field (review of #734): a gate written as chain === 'base' would let a new L2 skip the sequencer-must-be-up refusal in check_before_buy.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "apps/chains-consistency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the gate names Base again",
+      "find": "if ((sequencer || hasSequencer(chain)) && !(sequencer && sequencer.state === 'up'))",
+      "replace": "if ((sequencer || chain === 'base') && !(sequencer && sequencer.state === 'up'))",
+      "expect": "FAIL no sequencer decision names a chain"
+    }
+  ]
+}

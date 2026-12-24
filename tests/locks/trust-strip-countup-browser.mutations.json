@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 24.12: the counts' roll from zero showed 2,959 / 7 / 165 / 775 for 23,268 / 54 / 1,294 / 6,093 for seconds, so a quick look or a screenshot read wrong numbers. The owner chose a fast roll: at most about 700 ms, from 85-90% of the number; final at once under reduced motion, with the strip off screen at load, and without script. Measured in a real browser on a page served with numbers in it.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/landing-rhythm-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a number off screen at load rolls when it is reached",
+      "find": "io.unobserve(e.target); if (e.isIntersecting) run(e.target)",
+      "replace": "if (e.isIntersecting) { io.unobserve(e.target); run(e.target) }",
+      "expect": "FAIL a strip off screen at load stands"
+    },
+    {
+      "name": "the roll plays under reduced motion",
+      "find": "    if (win.matchMedia && win.matchMedia('(prefers-reduced-motion: reduce)').matches) return false\n    const fmt = (n) => n.toLocaleString('en-US')",
+      "replace": "    const fmt = (n) => n.toLocaleString('en-US')",
+      "expect": "FAIL under reduced motion the numbers stand at once"
+    }
+  ]
+}

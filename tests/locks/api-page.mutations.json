@@ -26,7 +26,7 @@
     },
     {
       "name": "what a minute buys forgets that a batch costs a tenth",
-      "find": "const batchMinute = Math.floor(perMinute / Math.ceil(freeBatch / 10)) * freeBatch",
+      "find": "const batchMinute = Math.floor(perMinute / freeBatchUnits) * freeBatch",
       "replace": "const batchMinute = perMinute * freeBatch",
       "expect": "FAIL what a minute buys is the limiter's arithmetic"
     },
@@ -41,6 +41,30 @@
       "find": "it answers 402 with the offer, as x402 v2 in the PAYMENT-REQUIRED header and in the body;",
       "replace": "it answers 402 with the offer (x402 v1 in the body, v2 in the PAYMENT-REQUIRED header);",
       "expect": "FAIL …and the pass card says its 402 is v2, in the header and the body, never that the body is v1"
+    },
+    {
+      "name": "the pass is ten times the free rate again, whatever the rates",
+      "find": "units a minute${esc(passOverFree(pass.passRate, perMinute))}. No account",
+      "replace": "units a minute, ten times the free rate. No account",
+      "expect": "FAIL handed other figures, the page says them"
+    },
+    {
+      "name": "a batch is a tenth again, whatever the limiter counts",
+      "find": "export const batchWords = (addressesPerUnit) => `⌈n/${addressesPerUnit}⌉`",
+      "replace": "export const batchWords = (addressesPerUnit) => '⌈n/10⌉'",
+      "expect": "FAIL handed other figures, the page says them"
+    },
+    {
+      "name": "the widget limit is written in again",
+      "find": "outside the API\\'s free minute ({widgetPerMinute} a minute)",
+      "replace": "outside the API\\'s free minute (240 a minute)",
+      "expect": "FAIL handed other figures, the page says them"
+    },
+    {
+      "name": "a pass at the free rate is still said to be above it",
+      "find": "if (!(perMinute > 0) || !(passRate > perMinute)) return ''",
+      "replace": "if (!(perMinute > 0)) return ''",
+      "expect": "FAIL the pass over the free rate"
     }
   ]
 }

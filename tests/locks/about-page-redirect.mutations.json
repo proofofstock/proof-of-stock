@@ -1,0 +1,16 @@
+{
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. /about/ moves to /about.",
+  "target": "apps/stocks-redirects.mjs",
+  "runner": [
+    "node",
+    "apps/about-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/about/ not moved",
+      "find": "'/integrators', '/about',\n])",
+      "replace": "'/integrators',\n])",
+      "expect": "FAIL /about/ moves to /about"
+    }
+  ]
+}

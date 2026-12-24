@@ -62,7 +62,7 @@
     },
     {
       "name": "verify_stock_tokens no longer says what a call costs",
-      "find": " Costs one unit of the rate limit per ten addresses.",
+      "find": " Costs one unit of the rate limit per ' + ADDRESSES_PER_UNIT + ' addresses.",
       "replace": "",
       "expect": "FAIL verify_stock_tokens says what a malformed address does and what a call costs"
     },

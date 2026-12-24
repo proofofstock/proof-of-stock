@@ -20,7 +20,7 @@ import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import http from 'node:http'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { createStocksWeb as createWeb, paymentFormOk, PAY_HEADER_MAX, SECURITY_HEADERS, PAGE_CACHE_MS, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
+import { createStocksWeb as createWeb, paymentFormOk, PAY_HEADER_MAX, SECURITY_HEADERS, PAGE_CACHE_MS, PAGE_CACHE_CAP_MS, PAGE_CACHE_MAX, PAGE_CACHE_BYTES, MCP_REGISTRY_AUTH_RE, GLAMA_CLAIM_RE, GLAMA_CLAIM_PATH, INDEX402_PATH, INDEX402_HASH_RE } from './stocks-web.mjs'
 import { CO_READERS } from './stocks-co-issuers.mjs'
 import { createAgentCount } from './stocks-agent-count.mjs'
 // Dinari's list on Base is read from the chain; this suite is not about it (apps/co-issuers.test.mjs is), so only
@@ -834,7 +834,7 @@ console.log('x402 v2 on the wire, and the pass as a route')
     check('...older impostor case events: a 30-day key, never sold with the pass, in the description and the guidance', [d, gd].every((x) => x.includes('older than 14 days') && x.includes('30-day key') && x.includes('The pass does not open them') && !/archive older than|as are impostor case events/.test(x)), JSON.stringify([d, gd]))
     // How to get the key, in both: its header and where to ask (outside review of #629); the window the route's gate reads.
     const caseSentence = (x) => x.slice(x.indexOf('Impostor case events')).split('. The pass')[0]
-    check('...and how to get one: the X-POS-Key header and the address to ask, in both; the sentence sells nothing with a pass', [d, gd].every((x) => caseSentence(x).includes('X-POS-Key header') && caseSentence(x).includes('ask for one at hello@proofofstock.com') && !/with a pass|pass (?:buys|opens)|sold/i.test(caseSentence(x))), JSON.stringify([d, gd]))
+    check('...and how to get one: the X-POS-Key header and, with no key on sale here, the address to write to, in both; the sentence sells nothing with a pass', [d, gd].every((x) => caseSentence(x).includes('X-POS-Key header') && caseSentence(x).includes('it is not on sale yet: write to hello@proofofstock.com') && !/with a pass|pass (?:buys|opens)|sold/i.test(caseSentence(x))), JSON.stringify([d, gd]))
     const { CASES_FREE_DAYS } = await import('./stocks-history.mjs')
     const { PUBLIC_WINDOW_DAYS: PWD } = await import('./stocks-impostors-public.mjs')
     check('...and the days it names are the days the case route\'s gate reads', CASES_FREE_DAYS === PWD, String([CASES_FREE_DAYS, PWD]))
@@ -865,14 +865,23 @@ console.log('the landing says which apps called it')
     try { return [await (await fetch(`http://127.0.0.1:${pa}/stocks/`)).text(), await (await fetch(`http://127.0.0.1:${pa}/stocks/api/status/agents`)).json()] } finally { await appA.stop() }
   }
   const [off] = await landOf({ enabled: false, dir: adir })
-  check('with the agent counter off, the agents cell is a dash with its reason; the checks still count', /^<div class="ts-cell ts-agents ts-off" title="AI, bots: not counted \(the counter is off on this server\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(off, 'agents')) && /data-n="1">1<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>checks<\/span>/.test(cellOf(off, 'checks')), cellOf(off, 'agents'))
+  check('with the agent counter off, the agents cell is a dash with its reason; the checks still count', /^<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted \(the counter is off on this server\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(off, 'agents')) && /data-n="1">1<\/b><span class="ts-label" aria-hidden="true">checks<\/span>/.test(cellOf(off, 'checks')), cellOf(off, 'agents'))
   // Two programs called today: the counter's own store, as the server's counter would have written it.
   const store = createAgentCount({ dir: path.join(adir, 'agents'), log: () => {} })
   store.add('203.0.113.7', 'cursor/1'); store.add('203.0.113.8', 'some-scanner/2')
   const [land, api] = await landOf({ dir: adir, interfaces: () => ({}) })
+  // A store that began yesterday, with one program that ran a check: the check count has a whole day, so the cell shows
+  // it, and the apps that named themselves (from today's hits) are its small print.
+  fs.rmSync(path.join(adir, 'agents'), { recursive: true, force: true })
+  const yday = createAgentCount({ dir: path.join(adir, 'agents'), now: () => Date.now() - 86400e3, log: () => {} })
+  yday.add('203.0.113.7', 'cursor/1', true); yday.add('203.0.113.8', 'some-scanner/2')
+  const [land2, api2] = await landOf({ dir: adir, interfaces: () => ({}) })
   fs.rmSync(adir, { recursive: true, force: true })
-  check('the agents cell is the same number GET /api/status/agents gives, over the days it has counted', api.count === 2 && /^<div class="ts-cell ts-agents" title="Programs called our API or MCP in the 1 day counted so far \([^"]*"><b class="ts-n" data-n="2">2<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI, bots<\/span>/.test(cellOf(land, 'agents')), JSON.stringify(api) + ' ' + cellOf(land, 'agents'))
-  check('...with what is counted, and the app that named itself and called a tool as its small print', cellOf(land, 'agents').includes('catalogs and scanners') && /Of them, 1 app named itself, among them Cursor\."/.test(cellOf(land, 'agents')), cellOf(land, 'agents'))
+  // The cell shows the programs that ran a check (outside review, 23.12): on the store's first day that count is still
+  // counting, so the cell is a dash that says so, never GET /api/status/agents's count of every program.
+  check('GET /api/status/agents counts both programs; the agents cell, which shows those that ran a check, says that count is counting', api.count === 2 && api.count_called_check === null && /^<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted \(which of them ran a check: counting since \d{4}-\d{2}-\d{2}\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(land, 'agents')), JSON.stringify(api) + ' ' + cellOf(land, 'agents'))
+  check('with a whole day of checks the cell shows the GET /api/status/agents check count, every program in its title', api2.count === 2 && api2.count_called_check === 1 && /^<div class="ts-cell ts-agents" title="Programs ran a check [^"]*In all, 2 programs called our API or MCP[^"]*"><b class="ts-n" aria-hidden="true" data-n="1">1<\/b><span class="ts-label" aria-hidden="true">AI &amp; bots<\/span>/.test(cellOf(land2, 'agents')), JSON.stringify(api2) + ' ' + cellOf(land2, 'agents'))
+  check('...with what is counted, and the app that named itself and called a tool as its small print', cellOf(land2, 'agents').includes('catalogs and scanners') && /Of them, 1 app named itself, among them Cursor\."/.test(cellOf(land2, 'agents')), cellOf(land2, 'agents'))
 }
 
 // An address that starts like Coinbase's own (22.11, $BINT): /verify, the passport and MCP all say it is not the
@@ -934,7 +943,7 @@ console.log('the product numbers, end to end')
   check('a page elsewhere loading the badge writes that page\'s host, and only the host', emb.length === 1 && emb[0].host === 'blog.example.org' && emb[0].what === 'badge', JSON.stringify(emb))
   check('...and no row holds an address or the page\'s path', !rows.some((r) => /198\.51\.100|posts\/7/.test(JSON.stringify(r))))
   check('a server that sells no passes reads no chain for the paying wallets, and says passes are off', chainAsked.length === 0 && stats.includes('passes are not sold on this server'), chainAsked.join())
-  check('/stats opens with "Product, per week"', /<section class="px" aria-label="Product, per week">/.test(stats) && stats.indexOf('Product, per week') < stats.indexOf('<div class="sx-kpis">'))
+  check('/stats shows the weekly tiles in its top row and "Product, per week" on Overview', /<div class="sx-blk w-third t-overview t-product"><section class="sx-card sx-views px" aria-label="Product, per week">/.test(stats) && stats.indexOf('<span class="sx-kl">Calling apps ') > stats.indexOf('<div class="sx-kpis">') && stats.indexOf('<span class="sx-kl">Calling apps ') < stats.indexOf('<nav class="sx-tabs"'))
 }
 
 // External payers on /stats, wired end to end (owner, 17.12: grow without wash trading): the server reads the payee's
@@ -965,14 +974,14 @@ console.log('external payers and first-party, end to end')
       await new Promise((r) => setTimeout(r, 50))
     }
   } finally { await appF.stop(); fs.rmSync(pdir, { recursive: true, force: true }) }
-  const tileN = (page.match(/<span class="sx-kl">External payers<\/span><b class="sx-kn">([^<]*)<\/b>/) || [])[1]
-  const extPart = page.slice(page.indexOf('<h2>External payers</h2>'), page.indexOf('First-party, ours, not counted above'))
+  const tileN = (page.match(/<span class="sx-kl">External payers <span class="sx-kt">· week<\/span><\/span><b class="sx-kn">([^<]*)<\/b>/) || [])[1]
+  const extPart = page.slice(page.indexOf('aria-label="External payers, this week"'), page.indexOf('First-party, ours, not counted above'))
   const short = (w) => `${w.slice(0, 6)}…${w.slice(-4)}`
   check('/stats counts one external payer, and our autopay and test wallet are not in it', tileN === '1' && extPart.includes(short(EXT)) && !extPart.includes(short(AUTOPAY)) && !extPart.includes(short(TESTW)), `${tileN} ${extPart.length}`)
   check('...they are listed apart as first-party, by their labels', page.includes(`Bazaar autopay · ${short(AUTOPAY)}`) && page.includes(`test wallet · ${short(TESTW)}`) && page.includes('2 first-party apart'))
   check('...and no wallet is shown whole', ![EXT, AUTOPAY, TESTW].some((w) => page.toLowerCase().includes(w)))
   const fpShort = FIRST_PARTY_PAYERS.map((p) => short(p.wallet).toLowerCase())
-  check('the tile is the only payer count on /stats, and the payment state counts no sales and names no payer of ours', (page.match(/<span class="sx-kl">[^<]*(?:payer|paying|sold|sales)[^<]*<\/span>/gi) || []).length === 1 && /"enabled":true/.test(payState) && !/payer|sold|sales/i.test(payState.replace(/"[a-z_]*unknown[a-z_]*"/g, '')) && !FIRST_PARTY_PAYERS.some((p) => payState.toLowerCase().includes(p.wallet) || payState.toLowerCase().includes(p.wallet.slice(2, 10))) && !fpShort.some((w) => payState.toLowerCase().includes(w)), payState.slice(0, 300))
+  check('the tile is the only payer count on /stats, and the payment state counts no sales and names no payer of ours', (page.match(/<span class="sx-kl">[^<]*(?:payer|paying|sold|sales)[^<]*<span/gi) || []).length === 1 && /"enabled":true/.test(payState) && !/payer|sold|sales/i.test(payState.replace(/"[a-z_]*unknown[a-z_]*"/g, '')) && !FIRST_PARTY_PAYERS.some((p) => payState.toLowerCase().includes(p.wallet) || payState.toLowerCase().includes(p.wallet.slice(2, 10))) && !fpShort.some((w) => payState.toLowerCase().includes(w)), payState.slice(0, 300))
 }
 
 console.log('passes off, the world of the day before')
@@ -1434,19 +1443,23 @@ console.log('verify and badge')
   await fetch(`http://127.0.0.1:${pS}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'stock_passport', arguments: { chain: 'base', address: '0x' + '1'.repeat(40) } } }) })
   const after = await (await fetch(`http://127.0.0.1:${pS}/stocks/stats`, { headers: { 'x-pos-stats': 'gate' } })).text()
   check('...a call by an old name shows there the same day, by name only', after.includes(`stock_passport</span><span class="v">1 today · 1 in all · last ${day}`))
-  // One screen: eight tabs as radio inputs (CSS only), the first checked; a panel for each; tiles on top.
+  // Five tabs and System's sections as radio inputs in one group (CSS only), the first checked; six tiles on top
+  // (owner's spec, 23.12). A block is drawn once and carries the tabs it shows on.
   const radios = html.match(/<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-[a-z]+"( checked)?>/g) || []
-  check('...tabs are radio inputs and labels, no script: Overview checked, then Visits, MCP, Agents, Recorder, Exam, Days, Server', radios.length === 8 && radios.filter((r) => r.includes(' checked')).length === 1 && radios[0].includes('sx-t-overview') && ['overview', 'visits', 'mcp', 'agents', 'recorder', 'exam', 'days', 'server'].every((id) => html.includes(`<label for="sx-t-${id}">`) && html.includes(`class="sx-panel sx-p-${id}"`)) && (html.match(/class="sx-kpi /g) || []).length === 6)
-  check('...the histograms are inline SVG drawn on the server, with a bar for the day that has data and its value under it', /<svg class="sx-svg" viewBox="0 0 140 100" preserveAspectRatio="none" role="img"/.test(html) && /<rect class="b0" x="[\d.]+" y="[\d.]+" width="6.2" height="92.00"\/>/.test(html) && /<ol class="sx-x">(<li class=""><b>·<\/b><span>\d\d<\/span><\/li>){13}<li class=""><b>1<\/b>/.test(html))
+  const tabNav = (html.match(/<nav class="sx-tabs"[\s\S]*?<\/nav>/) || [''])[0]
+  const sysNav = (html.match(/<nav class="sx-blk w-full t-sys sx-sysnav"[\s\S]*?<\/nav>/) || [''])[0]
+  check('...tabs are radio inputs and labels, no script: Overview checked, then Audience, Agents, Product, System, and System has its sections', radios.length === 9 && radios.filter((r) => r.includes(' checked')).length === 1 && radios[0].includes('sx-t-overview') && ['overview', 'audience', 'agents', 'product', 'system'].every((id) => tabNav.includes(`<label for="sx-t-${id}">`)) && ['system', 'exam', 'server', 'names', 'counted'].every((id) => sysNav.includes(`<label for="sx-t-${id}">`)) && (html.match(/<div class="sx-kpi[ "]/g) || []).length === 6)
+  check('...the histograms are inline SVG drawn on the server, with a bar for the day that has data and its value under it', /<svg class="sx-svg" viewBox="0 0 140 100" preserveAspectRatio="none" role="img"/.test(html) && /<rect class="b0" x="[\d.]+" y="[\d.]+" width="6.2" height="92.00"\/>/.test(html) && /<ol class="sx-x">(<li class="" tabindex="-1" data-v="[^"]*"><b>·<\/b><span>\d\d<\/span><\/li>){13}<li class="" tabindex="-1" data-v="[^"]*"><b>1<\/b>/.test(html))
   // Who leaves no row (owner, 13.11): the dashboard says it in counts and a date. An address must never reach a page
   // that ends up in a screenshot, not even the owner's own.
   // MCP discovery apart from use (owner, 13.11): one bar of "requests" read as demand when most of it is catalogues.
-  check('...the MCP tile and charts split discovery from use, by behaviour and not by name', /MCP agents, today/.test(html) && /1<small>\/3 called a tool<\/small>/.test(html) && /3 discovery requests · 1 use/.test(html) && /MCP requests by day/.test(html) && /MCP agents by day/.test(html) && />discovery</.test(html) && />called a tool</.test(html))
+  const agTile = (html.match(/<div class="sx-pv pv-today"><span class="sx-kl">Agents with calls [\s\S]*?<\/div>/) || [''])[0]
+  check('...the agents tile and charts split discovery from use, by behaviour and not by name', /<b class="sx-kn">1<\/b>/.test(agTile) && /of 3 connected/.test(agTile) && /<span class="k">discovery \/ use<\/span><span class="v">3 \/ 1 requests<\/span>/.test(html) && /MCP requests by day/.test(html) && /MCP agents by day/.test(html) && />discovery</.test(html) && />called a tool</.test(html), agTile)
   check('...the day table carries the split and counts requests from the rows, like the charts', /<th class="n">MCP agents<\/th><th class="n">called a tool<\/th><th class="n">tool calls<\/th><th class="n">MCP requests<\/th>/.test(html) && /<td class="n">3<\/td><td class="n">1<\/td><td class="n">1<\/td><td class="n">4<\/td>/.test(html))
-  check('...the MCP tab counts both flows and says the client name is only a label', /Discovery and use/.test(html) && /<span class="k">discovery<\/span><span class="v">3 requests<\/span>/.test(html) && /<span class="k">use<\/span><span class="v">1 requests<\/span>/.test(html) && /Who connected/.test(html) && /a label only/.test(html) && /counts as use once it calls a tool that day/.test(html))
+  check('...the Agents tab counts both flows and says the client name is only a label', /Agents, in numbers/.test(html) && /Who connected/.test(html) && /a label only/.test(html) && /counts as use once it calls a tool that day/.test(html))
   // Agents (owner, 21.11: "without the catalogues"): the clients that name themselves checkers are hidden by name, as a
   // view beside the split by behaviour; the name a client sent is escaped like every other.
-  check('...the Agents tab hides the clients that name themselves checkers, and escapes the names it shows', /Requests without checkers/.test(html) && /Agents without checkers/.test(html) && /<span class="k">agents<\/span><span class="v">1 of 3<\/span>/.test(html) && /<span class="k">checkers<\/span><span class="v">2 hidden<\/span>/.test(html) && /<span class="k">tool calls<\/span><span class="v">1<\/span>/.test(html) && /Who called a tool/.test(html) && html.includes('&lt;img src=x onerror=alert(1)&gt;') && !html.includes('<img src=x'))
+  check('...the Agents tab hides the clients that name themselves checkers, and escapes the names it shows', /Requests without checkers/.test(html) && /Agents without checkers/.test(html) && /<span class="k">without checkers<\/span><span class="v">1 of 3 agents · 2 hidden<\/span>/.test(html) && /<span class="k">tool calls<\/span><span class="v">1<\/span>/.test(html) && /Who called a tool/.test(html) && html.includes('&lt;img src=x onerror=alert(1)&gt;') && !html.includes('<img src=x'))
   check('...it says who is not counted, in counts and a date, and never an address', /Not counted/.test(html) && /2 addresses or ranges/.test(html) && /1 of its own/.test(html) && /1 entry not an address/.test(html) && /since 2026-11-13 · earlier days still hold ours/.test(html) && !/198\.51\.100|203\.0\.113|192\.0\.2|nonsense/.test(html))
   await appS.stop()
   // A host that cannot read its own addresses, and nothing configured: the block says both, instead of looking fine.
@@ -1460,15 +1473,21 @@ console.log('verify and badge')
   // Empty: no analytics file, no run, no exam. Every tab still renders, with words instead of numbers, and no NaN.
   const days14 = Array.from({ length: 14 }, (_, i) => ({ day: new Date(NOW - (13 - i) * 864e5).toISOString().slice(0, 10), summary: null }))
   const empty = statsPage({ days: days14, runs: { base: [], robinhood: [] }, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' } })
-  check('/stats with no data: every tab renders, charts say no data, the recorder and the exam say none, no NaN or undefined', (empty.match(/class="sx-panel sx-p-/g) || []).length === 8 && (empty.match(/<span class="sx-nodata">no data<\/span>/g) || []).length >= 3 && /no run today or yesterday/.test(empty) && /no exam report from the last 36 h/.test(empty) && (empty.match(/<td colspan="10">no data<\/td>/g) || []).length === 14 && !/NaN|undefined|Infinity/.test(empty) && !/<script|style="/i.test(empty))
+  // Nothing empty is drawn (owner's spec, 23.12): each tab and System section says what is left out and why, in one line.
+  const noDataLines = empty.match(/<p class="sx-blk w-full t-[a-z]+ sx-nodl">No data: [^<]*<\/p>/g) || []
+  check('/stats with no data: every tab and section says "No data" in one line with the reasons, draws no chart or list, no NaN or undefined', noDataLines.length === 9 && /no run today or yesterday/.test(empty) && /no exam report from the last 36 h/.test(empty) && /By day \(no day file in the 14 days shown\)/.test(empty) && !/sx-chartbody|class="sx-list"/.test(empty) && !/NaN|undefined|Infinity/.test(empty) && !/<script|style="/i.test(empty), noDataLines.join(' | '))
   // The day-over-day delta is only against the calendar day before; a gap says so instead of comparing older days.
   const sm = (people) => ({ people, engaged: 0, median_visible_s: null, browsers_without_beacon: 0, bots: 0, tools: 0, views: [], tokens: [], refs: [], countries: [], actions: {}, mcp_clients: 0, mcp_calls: [], mcp_client_names: [] })
-  const gap = days14.map((d, i) => ({ ...d, summary: i === 13 ? sm(9) : i === 10 ? sm(4) : null }))
-  const next = days14.map((d, i) => ({ ...d, summary: i === 13 ? sm(9) : i === 12 ? sm(4) : null }))
+  // Today is not finished, so it is compared with nothing (owner's spec, 23.12); yesterday is, with the day before it.
+  const gap = days14.map((d, i) => ({ ...d, summary: i === 12 ? sm(9) : i === 10 ? sm(4) : null }))
+  const next = days14.map((d, i) => ({ ...d, summary: i === 12 ? sm(9) : i === 11 ? sm(4) : i === 13 ? sm(1) : null }))
   const page = (ds) => statsPage({ days: ds, runs: {}, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' } })
-  check('...the people tile compares with the day before only when that day has data; no auto refresh to reset the tab', page(gap).includes('no data for the day before') && page(next).includes('+5 vs the day before') && !/http-equiv="refresh"/.test(empty))
+  const peopleOf = (h, p) => (h.match(new RegExp(`<div class="sx-pv pv-${p}"><span class="sx-kl">People [\\s\\S]*?</div>`)) || [''])[0]
+  check('...the people tile compares yesterday with the day before only when that day has data, and today with nothing; no auto refresh to reset the tab', peopleOf(page(gap), 'yday').includes('no data for the day before') && peopleOf(page(next), 'yday').includes('+5 vs the day before') && peopleOf(page(next), 'today').includes('day not finished') && !/vs the day before/.test(peopleOf(page(next), 'today')) && !/http-equiv="refresh"/.test(empty), peopleOf(page(next), 'today'))
   // An empty "Who called a tool" says why (owner, 21.11): only checkers called, or nobody did; an old day keeps "none".
-  const who = (extra) => page(days14.map((d, i) => ({ ...d, summary: i === 13 ? { ...sm(1), ...extra } : null }))).split('Who called a tool')[1].split('</section>')[0]
+  // The card's views share one section: read from the "Who called a tool" view to the card's end.
+  const whoPart = (h) => { const sec = h.slice(h.indexOf('aria-label="Agents, lists"')).split('</section>')[0]; const keys = [...sec.matchAll(/<label for="sx-v-agl-([a-z]+)"/g)].map((m) => m[1]); return keys.length ? sec.split('<div class="sx-v">').slice(1)[keys.indexOf('called')] || '' : sec }
+  const who = (extra) => whoPart(page(days14.map((d, i) => ({ ...d, summary: i === 13 ? { ...sm(1), ...extra } : null }))))
   const onlyCheckers = who({ mcp_use_agents: 3, mcp_agent_use_agents: 0, mcp_agent_names: [] })
   const nobody = who({ mcp_use_agents: 0, mcp_agent_use_agents: 0, mcp_agent_names: [] })
   const named = who({ mcp_use_agents: 3, mcp_agent_use_agents: 1, mcp_agent_names: [['BrickBlueBot', 1]] })
@@ -1481,7 +1500,8 @@ console.log('verify and badge')
   const C = (name, ip, net, calls) => ({ name, ip, net, calls })
   const held = { day: today, since: `${today}T03:04:00.000Z`, dropped: 0, callers: [C('(no name)', '203.0.113.1', 'AS64500 EXAMPLE-CLOUD', 5), C('(no name)', '<i>x</i>', 'AS9 "Q" \'S\'', 1), ...Array.from({ length: 5 }, (_, i) => C('BrickBlueBot', `198.51.100.${i}`, null, 1)), C('BrickBlueBot', '198.51.100.9', null, 1)] }
   const ipDays = (day) => days14.map((d, i) => ({ ...d, summary: i === 13 ? { ...sm(1), mcp_use_agents: 3, mcp_agent_use_agents: 3, mcp_agent_names: [['(no name)', 2], ['BrickBlueBot', 6]] } : null })).map((d, i) => (i === 13 ? { ...d, day } : d))
-  const ipPage = (ds, callers) => statsPage({ days: ds, runs: {}, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' }, callers }).split('Who called a tool')[1].split('</section>')[0]
+  const ipHtml = (ds, callers) => statsPage({ days: ds, runs: {}, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' }, callers })
+  const ipPage = (ds, callers) => whoPart(ipHtml(ds, callers))
   const shown = ipPage(ipDays(today), held)
   check('..."Who called a tool" lists today\'s addresses under each caller, escaped, at most five, and says they are held in memory', shown.includes('<span class="sx-ip" title="203.0.113.1 · AS64500 EXAMPLE-CLOUD · 5 calls">203.0.113.1 · AS64500 EXAMPLE-CLOUD · 5 calls</span>') && shown.includes('title="&lt;i&gt;x&lt;/i&gt; · AS9 &quot;Q&quot; &#39;S&#39; · 1 call">&lt;i&gt;x&lt;/i&gt; · AS9 &quot;Q&quot; &#39;S&#39; · 1 call</span>') && !shown.includes('<i>x') && !shown.includes('"Q"') && (shown.match(/class="sx-ip"[^>]*>198\.51\.100\./g) || []).length === 5 && shown.includes('+1 more addresses') && /held in memory since 03:04 UTC, never stored/.test(shown), shown)
   check('...and says how many callers past the day\'s cap were not held', /and 7 callers past today&#39;s cap, whose addresses are not held/.test(ipPage(ipDays(today), { ...held, dropped: 7 })) && !/past today/.test(shown))
@@ -1505,6 +1525,109 @@ console.log('verify and badge')
   t += 20 * 60e3
   check('...and built again after it (the ages move on)', (await page('/status')) !== s1)
   await app9.stop()
+}
+{
+  // The other pages are kept until their inputs change (23.12), not for a short clock: the page generation moves at the
+  // end of every refresh, as each of its parts settles, when a part it does not await settles, with each issuer list's
+  // freshness and with the minute (outside review of #748); it is part of every key.
+  let t = NOW
+  const appG = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => t, log: () => {} })
+  const { port: pG } = await appG.start(0, '127.0.0.1')
+  const page = (p) => fetch(`http://127.0.0.1:${pG}/stocks${p}`).then((r) => r.text())
+  // The parts a refresh does not await move the generation when they settle: wait until it stands still.
+  const settle = async () => { for (let i = 0; i < 100; i++) { const g = appG.pageGeneration(); await new Promise((r) => setTimeout(r, 20)); if (appG.pageGeneration() === g) return } }
+  const counts = () => appG.timings.current().caches.pages || { hit: 0, miss: 0 }
+  await settle()
+  t = NOW + 60e3 + 1000 // the start of a minute
+  const h1 = await page('/history'), n1 = await page('/now')
+  const c0 = { ...counts() }
+  t += 50e3 // the same minute, past the old 30 seconds
+  const h2 = await page('/history'), n2 = await page('/now')
+  check('same inputs within one cycle: /history and /now are hits minutes after their build', h2 === h1 && n2 === n1 && counts().hit === c0.hit + 2 && counts().miss === c0.miss, JSON.stringify([c0, counts()]))
+  const g0 = appG.pageGeneration()
+  await appG.refreshAll()
+  check('a refresh moves the page generation', appG.pageGeneration() !== g0)
+  const c1 = { ...counts() }
+  await page('/history'); await page('/now')
+  check('a refresh invalidates every cached page: both built again', counts().miss === c1.miss + 2 && counts().hit === c1.hit, JSON.stringify([c1, counts()]))
+  await settle()
+  await page('/history')
+  const c2 = { ...counts() }
+  t = NOW + 2 * 60e3 + 1000 // the next minute, no refresh
+  await page('/history')
+  check('the minute moves the generation: a page is never more than a minute behind the clock', counts().miss === c2.miss + 1, JSON.stringify([c2, counts()]))
+  check('the pages are bounded like the case pages', PAGE_CACHE_MAX === 256 && PAGE_CACHE_BYTES > 0 && PAGE_CACHE_BYTES <= 16 * 1024 * 1024 && PAGE_CACHE_CAP_MS === 10 * 60e3)
+  // The bound is real: an app keeping two pages drops the least recently used when a third is built.
+  {
+    const small = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => t, log: () => {}, pageCacheMax: 2 })
+    const { port: pS } = await small.start(0, '127.0.0.1')
+    const sp = (p) => fetch(`http://127.0.0.1:${pS}/stocks${p}`).then((r) => r.text())
+    const sc = () => small.timings.current().caches.pages || { hit: 0, miss: 0 }
+    for (let i = 0; i < 100; i++) { const g = small.pageGeneration(); await new Promise((r) => setTimeout(r, 20)); if (small.pageGeneration() === g) break }
+    t = NOW + 4 * 60e3 + 1000
+    await sp('/history'); await sp('/now'); await sp('/history')
+    const s0 = { ...sc() }
+    await sp('/scan') // a third page: /now, the least recently used, goes
+    await sp('/history')
+    const s1 = { ...sc() }
+    await sp('/now')
+    check('...and the bound is real: past it the least recently used page is dropped and built again', s1.hit === s0.hit + 1 && sc().miss === s1.miss + 1, JSON.stringify([s0, s1, sc()]))
+    await small.stop()
+  }
+  // Every place a cycle moves the generation, counted (outside review of #748): each of its timed parts as it settles,
+  // the end of the awaited parts (in a finally), the exam, the B20 and code readers and the co-issuer lists as each
+  // settles, and the end of the cycle. One fewer is a page input that can lag until the next cycle.
+  {
+    const gen = () => Number(appG.pageGeneration().split('.')[0])
+    await settle()
+    const r0 = gen()
+    await appG.refreshAll(); await settle()
+    const parts = Object.keys(appG.timings.current().jobs).length
+    check('a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end', parts >= 22 && gen() - r0 === parts + 6, `${gen() - r0} for ${parts} parts`)
+  }
+  // The refresh's synchronous section is recorded for the Server panel (stocks-server-timings.mjs refresh_block).
+  check('each refresh cycle records how long it held the event loop', appG.timings.current().refresh_block.n >= 2 && Object.keys(appG.timings.current().refresh_block.hist).length >= 1)
+  await appG.stop()
+}
+{
+  // The landing's board of cases is of the page generation too (outside review of #748): a case the archive gained,
+  // read by the next refresh five seconds after the landing was built and in the same minute, is on the next landing.
+  const root = path.join(tmp, 'board-root')
+  fs.cpSync(baseRoot, root, { recursive: true })
+  let t = NOW + 1e3
+  const appB = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: root, robinhood: rhRoot }, fetchImpl, now: () => t, log: () => {} })
+  const { port: pB } = await appB.start(0, '127.0.0.1')
+  const board = async () => ((await fetch(`http://127.0.0.1:${pB}/stocks/`).then((r) => r.text())).match(/<p class="board-counts" id="board-counts">([^<]*)<\/p>/) || [])[1] ?? null
+  const before = await board()
+  const Z = '0x' + 'e7'.repeat(20)
+  fs.appendFileSync(path.join(root, 'stock-peg', 'history', 'cases-2026-11-08.jsonl'), ev({ event: 'opened', at: '2026-11-08T11:00:00Z', source: 'observed', address: Z, symbol: 'NVDAc', first_seen_at: '2026-11-08T10:50:00Z', flagged_at: '2026-11-08T11:00:00Z' }) + '\n')
+  t = NOW + 5e3
+  await appB.refreshAll()
+  t = NOW + 6e3
+  const after = await board()
+  check('a case the archive gained, read by a refresh: the landing board counts it at once', before !== null && after !== null && after !== before, `${before} → ${after}`)
+  await appB.stop()
+}
+{
+  // An issuer list going stale on the clock moves the page generation with no refresh: a page built from it while it
+  // was fresh is not served once it is not (a list not read for REGISTRY_FRESH_S is no list). Within one minute, so
+  // only the list's freshness moves.
+  let t = NOW, down = false
+  const appF = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl: (u) => (down && String(u).startsWith(COINBASE_URL) ? Promise.reject(new Error('down')) : fetchImpl(u)), now: () => t, log: () => {} })
+  const { port: pF } = await appF.start(0, '127.0.0.1')
+  const page = (p) => fetch(`http://127.0.0.1:${pF}/stocks${p}`).then((r) => r.text())
+  const settle = async () => { for (let i = 0; i < 100; i++) { const g = appF.pageGeneration(); await new Promise((r) => setTimeout(r, 20)); if (appF.pageGeneration() === g) return } }
+  const counts = () => appF.timings.current().caches.pages || { hit: 0, miss: 0 }
+  down = true; t = NOW + 9 * 60e3; await appF.refreshAll(); await settle()
+  t = NOW + 900e3 // the list read at NOW: exactly REGISTRY_FRESH_S old, still fresh
+  await page('/history')
+  const c0 = { ...counts() }
+  await page('/history')
+  check('a list still fresh: the page is a hit', counts().hit === c0.hit + 1 && counts().miss === c0.miss)
+  t = NOW + 905e3 // older than REGISTRY_FRESH_S, the same minute
+  await page('/history')
+  check('a list gone stale on the clock: the page built while it was fresh is built again, with no refresh', counts().miss === c0.miss + 1, JSON.stringify([c0, counts()]))
+  await appF.stop()
 }
 console.log('the Base and Robinhood matrix')
 {
@@ -1601,7 +1724,7 @@ console.log('the public address')
   const { port: p4 } = await app4.start(0, '127.0.0.1')
   const page = await (await fetch(`http://127.0.0.1:${p4}/stocks/`)).text()
   await app4.stop()
-  check('the page shows the MCP URL of the public origin, five times (URL, Claude steps, command, ChatGPT steps, JSON), and no placeholder is left', (page.replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, '').match(/https:\/\/proofofstock.com\/mcp/g) || []).length === 5 && !page.includes('__MCP_URL__'))
+  check('the page shows the MCP URL of the public origin, once in each of the four client tabs (Claude command, ChatGPT steps, mcp.json, curl), and no placeholder is left', (page.replace(/<script type="application\/ld\+json">[^<]*<\/script>/g, '').match(/https:\/\/proofofstock.com\/mcp/g) || []).length === 4 && !page.includes('__MCP_URL__'))
   const app3 = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => NOW, log: () => {}, publicOrigin: 'https://example.test', publicPath: '/x' })
   const { port: p3 } = await app3.start(0, '127.0.0.1')
   const other = await (await fetch(`http://127.0.0.1:${p3}/stocks/?chain=base&address=${A}`)).text()
@@ -1727,7 +1850,7 @@ console.log('search engines, AI crawlers and link previews')
   const home = await (await g('/stocks/')).text()
   check('the home names its canonical link', tag(home, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/')
   check('...a large preview image by content hash, with its size and alt text', /^https:\/\/proofofstock\.com\/og\.png\?v=[0-9a-f]{12}$/.test(tag(home, /<meta property="og:image" content="([^"]*)">/) || '') && /name="twitter:card" content="summary_large_image"/.test(home) && /og:image:width" content="1200"/.test(home) && /og:image:height" content="630"/.test(home) && /og:image:alt" content="[^"]{20,}"/.test(home))
-  check('...and is not marked noindex', !/name="robots"/.test(home))
+  check('...and is not marked noindex', !/name="robots" content="[^"]*noindex/.test(home))
   const homeLd = ld(home)
   const nodes = homeLd[0]?.['@graph'] || []
   const byType = (t) => nodes.find((n) => n['@type'] === t)
@@ -1737,11 +1860,11 @@ console.log('search engines, AI crawlers and link previews')
   check('...and the version the footer shows', byType('WebApplication')?.softwareVersion === JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
 
   const listed = await (await g('/stocks/?chain=base&address=' + A)).text()
-  check('a listed token\'s passport is indexable, canonical at its short link, with a WebPage node', tag(listed, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/?base=NVDAc' && !/name="robots"/.test(listed) && ld(listed)[0]['@graph'].some((n) => n['@type'] === 'WebPage' && n.url === 'https://proofofstock.com/?base=NVDAc'))
+  check('a listed token\'s passport is indexable, canonical at its short link, with a WebPage node', tag(listed, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/?base=NVDAc' && !/name="robots" content="[^"]*noindex/.test(listed) && ld(listed)[0]['@graph'].some((n) => n['@type'] === 'WebPage' && n.url === 'https://proofofstock.com/?base=NVDAc'))
   const unlistedPage = await (await g('/stocks/?chain=base&address=0x' + '12'.repeat(20))).text()
   check('an address that is neither listed nor a listed impostor is noindex', /<meta name="robots" content="noindex">/.test(unlistedPage) && tag(unlistedPage, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/?chain=base&amp;address=0x' + '12'.repeat(20))
   const junk = await (await g('/stocks/?chain=base&address=%22%3E%3Cscript%3E&utm_source=x')).text()
-  check('a junk or tracking link is the home: canonical / and indexable', tag(junk, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/' && !/name="robots"/.test(junk))
+  check('a junk or tracking link is the home: canonical / and indexable', tag(junk, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/' && !/name="robots" content="[^"]*noindex/.test(junk))
 
   const doc = await (await g('/stocks/docs/reference/http-api.md', html)).text()
   check('a docs page names its canonical link, an article preview and a TechArticle', tag(doc, /<link rel="canonical" href="([^"]*)">/) === 'https://proofofstock.com/docs/reference/http-api.md' && /property="og:type" content="article"/.test(doc) && /og:image" content="https:\/\/proofofstock\.com\/og\.png\?v=/.test(doc) && ld(doc)[0]['@graph'].some((n) => n['@type'] === 'TechArticle' && n.url === 'https://proofofstock.com/docs/reference/http-api.md' && /^HTTP API/.test(n.headline)))
@@ -2248,8 +2371,10 @@ console.log('simulate_buy over HTTP and MCP (docs/simulate-buy-tz.md)')
     const { run: partnerKey } = await import('../scripts/stocks/partner-key.mjs')
     const kdir = tempDir('sim-partner-')
     const PKEY = (partnerKey(['issue', '--name', 'Partner', '--units', '600', '--dir', kdir], { now: NOW }).out.match(/pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}/) || [])[0]
+    // A second key (red-team review, 22.12): one key's share of the reserve is a quarter of it, from any address.
+    const PKEY2 = (partnerKey(['issue', '--name', 'Partner2', '--units', '600', '--dir', kdir], { now: NOW }).out.match(/pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}/) || [])[0]
     const wdN = world('base', { token: A })
-    const appN = mk(wdN, { x402Module: payMod, signals: { dir: kdir }, simulate: { fetchImpl: wdN.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: '10', STP_NODE_PAID_RESERVE: '80' } } })
+    const appN = mk(wdN, { x402Module: payMod, signals: { dir: kdir }, simulate: { fetchImpl: wdN.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: '10', STP_NODE_PAID_RESERVE: '80', STP_MODE_NODE_SHARE: 'enforce' } } })
     const pN = await serve(appN)
     const first = await sim(pN, `?chain=base&token=${A}&usd=25`, ip(90))
     const second = await sim(pN, `?chain=base&token=${A}&usd=25`, ip(89))
@@ -2265,15 +2390,40 @@ console.log('simulate_buy over HTTP and MCP (docs/simulate-buy-tz.md)')
     // A verified partner key is reserved traffic too, on every route that reaches a node; a key the server does not hold
     // is refused (401) before it could count, never served as a partner.
     const PK = { 'x-pos-key': PKEY }
+    const PK2 = { 'x-pos-key': PKEY2 }
     const pHttp = await sim(pN, `?chain=base&token=${A}&usd=25`, { ...ip(94), ...PK })
     const pMcp = await mcpCall(pN, { chain: 'base', token: A, usd: 25 }, { ...ip(95), ...PK })
-    const pChk = await (await fetch(`http://127.0.0.1:${pN}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...ip(96), ...PK }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_before_buy', arguments: { chain: 'base', token: A, usd: 25 } } }) })).json()
-    const pChkH = await fetch(`http://127.0.0.1:${pN}/stocks/api/check_before_buy?chain=base&token=${A}&usd=25`, { headers: { ...ip(99), ...PK } })
+    const pChk = await (await fetch(`http://127.0.0.1:${pN}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...ip(96), ...PK2 }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_before_buy', arguments: { chain: 'base', token: A, usd: 25 } } }) })).json()
+    const pChkH = await fetch(`http://127.0.0.1:${pN}/stocks/api/check_before_buy?chain=base&token=${A}&usd=25`, { headers: { ...ip(99), ...PK2 } })
     const forged = await sim(pN, `?chain=base&token=${A}&usd=25`, { ...ip(97), 'x-pos-key': PKEY.slice(0, -4) + 'AAAA' })
     check('...a verified partner key still gets its answer while anonymous traffic is exhausted: /api/simulate, simulate_buy and check_before_buy', Boolean(PKEY) && pHttp.status === 200 && !pMcp.result?.isError && !pChk.result?.isError && pChkH.status === 200 && forged.status === 401, JSON.stringify([pHttp.status, pMcp.result?.content?.[0]?.text?.slice(0, 120), pChk.result?.content?.[0]?.text?.slice(0, 120), pChkH.status, forged.status]))
+    const pThird = await sim(pN, `?chain=base&token=${A}&usd=25`, { ...ip(100), ...PK })
+    const ptb = await pThird.json()
+    check('...one key is one caller from any address: past its quarter of the reserve it is busy (node_busy, Retry-After), with no offer to pay', Boolean(PKEY2) && pThird.status === 503 && ptb.cause === 'node_busy' && Number(pThird.headers.get('retry-after')) > 0 && !('skip_queue' in ptb), `${pThird.status} ${ptb.cause} ${pThird.headers.get('retry-after')}`)
     const anonAfter = await sim(pN, `?chain=base&token=${A}&usd=25`, ip(98))
     check('...and the reserve is spent by paid callers only: anonymous traffic is still busy', anonAfter.status === 503)
     await appN.stop()
+  }
+  // A pass that adds no rate (its rate no more than the free minute, as during a raise to it): /api/pass sells none, so
+  // the busy answer names no pass, over HTTP and over MCP alike, though passes are on (coordinator review of #707).
+  {
+    const flat = () => ({
+      enabled: true, wallet: '0x' + '02'.repeat(20), priceUsd: 0.01, passMinutes: 10, passRate: 60, description: 'a pass', settlesV2: 'self',
+      pausedUntil: () => 0, passUntil: () => 0, passActive: () => false, passRateOf: () => null,
+      accepts: ({ resource, error }) => ({ x402Version: 1, error, accepts: [{ resource }] }), acceptsV2: () => null,
+      purchase: async () => ({ ok: false, status: 402, error: 'not sold' }),
+    })
+    const wdF = world('base', { token: A })
+    const appF = mk(wdF, { x402Module: flat, simulate: { fetchImpl: wdF.fetchImpl, env: { STP_NODE_ANSWERS_PER_MIN: '10', STP_NODE_PAID_RESERVE: '80', STP_MODE_NODE_SHARE: 'enforce' } } })
+    const pF = await serve(appF)
+    await sim(pF, `?chain=base&token=${A}&usd=25`, ip(80))
+    await sim(pF, `?chain=base&token=${A}&usd=25`, ip(81))
+    const busyF = await sim(pF, `?chain=base&token=${A}&usd=25`, ip(82))
+    const bF = await busyF.json()
+    const mF = await mcpCall(pF, { chain: 'base', token: A, usd: 25 }, ip(83))
+    check('a pass that adds no rate: the busy answer offers none over HTTP', busyF.status === 503 && !('skip_queue' in bF), JSON.stringify(bF))
+    check('...nor over MCP', mF.result?.isError === true && !/Paying skips the queue/.test(mF.result.content[0].text), JSON.stringify(mF).slice(0, 400))
+    await appF.stop()
   }
 
   // The refund goes back to the charge it belongs to: its own second, at most what it charged, nothing once expired.

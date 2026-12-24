@@ -32,14 +32,14 @@
     },
     {
       "name": "the answer does not name the contract the ticker resolved to",
-      "find": "  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }",
-      "replace": "  return { ...body, resolved_from_ticker: input.ticker }",
+      "find": "  return withAlsoListed({ ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }, input.also_listed, input.token)",
+      "replace": "  return withAlsoListed({ ...body, resolved_from_ticker: input.ticker }, input.also_listed, input.token)",
       "expect": "FAIL ...the answer names the contract it resolved to, at the top and right after"
     },
     {
       "name": "an unread list is answered as a refused ticker",
-      "find": "      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 503,",
-      "replace": "      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 400,",
+      "find": "      try { t = resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' }) } catch (e) { return tag5xx({ status: 503,",
+      "replace": "      try { t = resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' }) } catch (e) { return tag5xx({ status: 400,",
       "expect": "FAIL a list not read fresh is a 503 to ask again"
     },
     {

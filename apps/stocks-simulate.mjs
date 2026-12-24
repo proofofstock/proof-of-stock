@@ -35,7 +35,7 @@
 //   (STP_AGGREGATOR_PER_S), and no client key may take more than its share of a second (AGGREGATOR_SHARE), so a few
 //   addresses varying the amount past the cache cannot keep every other caller at "busy".
 
-import { resolveTokenArg } from '../evm/core/stocks/ticker-arg.mjs'
+import { resolveTokenArg, withAlsoListed } from '../evm/core/stocks/ticker-arg.mjs'
 import { assemble, refusalOf, minReceived, selectPrimary, selectOnly, yardstickReference, bestExit, otherExitMatters, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 // The seconds of validity a cached quote must still have to be reused: the time the rest of an answer may take.
 export const CACHE_SPARE_S = 5
@@ -45,7 +45,8 @@ import { createHeadReader } from './simulate/head.mjs'
 import { KYBER_ROUTER, swapLink } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { aerodromeQuote, encodeExactInputSingle, decodeAmountOut, SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { uniswapQuote, encodeExactInputSingle as encodeUniswapV3, UNISWAP, MIN_OUT_SWAPROUTER02, buyActorOf, sellActorsOf } from './simulate/quote-uniswap.mjs'
-import { kyberQuote, kyberBuild, decodeKyberReturn, BUSY_MARK, labelOf } from './simulate/quote-kyberswap.mjs'
+import { kyberQuote, kyberBuild, decodeKyberReturn, BUSY_MARK, labelOf, untrackedStockPools, trackedSourcesOf } from './simulate/quote-kyberswap.mjs'
+import { poolLifeOf } from '../evm/core/stocks/check-before-buy.mjs'
 import { simulateSellLeg, notRun as sellNotRun } from './simulate/sell-leg.mjs'
 import { sizesOf } from './simulate/sizes.mjs'
 import { simulateSwap, rpcCall, STABLES, MIN_OUT_SLIPSTREAM, MIN_OUT_KYBER } from './simulate/sim-evm.mjs'
@@ -54,6 +55,20 @@ import { walletPolicy, rolesAt, rpcPairOf as b20Pair, thirdRpcOf as b20Third } f
 import { venueChecked, UNISWAP_V4_POOL_MANAGER, STALE_S } from '../evm/core/stocks/b20.mjs'
 import { tokenPause, midAtQuote } from './simulate/pool-mid.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
+import { hasSequencer } from '../evm/core/stocks/chains.mjs'
+import { modeOf, decide, MODES } from './rule-modes.mjs'
+import { tag5xx, carry5xx, caughtReason } from './server-5xx-reasons.mjs'
+
+/**
+ * The token's pools pool life tracks, from the passport (latest.liquidity.pool_lives, else its deepest pool): a Set of
+ * pool ids, empty when pool life is not readable (poolLifeOf's own rule), and then no route mid and no retry.
+ */
+export function trackedPoolsOf (passport) {
+  const life = poolLifeOf(passport)
+  if (!life.available) return new Set()
+  return new Set(life.lives ? [...life.lives.keys()] : life.tracked_pool ? [life.tracked_pool] : [])
+}
+
 // Base's sequencer where there is nothing to read it from: unknown, not_read (never up).
 const SEQUENCER_NOT_READ = Object.freeze(sequencerOf(null, { now: 0 }))
 
@@ -90,6 +105,23 @@ export const NODE_ANSWERS_MAX = 6000
  */
 export const NODE_PAID_RESERVE_PCT = 20
 export const NODE_PAID_RESERVE_MAX_PCT = 80
+/**
+ * Each caller's share of the minute's node answers (red-team review and its economics, 22.12). Without it a handful of
+ * addresses could take every anonymous answer, and one pass (0.01 USDC) every answer including the reserve. Two pools:
+ * an unpaid caller may take a quarter of the anonymous part (cap − reserve: 12 of 48 at the defaults), a paid one a
+ * quarter of the whole cap (15 of 60), and of the reserve itself a quarter (3 of 12), so one pass never drains it. At
+ * least one answer each.
+ * ⚠ ONLY ON A CONTENDED MINUTE (owner, 22.12: "the agents we have now must feel nothing"). The shares are asked only
+ * once the window holds NODE_CONTENDED of the cap: on an idle minute a lone caller is answered exactly as before.
+ * ⚠ BEHIND ITS SWITCH (apps/rule-modes.mjs, STP_MODE_NODE_SHARE): off, shadow (served, counted as would-have-refused;
+ * the default) or enforce. Enforced, a caller past its share gets the same node_busy 503 as the cap's, with Retry-After
+ * the seconds until its oldest answer leaves the window and no offer to pay: paying does not raise a share.
+ * A caller is the limiter's key (an address; IPv6 by its /56), or its partner key's id for a keyed caller. The code
+ * reader's background reads (no caller) count in the cap only.
+ */
+export const NODE_CLIENT_SHARE = 0.25
+/** The share of the cap the window must hold before any caller's share is asked: below it the minute is not contended. */
+export const NODE_CONTENDED = 0.7
 export const NODE_BUSY = 'the chain node is busy; try again in a minute'
 export const NODE_BUSY_RETRY_S = 30
 /**
@@ -144,7 +176,8 @@ export const SOURCES = Object.freeze({
 /** The quote sources read on each chain beside the primary's, in the order a fit line is taken. */
 export const LINES = Object.freeze({ base: Object.freeze(['aerodrome', 'kyberswap', 'uniswap']), robinhood: Object.freeze(['kyberswap', 'uniswap']) })
 
-/** The chains simulate_buy answers on: every one of them has an issuer list (the tool's chain enum). */
+/** The chains simulate_buy answers on: every one of them has an issuer list (the tool's chain enum). Keys are held equal
+ *  to chainsFor('simulate') by apps/chains-consistency.test.mjs. */
 export const CHAINS_SIM = Object.freeze({
   base: Object.freeze({ vm: 'evm', chainId: 8453, issuer: 'coinbase', stable: STABLES.base, primary: 'aerodrome', second: 'kyberswap', routers: Object.freeze(SLIPSTREAM.map((d) => d.router)), decodeOut: decodeAmountOut, minOutReason: MIN_OUT_SLIPSTREAM }),
   robinhood: Object.freeze({ vm: 'evm', chainId: 4663, issuer: 'robinhood', stable: STABLES.robinhood, primary: 'kyberswap', second: null, routers: Object.freeze([KYBER_ROUTER]), decodeOut: decodeKyberReturn, minOutReason: MIN_OUT_KYBER, readsTokenPause: true }),
@@ -158,26 +191,52 @@ export const CHAINS_SIM = Object.freeze({
  * @param {object} [o.env]       STP_RPC_BASE / STP_RPC_ROBINHOOD (scripts/stocks/onchain-pools.mjs), STP_AGGREGATOR_PER_S
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, nodeAnswersPerMin = null, nodePaidReserve = null, paidPass = null, budgetMs = budgetOf(env), sizesMs = SIZES_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off', uniswap = env.STP_UNISWAP_QUOTE !== 'off', shareHead = env.STP_SHARE_HEAD !== 'off', notYetPauseMs } = {}) {
+export function createSimulator ({ data, fetchImpl, env = process.env, now = Date.now, nodeShareMode = modeOf('node_share', env), onRule = () => {}, log = () => {}, origin = 'https://proofofstock.com', aggregatorPerS = null, nodeAnswersPerMin = null, nodePaidReserve = null, paidPass = null, budgetMs = budgetOf(env), sizesMs = SIZES_BUDGET_MS, sizeSearch = env.STP_SIZE_SEARCH !== 'off', uniswap = env.STP_UNISWAP_QUOTE !== 'off', shareHead = env.STP_SHARE_HEAD !== 'off', notYetPauseMs } = {}) {
   const rawNode = nodeAnswersPerMin ?? env.STP_NODE_ANSWERS_PER_MIN
   const perMin = rawNode == null || rawNode === '' ? NODE_ANSWERS_PER_MIN : /^\d+$/.test(String(rawNode).trim()) ? Number(String(rawNode).trim()) : NaN
   if (!Number.isInteger(perMin) || perMin < 1 || perMin > NODE_ANSWERS_MAX) throw new Error(`STP_NODE_ANSWERS_PER_MIN must be a whole number from 1 to ${NODE_ANSWERS_MAX}`)
   const rawReserve = nodePaidReserve ?? env.STP_NODE_PAID_RESERVE
   const reservePct = rawReserve == null || rawReserve === '' ? NODE_PAID_RESERVE_PCT : /^\d+$/.test(String(rawReserve).trim()) ? Number(String(rawReserve).trim()) : NaN
   if (!Number.isInteger(reservePct) || reservePct < 0 || reservePct > NODE_PAID_RESERVE_MAX_PCT) throw new Error(`STP_NODE_PAID_RESERVE must be a whole number of per cent from 0 to ${NODE_PAID_RESERVE_MAX_PCT}`)
-  // paidPass: { link, priceUsd } where this server sells an x402 pass, else null. Without one nobody can be paid, so the
-  // whole cap stays open to everyone and no busy answer speaks of paying.
+  // paidPass: { link, priceUsd, offered? } where this server sells an x402 pass, else null. Without one nobody can be paid,
+  // so the whole cap stays open to everyone and no busy answer speaks of paying. offered(), when given, is asked at each
+  // answer: while it is false (a raise of the free minute reaches the pass's rate, so /api/pass sells none) the busy
+  // answer offers no pass, though the reserve stays for callers who already pay.
   const sold = Boolean(paidPass && typeof paidPass.link === 'string' && paidPass.link)
   const reserve = sold ? Math.floor(perMin * reservePct / 100) : 0
   const anonMin = perMin - reserve
-  const skipQueue = sold ? passOfferOf(paidPass) : null
-  const nodeAnswers = [] // the times of the answers that went on to a node, in the last 60 s, oldest first
-  /** One of the server's node answers of this minute, or false when they are spent: anonymous callers stop at cap − reserve. */
-  function nodePermit (paid) {
+  const skipQueueText = sold ? passOfferOf(paidPass) : null
+  const skipQueueNow = () => (skipQueueText && (typeof paidPass?.offered !== 'function' || paidPass.offered()) ? skipQueueText : null)
+  if (!MODES.includes(nodeShareMode)) throw new Error('the node share mode must be off, shadow or enforce')
+  const freePerClient = Math.max(1, Math.floor(anonMin * NODE_CLIENT_SHARE))
+  const paidPerClient = Math.max(1, Math.floor(perMin * NODE_CLIENT_SHARE))
+  const reservePerClient = reserve > 0 ? Math.max(1, Math.floor(reserve * NODE_CLIENT_SHARE)) : 0
+  const contendedAt = Math.max(1, Math.ceil(perMin * NODE_CONTENDED))
+  // The answers that went on to a node in the last 60 s, oldest first: { t, client, fromReserve }.
+  const nodeAnswers = []
+  /**
+   * One of the server's node answers of this minute: true, or false when the minute's are spent (anonymous callers stop
+   * at cap − reserve), or { retryS } when `client` has taken its own share of a contended minute and the share is
+   * enforced. No `client` (a background read) counts in the cap only.
+   */
+  function nodePermit (paid, client = null) {
     const t = now()
-    while (nodeAnswers.length && t - nodeAnswers[0] >= 60_000) nodeAnswers.shift()
-    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false
-    nodeAnswers.push(t)
+    while (nodeAnswers.length && t - nodeAnswers[0].t >= 60_000) nodeAnswers.shift()
+    const isPaid = paid === true
+    if (nodeAnswers.length >= (isPaid ? perMin : anonMin)) return false
+    const fromReserve = nodeAnswers.length >= anonMin
+    if (client != null && nodeShareMode !== 'off' && nodeAnswers.length >= contendedAt) {
+      const own = isPaid ? paidPerClient : freePerClient
+      let mine = 0, mineReserve = 0, oldest = null
+      for (const a of nodeAnswers) if (a.client === client) { mine++; if (a.fromReserve) mineReserve++; if (oldest == null) oldest = a.t }
+      if ((mine >= own || (fromReserve && mineReserve >= reservePerClient)) && decide(nodeShareMode, 'node_share', onRule) === 'refuse') {
+        // The oldest answer of the caller's that the window still holds frees its place; past the reserve's own share
+        // that is the oldest one taken from it.
+        const first = fromReserve && mine < own ? nodeAnswers.find((a) => a.client === client && a.fromReserve).t : oldest
+        return { retryS: Math.max(1, Math.ceil((first + 60_000 - t) / 1000)) }
+      }
+    }
+    nodeAnswers.push({ t, client, fromReserve })
     return true
   }
   // Unset is the default; anything set must be a whole number, and at least MIN_FAIR_CAP. Zero, a word or a fraction is
@@ -194,7 +253,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   const decimals = new Map() // chain|address -> decimals, for the process's life
   let sec = -1, used = 0
   let byClient = new Map()
-  const counters = { aggregator_calls: 0, rpc_calls: 0, rpc_failovers: 0, node_busy: 0, timeouts: 0, quotes_shared: 0 }
+  const counters = { aggregator_calls: 0, rpc_calls: 0, rpc_failovers: 0, node_busy: 0, node_share_busy: 0, timeouts: 0, quotes_shared: 0 }
   // The nodes that failed lately, for this simulator: one is asked last until its cool-down ends (rpc-failover.mjs).
   const cooling = new Map()
   // The block the quotes are read at, read once per chain and shared by every quote that starts within HEAD_REUSE_MS
@@ -292,14 +351,19 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     const late = new Promise((resolve) => { tm = setTimeout(() => resolve(null), left) })
     try {
       const r = await Promise.race([answer(input, opts, gate), late])
-      if (r) return r
+      if (r) return r.status === 200 && gate.alsoListed ? { ...r, body: withAlsoListed(r.body, gate.alsoListed, gate.alsoListedFor) } : r
       // Nothing half made is sent: no verdict, no price, no dry run. The work still running stops at its next call.
       counters.timeouts++
       logOnce('simulation_timeout', 'the answer', input.chain)
-      return { status: 503, timedOut: true, body: { error: SIMULATION_TIMEOUT, code: 'simulation_timeout', cause: 'simulation_timeout', retry_after_s: TIMEOUT_RETRY_S }, headers: { 'retry-after': String(TIMEOUT_RETRY_S) } }
+      // Tagged for the day's 5xx count (apps/server-5xx-reasons.mjs): `timeout`, a fault. Every outside call has its own
+      // deadline above (inTime), so reaching this one means something no part covers hung, our own code included.
+      return tag5xx({ status: 503, timedOut: true, body: { error: SIMULATION_TIMEOUT, code: 'simulation_timeout', cause: 'simulation_timeout', retry_after_s: TIMEOUT_RETRY_S }, headers: { 'retry-after': String(TIMEOUT_RETRY_S) } }, 'timeout')
     } finally { clearTimeout(tm); gate.done = true }
   }
-  async function answer (input, { client = 'anonymous', startedAt = null, paid = false } = {}, gate) {
+  // `client`: the limiter's key, for the aggregator's per-second share. `shareKey`: whose share of the node answers this
+  // is (a partner key's id from any address, else the client); it keys nodePermit only, so the aggregator's share is
+  // keyed as before (coordinator's audit of #720).
+  async function answer (input, { client = 'anonymous', shareKey = client, startedAt = null, paid = false } = {}, gate) {
     const { chain } = input
     const C = CHAINS_SIM[chain]
     const t0 = now()
@@ -308,7 +372,12 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     gate.deadlineAt = deadlineAt
     const f = fetchFor(client, gate)
     const links = { docs: `${origin}/docs/reference/tools.md#tool-simulate_buy` }
-    const unavailable = (body) => ({ status: 503, body, headers: { 'retry-after': '60' } })
+    // A verdict's own 503 keeps the reason the verdict was tagged with (apps/server-5xx-reasons.mjs); `from` is that
+    // result, or the reason itself.
+    const unavailable = (body, from) => { const r = { status: 503, body, headers: { 'retry-after': '60' } }; return typeof from === 'string' ? tag5xx(r, from) : carry5xx(from, r) }
+    // The issuer's list could not be searched (resolveTokenArg threw our own `public` error): never read here, or not
+    // read lately. Any other throw is a fault of the code, counted unhandled, never as a designed refusal.
+    const unreadReason = () => (data.snapshot(chain)?.records ? 'registry_stale' : 'registry_not_loaded')
     // Past the answer's deadline a part is `unknown` (timed_out); the parts that finished are answered as they are.
     const timers = new Set()
     const inTime = (p, late) => {
@@ -325,13 +394,14 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     if (!address) {
       // The one ticker rule every tool shares (evm/core/stocks/ticker-arg.mjs): the issuer's list only, never a look-alike.
       let r
-      try { r = resolveTokenArg(data.find, chain, input.token) } catch (e) { return unavailable({ error: e && e.public ? e.message : `the ${chain} registry is not loaded yet` }) }
+      try { r = resolveTokenArg(data.find, chain, input.token, { prefer: 'checked' }) } catch (e) { return unavailable({ error: e && e.public ? e.message : `the ${chain} registry is not loaded yet` }, caughtReason(e, unreadReason)) }
       if (r.refusal) return { status: 200, body: assemble({ input, refusal: r.refusal, candidates: r.candidates, listProof: data.listProof(chain, snapshot), stable: C.stable, links, now: t0 }) }
       // A held record goes through the verdict like any address, and gets its 503 with its reason there.
       address = r.address
+      if (r.also_listed) { gate.alsoListed = r.also_listed; gate.alsoListedFor = r.address }
     }
     const v = data.verify(chain, address, snapshot)
-    if (v.status === 'unavailable') return unavailable(v.body)
+    if (v.status === 'unavailable') return unavailable(v.body, v)
     if (v.status !== 'ok') return { status: 400, body: v.body }
     // An address only another issuer's list names (Ondo on Robinhood Chain: the verdict widened by
     // apps/stocks-co-issuers.mjs) keeps that list's own proof: the chain's own issuer's proof would name a list that does
@@ -342,7 +412,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     let passport = null, current = null
     if (v.body.listed) {
       const p = await data.passport(chain, address, snapshot)
-      if (p.status !== 200) return unavailable(p.body)
+      if (p.status !== 200) return unavailable(p.body, p)
       passport = p.body
       // The issuer's own state now, from the verified snapshot: a reading of ours may be up to a day old.
       current = p.current || null
@@ -364,8 +434,8 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // Base's sequencer, from the same reader's last cycle (evm/core/stocks/chainlink.mjs): anything but `up` makes every
     // price comparison of the answer unknown (sequencer_not_up), and never refuses. On Base a server with no sequencer to
     // read (no reader, or a reader that gave nothing) says so, `unknown` / not_read, never nothing (pre-merge audit, 09.12).
-    const seqRead = chain === 'base' && typeof data.sequencer === 'function' ? data.sequencer(chain) : null
-    const sequencer = chain !== 'base' ? null : seqRead && typeof seqRead === 'object' ? seqRead : SEQUENCER_NOT_READ
+    const seqRead = hasSequencer(chain) && typeof data.sequencer === 'function' ? data.sequencer(chain) : null
+    const sequencer = !hasSequencer(chain) ? null : seqRead && typeof seqRead === 'object' ? seqRead : SEQUENCER_NOT_READ
     if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, stable: C.stable, links, now: t0 }) }
     if (chainPause === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'transfers_paused', stable: C.stable, links, now: t0 }) }
     // The issuer's pause of MINT or BURN on chain (isPaused(feature)), from a current reading: a refusal of its own
@@ -374,7 +444,10 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // From here the answer asks a node: one of the server's node answers of this minute, or busy (outside review, 09.12).
     // A paid caller (paid === true, set by the site only for a verified pass) may take the reserve; an anonymous one is told
     // in one line that paying skips the queue, where a pass is sold.
-    if (!nodePermit(paid)) { counters.node_busy++; return { status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } } }
+    // Past the caller's own share (NODE_CLIENT_SHARE) it is the same busy answer, timed to its share, with no offer to pay.
+    const np = nodePermit(paid, shareKey)
+    if (np === false) { counters.node_busy++; return tag5xx({ status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueueNow() ? { skip_queue: skipQueueNow() } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'busy') }
+    if (np !== true) { counters.node_busy++; counters.node_share_busy++; return tag5xx({ status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: np.retryS }, headers: { 'retry-after': String(np.retryS) } }, 'busy') }
     const { url, label } = rpcUrlOf(chain, env)
     // On Robinhood Chain (no B20 reader) the token contract's own paused(), read for this answer at a pinned head: true
     // refuses the swap (transfers_paused), as the chain's pause does on Base. No answer goes on, said in
@@ -429,6 +502,8 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     }
     const aeroQ = (tokenIn, tokenOut, amt, withGasPrice) => viaCache('quote', qKey(chain, 'aerodrome', tokenIn, tokenOut, amt), async () => aerodromeQuote({ fetchImpl: fn, rpcUrl: url, tokenIn, tokenOut, amountIn: amt, now, withGasPrice, at: await pin() }))
     const kyberQ = (tokenIn, tokenOut, amt) => viaCache('quote', qKey(chain, 'kyberswap', tokenIn, tokenOut, amt), () => kyberQuote({ fetchImpl: f, chain, tokenIn, tokenOut, amountIn: amt, stock: address, now }))
+    // The retry toward tracked pools (22.12): its own cache key, so that it is a read of its own, never the first answer.
+    const kyberRetry = (tokenIn, tokenOut, amt, sources) => viaCache('quote', qKey(chain, 'kyberswap@' + sources.join(','), tokenIn, tokenOut, amt), () => kyberQuote({ fetchImpl: f, chain, tokenIn, tokenOut, amountIn: amt, stock: address, now, includedSources: sources }))
     // Uniswap's line: an RPC read through the chain's node failover, pinned like Aerodrome's.
     // `at`: a block this answer already pinned (the line's own), so a sell-back is read where its buy was.
     const uniQ = (tokenIn, tokenOut, amt, withGasPrice, at = null) => viaCache('quote', qKey(chain, 'uniswap', tokenIn, tokenOut, amt), async () => uniswapQuote({ fetchImpl: fn, rpcUrl: url, chain, tokenIn, tokenOut, amountIn: amt, now, withGasPrice, at: at || await pin() }))
@@ -541,21 +616,38 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       // A Uniswap primary's dry run runs at its own quote's block.
       if (selection.primary === 'uniswap') quotePin = pinOf(uni)
     } else {
-      const [kyber, uni] = await Promise.all([
+      let [kyber, uni] = await Promise.all([
         inTime(kyberQ(stable, address, amountIn), lateQuote('kyberswap')),
         uniswap ? inTime(uniQ(stable, address, amountIn, true), lateQuote('uniswap')) : Promise.resolve(null),
       ])
       // The aggregator refused for the cap: the answer is "busy" unless Uniswap's line answered (since 10.12).
-      if (kyber.result === 'unknown' && kyber.reason === 'aggregator_busy' && !(uni && uni.result === 'ok')) return { status: 503, busy: true, body: { error: BUSY, cause: 'aggregator_busy', retry_after_s: BUSY_RETRY_S }, headers: { 'retry-after': String(BUSY_RETRY_S) } }
+      if (kyber.result === 'unknown' && kyber.reason === 'aggregator_busy' && !(uni && uni.result === 'ok')) return tag5xx({ status: 503, busy: true, body: { error: BUSY, cause: 'aggregator_busy', retry_after_s: BUSY_RETRY_S }, headers: { 'retry-after': String(BUSY_RETRY_S) } }, 'busy')
       if (kyber.result === 'unknown' && kyber.reason === 'quote_mismatch') logOnce('quote_mismatch', 'kyberswap', chain)
       if (uni && uni.result === 'unknown') logOnce(uni.reason, 'uniswap', chain)
+      // The token's pools pool life tracks: the only stock pools a route mid is read through, and what a retry aims at.
+      const tracked = trackedPoolsOf(passport)
+      // ⚠ A ROUTE THROUGH A STOCK POOL POOL LIFE DOES NOT TRACK (22.12): KyberSwap's routes flap between pools, and such
+      //   a route leaves pool_not_drained_24h and the route mid unknown. It is asked once more, restricted to the venues
+      //   (includedSources) of the route's own tracked stock pools (its routes API has no filter by pool), and that
+      //   answer is taken only when every stock pool of its route is tracked; otherwise the first answer stands as it is.
+      // A route with no tracked stock hop names no venue to restrict to: asking again unfiltered would be the same question
+      // under another cache key, a second aggregator call for nothing (22.12 review). No retry then.
+      // (`tracked.size ?` is redundant since the venue gate below: with no tracked pool there is no venue. Kept as the
+      // plain statement that no pool life means no retry.)
+      const untracked = tracked.size ? untrackedStockPools(kyber, tracked) : null
+      const venues = untracked && untracked.length ? trackedSourcesOf(kyber, tracked, address) : []
+      if (venues.length) {
+        const again = await inTime(kyberRetry(stable, address, amountIn, venues), null)
+        const left = again ? untrackedStockPools(again, tracked) : null
+        if (left && left.length === 0) kyber = again
+      }
       await readWalletRule()
       // Each line's exits, and the mid of the one pool KyberSwap's single-pool route goes through at the quote's block
       // (pool-mid.mjs), read before the choice: the line is judged on them as on Base, and only then dry-run.
       const [kyberSells, uniSells, midOfQuote] = await Promise.all([
         kyber.result === 'ok' ? exitsOf('kyberswap', kyber, uni && uni.result === 'ok' ? 'if_it_matters' : false) : null,
         uni && uni.result === 'ok' ? exitsOf('uniswap', uni, 'if_it_matters') : null,
-        inTime(midAtQuote({ fetchImpl: fn, url, chain, quote: kyber, tokenIn: stable, tokenOut: address }), null),
+        inTime(midAtQuote({ fetchImpl: fn, url, chain, quote: kyber, tokenIn: stable, tokenOut: address, stock: address, tracked }), null),
       ])
       const sells = { kyberswap: kyberSells, uniswap: uniSells }
       selection = selectOnly({ source: 'kyberswap', quote: kyber, sellBack: kyberSells, amountIn, mid: midOfQuote, uniswap: uni ? { quote: uni, sellBack: uniSells } : null })
@@ -567,6 +659,10 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       else { quote = kyber; second = uni ? linesOf(byLine, 'kyberswap') : null }
       sellBack = selection.primary ? sells[selection.primary] ?? null : quote.source ? sells[quote.source] ?? null : null
       if (selection.primary === 'uniswap') quotePin = pinOf(uni)
+      // A KyberSwap line measured on a mid read at our head (22.12 review): its dry run runs at that same block, so the
+      // credit check_before_buy judges the impact on is of the pool the mid was read from, not of a block later.
+      const kl = selection.lines.kyberswap
+      if (selection.primary === 'kyberswap' && kl && /_at_head$/.test(String(kl.impact_basis)) && midOfQuote && Number.isSafeInteger(midOfQuote.block_number) && typeof midOfQuote.block_hash === 'string') quotePin = { number: midOfQuote.block_number, hash: midOfQuote.block_hash }
     }
 
     // 8. With a wallet, the dry run of the primary's own swap: Aerodrome's we encode ourselves; KyberSwap's is its build,
@@ -750,5 +846,5 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   }
   // nodePermit: the code reader's cycle takes one of the same node answers (apps/code-reader.mjs), as an anonymous
   // caller: a background read never spends the paid reserve.
-  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin, nodePaidReserve: reserve, nodeAnonPerMin: anonMin }, nodePermit: () => nodePermit(false) }
+  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin, nodePaidReserve: reserve, nodeAnonPerMin: anonMin, nodeFreePerClient: freePerClient, nodePaidPerClient: paidPerClient, nodeReservePerClient: reservePerClient, nodeContendedAt: contendedAt, nodeShareMode }, nodePermit: () => nodePermit(false) === true }
 }

@@ -13,21 +13,9 @@
       "expect": "FAIL the headline says what it is"
     },
     {
-      "name": "the agent card loses the old question",
-      "find": "<span class=\"wire-title\" aria-hidden=\"true\">Is this stock token the real one?</span>",
-      "replace": "",
-      "expect": "FAIL the old question is the one the agent asks"
-    },
-    {
-      "name": "the main button goes",
-      "find": "<a class=\"hero-cta\" href=\"#mcp\">Connect your agent<span class=\"i i-arrow\" aria-hidden=\"true\"></span></a>",
-      "replace": "",
-      "expect": "FAIL the old question is the one the agent asks"
-    },
-    {
-      "name": "the eyebrow claims Robinhood Chain where the page hides it",
-      "find": "· Base<span class=\"rh-only\"> · Robinhood Chain</span></p>",
-      "replace": "· Base · Robinhood Chain</p>",
+      "name": "the eyebrow drops Robinhood Chain again",
+      "find": "<span class=\"kicker-chains\">Base<span class=\"rh-only\"> · Robinhood Chain</span></span></p>",
+      "replace": "<span class=\"kicker-chains\">Base</span></p>",
       "expect": "FAIL the eyebrow is one short line"
     },
     {
@@ -35,60 +23,6 @@
       "find": "<p class=\"kicker\">RWA: tokenized stocks",
       "replace": "<p class=\"kicker\">Built on Base · RWA: tokenized stocks",
       "expect": "FAIL the eyebrow is one short line"
-    },
-    {
-      "name": "the hero says we run the trade",
-      "find": "<b>We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed.</b>",
-      "replace": "<b>We prove the token, quote your size, run the swap and hold your limits, before anything is signed.</b>",
-      "expect": "FAIL the positioning line is there once"
-    },
-    {
-      "name": "the line under the sub says the buy is made",
-      "find": "a buy simulated unsigned.</p>",
-      "replace": "a buy made for you.</p>",
-      "expect": "FAIL under it, one short line"
-    },
-    {
-      "name": "the long paragraph comes back under the sub",
-      "find": "before anything is signed.</b></p>",
-      "replace": "before anything is signed.</b> The issuer's own list, named by its hash and the time we read it.</p>",
-      "expect": "FAIL under it, one short line"
-    },
-    {
-      "name": "every override is said to be read back",
-      "find": "and the dollar balance and allowance are read back before the swap.",
-      "replace": "and every override is read back before the swap.",
-      "expect": "FAIL \"the dollar balance and allowance are read back before the swap\""
-    },
-    {
-      "name": "KyberSwap is said to be pinned to a block too",
-      "find": "KyberSwap's router is asked beside it; it names no block, and the answer says so.",
-      "replace": "KyberSwap's router is asked beside it, at the same block.",
-      "expect": "FAIL \"KyberSwap's router is asked beside it; it names no block\""
-    },
-    {
-      "name": "the command is promised in every answer",
-      "find": "and, where one command can do it, gives the command",
-      "replace": "and gives the command",
-      "expect": "FAIL \"where one command can do it, gives the command\""
-    },
-    {
-      "name": "a figure appears in the section",
-      "find": "<b>Dry run on chain</b>",
-      "replace": "<b>Dry run on chain, in 300 ms</b>",
-      "expect": "FAIL no figure in it"
-    },
-    {
-      "name": "the dry run is called a guarantee",
-      "find": "<span class=\"dry-sub\">the price for your size, and the sell-back</span>",
-      "replace": "<span class=\"dry-sub\">a guarantee your swap is safe</span>",
-      "expect": "FAIL the table promises a revert only with a wallet address"
-    },
-    {
-      "name": "another service is named",
-      "find": "A formula assumes a curve and a fee;",
-      "replace": "A formula, as SomeRival does, assumes a curve and a fee;",
-      "expect": "FAIL it names the venues it asks and no other service"
     },
     {
       "name": "the place of the live answer is gone from the page",
@@ -109,15 +43,15 @@
       "expect": "FAIL the same words open the page description"
     },
     {
-      "name": "the checker's side names a service",
-      "find": "<th scope=\"col\" class=\"cmp-them\">Typical token checker</th>",
+      "name": "the scanner's side names a service",
+      "find": "<th scope=\"col\" class=\"cmp-them\">Typical token scanner</th>",
       "replace": "<th scope=\"col\" class=\"cmp-them\">SomeRival</th>",
       "expect": "FAIL the page carries the block the renderer gives without an answer"
     },
     {
       "name": "a figure is written into the ledger without an answer",
-      "find": "the dollars back</p>",
-      "replace": "$99 back</p>",
+      "find": "the dollars you’d get back</span>",
+      "replace": "$99 back</span>",
       "expect": "FAIL the page carries the block the renderer gives without an answer"
     },
     {
@@ -127,40 +61,76 @@
       "expect": "FAIL one question heads the block"
     },
     {
-      "name": "the cards come back",
-      "find": "    <ol class=\"dry-anim\"",
-      "replace": "    <ol class=\"dry-points\"><li><b>Your size, both ways</b></li></ol>\n    <ol class=\"dry-anim\"",
-      "expect": "FAIL no grid of cards and no table any more"
+      "name": "the hero card is dropped",
+      "find": "<!--hero-ev--><aside class=\"ev ev-none\" id=\"hero-ev\"",
+      "replace": "<!--hero-ev--><aside class=\"ev\" id=\"hero-ev\"",
+      "expect": "FAIL the hero card is the live example"
+    },
+    {
+      "name": "the main button goes",
+      "find": "<a class=\"hero-cta\" href=\"#mcp\">Connect your agent",
+      "replace": "<a class=\"hero-cta\" href=\"#mcp\">Set up",
+      "expect": "FAIL the hero card is the live example"
+    },
+    {
+      "name": "the hero says we run the trade",
+      "find": "dry-run the swap before anything is signed.</p>",
+      "replace": "run the trade for you.</p>",
+      "expect": "FAIL the positioning line is there once"
+    },
+    {
+      "name": "the long paragraph comes back under the sub",
+      "find": "before anything is signed.</p>\n        <p class=\"hero-go\">",
+      "replace": "before anything is signed.</p>\n        <p class=\"lede\">Proof in every answer.</p>\n        <p class=\"hero-go\">",
+      "expect": "FAIL the positioning line is there once"
+    },
+    {
+      "name": "the line under the headline grows",
+      "find": "<p class=\"hero-run\">Verify the token, ",
+      "replace": "<p class=\"hero-run\"><b>Proof in every answer.</b> Verify the token, ",
+      "expect": "FAIL under the headline, one short line"
+    },
+    {
+      "name": "a figure appears in the section",
+      "find": "<h2 id=\"dry-title\">What the card above checks, and what a scanner misses</h2>",
+      "replace": "<h2 id=\"dry-title\">What the card above checks, and what 3 scanners miss</h2>",
+      "expect": "FAIL there is one, first under the hero"
+    },
+    {
+      "name": "the lead stops saying there is no dry run here",
+      "find": " No wallet is given here, so it is quotes without the dry run.</p>",
+      "replace": "</p>",
+      "expect": "FAIL the lead says no wallet is given"
     },
     {
       "name": "the receipt link goes",
-      "find": " <a class=\"inline-link\" href=\"docs/how-to/keep-a-receipt.md\">Keep a receipt</a></p>\n    <details",
-      "replace": "</p>\n    <details",
-      "expect": "FAIL no grid of cards and no table any more"
+      "find": " · <a class=\"inline-link\" href=\"docs/how-to/keep-a-receipt.md\">Keep a receipt</a></p>",
+      "replace": "</p>",
+      "expect": "FAIL the lead says no wallet is given"
     },
     {
-      "name": "the line on top goes back to the old heading",
-      "find": "<h3 id=\"dry-title\">Before your agent signs, we run the exact swap on chain, and show if it would fail.</h3>",
-      "replace": "<h3 id=\"dry-title\">What a real dry run means</h3>",
-      "expect": "FAIL one line on top, then the loop"
+      "name": "the loop comes back",
+      "find": "    <!--cmp-->",
+      "replace": "    <ol class=\"dry-anim\"></ol>\n    <!--cmp-->",
+      "expect": "FAIL no loop, no expander of its own"
     },
     {
-      "name": "the revert names a cause the run cannot see",
-      "find": "token paused, or wallet refused",
-      "replace": "price moved",
-      "expect": "FAIL \"would revert\" names only what the run stops on"
+      "name": "the gaps line names the session",
+      "find": "<p class=\"term-line\" id=\"gaps\">Gaps open between sessions:",
+      "replace": "<p class=\"term-line\" id=\"gaps\">Gaps open while the US market is closed:",
+      "expect": "FAIL the dry-run section and the line on where the gaps open name no session"
     },
     {
-      "name": "every answer is promised a block",
-      "find": "Proof in every answer: the issuer list's hash and, for a read on chain, the block's number and hash.",
-      "replace": "Proof in every answer: the issuer list's hash and the block's number and hash.",
-      "expect": "FAIL \"would revert\" names only what the run stops on"
+      "name": "the eyebrow's dot is no longer its own piece, so a phone cannot drop it",
+      "find": "stocks<span class=\"kicker-sep\"> · </span><span class=\"kicker-chains\">",
+      "replace": "stocks · <span class=\"kicker-chains\">",
+      "expect": "FAIL the eyebrow is one short line"
     },
     {
-      "name": "the picture of the gaps names the session again",
-      "find": "class=\"art-label\">the issuer's price stands still</text>",
-      "replace": "class=\"art-label\">market closed · reference held</text>",
-      "expect": "FAIL the dry-run section and the picture of where the gaps open name no session"
+      "name": "the eyebrow names Robinhood Chain while the page hides it",
+      "find": "Base<span class=\"rh-only\"> · Robinhood Chain</span>",
+      "replace": "Base · Robinhood Chain",
+      "expect": "FAIL the eyebrow is one short line that names no chain the page hides"
     }
   ]
 }

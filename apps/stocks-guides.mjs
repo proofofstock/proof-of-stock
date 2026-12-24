@@ -23,6 +23,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 import { GUIDES } from './stocks-guides-content.mjs'
+import { guideTermId } from './stocks-seo.mjs'
 
 export { GUIDES }
 
@@ -116,6 +117,12 @@ ${(g.sections || []).map((s) => `    <section${s.id ? ` id="${esc(s.id)}"` : ''}
       ${s.blocks.map((b) => block(b, root)).join('\n      ')}
     </section>`).join('\n')}
     ${steps}
+    ${g.terms && g.terms.length ? `<section id="terms">
+      <h2>The words</h2>
+      <dl class="gd-terms">
+${g.terms.map((t) => `        <dt id="${esc(guideTermId(t.term))}">${esc(t.term)}</dt>\n        <dd>${inline(t.text, root)}</dd>`).join('\n')}
+      </dl>
+    </section>` : ''}
     <section id="sources">
       <h2>Primary sources</h2>
       <ul>
@@ -156,6 +163,7 @@ export function guidesIndexPage ({ guides = GUIDES, assets }) {
     <nav class="tk-crumbs" aria-label="Breadcrumb"><a href="${root}">${esc(SITE_TITLE)}</a> › <span aria-current="page">Guides</span></nav>
     <h1>${esc(GUIDES_INDEX.h1)}</h1>
     <p class="tk-answer">Each guide answers one question in its first paragraph and links the issuers' own sources. For one share's tokens and their contracts, open its ticker page, for example <a href="${root}token/NVDA">/token/NVDA</a>.</p>
+    <h2 class="sr-only">All guides</h2>
     <ul class="gd-list">
 ${guides.map((g) => `      <li><a href="${esc(g.slug)}"><b>${esc(g.h1)}</b></a><span class="nw-sub">${esc(g.description)}</span></li>`).join('\n')}
     </ul>

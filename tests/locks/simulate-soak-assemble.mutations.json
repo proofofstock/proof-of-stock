@@ -27,8 +27,8 @@
     },
     {
       "name": "the impact is taken on any basis, measured or not",
-      "find": "  if (basis && Number.isFinite(atQuote.pool_price_impact)) { out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis }",
-      "replace": "  if (atQuote) { out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = atQuote.impact_basis }",
+      "find": "  if (basis && Number.isFinite(atQuote.pool_price_impact)) {\n    out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis\n",
+      "replace": "  if (atQuote) {\n    out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = atQuote.impact_basis\n",
       "expect": "FAIL premium.price_impact is non-null only on a basis in PRICE_IMPACT_BASES"
     }
   ]

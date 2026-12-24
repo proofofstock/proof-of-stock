@@ -13,8 +13,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import { MAX_VERIFY_BATCH } from './stocks-mcp-http.mjs'
 import { PUBLIC_WINDOW_DAYS, KEY_WINDOW_DAYS, HIDDEN_ITEM_FIELDS, PUBLIC_ITEM_FIELDS, KEY_ONLY, KEY_CONTACT, BEYOND_KEY, KEY_INCLUDES, publicWindow, publicItem, inPublicWindow, inKeyWindow, tallyOf } from './stocks-impostors-public.mjs'
 import { BUYERS_FILE } from './stocks-impostor-buyers.mjs'
@@ -73,7 +71,7 @@ console.log('the module')
   check('...a key gets the last 30 days, hidden fields dropped too, never older', KEY_WINDOW_DAYS === 30 && sub.length === 3 && sub.some((i) => i.address === OLD1) && sub.every((i) => !('deployer' in i)) && !sub.some((i) => i.address === OLD2))
   const t = tallyOf(list)
   check('the tally counts every look-alike and names no address', t.length === 3 && !JSON.stringify(t).includes(NEW1.slice(2)), JSON.stringify(t))
-  check('the sentence names the 30-day key, its one payment, the contact and the free check, never a recurring plan', /30-day key/.test(KEY_ONLY) && /50 USDC as one x402 payment with no renewal/.test(KEY_ONLY) && /X-POS-Key/.test(KEY_ONLY) && /0\.01 USDC per-call pass does not open/.test(KEY_ONLY) && KEY_ONLY.includes(KEY_CONTACT) && /\/verify/.test(KEY_ONLY) && !/subscri|a month/i.test(KEY_ONLY + BEYOND_KEY + KEY_INCLUDES.join(' ')))
+  check('the sentence names the 30-day key, its one payment, the contact and the free check, never a recurring plan', /30-day key/.test(KEY_ONLY) && /50 USDC as one x402 payment with no renewal/.test(KEY_ONLY) && /X-POS-Key/.test(KEY_ONLY) && /[Aa] pass does not open/.test(KEY_ONLY) && KEY_ONLY.includes(KEY_CONTACT) && /\/verify/.test(KEY_ONLY) && !/subscri|a month/i.test(KEY_ONLY + BEYOND_KEY + KEY_INCLUDES.join(' ')))
   // Where the key goes and where the free batch is, in each sentence that stops a list (audit of #617).
   check('...the key holder\'s sentence and the list\'s both name the header and the batch call with its parameter', /X-POS-Key/.test(BEYOND_KEY) && [KEY_ONLY, BEYOND_KEY].every((t) => t.includes('/api/verify?chain=<chain>&addresses=<a,b,...>') && t.includes(`up to ${MAX_VERIFY_BATCH} at once`)))
   check('...and no key text promises who bought a look-alike: that is in no list, with or without a key', /in no list, with or without a key/.test(KEY_ONLY) && !/who bought it/.test(BEYOND_KEY) && KEY_INCLUDES.some((x) => /^not with the key:/.test(x)))
@@ -81,15 +79,8 @@ console.log('the module')
 
 console.log('the type check')
 {
-  const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
-  if (!fs.existsSync(tsc)) {
-    if (process.env.POS_TYPES_TEST === 'required') check('typescript is installed for the type check (npm ci)', false)
-    else console.log('  SKIP the type check: typescript is not installed (npm ci installs it; CI sets POS_TYPES_TEST=required)')
-  } else {
-    // tsc turns on Node's compile cache, which would leave a directory in the suite's temp dir: off for this run.
-    const r = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--checkJs', '--strict', '--target', 'es2022', '--skipLibCheck', fileURLToPath(new URL('./stocks-impostors-public.mjs', import.meta.url))], { encoding: 'utf8', env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' } })
-    check('apps/stocks-impostors-public.mjs passes tsc --checkJs --strict', r.status === 0 && /^\/\/ @ts-check/.test(fs.readFileSync(new URL('./stocks-impostors-public.mjs', import.meta.url), 'utf8')), (r.stdout + r.stderr).slice(0, 800))
-  }
+  // The type check itself is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
+  check('apps/stocks-impostors-public.mjs opts in with // @ts-check', /^\/\/ @ts-check\n/.test(fs.readFileSync(new URL('./stocks-impostors-public.mjs', import.meta.url), 'utf8')))
 }
 
 console.log('served')

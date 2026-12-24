@@ -1,0 +1,40 @@
+{
+  "_finding": "Coordinator, 23.12: the MCP watch (scripts/stocks/mcp-watch.mjs) scans the docs' example wallet once an hour with its partner key, and /stats counted it as a stranger's scan. A scan served on one of our own partner keys (STP_STATS_OWN_KEYS, the probe's key id) is own: counted under own, its row marked own. Recognised by the verified key only: never by the wallet (outsiders scan the docs' example too) and never by the user agent (anyone can send it).",
+  "target": "apps/wallet-scan-log.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan-log.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the probe's key never makes its scan own",
+      "find": "      const mine = ours.has(w) || (typeof keyId === 'string' && ourKeys.has(keyId))",
+      "replace": "      const mine = ours.has(w)",
+      "expect": "FAIL a scan by the probe with its key is own: counted under own, its row marked own"
+    },
+    {
+      "name": "any partner key makes a scan own",
+      "find": "      const mine = ours.has(w) || (typeof keyId === 'string' && ourKeys.has(keyId))",
+      "replace": "      const mine = ours.has(w) || typeof keyId === 'string'",
+      "expect": "FAIL an outsider scanning the same wallet without the key is not own, nor one on another partner key"
+    },
+    {
+      "name": "the probe's wallet is made ours",
+      "find": "      const mine = ours.has(w) || (typeof keyId === 'string' && ourKeys.has(keyId))",
+      "replace": "      const mine = ours.has(w) || (typeof keyId === 'string' && ourKeys.has(keyId) && ours.add(w) !== null)",
+      "expect": "FAIL the wallet itself is not made ours by the probe: a later scan of it with no key is anyone's"
+    },
+    {
+      "name": "the configured keys are ignored",
+      "find": "  const ourKeys = new Set(ownKeys.map((k) => String(k).toLowerCase()).filter((k) => KEY_ID.test(k)))",
+      "replace": "  const ourKeys = new Set()",
+      "expect": "FAIL a scan by the probe with its key is own: counted under own, its row marked own"
+    },
+    {
+      "name": "the configuration's key ids are not read",
+      "find": ".map((k) => k.trim().toLowerCase()).filter((k) => KEY_ID.test(k))\n}",
+      "replace": ".map((k) => k.trim().toLowerCase()).filter((k) => KEY_ID.test(k) && false)\n}",
+      "expect": "FAIL our keys from configuration: 8 hex ids, separated by commas, spaces or lines, # comments; anything else dropped"
+    }
+  ]
+}

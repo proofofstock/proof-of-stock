@@ -124,6 +124,20 @@ for (const [what, mod, dir] of [['a module without named offers', fakeX402({ nam
     const r = await fetch(`${o}${KEY30_PATH}`)
     check('a keys directory that cannot be written: not on sale (404)', r.status === 404, String(r.status))
   })
+  // The sale is in the /impostors key (pages are kept until their inputs change, 23.12): a sale that closes with no
+  // refresh, within one minute, is not served from a page built while it was open.
+  {
+    const flip = path.join(tmp, 'k-flip-sale')
+    fs.mkdirSync(flip, { recursive: true })
+    let at = NOW + 1000
+    await serve(fakeX402().mod, flip, async (o) => {
+      const open = await (await fetch(`${o}/impostors`)).text()
+      fs.writeFileSync(path.join(flip, KEYS_FILE), '{ torn')
+      at = NOW + 12e3 // past keySale's 10 s, the same minute
+      const closed = await (await fetch(`${o}/impostors`)).text()
+      check('a sale that closes between two refreshes: the page built while it was open is not served', /data-buy-key/.test(open) && /not on sale yet/.test(closed) && !/data-buy-key/.test(closed))
+    }, () => at)
+  }
   check('keysFileReads: no file reads (nothing to break), a torn file does not, a whole one does', keysFileReads(path.join(tmp, 'k-none')) === true && keysFileReads(torn) === false && keysFileReads(null) === false)
 }
 

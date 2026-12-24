@@ -526,7 +526,7 @@ if (isEntryPoint(import.meta.url)) {
   const { readCoinbase, readRobinhood } = await import('../../evm/core/stocks/registries.mjs')
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const chain = arg('chain'), root = arg('root')
-  if (!MIRRORS[chain] || !root) { console.error('usage: issuer-mirror.mjs --chain=base|robinhood --root=<data root>'); process.exit(2) }
+  if (!MIRRORS[chain] || !root) { console.error(`usage: issuer-mirror.mjs --chain=${Object.keys(MIRRORS).join('|')} --root=<data root>`); process.exit(2) }
   const dir = path.join(root, 'stock-peg')
   const res = await updateMirror({ chain, dir, budgetMs: Number(arg('budget-s') || 240) * 1000 })
   if (res.caught_up) {

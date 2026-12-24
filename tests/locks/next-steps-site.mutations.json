@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 15.12 (agent experience): every answer of the five token tools carries `next`, steps from a closed set built from our own words and checked addresses; a look-alike is never named as the thing to buy, check or pick. Over HTTP the same steps, from the same builder; a 400 says how to fix it.",
+  "_finding": "Owner, 15.12 (agent experience): every answer of the five token tools carries `next`, steps from a closed set built from our own words and checked addresses; a look-alike is never named as the thing to buy, check or pick. Over HTTP the same steps, from the same builder; a 400 says how to fix it. The fix on a malformed /verify address is added before the gate: apps/input-first.mjs refusalBeforeGate marks the refusal 'verify_fix' and answeredEarly in stocks-web decorates it. The route's own `bad_address || bad_chain` → bodyWithFix line further down is dead for that case: answeredEarly declines only a wrong key or a malformed on-behalf-of header, and the gate then answers those itself (401, 400) before the route runs. That line is product code and stays; the mutation targets the decoration that answers today, since breaking the dead line escaped.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "/api/passport carries no next",
-      "find": "      return send(res, r.status, withNextBody('get_stock_passport', r, { chain }), undefined,",
-      "replace": "      return send(res, r.status, r.body, undefined,",
+      "find": "      return send(carry5xx(r, res), r.status, withNextBody('get_stock_passport', r, { chain }), undefined,",
+      "replace": "      return send(carry5xx(r, res), r.status, r.body, undefined,",
       "expect": "FAIL /api/passport carries the same next"
     },
     {
@@ -20,8 +20,8 @@
     },
     {
       "name": "a malformed /verify address says no fix",
-      "find": "bodyWithFix('verify_stock_tokens', 400, r.body)",
-      "replace": "r.body",
+      "find": "const body = early.decorate === 'verify_fix' ? bodyWithFix('verify_stock_tokens', 400, early.body)",
+      "replace": "const body = early.decorate === 'verify_fix' ? early.body",
       "expect": "FAIL /verify of a malformed address: 400 with its fix line"
     }
   ]

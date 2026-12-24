@@ -1,0 +1,22 @@
+{
+  "_finding": "Live audit 24.12: the key file answered 404 (signing off) while the signed-verdict docs said, unconditionally, that it reads \"stage\": \"test\". The docs now say the test key as a state of signing being on.",
+  "target": "docs/reference/signed-verdicts.md",
+  "runner": [
+    "node",
+    "apps/signed-verdicts-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the reference says a test key signs today again",
+      "find": "**Stage: test.** Signing is off unless the server turns it on, and while it is on, the key that signs is a test key:",
+      "replace": "**Stage: test.** The key that signs today is a test key:",
+      "expect": "FAIL the reference ties the test key to signing being on"
+    },
+    {
+      "name": "the known limit says today's key again",
+      "find": "7. While signing is on, the key is a test key.",
+      "replace": "7. Today's key is a test key.",
+      "expect": "FAIL the reference ties the test key to signing being on"
+    }
+  ]
+}

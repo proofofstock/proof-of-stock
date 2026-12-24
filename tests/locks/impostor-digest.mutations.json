@@ -1,5 +1,5 @@
 {
-  "_finding": "Weekly digest, outside audit 17.12: each chain's age on its own, a chain left out named, wallets never summed across chains, an issue written whole and never overwritten unasked.",
+  "_finding": "Weekly digest, outside audit 17.12: each chain's age on its own, a chain left out named, wallets never summed across chains, an issue written whole and never overwritten unasked. Review 22.12: fail closed on missing flags and counts, likely real buyers only when distinct, the published count, today's date only, no \"since\" while history is read, buyers' counts judged by their own age, an \"as of\" time, contradictions refuse the build, two-figure lower bounds.",
   "target": "scripts/outreach/impostor-digest.mjs",
   "runner": [
     "node",
@@ -8,20 +8,20 @@
   "mutations": [
     {
       "name": "only the newest chain's age judged",
-      "find": "&& num(chains[c].listed) != null && fresh(chains[c]))",
-      "replace": "&& num(chains[c].listed) != null)",
+      "find": "const read = expected.filter((c) => chains[c] && !chains[c].error && freshAt(chains[c].generated_at, builtAt))",
+      "replace": "const read = expected.filter((c) => chains[c] && !chains[c].error)",
       "expect": "FAIL a chain whose list is three weeks old is not read"
     },
     {
       "name": "a chain left out of the answer is silent",
-      "find": "const all = [...new Set([...expected, ...Object.keys(chains)])]",
-      "replace": "const all = Object.keys(chains)",
+      "find": "const unread = expected.filter((c) => !read.includes(c))",
+      "replace": "const unread = Object.keys(chains).filter((c) => !read.includes(c))",
       "expect": "FAIL a chain the answer leaves out is named"
     },
     {
       "name": "buyers summed across chains",
-      "find": "buyers: distinct ? most((x) => num(x.bought && x.bought.buyers)) : null,",
-      "replace": "buyers: sum((x) => num(x.bought && x.bought.buyers)),",
+      "find": "    buyers: distinct ? most((x) => count(x.bought && x.bought.buyers)) : null,",
+      "replace": "    buyers: distinct ? sum((x) => count(x.bought && x.bought.buyers)) : null,",
       "expect": "FAIL buyers are never summed across chains"
     },
     {
@@ -37,12 +37,6 @@
       "expect": "FAIL the cards are drawn before summary.json exists"
     },
     {
-      "name": "rounded up",
-      "find": "if (x >= 1e6) return '$' + (Math.floor(x / 1e4) / 100)",
-      "replace": "if (x >= 1e6) return '$' + (Math.round(x / 1e4) / 100)",
-      "expect": "FAIL rounded down"
-    },
-    {
       "name": "a list dated ahead counted as fresh",
       "find": "&& t <= builtAt + 60e3 ",
       "replace": "",
@@ -56,8 +50,8 @@
     },
     {
       "name": "+N buyers across two chains",
-      "find": "const walletsComparable = d.read.length === 1 && ",
-      "replace": "const walletsComparable = ",
+      "find": "const walletsComparable = settled && d.read.length === 1 && ",
+      "replace": "const walletsComparable = settled && ",
       "expect": "FAIL two chains read"
     },
     {
@@ -101,6 +95,174 @@
       "find": "    fs.writeFileSync(path.join(draft, 'post-en.md'), postOf(EN, d, delta, link) + '\\n')",
       "replace": "    fs.writeFileSync(path.join(draft, 'post-en.md'), postOf(EN, d, delta, link) + '\\n')\n    fs.writeFileSync(path.join(draft, 'post-ru.md'), postOf(EN, d, delta, link) + '\\n')",
       "expect": "FAIL English only"
+    },
+    {
+      "name": "likely real buyers summed per look-alike are said (B1)",
+      "find": "  const realDistinct = distinct && read.every((c) => chains[c].bought?.likely_real_distinct === true)",
+      "replace": "  const realDistinct = distinct",
+      "expect": "FAIL likely real buyers not distinct"
+    },
+    {
+      "name": "a missing distinct flag reads as yes (S1)",
+      "find": "read.every((c) => chains[c].bought?.buyers_distinct === true)",
+      "replace": "read.every((c) => chains[c].bought?.buyers_distinct !== false)",
+      "expect": "FAIL a missing buyers_distinct is not distinct"
+    },
+    {
+      "name": "the list file's count instead of the published one (S2)",
+      "find": "  const listed = /** @type {number} */ (sum((x) => count(x.published)) ?? 0)",
+      "replace": "  const listed = /** @type {number} */ (sum((x) => count(x.listed) ?? count(x.published)) ?? 0)",
+      "expect": "FAIL the count is the published one"
+    },
+    {
+      "name": "an answer without published is built from (S2)",
+      "find": "    if (count(x.published) === null) throw",
+      "replace": "    if (false) throw",
+      "expect": "FAIL an answer without the published count refuses the build"
+    },
+    {
+      "name": "history being read still gives a since (S4)",
+      "find": "  const settled = d.readingHistory === 0 && prev.readingHistory === 0",
+      "replace": "  const settled = true",
+      "expect": "FAIL history still being read in this issue"
+    },
+    {
+      "name": "a since from a later or forced issue (S3, S4)",
+      "find": "|| !(prev.date < d.date) || prev.forced === true) return null",
+      "replace": ") return null",
+      "expect": "FAIL no \"since\" from an issue not earlier than this one"
+    },
+    {
+      "name": "a forced issue is the base of the next since (S3)",
+      "find": "      if (s.forced === true || s.date !== x) continue\n",
+      "replace": "",
+      "expect": "FAIL ...skipping an issue forced under another day"
+    },
+    {
+      "name": "stale buyers' counts still said (S5)",
+      "find": "  const boughtStale = bought.some((b) => b && !freshAt(b.as_of, builtAt))",
+      "replace": "  const boughtStale = false",
+      "expect": "FAIL buyers' counts older than the list allows"
+    },
+    {
+      "name": "the age limit back to two days (S6)",
+      "find": "export const MAX_LIST_AGE_MS = 6 * 3600e3",
+      "replace": "export const MAX_LIST_AGE_MS = 48 * 3600e3",
+      "expect": "FAIL a list ten hours old is not read"
+    },
+    {
+      "name": "no as-of time in the post (S6)",
+      "find": "  head: 'Impostor Report as of {day}, {time}',",
+      "replace": "  head: 'Impostor Report, week of {day}',",
+      "expect": "FAIL the post says the time of its oldest data"
+    },
+    {
+      "name": "no as-of time on the card (S6)",
+      "find": "${at ? `<span class=\"asof faint\">AS OF ${esc(asOfWords(at, d.date).toUpperCase())}</span>` : ''}",
+      "replace": "",
+      "expect": "FAIL the lead is what likely real buyers paid"
+    },
+    {
+      "name": "a negative or fractional figure built from (S7)",
+      "find": "    for (const k of /** @type {const} */ (['new_last_7_days', 'in_window'])) if (bad(x[k], count)) throw",
+      "replace": "    for (const k of /** @type {const} */ (['new_last_7_days', 'in_window'])) if (false) throw",
+      "expect": "FAIL a fraction of a look-alike refuses the build"
+    },
+    {
+      "name": "a count of the list taken as any number (S7)",
+      "find": "const count = (/** @type {unknown} */ x) => (Number.isSafeInteger(x) && /** @type {number} */ (x) >= 0 ?",
+      "replace": "const count = (/** @type {unknown} */ x) => (typeof x === 'number' ?",
+      "expect": "FAIL a negative count refuses the build"
+    },
+    {
+      "name": "more flagged than published built from (S7)",
+      "find": "if (w != null && w > /** @type {number} */ (count(chains[c].published))) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL more flagged this week than published refuses the build"
+    },
+    {
+      "name": "negative dollars built from (S7)",
+      "find": "      if (bad(b.likely_real_usd, dollars)) throw",
+      "replace": "      if (false) throw",
+      "expect": "FAIL negative dollars refuses the build"
+    },
+    {
+      "name": "more likely real than buyers built from (S7)",
+      "find": "count(b.buyers) != null && count(b.likely_real_buyers) != null && /** @type {number} */ (b.likely_real_buyers) > /** @type {number} */ (b.buyers)) throw",
+      "replace": "false) throw",
+      "expect": "FAIL more likely real buyers than buyers refuses the build"
+    },
+    {
+      "name": "new this week said again (S8)",
+      "find": "  week: ', {week} flagged this week',",
+      "replace": "  week: ', {week} new this week',",
+      "expect": "FAIL the figures as the site gives them, the week as first flagged"
+    },
+    {
+      "name": "the card's week tile in the old words (S8)",
+      "find": "'Flagged in the last 7 days'],",
+      "replace": "'New in the last 7 days'],",
+      "expect": "FAIL the week's tile in the page's words"
+    },
+    {
+      "name": "the two definitions of the week mixed (S10)",
+      "find": "  const week = sum((x) => count(x.new_last_7_days))\n",
+      "replace": "  const week = sum((x) => count(x.new_last_7_days) ?? count(x.in_window))\n",
+      "expect": "FAIL one chain by new_last_7_days and one by the old window"
+    },
+    {
+      "name": "a chain the digest does not know is counted (N1)",
+      "find": "  const read = expected.filter(",
+      "replace": "  const read = [...new Set([...expected, ...Object.keys(chains)])].filter(",
+      "expect": "FAIL a chain this digest does not know is not counted"
+    },
+    {
+      "name": "a post over 280 goes out (N2)",
+      "find": "  if (len(out) > limit) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL a post still too long with nothing left to drop is refused"
+    },
+    {
+      "name": "buyers said to the unit (N4)",
+      "find": "  const atLeast = (/** @type {number} */ x) => exact(floor2(x))",
+      "replace": "  const atLeast = exact",
+      "expect": "FAIL a lower bound of buyers is said in two figures"
+    },
+    {
+      "name": "n/a tiles on the card (N6)",
+      "find": "  ]).filter(([v]) => v !== '')",
+      "replace": "  ]).map(([v, l]) => [v || 'n/a', l])",
+      "expect": "FAIL a figure the issue lacks is no tile"
+    },
+    {
+      "name": "the card names no chain beside the dollars (N7)",
+      "find": "likely real buyers on ${where} for stock tokens",
+      "replace": "likely real buyers for stock tokens",
+      "expect": "FAIL the lead is what likely real buyers paid"
+    },
+    {
+      "name": "the most copied not deduplicated (N8)",
+      "find": "    top: [...new Set(top.filter((t) => TOP_RE.test(t)))].slice(0, 3),",
+      "replace": "    top: top.filter((t) => TOP_RE.test(t)).slice(0, 3),",
+      "expect": "FAIL the most copied once each"
+    },
+    {
+      "name": "the buyers line back to the long words",
+      "find": "  paid: '{buyers}+ likely real buyers paid {usd}+ for them.',",
+      "replace": "  paid: 'At least {buyers} likely real buyers paid {usd}+ for them.',",
+      "expect": "FAIL a usual week keeps the most copied"
+    },
+    {
+      "name": "the summary's dollars rounded up",
+      "find": "    realUsd: realUsd == null ? null : Math.floor(realUsd * 100) / 100,",
+      "replace": "    realUsd: realUsd == null ? null : Math.round(realUsd * 100) / 100,",
+      "expect": "FAIL the dollars kept in the summary are a floor"
+    },
+    {
+      "name": "a count with no time called old",
+      "find": "    boughtLeftOut: boughtUndated ? 'a chain\\'s buyers\\' count has no time' : boughtStale",
+      "replace": "    boughtLeftOut: boughtStale",
+      "expect": "FAIL ...and buyers' counts with no time are stale too, said as such"
     }
   ]
 }

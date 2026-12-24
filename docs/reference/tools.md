@@ -81,7 +81,7 @@ set (`evm/core/stocks/next-steps.mjs`). An agent that reads no sentence still kn
 |---|---|---|
 | `buy_this_address` | ALLOW | this `address`, this amount, before `until` |
 | `recheck_before_signing` | ALLOW | call `check_before_buy` with `args` again after `until`; compare `code_fingerprint` with `eth_getCode` |
-| `pass_wallet` | ALLOW without a wallet | add your public address as `wallet` to have the swap dry-run |
+| `pass_wallet` | ALLOW without a wallet; or UNKNOWN only because `transfers_allow_buyer` could not know the buyer (`buyer_unknown`, no wallet given) | add your public address as `wallet` to have the swap dry-run; for `buyer_unknown` the same call with `wallet` is the one that can clear it, and the summary ends with that sentence |
 | `do_not_buy` | DENY, a look-alike, a token off the list | do not buy `address` |
 | `use_issuer_address` | a look-alike with a listed original | the issuer's own contract, `address` |
 | `ask_again_later` | UNKNOWN for a reason time can clear (`pool_not_tracked`, `reference_held`, a source not read), or no verdict | ask again after `after_s` seconds. After `ask_human`, it clears only the other rules: the ones strict refused stay unknown while strict holds |
@@ -262,7 +262,7 @@ rule by rule, in the same order.
 | Argument | Required | Constraint |
 |---|---|---|
 | `chain` | yes | `base` or `robinhood` |
-| `token` | yes | the contract address, `0x` + 40 hex, or a ticker or ISIN (`TSLA`, `TSLAc`) that must match exactly one issuer-listed token on that chain, as `simulate_buy` takes it. Several exact matches are refused with `reason` `ticker_ambiguous`, a name or prefix match or none with `ticker_not_exact`: an error with `code` `bad_arguments` (`fix_arguments`) and the `candidates`, nothing quoted, never a pick. A resolved answer carries `resolved_from_ticker` |
+| `token` | yes | the contract address, `0x` + 40 hex, or a ticker or ISIN (`TSLA`, `TSLAc`) that must match exactly one issuer-listed token on that chain, as `simulate_buy` takes it. Several exact matches are refused with `reason` `ticker_ambiguous`, a name or prefix match or none with `ticker_not_exact`: an error with `code` `bad_arguments` (`fix_arguments`) and the `candidates`, nothing quoted, never a pick. A resolved answer carries `resolved_from_ticker`. On Base, a bare ticker that names Coinbase's token (`NVDAc`) and another issuer's (`NVDA` on Dinari's list, which publishes no pause state) takes Coinbase's, and names the other in `also_listed` (`address`, `issuer`) and one sentence after the summary. Two of Coinbase's own are refused as `ticker_ambiguous`. `simulate_buy` resolves the same way |
 | `usd` | yes | 1 to 1,000,000, at most 2 decimals |
 | `slippage_bps` | no | 1 to 500, default 50 |
 | `wallet` | no | the buyer's **public** address: the dry run and the issuer's transfer rules for that wallet become rules too |
@@ -275,7 +275,7 @@ rule by rule, in the same order.
 | `max_premium` | 0.03 | `max_premium`: the effective price of this size within that fraction of the issuer's reference, both ways |
 | `max_reference_age_s` | 3600 | `max_reference_age`: the reference updated at most that many seconds ago; past the default the rule is `unknown` (`reference_held`), past a limit you set it fails |
 | `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
-| `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above a pool mid read with the quote; unknown (`no_mid_at_quote`) where none was read |
+| `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above a pool mid read with the quote; unknown (`no_mid_at_quote`) where none was read. Against a mid read at our own head (the quote naming no block), it holds only with this wallet's dry run succeeding, judged on the tokens that dry run actually credits against the same mid (or, with no credit read, on the quoted impact plus the whole slippage) (`mid_at_head_unbacked`), that dry run of the mid's own block, at most two apart (`mid_dry_run_apart`), and a price more than 0.1% under that mid is stale (`mid_at_head_stale`) |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed). With a wallet, a sale of the tokens that buy left that reverts, by any revert, fails the rule, `sell_reverted` (since 09.12), and so does one under the router's minimum on an exit quoted at its own block, `sell_tax_suspected`; a dry run with no sale run after it makes the rule `unknown` with `sell_leg_not_run`, and a sale that could not be read `unknown` with `sell_leg_unknown`, strict or not: the decision is never ALLOW. A wallet given and no dry run in the answer at all is `unknown` too, `dry_run_missing` |
 | `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier), so `unknown` (`no_source`) under `strict`; `unknown` (`no_source`) where the list carries no multiplier |
 | `pool_not_drained_24h` | `true` (since 15.12) | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; each pool of the route that trades the stock and that pool life tracks is judged by its own life (`pool_lives`), hops between other tokens named in `evidence.other_pools`, not judged; `unknown` where no tracked pool of the stock is in the route (`pool_not_tracked`), or a judged pool is drained or gone already (`pool_down`), stale or holding a fall; an untracked pool of the stock in the route holds on the deepest pool alone, `basis` `deepest_pool_only`, only when the deepest is in the route |
@@ -662,8 +662,13 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 A wallet that is not `0x` and 40 hex characters is refused by the schema (`bad_arguments`): an ENS name must be resolved by the caller first. No chain scanned (the
 lists not fresh, the node not answering, or the node busy): `isError`, `code: "unavailable"`, and the units go back.
 **Busy** means the scans' own budget of node calls this minute is spent, or this caller already holds a quarter of it (a
-caller holding nothing may always take one scan): every chain asked for is reserved together, so a busy scan reads no
+caller holding nothing may always take one scan; where passes are sold a quarter is kept for callers with one): every chain asked for is reserved together, so a busy scan reads no
 chain. Slow down to a scan or two a minute and ask again.
+**Five wallets a day.** Being phased in: until the rule is switched on, the scan runs and is only counted. Once it is,
+the sixth distinct wallet of a UTC day from one address (IPv6 by its /56), counted across this
+tool and the HTTP scans, is `isError` with `code: "rate_limited"` and the words "5 wallets a day from one address; this
+one resets at 00:00 UTC. A pass lifts it." A wallet already scanned today may be scanned again; a live pass or a partner
+key is not counted; the units go back.
 
 ### Limits
 

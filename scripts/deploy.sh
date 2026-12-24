@@ -2,7 +2,21 @@
 # scripts/deploy.sh: install an uploaded release of the Stock Token Passport on its host, gate it, switch, check.
 #
 #   sh <incoming>/scripts/deploy.sh <sha> <incoming dir> <expected running sha|none> <archive sha256>   (by scripts/ship.sh)
+#   sh <incoming>/scripts/deploy.sh <sha> <incoming dir> <expected running sha|none> <archive sha256> --gate-only
 #   sh /opt/stp/current/scripts/deploy.sh --status
+#
+# ⚠ --gate-only (outside audit of the coordinator, 22.12: a merge pushed to main before its gate failed left main
+#   undeployable). It builds the release from the archive exactly as a deploy does and runs the same gate, under the
+#   same lock, then stops: nothing switched, no unit restarted, no marker, $BASE/current and $BASE/releases untouched.
+#   The tree it gated is kept as $BASE/gated/<full sha>, outside releases/ (which prune and a rollback read), with the
+#   full sha, the archive hash and the time it passed; the incoming archive and tree are removed. A later deploy of the
+#   same commit whose archive hashes the same takes that tree instead of gating again, if the gate passed less than
+#   24 h before; a deploy of anything else, or of an older gate, gates as before. Every deploy that takes the lock empties
+#   $BASE/gated, a refused one too: only the newest gate is ever kept, and only until the next deploy. Its log is
+#   $BASE/gate-only-<sha7>.log, never the deploy's gate-<sha7>.log.
+# ⚠ A GATE RUNS THE COMMIT'S OWN CODE AS ROOT ON PRODUCTION (outside audit, 22.12). Its deploy.sh, its `npm ci` (install
+#   scripts included) and its `npm test` run as this script's user on this host, before the commit is on main. "Nothing
+#   is switched" holds only for a commit already audited: gate only audited commits.
 #
 # The host holds no git checkout and no GitHub credential: scripts/ship.sh, run where the repository is, checks that the
 # target descends from what runs, makes `git archive <sha>`, uploads it to /opt/stp/incoming/<sha7>, and calls this.
@@ -56,24 +70,74 @@ if [ "${1:-}" = "--status" ]; then
   exit 0
 fi
 
+[ $# -le 5 ] || { echo "REFUSED: $# arguments, at most 5"; exit 3; }
 FULL=${1:?sha}; SRC=${2:?incoming dir}; EXPECT=${3:?expected running sha or none}; ARCHIVE_SHA=${4:?sha256 of the archive, from ship.sh}
+case "${5:-}" in --gate-only) GATE_ONLY=1 ;; '') GATE_ONLY=0 ;; *) echo "REFUSED: unknown option ${5}"; exit 3 ;; esac
+case "$FULL" in *[!0-9a-f]*|'') echo "REFUSED: the sha is not hex"; exit 3 ;; esac
+[ "${#FULL}" -eq 40 ] || { echo "REFUSED: the sha is not 40 hex digits"; exit 3; }
 case "$ARCHIVE_SHA" in *[!0-9a-f]*|'') echo "REFUSED: the archive hash is not 64 hex digits"; exit 3 ;; esac
 [ "${#ARCHIVE_SHA}" -eq 64 ] || { echo "REFUSED: the archive hash is not 64 hex digits"; exit 3; }
 TAR="$SRC.tar"
 exec 9>"$BASE/.deploy.lock"
 flock -n 9 || { echo "REFUSED: another deploy is running on this host; re-run when it ends"; exit 3; }
 SHORT=$(printf '%s' "$FULL" | cut -c1-7)
+GATED="$BASE/gated"
+gate_failed () { grep '^FAIL ' "$1" | head -40 || true; tail -30 "$1"; }
+# A gated tree is taken only if its gate passed less than 24 h ago (and not in the future): a stamp that cannot be read
+# or is not a number is a stale gate.
+gate_fresh () {
+  t=$(cat "$1/.gated-at" 2>/dev/null) || return 1
+  case "$t" in ''|*[!0-9]*) return 1 ;; esac
+  age=$(( $(date +%s) - t )); [ "$age" -ge 0 ] && [ "$age" -lt 86400 ]
+}
+if [ "$GATE_ONLY" = 1 ]; then
+  # Under the deploy's lock (taken above): never beside a deploy. Nothing below writes outside $GATED and the gate log.
+  [ -f "$TAR" ] || { echo "REFUSED: no archive at $TAR"; exit 3; }
+  rm -rf "$GATED"; mkdir -p "$GATED"
+  G=$(mktemp -d "$GATED/.build.XXXXXX")
+  trap 'rm -rf "$G" "$SRC" "$TAR"' EXIT
+  # mktemp -d makes it 0700. Run as root, the gate's web-user.test re-runs itself as nobody, which cannot enter a 0700
+  # directory: "Cannot find module" on every gate (host, 23.12). A release directory is 0755, so a deploy's gate passed.
+  # Readable and enterable by all, as a release is, and writable by none but this user: the tree is a public release.
+  chmod 0755 "$GATED" "$G"
+  cp "$TAR" "$G/archive.tar"
+  printf '%s  %s\n' "$ARCHIVE_SHA" "$G/archive.tar" | sha256sum -c --status - || { echo "REFUSED: $TAR does not hash to $ARCHIVE_SHA, the archive ship.sh sent; nothing gated"; exit 3; }
+  mkdir "$G/tree"; tar -x -C "$G/tree" -f "$G/archive.tar"; rm -f "$G/archive.tar"
+  printf '%s\n' "$ARCHIVE_SHA" > "$G/tree/.release-archive-sha256"
+  sh "$G/tree/scripts/host-files.sh" copy "$BASE" "$G/tree"
+  ( cd "$G/tree" && npm ci --omit=dev --no-audit --no-fund --loglevel=error )
+  echo "gate only: npm test in the release of $SHORT (nothing is switched)"
+  ( cd "$G/tree" && POS_BROWSER_TEST=off npm test ) > "$BASE/gate-only-$SHORT.log" 2>&1 || { gate_failed "$BASE/gate-only-$SHORT.log"; echo "GATE FAILED $FULL: nothing switched, nothing kept"; exit 1; }
+  tail -1 "$BASE/gate-only-$SHORT.log"
+  date +%s > "$G/tree/.gated-at"
+  printf '%s\n' "$FULL" > "$G/tree/.release-sha"
+  mv "$G/tree" "$GATED/$FULL"
+  echo "gate OK $FULL"
+  exit 0
+fi
 REL="$BASE/releases/$SHORT"
-[ "$(running_sha)" = "$EXPECT" ] || { echo "REFUSED: running is $(running_sha), ship.sh checked against $EXPECT; re-run"; exit 3; }
+[ "$(running_sha)" = "$EXPECT" ] || { rm -rf "$GATED"; echo "REFUSED: running is $(running_sha), ship.sh checked against $EXPECT; re-run"; exit 3; }
 # A release directory is named by 7 characters of the commit: another commit with the same 7 would find it built and be
 # switched to without a gate, as "deployed OK" (security audit, 08.12). The full sha it was built from must be this one.
 if [ -f "$REL/.release-sha" ] && [ "$(cat "$REL/.release-sha")" != "$FULL" ]; then
-  echo "REFUSED: $REL was built from $(cat "$REL/.release-sha"), not $FULL (the same short sha $SHORT); move it away by hand and re-run"; exit 3
+  rm -rf "$GATED"; echo "REFUSED: $REL was built from $(cat "$REL/.release-sha"), not $FULL (the same short sha $SHORT); move it away by hand and re-run"; exit 3
 fi
 # From here on the deploy changes things: the canary is told, and the marker goes however the script ends.
 mark deploying
 trap 'unmark' EXIT
 
+# A tree a gate-only run of this very commit passed, from the same archive, less than 24 h ago: taken as it is, the gate
+# not run again.
+GT="$GATED/$FULL"
+if [ ! -f "$REL/.release-sha" ] && [ -f "$GT/.release-sha" ] && [ "$(cat "$GT/.release-sha")" = "$FULL" ] && [ "$(cat "$GT/.release-archive-sha256" 2>/dev/null)" = "$ARCHIVE_SHA" ]; then
+  if gate_fresh "$GT"; then
+    echo "taking the gated tree of $SHORT (gate OK, same archive $ARCHIVE_SHA)"
+    rm -f "$GT/.gated-at"; rm -rf "$REL"; mkdir -p "$BASE/releases"; mv "$GT" "$REL"
+  else
+    echo "the gated tree of $SHORT is 24 h old or more (or has no time): gating again"
+  fi
+fi
+rm -rf "$GATED"
 if [ ! -f "$REL/.release-sha" ]; then
   echo "building $REL"
   # Checked before a byte of it is unpacked; then unpacked here, so the release is exactly the archive that was sent.
@@ -96,7 +160,7 @@ if [ ! -f "$REL/.release-sha" ]; then
   sh "$REL.tmp/scripts/host-files.sh" copy "$BASE" "$REL.tmp"
   ( cd "$REL.tmp" && npm ci --omit=dev --no-audit --no-fund --loglevel=error )
   echo "gate: npm test in the release"
-  ( cd "$REL.tmp" && POS_BROWSER_TEST=off npm test ) > "$BASE/gate-$SHORT.log" 2>&1 || { tail -30 "$BASE/gate-$SHORT.log"; echo "GATE FAILED: nothing switched"; exit 1; }
+  ( cd "$REL.tmp" && POS_BROWSER_TEST=off npm test ) > "$BASE/gate-$SHORT.log" 2>&1 || { gate_failed "$BASE/gate-$SHORT.log"; echo "GATE FAILED: nothing switched"; exit 1; }
   tail -1 "$BASE/gate-$SHORT.log"
   printf '%s\n' "$FULL" > "$REL.tmp/.release-sha"
   rm -rf "$REL"; mv "$REL.tmp" "$REL"

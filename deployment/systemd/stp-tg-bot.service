@@ -5,6 +5,10 @@
 # Host-only facts, never in git:
 #   /etc/pos/tg-bot.env  TG_BOT_TOKEN=<from @BotFather>, root:root 0600, typed in by the owner (deployment/PUBLISHING.md)
 #   STP_TG_ALERT_CHAT    in /etc/pos/tg-bot-alerts.env (optional): the channel id or @name the bot posts alerts to
+#   The wallet watch (scripts/stocks/wallet-watch.mjs, owner 22.12), in the same file, all optional:
+#     STP_WALLET_WATCH=on    turns it on; unset or anything else, its commands answer "coming soon"
+#     STP_TG_OWNER_CHAT      the owner's chat id, for the watch's daily line (counts only)
+#     WATCH_MAX_WALLETS, WATCH_PER_CHAT, WATCH_SCANS_PER_HOUR   its caps (defaults 200, 3, 20)
 # The token reaches the bot through LoadCredential (systemd reads it as root before the sandbox exists); the bot reads
 # $CREDENTIALS_DIRECTORY/tg-bot and never logs it. It runs as pos with our data roots hidden from it. Without the file the unit does not start: install it only with one.
 [Unit]
@@ -23,9 +27,13 @@ Environment=STP_TG_STATE=/var/lib/stp-tg-bot/state.json
 # Usage counts (scripts/stocks/tg-bot-usage.mjs): the salt and the hashed chat sets stay in /var/lib/stp-tg-bot, which
 # stp-web cannot see; a summary of counts only (no hash, no id) goes to its own directory, which /stats reads.
 Environment=STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json
+# The wallet watch's store: each watched wallet's full address, its chains and holdings, each chat as a keyed hash and
+# its id encrypted (docs/legal.md "Wallet watch"). The bot's alone: 0700, every other unit has it in InaccessiblePaths,
+# and it is in no backup (deployment/BACKUP.md). Its keys stay in /var/lib/stp-tg-bot, apart from it.
+Environment=STP_WATCH_DIR=/var/lib/stp-wallet-watch
 EnvironmentFile=-/etc/pos/tg-bot-alerts.env
 LoadCredential=tg-bot:/etc/pos/tg-bot.env
-StateDirectory=stp-tg-bot
+StateDirectory=stp-tg-bot stp-wallet-watch
 StateDirectoryMode=0700
 # The summary's directory is read by the site, which runs as its own user (deployment/WEB-USER.md): it is pos:stp-web
 # 2750, made on the host by deployment/tmpfiles.d/stp-web-user.conf, and the summary in it 0640 (tg-bot-usage.mjs

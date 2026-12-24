@@ -1,0 +1,16 @@
+{
+  "_finding": "The sequencer gate reads the chain table's sequencer field (review of #734): a gate written as a chain name would let a new L2 skip the sequencer-must-be-up refusal. Here: check_before_buy's stand-in when simulate gave no sequencer.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/chains-consistency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the stand-in names Base again",
+      "find": ": hasSequencer(input.chain) ? { state: 'unknown', reason: 'not_read' } : null",
+      "replace": ": input.chain === 'base' ? { state: 'unknown', reason: 'not_read' } : null",
+      "expect": "FAIL no sequencer decision names a chain"
+    }
+  ]
+}

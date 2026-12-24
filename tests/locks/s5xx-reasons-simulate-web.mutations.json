@@ -1,0 +1,28 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/server-5xx-reasons.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the verdict's tag dropped",
+      "find": "if (v.status === 'unavailable') return unavailable(v.body, v)",
+      "replace": "if (v.status === 'unavailable') return unavailable(v.body)",
+      "expect": "FAIL ...at /api/simulate, by address (the verdict's 503) and by ticker (the search's)"
+    },
+    {
+      "name": "an unread search told the wrong way round",
+      "find": "(data.snapshot(chain)?.records ? 'registry_stale' : 'registry_not_loaded')",
+      "replace": "(data.snapshot(chain)?.records ? 'registry_not_loaded' : 'registry_stale')",
+      "expect": "FAIL ...at /api/simulate, by address (the verdict's 503) and by ticker (the search's)"
+    },
+    {
+      "name": "a bug's throw counted as an unread list",
+      "find": "}, caughtReason(e, unreadReason)) }",
+      "replace": "}, unreadReason()) }",
+      "expect": "FAIL simulate_buy and check_before_buy: a non-public throw from the search is a 503 counted unhandled"
+    }
+  ]
+}

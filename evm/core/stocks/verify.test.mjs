@@ -43,6 +43,7 @@ console.log('the answer')
   const gone = verifyToken({ ...base, records: [], address: LISTED, delisted: { at: NOW - 3600e3, symbol: 'SNDKc' } })
   check('a delisted address says when it left', gone.body.listed === false && gone.body.delisted_at === '2026-11-10T11:00:00.000Z')
   check('a junk address is refused', verifyToken({ ...base, address: 'nvda' }).status === 'bad_address')
+  check('an unknown chain is its own error, not a bad address', verifyToken({ ...base, chain: 'solana' }).status === 'bad_chain' && verifyToken({ ...base, chain: undefined }).status === 'bad_chain' && verifyToken({ ...base, chain: '__proto__' }).status === 'bad_chain')
 }
 
 // An address that starts like the issuer's own (22.11, $BINT on Base: a memecoin at 0xb2000000000000000000…). The start

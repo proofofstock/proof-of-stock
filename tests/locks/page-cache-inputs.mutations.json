@@ -1,0 +1,94 @@
+{
+  "_finding": "Page cache, 23.12: the built pages were kept for 30 seconds, which at this traffic almost never saw the same key twice. They are now kept until their inputs change: a page generation, bumped at the end of every refresh and when each part it does not await settles, is part of every key, with a 10-minute cap for a refresh that stalls. A cached page never outlives a data refresh. Outside review of #748: the generation also carries the minute and the key's sale; each part bumps as it settles; the single-entry caches (report model, board, card inputs) are of the generation too.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the pages kept with no generation in their key",
+      "find": "const pageCache = createPageCache({ max: pageCacheMax, maxBytes: PAGE_CACHE_BYTES, ttlMs: PAGE_CACHE_CAP_MS, now, generation: pageInputs, ",
+      "replace": "const pageCache = createPageCache({ max: pageCacheMax, maxBytes: PAGE_CACHE_BYTES, ttlMs: PAGE_CACHE_CAP_MS, now, ",
+      "expect": "FAIL a refresh invalidates every cached page: both built again"
+    },
+    {
+      "name": "the refresh count left out of the generation",
+      "find": "const pageInputs = () => `${refreshGen}.",
+      "replace": "const pageInputs = () => `.",
+      "expect": "FAIL a refresh moves the page generation"
+    },
+    {
+      "name": "a bump moves nothing",
+      "find": "const bumpPages = () => { refreshGen++ }",
+      "replace": "const bumpPages = () => {}",
+      "expect": "FAIL a refresh moves the page generation"
+    },
+    {
+      "name": "the old 30-second clock back",
+      "find": "ttlMs: PAGE_CACHE_CAP_MS, now, generation: pageInputs, seen: (hit) => cacheSeen('pages', hit)",
+      "replace": "ttlMs: PAGE_CACHE_MS, now, generation: pageInputs, seen: (hit) => cacheSeen('pages', hit)",
+      "expect": "FAIL same inputs within one cycle: /history and /now are hits minutes after their build"
+    },
+    {
+      "name": "the pages unbounded",
+      "find": "createPageCache({ max: pageCacheMax, ",
+      "replace": "createPageCache({ max: 1e9, ",
+      "expect": "FAIL ...and the bound is real: past it the least recently used page is dropped and built again"
+    },
+    {
+      "name": "the issuer lists' freshness left out of the page generation",
+      "find": ".${listsFresh()}.",
+      "replace": ".",
+      "expect": "FAIL a list gone stale on the clock: the page built while it was fresh is built again, with no refresh"
+    },
+    {
+      "name": "the minute left out of the generation",
+      "find": ".${Math.floor(now() / 60e3)}`",
+      "replace": "`",
+      "expect": "FAIL the minute moves the generation"
+    },
+    {
+      "name": "a part settling does not move the generation",
+      "find": "Promise.resolve(timings.timed(name, fn)).finally(bumpPages)",
+      "replace": "Promise.resolve(timings.timed(name, fn))",
+      "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
+    },
+    {
+      "name": "no bump after the awaited parts",
+      "find": "try { await parts } finally { bumpPages() }",
+      "replace": "await parts",
+      "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
+    },
+    {
+      "name": "the exam settling does not move the generation",
+      "find": "exam.refresh().catch(() => {}).finally(bumpPages)",
+      "replace": "exam.refresh().catch(() => {})",
+      "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
+    },
+    {
+      "name": "the B20 cycle settling does not move the generation",
+      "find": "refreshB20().catch((e) => internal('b20', e, null)).finally(bumpPages)",
+      "replace": "refreshB20().catch((e) => internal('b20', e, null))",
+      "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
+    },
+    {
+      "name": "the code cycle settling does not move the generation",
+      "find": "refreshCode().catch((e) => internal('code', e, null)).finally(bumpPages)",
+      "replace": "refreshCode().catch((e) => internal('code', e, null))",
+      "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
+    },
+    {
+      "name": "the co-issuer lists settling do not move the generation",
+      "find": "coLists.refresh().catch((e) => internal('co-issuers', e, null)).finally(bumpPages)",
+      "replace": "coLists.refresh().catch((e) => internal('co-issuers', e, null))",
+      "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
+    },
+    {
+      "name": "no bump at the end of the cycle",
+      "find": "    signals.refresh()\n    bumpPages()\n",
+      "replace": "    signals.refresh()\n",
+      "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
+    }
+  ]
+}

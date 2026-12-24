@@ -14,8 +14,8 @@
     },
     {
       "name": "an empty line is written at exit",
-      "find": "if (Object.keys(w.paid).length || Object.keys(w.free).length) write(",
-      "replace": "write(",
+      "find": "try { const w = usage.take(); if (counted(w)) write(",
+      "replace": "try { const w = usage.take(); write(",
       "expect": "FAIL ...and nothing when it counted nothing"
     }
   ]

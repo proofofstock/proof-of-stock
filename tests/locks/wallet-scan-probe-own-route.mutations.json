@@ -1,0 +1,34 @@
+{
+  "_finding": "Coordinator, 23.12: the MCP watch (scripts/stocks/mcp-watch.mjs) scans the docs' example wallet once an hour with its partner key, and /stats counted it as a stranger's scan. The routes pass the partner key limitGate verified and charged (who.partnerId) to the scan log, which counts a scan on one of our own keys (STP_STATS_OWN_KEYS) as own. An outsider scanning the same wallet without the key, with the probe's user agent, with another partner's key or with a forged key is not own.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "MCP: the verified key is not passed on",
+      "find": "source: 'mcp', keyId: ctx.partner === true && typeof ctx.partnerId === 'string' ? ctx.partnerId : null,",
+      "replace": "source: 'mcp',",
+      "expect": "FAIL the probe's scan with its key is own: counted under own, its row marked own"
+    },
+    {
+      "name": "the program route: the verified key is not passed on",
+      "find": "took), keyId: who.partner === true && typeof who.partnerId === 'string' ? who.partnerId : null })",
+      "replace": "took) })",
+      "expect": "FAIL the probe key on the program route is own too"
+    },
+    {
+      "name": "the kept scan drops the key",
+      "find": "verdict: walletVerdictOf(sum || {}, input.chains), keyId })",
+      "replace": "verdict: walletVerdictOf(sum || {}, input.chains), keyId: null })",
+      "expect": "FAIL the probe's scan with its key is own: counted under own, its row marked own"
+    },
+    {
+      "name": "the scan for an agent drops the key",
+      "find": "    if (keep) keepScan(input, source, sum, keyId)",
+      "replace": "    if (keep) keepScan(input, source, sum)",
+      "expect": "FAIL the probe's scan with its key is own: counted under own, its row marked own"
+    }
+  ]
+}

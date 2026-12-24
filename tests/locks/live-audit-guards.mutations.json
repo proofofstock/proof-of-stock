@@ -1,0 +1,106 @@
+{
+  "_finding": "Live audit harness (23.12): it shares the server with real agents and must never pay, never send a key, always mark itself first-party, back off on a 429 and abort on repeated 5xx. Outside review 24.12: an abort on 5 bad answers in a row from any routes, no answer counted as bad, quote and scan links never followed, never retried, rechecks gated, forgiven quotes charged, flags bounded, --out compared without case.",
+  "target": "scripts/audit/live-audit.mjs",
+  "runner": [
+    "node",
+    "scripts/audit/live-audit.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "payment header let through",
+      "find": "for (const k of Object.keys(headers)) if (FORBIDDEN_HEADERS.test(k)) throw new Error(`refused to send header ${k}`)",
+      "replace": "",
+      "expect": "FAIL a payment header is refused before anything is sent"
+    },
+    {
+      "name": "no first-party marker",
+      "find": "export const UA = 'pos-live-audit/1 (+first-party; proofofstock-probe)'",
+      "replace": "export const UA = 'pos-live-audit/1'",
+      "expect": "the user agent must carry the first-party marker"
+    },
+    {
+      "name": "no back-off on 429",
+      "find": "      await sleep(backoffMs)\n",
+      "replace": "",
+      "expect": "FAIL a 429 waits two minutes"
+    },
+    {
+      "name": "no abort on repeated 5xx",
+      "find": "if (n >= ABORT_AFTER_5XX) throw new AbortRun(",
+      "replace": "if (n >= 1e9) throw new AbortRun(",
+      "expect": "FAIL three 5xx in a row from one route abort the run"
+    },
+    {
+      "name": "no quote budget on MCP",
+      "find": "if (isQuote && !(quotes[chain] > 0))",
+      "replace": "if (false)",
+      "expect": "FAIL one quote per chain: the second quote tool on base is skipped"
+    },
+    {
+      "name": "no abort on 5xx across routes",
+      "find": "if (badInARow >= ABORT_AFTER_BAD) throw new AbortRun(",
+      "replace": "if (badInARow >= 1e9) throw new AbortRun(",
+      "expect": "FAIL five 5xx in a row across different routes abort the run"
+    },
+    {
+      "name": "no answer not counted as a failure",
+      "find": "const bad = ans.status == null || ans.status >= 500",
+      "replace": "const bad = ans.status != null && ans.status >= 500",
+      "expect": "FAIL no answer at all counts as a 5xx: three from one route abort"
+    },
+    {
+      "name": "links to quote and scan routes followed",
+      "find": "if (BUDGETED_LINK.test(u.pathname)) {",
+      "replace": "if (false) {",
+      "expect": "FAIL the links to a quote or a scan are never followed"
+    },
+    {
+      "name": "a quote or scan call retried after a reset",
+      "find": "if (transient(ans) && recheckMs > 0 && !a.noRetry) {",
+      "replace": "if (transient(ans) && recheckMs > 0) {",
+      "expect": "FAIL a quote or scan call is never asked again after a reset"
+    },
+    {
+      "name": "a recheck skips the gate",
+      "find": "      await gate(units)\n      ans = {",
+      "replace": "      stats.requests++\n      ans = {",
+      "expect": "FAIL a recheck counts against the request budget"
+    },
+    {
+      "name": "a forgiven quote call not charged",
+      "find": "if (isQuote) { quotes[quoteChain]--;",
+      "replace": "if (false) {",
+      "expect": "FAIL invalid check_before_buy calls answered after forgiving are charged"
+    },
+    {
+      "name": "rpm not bounded",
+      "find": "(n) => n > 0 && n <= 60, 'a number above 0 and at most 60'",
+      "replace": "(n) => n > 0, 'a number above 0 and at most 60'",
+      "expect": "FAIL rpm above 60, unit cap at the free minute, and non-numbers are refused"
+    },
+    {
+      "name": "out check by the host platform's case rule",
+      "find": "const P = platform === 'win32' ? path.win32 : path.posix",
+      "replace": "const P = path.posix",
+      "expect": "FAIL the output folder: inside the repository is refused whatever its case on Windows"
+    },
+    {
+      "name": "scan's invalid calls name the burn address",
+      "find": "const scanArgs = name === 'scan_wallet' && typeof args.wallet === 'string' ? { ...args, wallet: '0x' + '0'.repeat(40) } : args",
+      "replace": "const scanArgs = args",
+      "expect": "FAIL exactly one scan of the burn address, MCP scan_wallet and /api/scan_wallet together"
+    },
+    {
+      "name": "invalid quote calls sent past the budget",
+      "find": "if (isQuote && !(quotes[quoteChain] > 0)) { add(",
+      "replace": "if (false) { add(",
+      "expect": "FAIL ...and no quote call, valid or not, is sent past the budget"
+    },
+    {
+      "name": "a folder named ..something taken for outside",
+      "find": "(rel === '..' || rel.startsWith('..' + P.sep) || P.isAbsolute(rel))",
+      "replace": "(rel.startsWith('..') || P.isAbsolute(rel))",
+      "expect": "FAIL ...a folder whose name starts with two dots is inside"
+    }
+  ]
+}

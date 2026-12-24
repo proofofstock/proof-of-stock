@@ -17,6 +17,8 @@
 //   cannot keep an older look-alike or a hidden field that the others drop (apps/impostors-public.test.mjs walks them).
 // Pure: items and a clock in, items out.
 
+import { SOLD_UNITS_PER_MINUTE } from './partner-keys.mjs'
+
 /** The days a public list reaches back: a look-alike first seen earlier needs a key, it is not in a public list. */
 export const PUBLIC_WINDOW_DAYS = 14
 
@@ -46,19 +48,20 @@ export const KEY_TERMS = keyTermsOf(null)
  * The key's terms where the text is written once and served for a long time (the OpenAPI description, the reference
  * docs): true in either sale state, so it never says "planned" while the key is on sale, nor "on sale" before it is.
  */
-export const KEY_TERMS_ANY_STATE = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days, for ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; /pricing says whether it is on sale now, and while it is not, write to ${KEY_CONTACT}. The 0.01 USDC per-call pass does not open older records; a partner key you already hold works the same.`
+export const KEY_TERMS_ANY_STATE = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days, at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address it is used from, for ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; /pricing says whether it is on sale now, and while it is not, write to ${KEY_CONTACT}. A pass does not open older records; a partner key you already hold works the same.`
 
 /**
  * KEY_TERMS for an answer that knows whether the key is on sale (#691 follow-up: /pricing's heading said "on sale" over a
  * body still saying "planned" and "until it is on sale"). On sale ({ usd }), the price it is sold at, with no "planned"
- * and no letter to write; not on sale (null), KEY_TERMS as every other text says it.
- * @param {{ usd: number|string } | null} sale
+ * and no letter to write, and where to buy it (#703 review: an agent handed the 403's with_key learnt the price and
+ * nowhere to pay it), marked as the test network when it is one; not on sale (null), KEY_TERMS as every other text says it.
+ * @param {{ usd: number|string, path?: string, testnet?: boolean } | null} sale
  */
 export function keyTermsOf (sale) {
-  const head = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days`
+  const head = `A 30-day key is a partner key sent in the X-POS-Key header, valid for ${KEY_WINDOW_DAYS} days and reaching back ${KEY_WINDOW_DAYS} days, at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address it is used from`
   return sale
-    ? `${head}, and is ${sale.usd} USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.`
-    : `${head}, planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. Until it is on sale, write to ${KEY_CONTACT}; a partner key you already hold works the same.`
+    ? `${head}, and is ${sale.usd} USDC as one x402 payment with no renewal${sale.testnet ? ' (Base Sepolia test network, test USDC)' : ''}: buy it at ${sale.path || '/api/key30'} (or see /pricing); a pass does not open older records. A partner key you already hold works the same.`
+    : `${head}, planned at ${KEY_PRICE_USDC} USDC as one x402 payment with no renewal; a pass does not open older records. Until it is on sale, write to ${KEY_CONTACT}; a partner key you already hold works the same.`
 }
 
 /** One sentence for an answer that stops at the window: where the rest is. */

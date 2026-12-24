@@ -26,7 +26,7 @@
     },
     {
       "name": "a mixed UNKNOWN asks the human alone (what time can clear is dropped)",
-      "find": "    const timeHeld = !strictHeld || unread.some((x) => x.reason !== 'no_source')\n",
+      "find": "    const timeHeld = unread.some((x) => x.reason !== 'no_source' && !(wantsWallet && x.reason === 'buyer_unknown')) || (!strictHeld && !wantsWallet)\n",
       "replace": "    const timeHeld = !strictHeld\n",
       "expect": "FAIL no_source with pool_not_tracked (code buy_unknown): ask_human, then ask_again_later, never ask_again_later alone"
     },

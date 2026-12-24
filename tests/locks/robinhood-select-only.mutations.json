@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "a mid of any pool is taken",
-      "find": "  const onePool = Boolean(mid) && typeof only === 'string' && only === String(mid.pool || '').toLowerCase()",
-      "replace": "  const onePool = Boolean(mid)",
+      "find": "  const onePool = Boolean(mid) && !mid.route && typeof only === 'string' && only === String(mid.pool || '').toLowerCase()",
+      "replace": "  const onePool = Boolean(mid) && !mid.route",
       "expect": "FAIL a mid of another pool than the route's one: not measured, never taken"
     },
     {
       "name": "the mid is read and not used",
-      "find": "  const line = fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' })\n",
-      "replace": "  const line = fitOf({ quote, sellBack, amountIn })\n",
+      "find": "  const line0 = fitOf({ quote, sellBack, amountIn, ratio, basis })\n",
+      "replace": "  const line0 = fitOf({ quote, sellBack, amountIn })\n",
       "expect": "FAIL the mid of the route's one pool: the impact measured"
     },
     {

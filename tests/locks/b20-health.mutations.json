@@ -19,6 +19,42 @@
       "expect": "FAIL no successful cycle since the start"
     },
     {
+      "name": "no grace after the start for a reader with no cycle yet",
+      "find": "    if (!starting) put('b20:base:blind', blind, blind ?",
+      "replace": "    put('b20:base:blind', blind, blind ?",
+      "expect": "FAIL a fresh start, no cycle yet, up 10 s: not blind"
+    },
+    {
+      "name": "the start grace hides an old last cycle",
+      "find": "    const starting = !Number.isFinite(okAt) && Number.isFinite(b20.uptime_s)",
+      "replace": "    const starting = Number.isFinite(b20.uptime_s)",
+      "expect": "FAIL a last cycle 30 min old, up 5 min: blind whatever the uptime"
+    },
+    {
+      "name": "the grace never ends",
+      "find": "b20.uptime_s >= 0 && b20.uptime_s < B20_BLIND_S",
+      "replace": "b20.uptime_s >= 0",
+      "expect": "FAIL no cycle and up 25 min: blind, since the site started"
+    },
+    {
+      "name": "an unknown uptime opens the grace",
+      "find": "Number.isFinite(b20.uptime_s) && b20.uptime_s >= 0 && b20.uptime_s < B20_BLIND_S",
+      "replace": "!(b20.uptime_s > B20_BLIND_S)",
+      "expect": "FAIL uptime unknown (an older site), no cycle: blind, as before"
+    },
+    {
+      "name": "the grace runs to the blind limit inclusive",
+      "find": "b20.uptime_s < B20_BLIND_S",
+      "replace": "b20.uptime_s <= B20_BLIND_S",
+      "expect": "FAIL ...up exactly the blind limit, no cycle: blind"
+    },
+    {
+      "name": "a negative uptime opens the grace",
+      "find": "Number.isFinite(b20.uptime_s) && b20.uptime_s >= 0 && b20.uptime_s <",
+      "replace": "Number.isFinite(b20.uptime_s) && b20.uptime_s <",
+      "expect": "FAIL a negative uptime_s opens no grace"
+    },
+    {
       "name": "the cursor saved is not the one told",
       "find": "    if (!save({ cursor: skipTo, fail: undefined })) {",
       "replace": "    if (!save({ fail: undefined })) {",

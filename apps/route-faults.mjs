@@ -11,14 +11,26 @@
 //                 answers that say when to ask again; they are counted, and their own checks (the registry's, the probe's)
 //                 say when they last
 // ⚠ COUNTS ONLY. No request, answer, error message or stack is kept here: they go to the journal, as before.
+import { isReason, taggedReason, baseOf, DELIBERATE, EXTERNAL } from './server-5xx-reasons.mjs'
+/** The base reasons a tagged 503 is the site's own answer under. */
+const CALM = Object.freeze([...DELIBERATE, ...EXTERNAL])
+
 export const FAULT_ROUTES = Object.freeze(['simulate', 'check_before_buy', 'mcp:simulate_buy', 'mcp:check_before_buy', 'mcp'])
 export const FAULT_KINDS = Object.freeze(['exception', 'server_error', 'unavailable'])
 /** The kinds that are an alert. */
 export const ALERT_KINDS = Object.freeze(['exception', 'server_error'])
 
-/** The kind of a finished answer: null for anything below 500. */
-export function faultKindOf (status, retryAfter = null) {
+/**
+ * The kind of a finished answer: null for anything below 500. `reason` is the answer's 5xx tag, when it has one
+ * (apps/server-5xx-reasons.mjs taggedReason), and splits as /stats does: a 503 tagged as a designed refusal (the list
+ * not loaded or not fresh, a held record, a restart) or a dependency's trouble (upstream, busy) is `unavailable`, an
+ * exception is a server error, whatever the headers say. A tagged 500 or 502 always alerts. With no tag, or any other
+ * (other, timeout), the headers decide, as before.
+ */
+export function faultKindOf (status, retryAfter = null, reason = null) {
   if (!Number.isInteger(status) || status < 500) return null
+  if (reason === 'unhandled') return 'server_error'
+  if (status === 503 && typeof reason === 'string' && isReason(reason) && CALM.includes(baseOf(reason))) return 'unavailable'
   return status === 503 && retryAfter != null && String(retryAfter) !== '' ? 'unavailable' : 'server_error'
 }
 
@@ -47,6 +59,6 @@ export function createFaultLog ({ now = Date.now } = {}) {
  */
 export async function watched (faults, route, res, fn) {
   let thrown = false
-  res.once('finish', () => { if (!thrown) { const k = faultKindOf(res.statusCode, res.getHeader('retry-after')); if (k) faults.note(route, k, res.statusCode) } })
+  res.once('finish', () => { if (!thrown) { const k = faultKindOf(res.statusCode, res.getHeader('retry-after'), taggedReason(res)); if (k) faults.note(route, k, res.statusCode) } })
   try { return await fn() } catch (e) { thrown = true; faults.note(route, 'exception'); throw e }
 }

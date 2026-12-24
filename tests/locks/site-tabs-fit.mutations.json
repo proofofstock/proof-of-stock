@@ -38,7 +38,7 @@
     },
     {
       "name": "the narrowest phones keep the name and the wide tabs, so Docs falls off at 320px",
-      "find": "@media (max-width: 360px) { .site-name { display: none; } .site-tab, .site-scan { padding: 8px 7px; font-size: var(--fs-sm); } }",
+      "find": "@media (max-width: 360px) { .site-name { display: none; } .site-tab, .site-scan { padding: 8px 4px; font-size: var(--fs-sm); } }",
       "replace": "",
       "expect": "FAIL on the narrowest phones the logo stands alone"
     }

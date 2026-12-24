@@ -1,0 +1,22 @@
+{
+  "_finding": "SEO 23.12 (audit section 2, item 3): the home's sections are h2 under its one h1, and no level is skipped going down.",
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a section back to h3",
+      "find": "<h2>Check any token</h2>",
+      "replace": "<h3>Check any token</h3>",
+      "expect": "FAIL the home's sections are h2 under its h1"
+    },
+    {
+      "name": "the first section skips a level under the h1",
+      "find": "<h2 id=\"dry-title\">What the card above checks, and what a scanner misses</h2>",
+      "replace": "<h3 id=\"dry-title\">What the card above checks, and what a scanner misses</h3>",
+      "expect": "FAIL /: one h1 first, no level skipped"
+    }
+  ]
+}

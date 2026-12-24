@@ -120,7 +120,7 @@ export async function fillDecimals ({ root, chain, items, now = Date.now(), budg
 if (isEntryPoint(import.meta.url)) {
   const arg = (k) => (process.argv.find((x) => x.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const chain = arg('chain')
-  if (!Object.hasOwn(ONCHAIN, chain)) { console.error('usage: node scripts/stocks/impostor-decimals.mjs --chain=base|robinhood [--budget=N]'); process.exit(2) }
+  if (!Object.hasOwn(ONCHAIN, chain)) { console.error(`usage: node scripts/stocks/impostor-decimals.mjs --chain=${Object.keys(ONCHAIN).join('|')} [--budget=N]`); process.exit(2) }
   const root = dataRoot(chain)
   const items = JSON.parse(fs.readFileSync(path.join(root, 'stock-peg', 'impostors.json'), 'utf8')).items || []
   const r = await fillDecimals({ root, chain, items, budget: Number(arg('budget')) || DECIMALS_PER_RUN })

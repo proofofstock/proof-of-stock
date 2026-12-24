@@ -46,6 +46,8 @@ const FOUND = {
   TSLAC: { match: 'exact', matches: [{ chain: 'base', symbol: 'TSLAc', address: A, match_quality: 'exact' }], held: [] },
   TWO: { match: 'exact', matches: [{ chain: 'base', symbol: 'TWO', address: A, match_quality: 'exact' }, { chain: 'base', symbol: 'TWO', address: B2, match_quality: 'exact' }], held: [] },
   ONRH: { match: 'exact', matches: [{ chain: 'robinhood', symbol: 'ONRH', address: B2, match_quality: 'exact' }], held: [] },
+  // Base's live shape for a bare ticker: Coinbase's TSLAc by the bare ticker, Dinari's TSLA by its literal symbol.
+  TSLA: { match: 'exact', query_normalized: 'tsla', matches: [{ chain: 'base', issuer: 'coinbase', symbol: 'TSLAc', address: A, match_quality: 'exact' }], co_issuer_matches: [{ chain: 'base', issuer: 'dinari', symbol: 'TSLA', address: B2, match_quality: 'exact' }], held: [] },
   TESLA: { match: 'fuzzy', matches: [{ chain: 'base', symbol: 'TSLAc', address: A, match_quality: 'name' }], held: [] },
 }
 function site ({ simStatus = 200, simBody = null, busy = false, current = CURRENT, withFind = true } = {}) {
@@ -134,6 +136,9 @@ console.log('a ticker, one call (owner, 15.12)')
   check('a ticker keeps every other argument: the amount, the wallet, the slippage and the policy reach simulate_buy with the resolved address (review of #539, r2)', sa.token === A && sa.usd === 25 && sa.wallet === WAL && sa.slippage_bps === 80 && sa.max_premium === 0.01, JSON.stringify(sa))
   check('the search is asked on the chain the caller named', s.calls[0][1] === 'base' && s.calls[0][2] === 'TSLAc', JSON.stringify(s.calls[0]))
   check('...the answer names the contract it resolved to, at the top and right after the decision\'s own sentence, never before it', r.body.token_address === A && r.body.token === A && /^(.*\. )?ALLOW for [^.]*(\.\d[^.]*)*\. The ticker resolved to /.test(r.body.summary) && r.body.summary.includes(`The ticker resolved to ${A} on Base; this answer is for that exact contract only`), r.body.summary)
+  const dp = site(), rd = await dp.checker.run({ chain: 'base', token: 'TSLA', usd: 25, policy: { strict: false } })
+  check('a bare ticker on Base decides Coinbase\'s token, and names Dinari\'s as also listed', rd.status === 200 && rd.body.token_address === A && dp.calls[1]?.[1]?.token === A && JSON.stringify(rd.body.also_listed) === JSON.stringify([{ address: B2, issuer: 'dinari' }]), JSON.stringify([rd.status, rd.body.token_address, rd.body.also_listed]))
+  check('...in one sentence of ours after the summary, its address and the issuer\'s label', rd.body.summary.endsWith(`The ticker also names ${B2} on Dinari's list: this answer took ${A}, whose issuer's list publishes its pause state; pass another address to ask about it.`), rd.body.summary)
   const oc = site(), ro = await oc.checker.run({ chain: 'base', token: 'ONRH', usd: 25 })
   check('a ticker listed only on the other chain is refused on this one, nothing quoted', ro.status === 400 && ro.body.reason === 'ticker_not_exact' && !JSON.stringify(ro.body).includes(B2) && oc.calls.map((c) => c[0]).join() === 'find', JSON.stringify(ro.body))
   const ur = createChecker({ simulate: async () => { throw new Error('not asked') }, passport: async () => ({ status: 200, body: {} }), find: () => ({ match: 'none', matches: [], held: [], coverage_verdict: 'partial' }), now: () => NOW, origin: 'https://example.test' })

@@ -26,9 +26,9 @@
     },
     {
       "name": "the 14-day card is not on the page",
-      "find": "\n    <div class=\"sx-row c1 fit\">${cameFromCard(days)}</div>`",
-      "replace": "`",
-      "expect": "FAIL the Visits tab has \"Came from, by day\""
+      "find": "    blk('audience', 'full', came),\n",
+      "replace": "",
+      "expect": "FAIL the Audience tab has \"Came from, by day\""
     },
     {
       "name": "page loads not summed by host",
@@ -38,7 +38,7 @@
     },
     {
       "name": "the callers card hides the restart",
-      "find": "${callers.restart ? ' (restart)' : ''}",
+      "find": "${held.restart ? ' (restart)' : ''}",
       "replace": "",
       "expect": "FAIL the \"Who called a tool\" card says"
     }

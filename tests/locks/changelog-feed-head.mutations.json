@@ -1,0 +1,16 @@
+{
+  "_finding": "SEO T8 (23.12): the head tags carry the feed as <link rel=\"alternate\" type=\"application/atom+xml\">.",
+  "target": "evm/core/stocks/page-meta.mjs",
+  "runner": [
+    "node",
+    "apps/changelog-feed.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the head tags drop the feed link",
+      "find": "...(feed ? [`<link rel=\"alternate\"",
+      "replace": "...(false ? [`<link rel=\"alternate\"",
+      "expect": "FAIL every page in the sitemap names the feed"
+    }
+  ]
+}

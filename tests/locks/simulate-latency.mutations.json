@@ -7,14 +7,14 @@
   "mutations": [
     {
       "name": "the hard deadline answers what it has instead of a typed timeout",
-      "find": "      if (r) return r\n",
+      "find": "      if (r) return r.status === 200 && gate.alsoListed ? { ...r, body: withAlsoListed(r.body, gate.alsoListed, gate.alsoListedFor) } : r\n",
       "replace": "      if (r || true) return r || { status: 200, body: { outcome: 'unknown' } }\n",
       "expect": "FAIL past the hard deadline: a 503 coded simulation_timeout"
     },
     {
       "name": "a node busy 503 without its cause",
-      "find": "error: NODE_BUSY, cause: 'node_busy',",
-      "replace": "error: NODE_BUSY,",
+      "find": "error: NODE_BUSY, cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S,",
+      "replace": "error: NODE_BUSY, retry_after_s: NODE_BUSY_RETRY_S,",
       "expect": "FAIL the minute's node answers spent: cause node_busy"
     },
     {

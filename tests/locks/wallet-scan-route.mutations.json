@@ -50,7 +50,7 @@
     },
     {
       "name": "the agent route is not metered",
-      "find": "    if (await limitGate(req, res, { units: SCAN_UNITS, cors: SCAN_API_HEADERS, charge })) return\n",
+      "find": "    if (await limitGate(req, res, { units: SCAN_UNITS, cors: SCAN_API_HEADERS, charge, who })) return\n",
       "replace": "",
       "expect": "FAIL API, past the free minute: refused like any route (429 where no pass is sold)"
     },
@@ -68,27 +68,62 @@
     },
     {
       "name": "the page scan holds no client share",
-      "find": "      const sum = await walletScan.run({ ...p.input, client: clientKey(clientIp(req)) }, emit)",
-      "replace": "      const sum = await walletScan.run({ ...p.input, client: null }, emit)",
+      "find": "      const sum = await walletScan.run({ ...p.input, client: key, paid }, emit)",
+      "replace": "      const sum = await walletScan.run({ ...p.input, client: null, paid }, emit)",
       "expect": "FAIL one client holds at most a quarter of the scans' budget, on the page's scan and the program's"
     },
     {
       "name": "the program scan holds no client share",
-      "find": "    try { r = await scanForAgent(p.input, { charge, client: clientKey(clientIp(req)) }) } catch (_) {",
-      "replace": "    try { r = await scanForAgent(p.input, { charge }) } catch (_) {",
+      "find": "    try { r = await scanForAgent(p.input, { charge, client: key, paid, onNoAnswer",
+      "replace": "    try { r = await scanForAgent(p.input, { charge, paid, onNoAnswer",
       "expect": "FAIL one client holds at most a quarter of the scans' budget, on the page's scan and the program's"
     },
     {
       "name": "the scan cost not in /api/status",
-      "find": "        wallet_scan: { ...walletScan.chainStatus(c), budget_per_min: scanBudget.cap, client_share: scanBudget.clientCap },\n",
+      "find": "        wallet_scan: { ...walletScan.chainStatus(c), budget_per_min: scanBudget.cap, client_share: scanBudget.clientCap, paid_reserve: scanBudget.reserve },\n",
       "replace": "",
       "expect": "FAIL /api/status gives each chain's scan cost and the budget, and no wallet"
     },
     {
       "name": "the MCP scan keyed apart from the HTTP routes",
-      "find": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: clientKey(ctx.ip), source: 'mcp' })",
-      "replace": "      return scanForAgent(p.input, { charge: ctx.charge || null, units: SCAN_UNITS - 1, client: null, source: 'mcp' })",
+      "find": "client: key, paid, source: 'mcp'",
+      "replace": "client: null, paid, source: 'mcp'",
       "expect": "FAIL MCP: scan_wallet holds the same share, keyed as the HTTP routes key the caller; another caller still scans"
+    },
+    {
+      "name": "what the whole site serves taken from a caller's share",
+      "target": "apps/stocks-web.mjs",
+      "find": "site: scanCapOf(scanBudget.cap, SCAN_CHAINS.map((c) => calls[c]))",
+      "replace": "site: scanCapOf(scanBudget.clientCap, SCAN_CHAINS.map((c) => calls[c]))",
+      "expect": "FAIL /pricing: each scan ceiling and what the whole budget serves"
+    },
+    {
+      "name": "what Robinhood Chain alone serves site-wide not handed to the page",
+      "target": "apps/stocks-web.mjs",
+      "find": ", siteRobinhood: scanCapOf(scanBudget.cap, [calls.robinhood]),",
+      "replace": ",",
+      "expect": "FAIL /pricing: each scan ceiling and what the whole budget serves"
+    },
+    {
+      "name": "the paid reserve kept back from unpaid callers while it only counts (shadow)",
+      "target": "apps/stocks-web.mjs",
+      "find": "scanBudget.cap - (ruleModes.scan_reserve === 'enforce' ? scanBudget.reserve : 0)",
+      "replace": "scanBudget.cap - scanBudget.reserve",
+      "expect": "FAIL /pricing with passes sold, reserve in shadow"
+    },
+    {
+      "name": "the paid reserve never kept back from unpaid callers (the re-review's bug)",
+      "target": "apps/stocks-web.mjs",
+      "find": "scanBudget.cap - (ruleModes.scan_reserve === 'enforce' ? scanBudget.reserve : 0)",
+      "replace": "scanBudget.cap",
+      "expect": "FAIL /pricing with passes sold, reserve in enforce"
+    },
+    {
+      "name": "the cached /pricing keyed by the ceilings alone, not a scan's calls (the final check's bug)",
+      "target": "apps/stocks-web.mjs",
+      "find": "${free}:${calls.base}:${calls.robinhood}:${scanCap.both}",
+      "replace": "${free}:${scanCap.both}",
+      "expect": "FAIL /pricing: a list one batch longer"
     }
   ]
 }

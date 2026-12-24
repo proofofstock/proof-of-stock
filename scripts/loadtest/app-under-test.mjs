@@ -6,7 +6,7 @@
 // event loop's delay (p50, p99, max) over that second.
 //
 // Run it under the service's own limits, as on the host (deployment/systemd/stp-web.service):
-//   systemd-run --user --scope -p CPUQuota=50% -p MemoryMax=384M node scripts/loadtest/app-under-test.mjs \
+//   systemd-run --user --scope -p CPUQuota=50% -p MemoryMax=512M node scripts/loadtest/app-under-test.mjs \
 //     --port 3105 --fake http://127.0.0.1:4900 --dir /tmp/pos-lt --stats /tmp/pos-lt/app-stats.jsonl
 import fs from 'node:fs'
 import path from 'node:path'

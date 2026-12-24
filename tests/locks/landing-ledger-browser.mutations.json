@@ -10,7 +10,7 @@
       "name": "a hash chip stops wrapping",
       "find": "overflow-wrap: anywhere; word-break: break-all; }\n.cmp-hash:hover",
       "replace": "white-space: nowrap; }\n.cmp-hash:hover",
-      "expect": "FAIL ...and nothing in the hero, the table or the proof runs past its own edge"
+      "expect": "FAIL ...and nothing in the hero's card, the table or the proof runs past its own edge"
     }
   ]
 }

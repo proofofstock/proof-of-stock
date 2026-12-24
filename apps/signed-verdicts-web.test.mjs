@@ -24,6 +24,8 @@ import { EIP1967_IMPLEMENTATION_SLOT } from '../evm/core/stocks/code-fingerprint
 import { verifyVerdict, REASONS, NOTICE, policyHashOf, PUBLISHED_TEST_KEY } from '../evm/core/stocks/signed-verdict.mjs'
 import { holdKey } from '../evm/core/stocks/verdict-key.mjs'
 import { keccak256, typedDataDigest } from '../evm/core/stocks/eip712.mjs'
+// A sentence that says a test key signs today, as if signing were on (live audit 24.12; outside review of #758).
+const SIGNING_TODAY = /today'?s?[^.]{0,20}test(-stage)? key|test(-stage)? key today/i
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -309,5 +311,19 @@ try {
 
 async function fetchStatus (s, p) { return (await s.raw(p)).status }
 
+console.log('the docs say the key file only as a state of signing (live audit, 24.12: the file answered 404 while the docs said it read "stage": "test")')
+{
+  const ref = fs.readFileSync(new URL('../docs/reference/signed-verdicts.md', import.meta.url), 'utf8')
+  const how = fs.readFileSync(new URL('../docs/how-to/keep-a-signed-verdict.md', import.meta.url), 'utf8')
+  const threat = fs.readFileSync(new URL('../docs/explanation/threat-model.md', import.meta.url), 'utf8')
+  const unconditional = SIGNING_TODAY
+  check('the reference ties the test key to signing being on', /while it is on, the key that signs is a test key/.test(ref) && !unconditional.test(ref))
+  check('...and the how-to too', /While signing is on, the key is a test key/.test(how) && !unconditional.test(how.replace(/\s+/g, ' ')))
+  check('...and the threat model', /While signing is on, the key is a test key/.test(threat) && !unconditional.test(threat.replace(/\s+/g, ' ')))
+  const security = fs.readFileSync(new URL('../SECURITY.md', import.meta.url), 'utf8').replace(/\s+/g, ' ')
+  const httpRow = (fs.readFileSync(new URL('../docs/reference/http-api.md', import.meta.url), 'utf8').split('\n').find((l) => l.startsWith('| `signed` | no | `1`: add a `signed_verdict`')) || '')
+  check('...and SECURITY.md and the HTTP reference\'s signed row', /While signing is on, they are signed with a test-stage key/.test(security) && !unconditional.test(security) && /while signing is on, a test-stage key/.test(httpRow) && !unconditional.test(httpRow), [security.match(/signed verdicts\.[^)]{0,120}/)?.[0], httpRow.slice(0, 160)])
+  check('...and both say a 404 means no signing', /key file answers 404, this server does not sign/.test(ref) && /answers 404, the server does not sign/.test(how.replace(/\s+/g, ' ')))
+}
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

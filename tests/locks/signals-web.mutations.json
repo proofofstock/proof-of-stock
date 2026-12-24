@@ -20,8 +20,8 @@
     },
     {
       "name": "the refresh does not run the feed",
-      "find": "    signals.refresh()\n  }\n",
-      "replace": "  }\n",
+      "find": "    signals.refresh()\n",
+      "replace": "",
       "expect": "FAIL a new matching signal is delivered, and only that one"
     },
     {

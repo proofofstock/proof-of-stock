@@ -21,7 +21,7 @@ const self = 'scripts/browser-off.test.mjs'
 // not by one spelling (outside review of #578), and never fewer than the ones known on 17.12.
 const DRIVES = /CHROME_FLAGS|launchBrowser|chrome\.exe|google-chrome|chromium|msedge|DevToolsActivePort|webSocketDebuggerUrl|remote-debugging|puppeteer|playwright/i
 // Not suites: the launcher's and the teardown's unit tests drive fakes; the two skip tests run a suite as a child.
-const NOT_SUITES = new Set([self, 'apps/demo-browser-launch.test.mjs', 'apps/browser-teardown.test.mjs', 'apps/demo-csp-browser-skip.test.mjs', 'packages/buy-skill/buy-stock-token/scripts/page-browser-cleanup.test.mjs'])
+const NOT_SUITES = new Set([self, 'apps/browser-launch-flags.test.mjs', 'apps/demo-browser-launch.test.mjs', 'apps/browser-teardown.test.mjs', 'apps/demo-csp-browser-skip.test.mjs', 'packages/buy-skill/buy-stock-token/scripts/page-browser-cleanup.test.mjs'])
 const suites = files.filter((f) => !NOT_SUITES.has(f) && DRIVES.test(fs.readFileSync(f, 'utf8')))
 const KNOWN = ['apps/demo-browser.test.mjs', 'apps/demo-csp-browser.test.mjs', 'apps/impostors-layout-browser.test.mjs', 'apps/landing-ledger-motion-browser.test.mjs', 'apps/landing-rhythm-browser.test.mjs', 'apps/layout-overflow-browser.test.mjs', 'apps/stats-layout-browser.test.mjs', 'packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs', 'scripts/canary-browser.test.mjs']
 check('every browser suite known on 17.12 is found, and any new one with them', KNOWN.every((k) => suites.includes(k)), suites.join(' '))

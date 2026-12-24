@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the block is not on the page",
-      "find": "${card('MCP calls', topList(ts?.mcp_calls, { limit: 7, cls: 'mcp' }), { sub: when })}${notCounted(ignoring)}",
-      "replace": "${card('MCP calls', topList(ts?.mcp_calls, { limit: 7, cls: 'mcp' }), { sub: when })}",
+      "find": "    blk('counted', 'third', notCountedHtml),\n",
+      "replace": "",
       "expect": "FAIL ...it says who is not counted, in counts and a date, and never an address"
     },
     {
@@ -20,8 +20,8 @@
     },
     {
       "name": "the empty card says none again, without why",
-      "find": "  const whoCalled = ts && ts.mcp_agent_use_agents != null && !(ts.mcp_agent_names || []).length",
-      "replace": "  const whoCalled = false",
+      "find": "      if (ts && ts.mcp_agent_use_agents != null && !(ts.mcp_agent_names || []).length) return",
+      "replace": "      if (false) return",
       "expect": "FAIL ...an empty \"Who called a tool\" says only checkers called"
     },
     {

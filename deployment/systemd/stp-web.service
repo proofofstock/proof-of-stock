@@ -35,6 +35,10 @@ Environment=STP_ANALYTICS_DIR=/var/lib/stp-analytics
 # The network table the counter names an MCP caller's network from (apps/stocks-asn.mjs): read only, put there by the
 # owner with scripts/stocks/asn-db.mjs (deployment/STATS.md "Networks"). No file: calls are counted without a network.
 Environment=STP_ASN_DB=/var/lib/stp-asn/ip2asn-combined.tsv.gz
+# The weekly digest's published issues (apps/stocks-impostor-digest.mjs, /impostors/digest): YYYY-MM-DD.json and its
+# card YYYY-MM-DD.png, written by the owner after approving an issue (scripts/outreach/impostor-digest.mjs --publish),
+# read only here: ProtectSystem=strict keeps /var/lib read-only for this unit. No folder is an empty archive.
+Environment=STP_IMPOSTOR_DIGEST_DIR=/var/lib/stp-impostor-digest
 # A time-limited raise of the free minute goes in a drop-in, not here (apps/stocks-web.mjs freeRateOf):
 #   /etc/systemd/system/stp-web.service.d/free-raise.conf with STP_FREE_PER_MINUTE and STP_FREE_UNTIL.
 Environment=STP_ANCHOR_DIR=/var/lib/stp-anchors
@@ -112,7 +116,11 @@ Environment=STP_TOKEN_CARDS_DIR=/var/lib/stp-token-cards
 # hex characters of each scanned wallet with its source and chain. Never a full address. One file a day, deleted at 360
 # days; 0700 like every directory here. Our own wallets are marked from STP_STATS_OWN_WALLETS (/etc/pos/analytics.env).
 Environment=STP_WALLET_SCANS_DIR=/var/lib/stp-wallet-scans
-StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-code stp-errors stp-token-cards stp-wallet-scans
+# How many end agents each partner key serves (apps/on-behalf-log.mjs, /integrators, owner 22.12): per key and UTC day
+# the calls that carried X-POS-On-Behalf-Of and the distinct ids (a count only: the day's salt is held in memory). The
+# header's value is never written. One file a day, deleted at 360 days.
+Environment=STP_ON_BEHALF_DIR=/var/lib/stp-on-behalf
+StateDirectory=stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-code stp-errors stp-token-cards stp-wallet-scans stp-on-behalf
 StateDirectoryMode=0700
 # The owner's RPC nodes (09.12): STP_RPC_<CHAIN>, STP_LOGS_RPC_<CHAIN>, STP_LOGS_RANGE_<CHAIN>, keyed URLs written by the
 # owner into a root-only file. systemd reads it before the sandbox hides /etc/pos; without it, the keyless nodes.
@@ -142,7 +150,8 @@ RestartSec=5s
 TimeoutStopSec=150
 Nice=5
 MemoryAccounting=true
-MemoryMax=384M
+# 512M: RSS sat at the old 384M cap (owner, 23.12).
+MemoryMax=512M
 # No core file: the process holds today's MCP callers' addresses in memory (apps/stocks-analytics.mjs callersToday),
 # and a crash dump would write them to disk.
 LimitCORE=0
@@ -165,6 +174,7 @@ InaccessiblePaths=-/var/lib/stp-tg-bot
 # the collector's alone (stp-impostors.service); the site reads only the counts it publishes into each chain's stock-peg/
 # (pre-merge audit, 08.12; the ledger, owner 09.12).
 InaccessiblePaths=-/var/lib/stp-impostor-buyers
+InaccessiblePaths=-/var/lib/stp-wallet-watch
 # The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).
 InaccessiblePaths=-/etc/pos -/etc/stp
 # The other units' credentials (/run/credentials/<unit>, 0400 for their owner) are closed to it by its user alone, not

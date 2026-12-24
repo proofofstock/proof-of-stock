@@ -1,14 +1,14 @@
 // apps/landing-ledger-motion-browser.test.mjs: the landing's "$100 of NVDAc on Base" block in motion, in a real browser, at
 // 390 and 1280 px (owner, 16.12: "I saw no animation"). apps/stocks-web/motion.js plays it once, when it scrolls
 // into view. This holds:
-//   - the figures in the page are the answer's from the first paint, and stay so while the count runs over them in
-//     aria-hidden digits;
-//   - it plays: the hero left to right ($100, the arrow, the tokens counting, the arrow, the dollars counting, the loss
-//     last), the rows with a short stagger, then our marks one by one; every keyframe is transform or opacity;
+//   - the figures in the page are the answer's from the first paint, and at every frame each one seen is the answer's
+//     whole text: nothing counts up (outside review, 23.12: mid-count the dollars back read as a loss that was not there);
+//   - it plays: the rows with a short stagger, then our marks one by one; every keyframe is transform or opacity (the
+//     pay / get / sell-back row it once played is the hero's card alone since 23.12, owner: shown twice it read as a
+//     repeat);
 //   - nothing moves the layout: no layout shift is reported, and every box ends where it started;
 //   - under prefers-reduced-motion nothing plays and the final state shows at once;
-//   - a fresh answer (a new time) takes the old one's place, and a figure that changed ticks to its new value, lit,
-//     while one that did not change stays still.
+//   - a fresh answer (a new time) takes the old one's place, its figures whole at once, and the hero's card with it.
 // A headless Chrome (or Edge, or Chromium) loads the app on the loopback, as apps/layout-overflow-browser.test.mjs does;
 // every request off the loopback is failed before it is sent. With no browser the suite says SKIP and passes, unless
 // POS_BROWSER_TEST=required.
@@ -23,6 +23,7 @@ import { ledgerHtml } from './stocks-dry-run.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
 import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
 import { ledgerAnswer } from './landing-ledger.fixture.mjs'
+import { heroCardHtml } from './stocks-hero-card.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -50,8 +51,8 @@ if (!BROWSER || typeof WebSocket !== 'function') {
 
 // ── the app, on the loopback, with no network of its own, holding a synthetic answer ────────────────────────────────
 const ANSWER = ledgerAnswer()
-const GET = '0.4567', BACK = '$99.42'
-// The fresh answer: a new time and a new token amount; the dollars back are the same, so they must not move.
+const PRICE = '$218.96', BACK = '$99.42'
+// The fresh answer: a new time and a new token amount.
 const FRESH = ledgerAnswer({ generated_at: '2030-01-02T03:14:06.000Z', quote: { ...ANSWER.quote, tokens_out: 0.4612 } })
 const GET2 = '0.4612'
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-motion-b-'))
@@ -115,40 +116,20 @@ const SPY = `(() => {
 })()`
 // Where every box of the block is laid out, against the page: its layout box (offset*), which a transform does not move,
 // so a box caught mid-animation is measured where the layout put it. Any change is the layout moving.
-const BOXES = `(() => [...document.querySelectorAll('#dry-live .cmp-step, #dry-live .cmp-arrow, #dry-live .cmp-big, #dry-live .cmp-big small, #dry-live .cmp-cap, #dry-live .cmp-vs tbody tr, #dry-live .cmp-m')].map((e) => { let x = 0, y = 0; for (let p = e; p; p = p.offsetParent) { x += p.offsetLeft; y += p.offsetTop } return [x, y, e.offsetWidth, e.offsetHeight].join(',') }))()`
-// The figure's own text, without the digits laid over it.
-const OWN = (k) => `(() => { const v = document.querySelector('[data-roll="${k}"]'); return v ? [...v.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('') : null })()`
-const SHOW = `document.getElementById('dry-live').scrollIntoView({ block: 'start' }); true`
-// Every frame, for each step whose figure counts: is its line on that figure seen, and are its words the answer's?
-// (lead, 16.12: such a line is held unseen until its count ends, and never written from a figure mid-count)
-const WATCH = `(() => {
-  const caps = [...document.querySelectorAll('#dry-live .cmp-step')].map((st) => ({ st, cap: st.querySelector('.cmp-cap'), val: st.querySelector('[data-roll]') })).filter((x) => x.cap && x.val)
-  const words = caps.map((x) => x.cap.textContent)
-  window.__watch = { frames: 0, counting: 0, bad: [] }
-  const tick = () => {
-    const w = window.__watch
-    w.frames++
-    caps.forEach((x, i) => {
-      const live = x.st.isConnected ? x : null
-      if (!live) return
-      const rolling = x.val.classList.contains('cmp-rolling')
-      const seen = Number(getComputedStyle(x.cap).opacity) > 0
-      if (rolling) w.counting++
-      if (rolling && seen) w.bad.push('seen while counting: ' + x.cap.textContent.trim())
-      if (x.cap.textContent !== words[i]) w.bad.push('words changed: ' + x.cap.textContent.trim())
-    })
-    if (w.frames < 400) requestAnimationFrame(tick)
-  }
-  requestAnimationFrame(tick)
-  return caps.length
-})()`
+const BOXES = `(() => [...document.querySelectorAll('#dry-live .cmp-asked, #dry-live .cmp-vs tbody tr, #dry-live .cmp-m, #dry-live .cmp-w')].map((e) => { let x = 0, y = 0; for (let p = e; p; p = p.offsetParent) { x += p.offsetLeft; y += p.offsetTop } return [x, y, e.offsetWidth, e.offsetHeight].join(',') }))()`
+// Our answer in a row of the table, as written.
+const US = (q) => `(() => { const r = [...document.querySelectorAll('#dry-live .cmp-vs tbody tr')].find((tr) => tr.querySelector('th').textContent === ${JSON.stringify(q)}); return r ? r.querySelector('.cmp-us').innerText.replace(/\\s+/g, ' ').trim() : null })()`
+const TABLE = `(() => { const t = document.querySelector('#dry-live .cmp-vs'); return t })()`
+const SHOW = `document.querySelector('#dry-live .cmp-vs').scrollIntoView({ block: 'start' }); true`
+const figures = async () => [await js(US('What price would I get?')), await js(US('Can I sell it back?'))]
+const FIGS = JSON.stringify([`✓${PRICE} each`, `✓${BACK} back`])
 
 let fresh = false
 try {
   check('the app serves the landing with the block in it', LANDING != null)
   let live = false
   for (let i = 0; i < 50 && LANDING && !live; i++) { live = (await (await fetch(LANDING)).text()).includes('<span class="cmp-live">Live</span>'); if (!live) await sleep(50) }
-  check('the landing carries a live answer, so there are figures to count', live)
+  check('the landing carries a live answer, so there are figures to show', live)
   const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser })
   if (launched.skipped && process.env.POS_BROWSER_TEST === 'required') throw new Error('the browser did not start, and POS_BROWSER_TEST=required: ' + (launched.error && launched.error.message))
   if (launched.skipped) { await dropBrowser(); await app.stop(); fs.rmSync(empty, { recursive: true, force: true }); console.log('\n0 passed, 0 failed'); process.exit(0) }
@@ -166,7 +147,7 @@ try {
     if (u.hostname !== '127.0.0.1') { send('Fetch.failRequest', { requestId: msg.params.requestId, errorReason: 'InternetDisconnected' }).catch(() => {}); return }
     // The fresh answer, once the test says it has arrived: the same block the server would give for it.
     if (fresh && u.pathname.endsWith('/live-example')) {
-      send('Fetch.fulfillRequest', { requestId: msg.params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html; charset=utf-8' }, { name: 'cache-control', value: 'no-store' }], body: Buffer.from(ledgerHtml(FRESH)).toString('base64') }).catch(() => {})
+      send('Fetch.fulfillRequest', { requestId: msg.params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/html; charset=utf-8' }, { name: 'cache-control', value: 'no-store' }], body: Buffer.from(ledgerHtml(FRESH) + '\n' + heroCardHtml(FRESH)).toString('base64') }).catch(() => {})
       return
     }
     send('Fetch.continueRequest', { requestId: msg.params.requestId }).catch(() => {})
@@ -178,37 +159,23 @@ try {
     await send('Page.navigate', { url: LANDING })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live .cmp-live')`))) { check(`${w}: the landing loads`, false); continue }
     await sleep(100)
-    check(`${w}: far below the screen the block is not held (a program that never scrolls sees it), its figures already the answer's`, !(await js(`document.getElementById('dry-live').classList.contains('cmp-wait-hero')`)) && (await js(OWN('get'))) === GET && (await js(OWN('back'))) === BACK && (await js('window.__anims.length')) === 0)
-    await js(`(() => { const h = document.querySelector('#dry-live .cmp-hero'); scrollTo(0, h.getBoundingClientRect().top + scrollY - innerHeight * 1.05); return true })()`)
+    check(`${w}: far below the screen the block is not held (a program that never scrolls sees it), its figures already the answer's`, !(await js(`document.getElementById('dry-live').classList.contains('cmp-wait-table')`)) && JSON.stringify(await figures()) === FIGS && (await js('window.__anims.filter((a) => !a.el.split(" ").includes("sec")).length')) === 0, JSON.stringify(await figures()))
+    check(`${w}: the block has no pay / get / sell-back row: those figures are the hero card's alone`, await js(`!document.querySelector('#dry-live .cmp-step, #dry-live .cmp-flow, #dry-live .cmp-hero') && !!document.querySelector('#hero-ev dl')`))
+    await js(`(() => { const h = ${TABLE}; scrollTo(0, h.getBoundingClientRect().top + scrollY - innerHeight * 1.05); return true })()`)
     await sleep(200)
     // (the section around it may already be rising in: only the block's own animations count here)
     const own = `window.__anims.filter((a) => !a.el.split(' ').includes('sec')).length`
-    check(`${w}: just below the screen it waits, held unseen, nothing of it played yet`, (await js(`document.getElementById('dry-live').classList.contains('cmp-wait-hero')`)) && (await js(own)) === 0, String(await js(own)))
+    check(`${w}: just below the screen it waits, held unseen, nothing of it played yet`, (await js(`document.getElementById('dry-live').classList.contains('cmp-wait-table')`)) && (await js(own)) === 0, String(await js(own)))
     // The site's fonts are loaded first, so a font swapping in is not taken for the animation moving the layout.
     await js(`Promise.all([...document.fonts].map((f) => f.load().catch(() => null))).then(() => document.fonts.ready).then(() => true)`)
     const start = await js(BOXES)
-    const watched = await js(WATCH)
     await js(SHOW)
-    await sleep(60)
-    await sleep(640)
-    const mid = await js(`(() => { const r = document.querySelector('[data-roll="get"] .cmp-roll'); return { roll: r ? r.textContent : null, hidden: r ? r.getAttribute('aria-hidden') : null, rolling: document.querySelector('[data-roll="get"]').classList.contains('cmp-rolling') } })()`)
-    const midGet = await js(OWN('get')), midBack = await js(OWN('back'))
-    // Caught mid-count: below the answer's figure, never on it (outside review of #569: "<=" passed on the end value too).
-    check(`${w}: it plays when scrolled to: the tokens count in aria-hidden digits laid over the figure`, mid.rolling && mid.hidden === 'true' && mid.roll != null && /^\d\.\d{4}$/.test(mid.roll) && Number(mid.roll) < Number(GET), JSON.stringify(mid) + ' ' + GET)
-    check(`${w}: ...while the figures in the page stay the answer's, untouched`, midGet === GET && midBack === BACK, `${midGet} ${midBack}`)
-    await sleep(2400)
-    const anims = await js('window.__anims')
+    await sleep(300)
+    check(`${w}: it plays when scrolled to, and mid-way each figure in it is already the answer's`, (await js(own)) > 0 && JSON.stringify(await figures()) === FIGS, JSON.stringify(await figures()))
+    await sleep(1800)
+    const anims = (await js('window.__anims')).filter((a) => !a.el.split(' ').includes('sec'))
     const props = [...new Set(anims.flatMap((a) => a.props))].sort()
     check(`${w}: every keyframe moves transform or opacity, nothing else`, anims.length > 10 && props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p)), props.join())
-    const at = (sel) => anims.filter((a) => a.el.split(' ').includes(sel)).map((a) => a.delay)
-    const pay = at('cmp-step-pay')[0], get = at('cmp-step-get')[0], back = at('cmp-step-back')[0], arrows = at('cmp-arrow'), cap = at('cmp-cap')
-    // Each step's line on its figure starts when its count ends (counts start 40 ms after their step and run 600 ms).
-    const t0 = (anims.find((a) => a.el.split(' ').includes('cmp-step-pay')) || {}).at || 0
-    const capAt = anims.filter((a) => a.el.split(' ').includes('cmp-cap')).map((a) => Math.round(a.at - t0))
-    check(`${w}: the hero runs left to right: pay, arrow, get, arrow, sell back, then the loss`, pay === 0 && arrows.length === 2 && pay < arrows[0] && arrows[0] < get && get < arrows[1] && arrows[1] < back && cap.length === 2 && cap.every((d) => d === 0) && capAt[0] >= get + 40 + 600 - 20 && capAt[1] >= back + 40 + 600 - 20 && capAt[1] <= 2400, JSON.stringify({ pay, arrows, get, back, capAt }))
-    const watch = await js('window.__watch')
-    check(`${w}: at every frame, a line on what a counted figure means is unseen while it counts, and its words are the answer's`, watched === 2 && watch.frames > 60 && watch.counting > 20 && watch.bad.length === 0, JSON.stringify({ watched, frames: watch.frames, counting: watch.counting, bad: watch.bad.slice(0, 3) }))
-    check(`${w}: ...and once counted, each line stands, seen`, await js(`[...document.querySelectorAll('#dry-live .cmp-cap')].every((c) => !c.classList.contains('cmp-settling') && getComputedStyle(c).opacity === '1')`))
     const rows = anims.filter((a) => a.tag === 'TR').map((a) => a.delay)
     const marks = anims.filter((a) => a.el.split(' ').includes('cmp-m')).map((a) => a.delay)
     check(`${w}: the rows come in one after another, about 60 ms apart`, rows.length === 7 && rows.every((d, i) => d === i * 60), rows.join())
@@ -217,8 +184,7 @@ try {
     const cls = await js('window.__cls')
     check(`${w}: no layout shift at all (CLS 0)`, cls === 0, String(cls) + ' ' + JSON.stringify(await js('window.__shifts')))
     check(`${w}: every box of the block ends where it started`, start.length > 20 && JSON.stringify(start) === JSON.stringify(end), start.filter((b, i) => b !== end[i]).slice(0, 5).join(' | ') + ' → ' + end.filter((b, i) => b !== start[i]).slice(0, 5).join(' | '))
-    check(`${w}: it ends on the page as written: no digits left over, nothing held unseen`, await js(`!document.querySelector('.cmp-roll, .cmp-rolling, .cmp-wait-hero, .cmp-wait-table') && [...document.querySelectorAll('#dry-live .cmp-step, #dry-live .cmp-vs tbody tr, #dry-live .cmp-m')].every((e) => getComputedStyle(e).opacity === '1' || e.classList.contains('cmp-m-none'))`) && (await js(OWN('get'))) === GET)
-    check(`${w}: the figures are read whole by a screen reader: the visible text is the answer's`, (await js(`document.querySelector('.cmp-step-get .cmp-big').innerText.replace(/\\s+/g, ' ').trim()`)) === `${GET} NVDAc`)
+    check(`${w}: it ends on the page as written: nothing held unseen`, await js(`!document.querySelector('.cmp-wait-table') && [...document.querySelectorAll('#dry-live .cmp-vs tbody tr, #dry-live .cmp-m')].every((e) => getComputedStyle(e).opacity === '1' || e.classList.contains('cmp-m-none'))`) && JSON.stringify(await figures()) === FIGS)
   }
 
   console.log('reduced motion')
@@ -230,9 +196,8 @@ try {
     await sleep(100)
     await js(SHOW)
     await sleep(80)
-    const s = await js(`(() => ({ anims: window.__anims.length, waiting: !!document.querySelector('.cmp-wait-hero, .cmp-wait-table, .cmp-roll, .cmp-rolling'), op: [...document.querySelectorAll('#dry-live .cmp-step, #dry-live .cmp-arrow, #dry-live .cmp-vs tbody tr')].map((e) => getComputedStyle(e).opacity).filter((o) => o !== '1').length, dot: getComputedStyle(document.querySelector('.cmp-live'), '::before').animationName }))()`)
-    check(`${w}: under reduced motion nothing plays and the final values show at once`, s.anims === 0 && !s.waiting && s.op === 0 && s.dot === 'none' && (await js(OWN('get'))) === GET && (await js(OWN('back'))) === BACK, JSON.stringify(s))
-    check(`${w}: ...and so does each line on what a figure means, seen at once, in the answer's words`, await js(`[...document.querySelectorAll('#dry-live .cmp-cap')].every((c) => !c.classList.contains('cmp-settling') && getComputedStyle(c).opacity === '1') && document.querySelectorAll('#dry-live .cmp-cap').length === 2`))
+    const s = await js(`(() => ({ anims: window.__anims.length, waiting: !!document.querySelector('.cmp-wait-table'), op: [...document.querySelectorAll('#dry-live .cmp-vs tbody tr')].map((e) => getComputedStyle(e).opacity).filter((o) => o !== '1').length, dot: getComputedStyle(document.querySelector('.cmp-live'), '::before').animationName }))()`)
+    check(`${w}: under reduced motion nothing plays and the final values show at once`, s.anims === 0 && !s.waiting && s.op === 0 && s.dot === 'none' && JSON.stringify(await figures()) === FIGS, JSON.stringify(s))
   }
   await send('Emulation.setEmulatedMedia', { features: [] })
 
@@ -249,38 +214,38 @@ try {
     // The page asks again only after its interval; move its clock on, then bring the tab back to the front.
     await js(`(() => { const now = Date.now.bind(Date); Date.now = () => now() + 10 * 60e3; document.dispatchEvent(new Event('visibilitychange')); return true })()`)
     const swapped = await until(`document.querySelector('#dry-live .cmp-when time').getAttribute('datetime') !== ${JSON.stringify(before)}`, 5000)
-    const tickWatched = swapped ? await js(WATCH) : 0
     await sleep(120)
-    const s = await js(`(() => ({ roll: !!document.querySelector('[data-roll="get"] .cmp-roll[aria-hidden="true"]'), glow: !!document.querySelector('[data-roll="get"] .cmp-glow'), backRoll: !!document.querySelector('[data-roll="back"] .cmp-roll') }))()`)
-    check('a new time puts the fresh block in, its figures the new answer\'s at once', swapped && (await js(OWN('get'))) === GET2 && (await js(OWN('back'))) === BACK)
-    check('the figure that changed ticks to its new value, lit for a moment', s.roll && s.glow, JSON.stringify(s))
-    check('...and the one that did not change stays still', !s.backRoll, JSON.stringify(s))
-    await sleep(1400)
-    const tw = await js('window.__watch')
-    check('while the changed figure ticks, its line is unseen, and its words are the new answer\'s', tickWatched === 2 && tw.counting > 3 && tw.bad.length === 0, JSON.stringify({ tickWatched, counting: tw.counting, bad: tw.bad.slice(0, 3) }))
-    check('...and the tick ends on the new figure, with nothing left over', (await js(`!document.querySelector('.cmp-roll, .cmp-glow, .cmp-rolling')`)) && (await js(OWN('get'))) === GET2)
-    check('the tick, too, moves transform and opacity only', (await js('window.__anims')).length > 0 && (await js('window.__anims')).every((a) => a.props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p))))
+    check('a new time puts the fresh block in, its figures the new answer\'s at once', swapped && (await js(`document.getElementById('dry-live').textContent.includes('${GET2}')`)) && JSON.stringify(await figures()) === FIGS)
+    check('...with nothing laid over a figure and nothing played for it', (await js(`!document.querySelector('.cmp-roll, .cmp-glow, .cmp-rolling')`)) && (await js('window.__anims')).length === 0)
+    // Outside review of #746: the hero's card comes with the fresh block, and goes stale on its own if none follows.
+    const card = await js(`(() => { const c = document.getElementById('hero-ev'); return c ? { n: document.querySelectorAll('#hero-ev').length, t: c.querySelector('time').getAttribute('datetime'), stale: c.classList.contains('ev-stale'), live: getComputedStyle(c.querySelector('.ev-live')).display, old: getComputedStyle(c.querySelector('.ev-old')).display, until: c.getAttribute('data-stale'), get: c.textContent.includes('${GET2} NVDAc') } : null })()`)
+    check('the hero card is the fresh answer\'s too, once, called live, with the new figure', !!card && card.n === 1 && card.t === FRESH.generated_at && !card.stale && card.live !== 'none' && card.old === 'none' && card.get, JSON.stringify(card))
+    await js(`(() => { const until = Date.parse(document.getElementById('hero-ev').getAttribute('data-stale')); Date.now = () => until + 1000; return true })()`)
+    const went = await until(`document.getElementById('hero-ev').classList.contains('ev-stale')`, 17000)
+    const st = await js(`(() => { const c = document.getElementById('hero-ev'); return { live: getComputedStyle(c.querySelector('.ev-live')).display, old: getComputedStyle(c.querySelector('.ev-old')).display, o: getComputedStyle(c).opacity } })()`)
+    check('...and past its data-stale time with nothing fresher, it is no longer called live and it dims', went && st.live === 'none' && st.old !== 'none' && Number(st.o) < 1, JSON.stringify(st))
   }
   // Owner, 16.12: "on the phone, no animation in how it works". At 375x812, read at a reading pace, the $100 block
   // never played: it had to show 40% of itself within 1.5 s of coming close. Now 120 px of it or its share, whichever
   // first, and the wait is counted only while some of it shows and the reader is not scrolling.
   console.log('a phone, read at a reading pace')
-  for (const pxs of [150, 60]) {
+  // 30 px/s too (23.12): the table alone is short, so only a slow reader shows that a scroll starts the wait again.
+  for (const pxs of [150, 60, 30]) {
     await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
     await send('Page.navigate', { url: 'about:blank' }); await until(`location.href === 'about:blank'`)
     await send('Page.navigate', { url: LANDING })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live .cmp-live')`))) { check(`${pxs} px/s: the landing loads`, false); continue }
     await sleep(100)
-    // From well above the block, scroll down in small steps at this pace until its top is a third of the way up.
-    const from = await js(`(() => { const h = document.querySelector('#dry-live .cmp-hero'); const y = Math.max(0, h.getBoundingClientRect().top + scrollY - innerHeight * 1.4); scrollTo(0, y); return y })()`)
-    const to = await js(`Math.round(document.querySelector('#dry-live .cmp-hero').getBoundingClientRect().top + scrollY - innerHeight * 0.66)`)
+    // From well above the table, scroll down in small steps at this pace until its top is a third of the way up.
+    const from = await js(`(() => { const h = ${TABLE}; const y = Math.max(0, h.getBoundingClientRect().top + scrollY - innerHeight * 1.4); scrollTo(0, y); return y })()`)
+    const to = await js(`Math.round(${TABLE}.getBoundingClientRect().top + scrollY - innerHeight * 0.66)`)
     await sleep(120)
     const STEP_MS = 50, step = pxs * STEP_MS / 1000
     for (let y = from; y < to; y += step) { await js(`scrollTo(0, ${Math.round(y)}); true`); await sleep(STEP_MS) }
     await sleep(2600)
-    const hero = await js(`window.__anims.filter((a) => /cmp-step-(pay|get|back)/.test(a.el)).length`)
-    const rolled = await js(`window.__anims.length > 0 && !document.querySelector('.cmp-wait-hero, .cmp-roll')`)
-    check(`375 px at ${pxs} px/s: the $100 block plays: pay, get and sell back each come in, and it ends as written`, hero >= 3 && rolled, JSON.stringify({ hero, from, to }))
+    const rows = await js(`window.__anims.filter((a) => a.tag === 'TR').length`)
+    const done = await js(`!document.querySelector('.cmp-wait-table')`)
+    check(`375 px at ${pxs} px/s: the table plays, each row coming in, and it ends as written`, rows >= 7 && done, JSON.stringify({ rows, from, to }))
   }
 } catch (e) {
   check('the browser run', false, e && e.message)

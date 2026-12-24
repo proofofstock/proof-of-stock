@@ -1,0 +1,46 @@
+{
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. Served, with its JSON-LD. All four pages in the sitemap with a lastmod, in llms.txt, never noindex.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/about-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a plain web page in its JSON-LD",
+      "find": "jsonLd: aboutJsonLd({ site, url, title, description, logo: seo.logo })",
+      "replace": "jsonLd: pageJsonLd({ site, url, title, description, logo: seo.logo })",
+      "expect": "FAIL ...with one JSON-LD block: an AboutPage about the Organization"
+    },
+    {
+      "name": "no route",
+      "find": "    if (sub === ABOUT_PATH) {",
+      "replace": "    if (sub === ABOUT_PATH + '-off') {",
+      "expect": "FAIL GET /about is a page"
+    },
+    {
+      "name": "/about out of llms.txt",
+      "find": "    `- [About](${origin}${ABOUT_PATH}): what Proof of Stock is,",
+      "replace": "    `- [Abut](${origin}${ABOUT_PATH}): what Proof of Stock is,",
+      "expect": "FAIL ...and names /about"
+    },
+    {
+      "name": "the new guides out of llms.txt",
+      "find": "head.push('## Guides', '', ...GUIDES.map((g) =>",
+      "replace": "head.push('## Guides', '', ...GUIDES.slice(0, 6).map((g) =>",
+      "expect": "FAIL llms.txt lists the three new guides with the others, under Guides"
+    },
+    {
+      "name": "/about noindex",
+      "find": "return withHead(html, { url, ...seo, jsonLd: aboutJsonLd(",
+      "replace": "return withHead(html, { url, ...seo, robots: 'noindex', jsonLd: aboutJsonLd(",
+      "expect": "FAIL none of the four carries noindex, by tag or by header"
+    },
+    {
+      "name": "a guide noindex",
+      "find": "withHead(guidePage({ guide: g, assets }), { url, type: 'article', ...seo, jsonLd:",
+      "replace": "withHead(guidePage({ guide: g, assets }), { url, type: 'article', ...seo, robots: 'noindex', jsonLd:",
+      "expect": "FAIL none of the four carries noindex, by tag or by header"
+    }
+  ]
+}

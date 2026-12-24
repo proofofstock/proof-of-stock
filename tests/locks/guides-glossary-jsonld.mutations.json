@@ -1,0 +1,34 @@
+{
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. The glossary as a DefinedTermSet.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no term set",
+      "find": "      ...(guide.terms && guide.terms.length ? [{",
+      "replace": "      ...(guide.terms && false ? [{",
+      "expect": "FAIL the glossary is in the sitemap and carries a DefinedTermSet"
+    },
+    {
+      "name": "terms not in their set",
+      "find": "url: `${url}#${guideTermId(t.term)}`, inDefinedTermSet: { '@id': `${url}#terms` } })),",
+      "replace": "url: `${url}#${guideTermId(t.term)}` })),",
+      "expect": "FAIL ...each term at an anchor the page has, in the set"
+    },
+    {
+      "name": "link markup in a description",
+      "find": "          description: termText(t.text),",
+      "replace": "          description: t.text,",
+      "expect": "FAIL ...with no link markup in a description"
+    },
+    {
+      "name": "a link-only sentence kept in a description",
+      "find": "          description: termText(t.text),",
+      "replace": "          description: plainText(t.text),",
+      "expect": "FAIL ...and no trailing sentence that was only a link to the page explaining it"
+    }
+  ]
+}

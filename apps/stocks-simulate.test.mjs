@@ -9,13 +9,15 @@
 //
 // Run: node apps/stocks-simulate.test.mjs
 import fs from 'node:fs'
-import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S, NODE_BUSY, NODE_BUSY_RETRY_S, NODE_ANSWERS_PER_MIN, NODE_ANSWERS_MAX, NODE_PAID_RESERVE_PCT, NODE_PAID_RESERVE_MAX_PCT } from './stocks-simulate.mjs'
+import Ajv from 'ajv'
+import addFormats from 'ajv-formats'
+import { createSimulator, CHAINS_SIM, BUSY, CACHE_SPARE_S, NODE_BUSY, NODE_BUSY_RETRY_S, NODE_ANSWERS_PER_MIN, NODE_ANSWERS_MAX, NODE_PAID_RESERVE_PCT, NODE_PAID_RESERVE_MAX_PCT, NODE_CLIENT_SHARE, NODE_CONTENDED } from './stocks-simulate.mjs'
 import { parseInput, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 import { SELECTORS as AERO, impactVsMid, aerodromeQuote } from './simulate/quote-aerodrome.mjs'
 import { STABLES, mapKey, allowanceKey, simulateSwap } from './simulate/sim-evm.mjs'
 import { world, T, X, OTHER, W, POOL, POOL2, D, V3, V3_POOL, REVERT, HIGH, OTHER_ROUTER, w, strip } from './simulate/fake-world.mjs'
 import { KYBER_ROUTER } from '../packages/proofofstock-guard/examples/agent-buy.mjs'
-import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem, kyberQuote } from './simulate/quote-kyberswap.mjs'
+import { V4_POOL_MANAGERS, WRAPPED_NATIVE, FERMI_SETTLEMENT, v4PoolId, poolEvidence, routeProblem, kyberQuote, untrackedStockPools, trackedSourcesOf } from './simulate/quote-kyberswap.mjs'
 import { createB20Chain } from './simulate/fake-b20.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { createB20Reader, rpcPairOf as b20PairOf, thirdRpcOf as b20ThirdRpcOf, rateLimits as b20Limits } from './b20-reader.mjs'
@@ -24,6 +26,7 @@ import { ONCHAIN, PIN_BEHIND, MULTICALL3, decodeAggregate3Calldata, rpcUrlOf } f
 import { PAUSED_SELECTOR, MAX_QUOTE_LAG_BLOCKS } from './simulate/pool-mid.mjs'
 import { transfersOf, ORDINARY_WALLET, UNISWAP_V4_POOL_MANAGER } from '../evm/core/stocks/b20.mjs'
 import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
+import { carry5xx, taggedReason } from './server-5xx-reasons.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -50,7 +53,7 @@ function siteData ({ verdict = 'listed', chain = 'base', passport = {} } = {}) {
     find: (c, q) => ({ coverage_verdict: 'definite', lists_unread: [], match: q === 'TSLA' ? 'exact' : 'fuzzy', matches: q === 'TSLA' || q === 'TS' ? [{ chain: c, symbol: 'TSLAc', address: T, match_quality: q === 'TSLA' ? 'exact' : 'prefix' }] : [] }),
     verify: (c, a, s) => { seen.used.push(s); return verdict === 'unavailable' ? { status: 'unavailable', body: { error: 'registry unavailable', registry_age_s: 9999 } } : { status: 'ok', body: body(a) } },
     listProof: (c, s) => { seen.used.push(s); return { registry_hash: 'sha256:' + 'ab'.repeat(32) } },
-    passport: async (c, a, s) => { seen.used.push(s); return { status: 200, body: { issuer: { symbol: 'TSLAc', minted: chain === 'base' ? true : null, paused: [], ...(passport.issuer || {}) }, reference: { kind: 'nav', price_usd: 100, updated_at: '2026-12-01T14:59:20Z', age_s: 40, halted: false }, latest: null, notes: [], market_now: { session: 'regular' } } } },
+    passport: async (c, a, s) => { seen.used.push(s); return { status: 200, body: { issuer: { symbol: 'TSLAc', minted: chain === 'base' ? true : null, paused: [], ...(passport.issuer || {}) }, reference: { kind: 'nav', price_usd: 100, updated_at: '2026-12-01T14:59:20Z', age_s: 40, halted: false }, latest: passport.latest ?? null, notes: [], market_now: { session: 'regular' } } } },
   }
 }
 // --own-head: every quote reads its own head, as with STP_SHARE_HEAD=off (the lock on quote-aerodrome.mjs's own head
@@ -63,7 +66,8 @@ async function run (wd, o = {}, { data = siteData({ chain: wd.chain }), client =
   // The next node is tested on its own below (rpc failover).
   const s = sim || createSimulator({ data, fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {} })
   const r = await s.run(inputOf({ chain: wd.chain, ...o }), { client, ...(paid === undefined ? {} : { paid }) })
-  return { ...r, sim: s, data }
+  // The 5xx tag (apps/server-5xx-reasons.mjs) is not enumerable: carried over to the copy by hand.
+  return carry5xx(r, { ...r, sim: s, data })
 }
 const outside = (wd) => wd.requests.length
 /** Aerodrome's own line: the quote when it is the primary, else its line in venues (v2.3: KyberSwap may be the primary). */
@@ -92,6 +96,18 @@ console.log('the verdict comes first, and a refusal costs nothing outside')
   check('one snapshot: the verdict, the list proof and the passport all get the one read', one.data.seen.snapshot === 1 && one.data.seen.used.length === 3 && one.data.seen.used.every((s) => s === one.data.seen.used[0]))
   const tick = await run(world('base'), { token: 'TSLA' })
   check('a ticker with one exact match resolves to it and is quoted', tick.body.outcome === 'quoted' && tick.body.verdict.address === T && tick.body.query === 'TSLA')
+  // Base's live shape for a bare ticker: Coinbase's TSLAc beside another issuer's TSLA. A buy prices Coinbase's.
+  const DN = '0x' + 'd1'.repeat(20)
+  const twoLists = { ...siteData({ chain: 'base' }), find: (c, q) => ({ coverage_verdict: 'definite', lists_unread: [], match: 'exact', query_normalized: 'tsla', matches: [{ chain: c, issuer: 'coinbase', symbol: 'TSLAc', address: T, match_quality: 'exact' }], co_issuer_matches: [{ chain: c, issuer: 'dinari', symbol: 'TSLA', address: DN, match_quality: 'exact' }], held: [] }) }
+  const pre = await run(world('base'), { token: 'TSLA' }, { data: twoLists })
+  check('a bare ticker on Base beside another issuer\'s: Coinbase\'s token is quoted, the other named as also listed', pre.body.outcome === 'quoted' && pre.body.verdict.address === T && JSON.stringify(pre.body.also_listed) === JSON.stringify([{ address: DN, issuer: 'dinari' }]) && pre.body.summary.includes(`The ticker also names ${DN} on Dinari's list: this answer took ${T},`), JSON.stringify([pre.body.outcome, pre.body.verdict?.address, pre.body.also_listed]))
+  {
+    const schema = JSON.parse(fs.readFileSync(new URL('../schemas/v2/simulate.schema.json', import.meta.url), 'utf8')); delete schema.$schema
+    const ajv = new Ajv({ strict: false, allErrors: true }); addFormats(ajv)
+    const valid = ajv.compile(schema)
+    check('...and that answer, also_listed and all, validates against the simulate schema', valid(pre.body), JSON.stringify(valid.errors))
+    check('...whose also_listed takes no other field', !valid({ ...pre.body, also_listed: [{ address: DN, issuer: 'dinari', symbol: 'NVDA' }] }))
+  }
 }
 
 console.log('Base: Aerodrome\'s own quote first, KyberSwap the second line')
@@ -162,6 +178,56 @@ console.log('the quotes are held to what was asked')
     return [leg(a1, o1, pools[0]), leg(a - a1, o - o1, pools[1])] }
   const multi = await run(world('robinhood', { kyber: ({ rs, sell }) => ({ status: 200, body: { code: 0, data: { routeSummary: sell ? rs : { ...rs, route: splitRoute(rs, [[P1, P2], [P3, P1]]) } } } }) }))
   check('...a route of two splits and two hops names all its pools, each once, in lowercase', multi.body.quote.result === 'ok' && JSON.stringify(multi.body.quote.route.pool_ids) === JSON.stringify([P1.toLowerCase(), P2, P3]), JSON.stringify(multi.body.quote.route))
+  // ⚠ pool_not_tracked flapping (22.12): a route through a stock pool pool life does not track is asked once more,
+  //   restricted to the venues of the route's tracked stock pools, and that route is taken only when every stock pool of
+  //   it is tracked; otherwise the first answer stands.
+  {
+    const lifeAt = new Date(clock - 60_000).toISOString()
+    const tracking = (...pools) => ({ latest: { dex_pool: pools[0], liquidity: { deepest_pool_life: { pool: pools[0], state: 'alive', last_at: lifeAt, pending_fall: null }, pool_lives: pools.map((pool) => ({ pool, state: 'alive', last_at: lifeAt, pending_fall: null })), pool_events_24h: [], pool_life_error: null } } })
+    const asked = []
+    const through = (pool, exchange = 'uniswap-v3') => (rs) => ({ ...rs, route: [[{ ...rs.route[0][0], pool, exchange }]] })
+    // Only the size asked counts (the sizes beside it are probes of other amounts, sizes.mjs).
+    let size = null
+    const flap = (first, second) => ({ rs, sell, query, amountIn }) => {
+      if (sell || (size != null && amountIn !== size)) return { status: 200, body: { code: 0, data: { routeSummary: rs } } }
+      size = amountIn; asked.push(query.get('includedSources'))
+      return { status: 200, body: { code: 0, data: { routeSummary: (asked.length === 1 ? first : second)(rs) } } }
+    }
+    const data = siteData({ chain: 'robinhood', passport: tracking(POOL) })
+    // Two splits: one through an untracked stock pool (POOL2, its venue curve), one through the tracked one (POOL).
+    const halves = (rs) => { const a = BigInt(rs.amountIn), o = BigInt(rs.amountOut), h = rs.route[0][0]
+      return { ...rs, route: [[{ ...h, pool: POOL2, exchange: 'curve', swapAmount: String(a / 2n), amountOut: String(o / 2n) }], [{ ...h, pool: POOL, exchange: 'uniswap-v3', swapAmount: String(a - a / 2n), amountOut: String(o - o / 2n) }]] } }
+    asked.length = 0; size = null
+    const re = await run(world('robinhood', { kyber: flap(halves, through(POOL)) }), {}, { data })
+    check('a route through an untracked stock pool: asked once more, and the route through the tracked pool taken', re.body.quote.result === 'ok' && JSON.stringify(re.body.quote.route.pool_ids) === JSON.stringify([POOL]) && asked.length === 2, JSON.stringify([asked, re.body.quote.route]))
+    check('...a split with one tracked stock pool: the retry restricted to that pool\'s venue (includedSources)', asked.length === 2 && asked[0] === null && asked[1] === 'uniswap-v3', JSON.stringify(asked))
+    asked.length = 0; size = null
+    const stays = await run(world('robinhood', { kyber: flap(halves, through('0x' + '9e'.repeat(20))) }), {}, { data })
+    check('...the retry through another untracked stock pool: the first answer stands, asked twice and no more', stays.body.quote.result === 'ok' && JSON.stringify(stays.body.quote.route.pool_ids) === JSON.stringify([POOL2, POOL]) && asked.length === 2, JSON.stringify([asked, stays.body.quote.route.pool_ids]))
+    asked.length = 0; size = null
+    const noVenue = await run(world('robinhood', { kyber: flap(through(POOL2), through(POOL)) }), {}, { data })
+    check('...no tracked stock hop to name a venue by: no retry (it would ask the same unfiltered question again), the first answer stands', asked.length === 1 && JSON.stringify(noVenue.body.quote.route.pool_ids) === JSON.stringify([POOL2]), JSON.stringify(asked))
+    asked.length = 0; size = null
+    const fine = await run(world('robinhood', { kyber: flap(through(POOL), through(POOL2)) }), {}, { data })
+    check('...a route through tracked pools only: asked once, no retry', asked.length === 1 && JSON.stringify(fine.body.quote.route.pool_ids) === JSON.stringify([POOL]), JSON.stringify(asked))
+    asked.length = 0; size = null
+    await run(world('robinhood', { kyber: flap(through(POOL2), through(POOL)) }))
+    check('...pool life not readable (no tracked pools at all): no retry', asked.length === 1, JSON.stringify(asked))
+  }
+  {
+    // The two helpers of the retry, on their own.
+    const tr = new Set([P2])
+    const q = { result: 'ok', route: { stock_pool_ids: [P2, P1.toLowerCase()] }, routeSummary: { route: splitRoute({ tokenIn: MID, tokenOut: T, amountIn: '10', amountOut: '10' }, [[P1, P2], [P3, P1]]) } }
+    check('untrackedStockPools: the stock pools pool life does not track, [] when none, null when not named', JSON.stringify(untrackedStockPools(q, tr)) === JSON.stringify([P1.toLowerCase()]) && JSON.stringify(untrackedStockPools(q, new Set([P2, P1.toLowerCase()]))) === '[]' && untrackedStockPools({ result: 'ok', route: { stock_pool_ids: null } }, tr) === null && untrackedStockPools({ result: 'unknown' }, tr) === null)
+    const ex = { result: 'ok', routeSummary: { route: [[{ pool: P2, tokenIn: MID, tokenOut: T, exchange: 'uniswap-v3' }], [{ pool: P1, tokenIn: MID, tokenOut: T, exchange: 'curve' }], [{ pool: P2, tokenIn: MID, tokenOut: T, exchange: 'Bad <b>' }]] } }
+    check('trackedSourcesOf: the venues of the tracked stock hops only, plain ids only', JSON.stringify(trackedSourcesOf(ex, tr, T)) === JSON.stringify(['uniswap-v3']) && JSON.stringify(trackedSourcesOf(ex, null, T)) === '[]')
+    const urls = []
+    const fake = async (u) => { urls.push(String(u)); return { ok: true, status: 400, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ code: 4008 }), text: async () => '{"code":4008}' } }
+    await kyberQuote({ fetchImpl: fake, chain: 'robinhood', tokenIn: MID, tokenOut: T, amountIn: 10n, includedSources: ['uniswap-v3', 'curve'], now: () => 0 })
+    await kyberQuote({ fetchImpl: fake, chain: 'robinhood', tokenIn: MID, tokenOut: T, amountIn: 10n, includedSources: ['uniswap-v3', 'a&b=c'], now: () => 0 })
+    await kyberQuote({ fetchImpl: fake, chain: 'robinhood', tokenIn: MID, tokenOut: T, amountIn: 10n, now: () => 0 })
+    check('kyberQuote: includedSources sent as plain ids, comma-separated; a list with anything else, or none, sends no filter', /&includedSources=uniswap-v3,curve$/.test(urls[0]) && !/includedSources/.test(urls[1]) && !/includedSources/.test(urls[2]), JSON.stringify(urls))
+  }
   check('...and the stock\'s own pools apart (stock_pool_ids: a swap that hands the token out or takes it in), the USDC-side hop P3 not among them', JSON.stringify(multi.body.quote.route.stock_pool_ids) === JSON.stringify([P2, P1.toLowerCase()]), JSON.stringify(multi.body.quote.route))
   // A sell-back (outside review of #548, 15.12): the stock is tokenIn there. Its pools are the swaps that take it in (P1,
   // P3 below), never the USDC-side hops that hand USDC out (P2): the quote is told which token is the stock.
@@ -830,6 +896,7 @@ console.log('the cache and the cap')
   check('the per-client share is a quarter of the cap, never more', capSim.cap.perClient === 1 && createSimulator({ data: siteData(), fetchImpl: capW.fetchImpl, env: {}, aggregatorPerS: 8 }).cap.perClient === 2 && createSimulator({ data: siteData(), fetchImpl: capW.fetchImpl, env: {} }).cap.perClient === 3)
   const rs = []
   for (let i = 1; i <= 5; i++) rs.push(await run(capW, { chain: 'robinhood', usd: 10 + i }, { sim: capSim, client: 'k' + i }))
+  check('the aggregator\'s busy answer is counted busy among the day\'s 5xx', taggedReason(rs[4]) === 'busy', taggedReason(rs[4]))
   check('the global aggregator cap refuses with "busy" and Retry-After, never a 402', rs.slice(0, 4).every((r) => r.status === 200 && r.body.sell_back.reason === 'aggregator_busy') && rs[4].status === 503 && rs[4].busy === true && rs[4].body.error === BUSY && rs[4].headers['retry-after'] && capW.requests.filter((q) => q.kind === 'aggregator').length === 4, JSON.stringify(rs.map((r) => [r.status, r.body.sell_back?.reason])))
   const again = await run(capW, { chain: 'robinhood', usd: 11 }, { sim: capSim, client: 'k1' })
   check('...a cached quote takes no permit: the same question again in the same second is answered from the cache', again.status === 200 && again.body.quote.cached === true && capW.requests.filter((q) => q.kind === 'aggregator').length === 4)
@@ -1257,6 +1324,27 @@ console.log('Robinhood Chain: the token\'s own paused() and the mid of the route
   await notMeasured({ slot0: null }, 'a slot0 that fails')
   await notMeasured({ kyber: ({ rs }) => ({ status: 200, body: { code: 0, data: { routeSummary: { ...rs, route: [[{ ...rs.route[0][0], swapAmount: String(BigInt(rs.amountIn) / 2n), amountOut: String(BigInt(rs.amountOut) / 2n) }], [{ ...rs.route[0][0], pool: POOL2, swapAmount: String(BigInt(rs.amountIn) - BigInt(rs.amountIn) / 2n), amountOut: String(BigInt(rs.amountOut) - BigInt(rs.amountOut) / 2n) }]] }, routerAddress: KYBER_ROUTER } } }) }, 'a route split over two pools')
 
+  // 22.12: a hop that names no block, our head's own time seconds from the quote: the mid read at our head, said so.
+  const headNow = () => BigInt(Math.floor(clock / 1000))
+  const atHead = (await run(rhw({ kyberBlock: null, blockTime: headNow }), {}, { data: rhData() })).body
+  check('Robinhood Chain, a hop that names no block, our head at the quote\'s moment: measured on single_pool_mid_at_head', atHead.outcome === 'quoted' && atHead.quote.impact_basis === 'single_pool_mid_at_head' && atHead.premium.price_impact_basis === 'single_pool_mid_at_head' && atHead.quote.pool_price_impact > 0 && atHead.quote.pool_price_impact < 0.002, JSON.stringify([atHead.outcome, atHead.quote.impact_basis, atHead.premium]))
+  await notMeasured({ kyberBlock: null, blockTime: () => headNow() - 30n }, 'a hop that names no block, our head half a minute from the quote')
+  // 22.12 review: the wallet's dry run runs at the very block the head mid was read at, and the answer names that block.
+  const pinW = rhw({ kyberBlock: null, blockTime: headNow })
+  const pinned = (await run(pinW, { chain: 'robinhood', wallet: W }, { data: rhData() })).body
+  check('...with a wallet: the dry run pinned to the head mid\'s own block, and the premium names it', pinned.premium.price_impact_basis === 'single_pool_mid_at_head' && Number.isSafeInteger(pinned.premium.price_impact_mid_block) && pinned.simulation.head_block === pinned.premium.price_impact_mid_block && pinned.simulation.block_basis === 'quote_block' && pinned.premium.price_impact_mid_out && /^\d+$/.test(pinned.premium.price_impact_mid_out.num), JSON.stringify([pinned.premium, pinned.simulation && [pinned.simulation.head_block, pinned.simulation.block_basis, pinned.simulation.result]]))
+  // A route split over two pools of the pair, both tracked by pool life: measured against the route's own mid.
+  const lifeAt = new Date(clock - 60_000).toISOString()
+  const trackedData = (...pools) => siteData({ chain: 'robinhood', passport: { latest: { dex_pool: pools[0], liquidity: { deepest_pool_life: { pool: pools[0], state: 'alive', last_at: lifeAt, pending_fall: null }, pool_lives: pools.map((pool) => ({ pool, state: 'alive', last_at: lifeAt, pending_fall: null })), pool_events_24h: [], pool_life_error: null } } } })
+  const twoPools = { rhPool: null, rhPools: [{ ...NAMED, pair: [STABLES.robinhood.address, T] }, { factory: NAMED.factory, param: 500, pool: POOL2, pair: [STABLES.robinhood.address, T] }], slot0Of: { [POOL]: midAt(100.1), [POOL2]: midAt(100.1) },
+    kyber: ({ rs, sell }) => (sell ? { status: 200, body: { code: 0, data: { routeSummary: rs } } } : { status: 200, body: { code: 0, data: { routeSummary: { ...rs, route: [[{ ...rs.route[0][0], swapAmount: String(BigInt(rs.amountIn) / 2n), amountOut: String(BigInt(rs.amountOut) / 2n) }], [{ ...rs.route[0][0], pool: POOL2, swapAmount: String(BigInt(rs.amountIn) - BigInt(rs.amountIn) / 2n), amountOut: String(BigInt(rs.amountOut) - BigInt(rs.amountOut) / 2n) }]] }, routerAddress: KYBER_ROUTER } } }) }
+  const routed = (await run(rhw(twoPools), {}, { data: trackedData(POOL, POOL2) })).body
+  check('Robinhood Chain, a route split over two tracked pools: measured on route_mid, against the route\'s own mid', routed.outcome === 'quoted' && routed.quote.impact_basis === 'route_mid' && routed.premium.price_impact_basis === 'route_mid' && routed.quote.pool_price_impact > 0 && routed.quote.pool_price_impact < 0.002, JSON.stringify([routed.outcome, routed.quote.impact_basis, routed.quote.pool_price_impact]))
+  const half = (await run(rhw(twoPools), {}, { data: trackedData(POOL) })).body
+  check('...one of its two pools not tracked by pool life: not measured (no_mid_at_quote)', half.quote.impact_basis === 'not_measured' && half.premium.price_impact_refused === 'no_mid_at_quote', JSON.stringify([half.quote.impact_basis, half.premium]))
+  const noLife = (await run(rhw(twoPools), {}, { data: rhData() })).body
+  check('...pool life not served at all: not measured', noLife.quote.impact_basis === 'not_measured', JSON.stringify(noLife.quote.impact_basis))
+
   // A route through one Uniswap v4 pool: its key, sent with the hop, held to its id; no hooks; slot0 through the StateView.
   const SRHL = STABLES.robinhood.address.toLowerCase(), TLL = T.toLowerCase(), Z40 = '0x' + '0'.repeat(40)
   const [k0, k1] = [SRHL, TLL].sort()
@@ -1354,6 +1442,7 @@ console.log('the host\'s keyed node: a cap for the whole server on answers that 
   const rs = []
   for (const c of ['a', 'b', 'c']) rs.push(await run(wd, {}, { sim, client: c }))
   const asked = wd.requests.length
+  check('a node-busy answer is counted busy among the day\'s 5xx (apps/server-5xx-reasons.mjs)', taggedReason(rs[2]) === 'busy' && taggedReason(rs[0]) === null, taggedReason(rs[2]))
   check('past the minute\'s node answers, every client is "busy" (503, Retry-After) and no node is asked for it', rs[0].status === 200 && rs[1].status === 200 && rs[2].status === 503 && rs[2].busy === true && rs[2].body.error === NODE_BUSY && rs[2].headers['retry-after'] === String(NODE_BUSY_RETRY_S) && sim.counters.node_busy === 1, JSON.stringify(rs.map((r) => r.status)))
   const again = await run(wd, {}, { sim, client: 'd' })
   check('...a busy answer makes no outside call at all', again.status === 503 && wd.requests.length === asked)
@@ -1393,12 +1482,24 @@ console.log('the paid reserve: anonymous callers stop at cap − reserve, a veri
   const notPaid = await run(wd, {}, { sim, client: 'claims', paid: 'yes' })
   check('...a "paid" that is not the server\'s own true (a claim, a string) is anonymous and refused', notPaid.status === 503 && typeof notPaid.body.skip_queue === 'string')
   const p1 = await run(wd, {}, { sim, client: 'payer', paid: true })
-  const p2 = await run(wd, {}, { sim, client: 'payer', paid: true })
+  const p2 = await run(wd, {}, { sim, client: 'payer2', paid: true })
   check('a verified paid call still passes while anonymous traffic is exhausted, up to the whole cap', p1.status === 200 && p2.status === 200, JSON.stringify([p1.status, p2.status]))
-  const p3 = await run(wd, {}, { sim, client: 'payer', paid: true })
+  const p3 = await run(wd, {}, { sim, client: 'payer3', paid: true })
   check('...and past the whole cap a paid call is busy too, without the line about paying', p3.status === 503 && p3.body.error === NODE_BUSY && !('skip_queue' in p3.body), JSON.stringify(p3.body))
   clock += 60_000
   check('...a minute later anonymous callers are answered again', (await run(wd, {}, { sim, client: 'anon-later' })).status === 200)
+  // While a raise of the free minute reaches the pass's rate, /api/pass sells none: offered() is false, and the busy
+  // answer names no pass, though the reserve stays for callers who already pay (coordinator review of #707).
+  {
+    let lifts = false
+    const raised = createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, nodeAnswersPerMin: 10, paidPass: { ...PASS, offered: () => lifts } })
+    const rr = []
+    for (let i = 0; i < 9; i++) rr.push(await run(wd, {}, { sim: raised, client: 'raise' + i }))
+    check('during a raise to the pass\'s rate, the busy answer offers no pass; the reserve stays', raised.cap.nodePaidReserve === 2 && rr[8].status === 503 && !('skip_queue' in rr[8].body), JSON.stringify(rr[8].body))
+    lifts = true
+    const after = await run(wd, {}, { sim: raised, client: 'raise-after' })
+    check('...and once the raise ends, the same simulator offers it again, asked at the answer', after.status === 503 && typeof after.body.skip_queue === 'string', JSON.stringify(after.body))
+  }
   // The code reader's cycle (apps/code-reader.mjs) takes its node answer as an anonymous caller: never the reserve.
   clock += 60_000
   const bg = createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, nodeAnswersPerMin: 10, paidPass: PASS })
@@ -1415,6 +1516,84 @@ console.log('the paid reserve: anonymous callers stop at cap − reserve, a veri
   const badR = []
   for (const v of ['-1', '2.5', 'many', String(NODE_PAID_RESERVE_MAX_PCT + 1), '100']) { try { env(v) } catch (e) { badR.push(v) } }
   check('STP_NODE_PAID_RESERVE below 0, a fraction, a word or past the most is refused at start', badR.length === 5, JSON.stringify(badR))
+}
+
+console.log('each caller\'s share of the node answers, on a contended minute, behind its switch (red-team review, 22.12)')
+{
+  clock = NOW0
+  const wd = world('base')
+  const PASS = { link: 'https://proofofstock.com/api/pass', priceUsd: '0.01' }
+  const hits = []
+  const mk = (mode, extra = {}) => createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: ONE_NODE, now, log: () => {}, paidPass: PASS, nodeShareMode: mode, onRule: (r, e) => hits.push([r, e]), ...extra })
+  // The defaults: a cap of 60 with a reserve of 12; a free caller 12 of the 48, a paid one 15 of the 60, 3 of the
+  // reserve; the shares asked only once the window holds 42 (70 %).
+  const sim = mk('enforce')
+  check('the pools: 12 of 48 a free caller, 15 of 60 a paid one, 3 of the reserve, asked from 42 answers on', NODE_CLIENT_SHARE === 0.25 && NODE_CONTENDED === 0.7 && sim.cap.nodeFreePerClient === 12 && sim.cap.nodePaidPerClient === 15 && sim.cap.nodeReservePerClient === 3 && sim.cap.nodeContendedAt === 42, JSON.stringify(sim.cap))
+  check('the switch defaults to shadow, and a mode not in the list is refused at start', createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: {} }).cap.nodeShareMode === 'shadow' && (() => { try { createSimulator({ data: siteData(), fetchImpl: wd.fetchImpl, env: { STP_MODE_NODE_SHARE: 'on' } }); return false } catch (_) { return true } })())
+  // An idle minute: a lone caller is answered as before, past any share, until the minute is contended.
+  const lone = []
+  for (let i = 0; i < 20; i++) lone.push(await run(wd, {}, { sim, client: 'lone' }))
+  check('an idle minute: one caller is answered as before, well past its share, nothing counted', lone.every((r) => r.status === 200) && hits.length === 0, JSON.stringify(lone.map((r) => r.status)))
+  clock += 120_000
+  // A contended minute: 30 from ten callers, then one caller asks on.
+  const crowd = async (n, sm) => { for (let i = 0; i < n; i++) await run(wd, {}, { sim: sm, client: 'crowd' + (i % 10) }) }
+  await crowd(30, sim)
+  const a = []
+  for (let i = 0; i < 14; i++) { a.push(await run(wd, {}, { sim, client: 'flood' })); clock += 1_000 }
+  // flood's twelve bring the window to 42 (contended); its 13th is past its share (12) and busy.
+  check('enforced, on a contended minute a free caller gets 12 and the 13th is busy', a.slice(0, 12).every((r) => r.status === 200) && a[12].status === 503 && a[12].busy === true, JSON.stringify(a.map((r) => r.status)))
+  const over = a[12]
+  check('...the same node_busy answer, no new code, a Retry-After timed to its oldest answer, no offer to pay', over.body.error === NODE_BUSY && over.body.cause === 'node_busy' && !('code' in over.body) && over.body.retry_after_s === 48 && over.headers['retry-after'] === '48' && !('skip_queue' in over.body), JSON.stringify(over.body))
+  check('...and counted as refused for node_share', hits.some(([r, e]) => r === 'node_share' && e === true))
+  check('a second caller is still answered while the first is held', (await run(wd, {}, { sim, client: 'bystander' })).status === 200)
+  // A pass holder on a contended minute: 15 of the 60.
+  clock += 120_000
+  await crowd(30, sim) // below the reserve: the pass holder's answers come from the free part
+  const paid = []
+  for (let i = 0; i < 16; i++) paid.push(await run(wd, {}, { sim, client: 'pass', paid: true }))
+  check('a pass holder gets 15 on a contended minute, and the 16th is busy, with no offer to pay', paid.slice(0, 15).every((r) => r.status === 200) && paid[15].status === 503 && paid[15].body.cause === 'node_busy' && !('skip_queue' in paid[15].body), JSON.stringify(paid.map((r) => r.status)))
+  // The reserve: with the free part spent, one pass holder takes 3 of the 12, a second finds it open.
+  clock += 120_000
+  await crowd(48, sim)
+  const anonOut = await run(wd, {}, { sim, client: 'late' })
+  check('with the free part spent, a free caller is busy and offered the pass', anonOut.status === 503 && typeof anonOut.body.skip_queue === 'string')
+  const r1 = []
+  for (let i = 0; i < 4; i++) r1.push(await run(wd, {}, { sim, client: 'pass-a', paid: true }))
+  check('one pass holder takes a quarter of the reserve and no more', r1.slice(0, 3).every((r) => r.status === 200) && r1[3].status === 503 && !('skip_queue' in r1[3].body), JSON.stringify(r1.map((r) => r.status)))
+  check('...so a second pass holder still finds the reserve open', (await run(wd, {}, { sim, client: 'pass-b', paid: true })).status === 200)
+  // Shadow (the default): the same contended minute is served as before, and only counted.
+  clock += 120_000
+  hits.length = 0
+  const sh = mk('shadow')
+  await crowd(30, sh)
+  const shA = []
+  for (let i = 0; i < 14; i++) shA.push(await run(wd, {}, { sim: sh, client: 'flood' }))
+  check('shadow: past its share the caller is served as before', shA.every((r) => r.status === 200), JSON.stringify(shA.map((r) => r.status)))
+  check('...and each answer past it counted as would-have-refused, never as refused', hits.length === 2 && hits.every(([r, e]) => r === 'node_share' && e === false), JSON.stringify(hits))
+  // Off: nothing asked, nothing counted.
+  clock += 120_000
+  hits.length = 0
+  const offS = mk('off')
+  await crowd(30, offS)
+  const offA = []
+  for (let i = 0; i < 14; i++) offA.push(await run(wd, {}, { sim: offS, client: 'flood' }))
+  check('off: no share is asked and nothing is counted', offA.every((r) => r.status === 200) && hits.length === 0)
+  // The free limit raised on the host (STP_FREE_PER_MINUTE=120 lets one address ask 12 simulations a minute): four
+  // addresses at that rate fill the free part, and the shares still leave a fifth caller and a pass holder answered.
+  clock += 120_000
+  const raised = mk('enforce')
+  for (let i = 0; i < 48; i++) await run(wd, {}, { sim: raised, client: 'ip' + (i % 4) })
+  const fifth = await run(wd, {}, { sim: raised, client: 'ip4' })
+  check('a raised free limit: four addresses at 12 a minute fill the free part, a fifth is busy', fifth.status === 503)
+  check('...and a pass holder is still answered from the reserve', (await run(wd, {}, { sim: raised, client: 'payer', paid: true })).status === 200)
+  // The code reader's background permit has no caller: the cap only, never a share.
+  clock += 120_000
+  const bg = mk('enforce')
+  const takes = Array.from({ length: 48 }, () => bg.nodePermit())
+  check('the code reader is held by the cap only, never by a share', takes.every((x) => x === true) && bg.nodePermit() === false, String(takes.filter(Boolean).length))
+  clock += 120_000
+  const tiny = mk('enforce', { nodeAnswersPerMin: 1, paidPass: null })
+  check('a cap of 1 still gives a caller its one answer', tiny.cap.nodeFreePerClient === 1 && (await run(wd, {}, { sim: tiny, client: 'solo' })).status === 200)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

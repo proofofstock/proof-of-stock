@@ -15,7 +15,7 @@ import { impostorsPage, reportRows, sortRows, reportSummary, boughtSum } from '.
 import { caseCard } from './stocks-impostor-card.mjs'
 import { TIMES_MIN_BUYERS, buyerStatsOf, boughtOf, boughtTotals, boughtLine, boughtShort, usdWords, NOT_READ, BUYERS_FILE, BOUGHT_MIN_LOOKALIKES, boughtFew, boughtPublic, boughtSumShown } from './stocks-impostor-buyers.mjs'
 import { decodePng } from './stocks-png.mjs'
-import { lookalikeBuyersCard } from './stocks-stats.mjs'
+import { lookalikeBuyersCard, statsPage } from './stocks-stats.mjs'
 import { createStocksWeb, CASE_PAGES_BYTES } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
@@ -121,7 +121,8 @@ console.log('/stats')
 {
   const html = lookalikeBuyersCard({ base: { buyers: 4, buyers_distinct: true, likely_real_buyers: 3, likely_real_distinct: true, likely_real_usd: 9120.8, likely_real_pending: 0, left_out: { creator: 1, bot: 0, round_trip: 0 } }, robinhood: { buyers: 2, buyers_distinct: true, likely_real_buyers: null, likely_real_pending: 1 }, other: null })
   check('/stats: per chain both counts, the dollars of the likely real buyers only, what each rule left out, and the filter in one line', /4 wallets bought · 3 likely real, paid \$9,121 · left out: 0 round trip, 0 bot, 1 creator/.test(html) && /2 wallets bought · likely real: not counted yet/.test(html) && /no file yet/.test(html) && /within an hour/.test(html) && !/9,246/.test(html), html)
-  check('...unknown with no chain at all', /unknown/.test(lookalikeBuyersCard(null)))
+  // Nothing to show draws no card; the Product tab's one "No data" line says why (owner's spec, 23.12).
+  check('...unknown with no chain at all: no card, and the tab says it is unknown', lookalikeBuyersCard(null) === '' && /No data: [^<]*Look-alike buyers \(unknown: no report on this page\)/.test(statsPage({ days: [], runs: {}, exam: null, now: Date.parse('2026-12-10T12:00:00Z'), version: 't', assets: { css: 'a', docsCss: 'b' } })))
 }
 
 console.log('served')
@@ -179,7 +180,7 @@ console.log('served')
     // Kept 20 s into the report's 30: when the report is rebuilt from a new list, the case must not be its old build.
     // A case not built before (FAKE3 in the reach order), so this build is the one kept, not an earlier one expiring.
     clock = NOW + 20e3
-    await get(`/impostors?chain=base&token=${FAKE3}&sort=reach`)
+    const oldBuild = await (await get(`/impostors?chain=base&token=${FAKE3}&sort=reach`)).text()
     {
       const small = createStocksWeb({ listLocks: false, roots, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false }, casePagesBytes: 1024 })
       const { port: p2 } = await small.start(0, '127.0.0.1')
@@ -187,6 +188,14 @@ console.log('served')
         const html = await (await fetch(`http://127.0.0.1:${p2}/stocks/impostors?chain=base&token=${FAKE}`, { headers: { accept: 'text/html' } })).text()
         check('one case page larger than the budget is served and not kept', html.includes(`t-${FAKE}`) && small.casePagesHeld() === 0 && small.casePagesBytes() === 0)
       } finally { await small.stop() }
+    }
+    // Kept by inputs, not by a clock (23.12): a refresh moves the page generation, so the same case asked again is a new
+    // build under the new key, never the one from before it (the old one waits to be dropped as the least recently used).
+    {
+      const before = app.casePagesHeld()
+      await app.refreshAll()
+      await get(`/impostors?chain=base&token=${FAKE}`)
+      check('a refresh invalidates the case pages: the same case is built again after it', app.casePagesHeld() === before + 1, `${before} → ${app.casePagesHeld()}`)
     }
     const pic = Buffer.from(await (await get(`/impostors/card.png?chain=base&token=${FAKE}`)).arrayBuffer())
     const pic2 = Buffer.from(await (await get(`/impostors/card.png?chain=base&token=${FAKE2}`)).arrayBuffer())
@@ -204,6 +213,9 @@ console.log('served')
     const rebuilt = await (await get(`/impostors?chain=base&token=${FAKE3}&sort=reach`)).text()
     check('...and the list\'s version: a new list is never served from an old case build', /<b>7 wallets bought look-alikes on Base/.test(rebuilt), (rebuilt.match(/<p class="ir-lost">[^\n]*/) || [''])[0].slice(0, 200))
     check('...and a new good file replaces it at the next refresh', newer.chains.base.bought.buyers === 7)
+    // The list's version names the totals too: the case's picture link moves with them, so a repost fetches a new one.
+    const picV = (h) => (/card\.png\?[^"]*v=([0-9a-f]+)/.exec(h) || [])[1] || null
+    check('...and the case\'s picture link moves with the totals', picV(oldBuild) && picV(rebuilt) && picV(oldBuild) !== picV(rebuilt), `${picV(oldBuild)} ${picV(rebuilt)}`)
     // Hide below 3, served: Robinhood Chain with one bought look-alike.
     fs.writeFileSync(path.join(dir('robinhood'), BUYERS_FILE), JSON.stringify({ ...buyersFile({ [RH_FAKE]: { buyers: 2, buys: 2, usd_spent: 55.5, complete: true } }, { buyers: 2 }), chain: 'robinhood' }))
     await app.refreshAll()
@@ -213,6 +225,22 @@ console.log('served')
     check('/api/impostors: a chain with 1 or 2 bought look-alikes says "fewer than 3", no figure; the other chain as it was', rb && rb.fewer_than === 3 && !('buyers' in rb) && !('usd_spent' in rb) && !JSON.stringify(rb).includes('55.5') && rhApi.chains.base.bought.buyers === 7, JSON.stringify(rb))
     const allPage = await (await get('/impostors')).text(), rhPage = await (await get('/impostors?chain=robinhood')).text(), basePage = await (await get('/impostors?chain=base')).text()
     check('...the report: no sum the shown chain could be taken from, the Robinhood tab "fewer than 3", the Base tab its own totals', /ir-few">Fewer than 3 look-alikes were bought on Robinhood Chain/.test(allPage) && !/wallets? bought look-alikes/.test(allPage) && /ir-few">Fewer than 3/.test(rhPage) && !/\$55/.test(rhPage) && /<b>7 wallets bought look-alikes on Base/.test(basePage), (allPage.match(/<p class="ir-lost[^\n]*/) || [''])[0].slice(0, 200))
+    // The list's version is in a case's key beside the page generation: a version that moves with no refresh (here the
+    // report's "this week" figure, as FAKE3 turns seven days old on the clock alone) is a new case build, never the old one.
+    {
+      // FAKE3 first seen at 10:00:30, so it leaves the week at 10:00:30 seven days on: inside one minute, so the page
+      // generation's minute does not move with it.
+      const listPath = path.join(dir('base'), 'impostors.json')
+      const list = JSON.parse(fs.readFileSync(listPath, 'utf8'))
+      fs.writeFileSync(listPath, JSON.stringify({ ...list, items: list.items.map((i) => (i.address === FAKE3 ? { ...i, first_seen_at: '2026-12-05T10:00:30Z' } : i)) }))
+      clock = Date.parse('2026-12-12T10:00:05Z')
+      await app.refreshAll()
+      const w1 = await (await get(`/impostors?chain=base&token=${FAKE}`)).text()
+      const before = app.casePagesHeld()
+      clock = Date.parse('2026-12-12T10:00:40Z') // the same minute, no refresh in between
+      const w2 = await (await get(`/impostors?chain=base&token=${FAKE}`)).text()
+      check('...and the list\'s version with no refresh: a week figure that moved is a new case build', w1.includes(`t-${FAKE}`) && app.casePagesHeld() === before + 1, `${before} → ${app.casePagesHeld()} ${w2.length}`)
+    }
   } finally {
     await app.stop()
     fs.rmSync(tmp, { recursive: true, force: true })

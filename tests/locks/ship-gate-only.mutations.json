@@ -1,0 +1,46 @@
+{
+  "_finding": "Outside audit of the coordinator, 22.12: merge-pr.sh pushed to main before the host gate, and a failing gate left main undeployable twice. ship.sh/deploy.sh --gate-only gate a commit first, change nothing, and only then is it pushed.",
+  "target": "scripts/ship.sh",
+  "runner": [
+    "node",
+    "scripts/deploy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a commit off main shipped without --gate-only",
+      "find": "  git merge-base --is-ancestor \"$FULL\" origin/main 2>/dev/null || { echo \"REFUSED: $SHORT is not on origin/main\"; exit 2; }\n",
+      "replace": "  true\n",
+      "expect": "FAIL ship.sh: a commit not on origin/main is refused"
+    },
+    {
+      "name": "an older deploy.sh run as a gate",
+      "find": " && git show \"$FULL:scripts/deploy.sh\" | grep -q -- '--gate-only) GATE_ONLY=1'",
+      "replace": "",
+      "expect": "FAIL ...a gate runs only a deploy.sh that knows --gate-only"
+    },
+    {
+      "name": "a gate uploads over a deploy's incoming",
+      "find": "IN=/opt/stp/incoming/$SHORT.gate; GATE=--gate-only;",
+      "replace": "GATE=--gate-only;",
+      "expect": "FAIL ...a gate runs only a deploy.sh that knows --gate-only"
+    },
+    {
+      "name": "an unknown option ships",
+      "find": " *) echo \"REFUSED: unknown option $MODE\"; exit 2 ;; esac",
+      "replace": " *) ;; esac",
+      "expect": "FAIL ...an unknown option is refused"
+    },
+    {
+      "name": "a stray argument is ignored",
+      "find": "[ $# -le 2 ] || { echo \"REFUSED: $# arguments, at most 2\"; exit 2; }\n",
+      "replace": "",
+      "expect": "FAIL ...a stray argument is refused"
+    },
+    {
+      "name": "a gate does not say it runs as root",
+      "find": "  echo \"gate only: the deploy.sh, npm ci and npm test of $SHORT run as root on the host; gate only an audited commit\"\n",
+      "replace": "",
+      "expect": "FAIL ...a gate is said to run the commit's own code as root"
+    }
+  ]
+}

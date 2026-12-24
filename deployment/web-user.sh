@@ -79,7 +79,7 @@ if [ "$NO_SYSTEMD" = 1 ]; then WEB=${STP_WEB_USER_WEB:-$WEB}; OLD=${STP_WEB_USER
 # keys, which it reads and its sandbox keeps read-only. Given to stp-web:stp-web.
 # Read by another unit too, which reads past file modes with CAP_DAC_READ_SEARCH and needs nothing here: stp-co-issuers
 # (stp-impostors), stp-analytics/limits (stp-health), stp-agent-test and stp-x402 (pos-backup).
-OWNED="stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-code stp-errors stp-token-cards stp-wallet-scans stp-x402 stp-key30-keys stp-partner-keys"
+OWNED="stp-analytics stp-agent-test stp-b20 stp-signals stp-co-issuers stp-code stp-errors stp-token-cards stp-wallet-scans stp-on-behalf stp-x402 stp-key30-keys stp-partner-keys"
 # Shared with a unit that runs as pos, by group (deployment/tmpfiles.d/stp-web-user.conf):
 #   stp-paid           stp-web:stp-paid  2770, files 0660   stp-web appends, stp-paid-alert (group stp-paid) trims
 #   stp-tg-bot-stats   pos:stp-web       2750, files 0640   stp-tg-bot writes, stp-web reads through its group
@@ -242,6 +242,13 @@ verify () {
         [ -e "$f" ] || continue
         case $(can "$WEB" -r "$f") in NO) ok "$WEB cannot read $f" ;; YES) fail "$WEB can read $f" ;; *) fail "runuser as $WEB did not run: $f not checked" ;; esac
       done
+      # The wallet watch's store (stp-tg-bot.service, owner 22.12: full wallet addresses, sealed chat ids): the bot's user
+      # alone, 0700, which the site neither enters by file modes nor sees in its sandbox (InaccessiblePaths, checked below).
+      if [ -e "$LIB/stp-wallet-watch" ]; then
+        [ "$(owner "$LIB/stp-wallet-watch")" = "$OLD:$OLD 700" ] && ok "$LIB/stp-wallet-watch is $OLD:$OLD 700" || fail "$LIB/stp-wallet-watch is $(owner "$LIB/stp-wallet-watch"), not $OLD:$OLD 700"
+        case $(can "$WEB" -x "$LIB/stp-wallet-watch") in NO) ok "$WEB cannot enter $LIB/stp-wallet-watch" ;; YES) fail "$WEB can enter $LIB/stp-wallet-watch" ;; *) fail "runuser as $WEB did not run: $LIB/stp-wallet-watch not checked" ;; esac
+      fi
+      systemctl show -p InaccessiblePaths --value stp-web.service | tr ' ' '\n' | sed 's/^-//' | grep -qx "$LIB/stp-wallet-watch" && ok "stp-web hides $LIB/stp-wallet-watch" || fail "stp-web does not hide $LIB/stp-wallet-watch"
       # The site's credentials. Never skipped because the directory is not there: a unit with a credential that runs
       # must have it, and a missing one is a failure, not a pass.
       # Configured (any of the five settings), or there: a systemd that does not show a setting, or a credential set

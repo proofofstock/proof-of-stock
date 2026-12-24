@@ -14,13 +14,19 @@ layout are [`web-user.test.mjs`](./web-user.test.mjs).
 
 | Path | Written by | Read by | After the change |
 |---|---|---|---|
-| `/var/lib/stp-analytics`, `stp-agent-test`, `stp-b20`, `stp-signals`, `stp-co-issuers`, `stp-code`, `stp-errors`, `stp-token-cards`, `stp-wallet-scans` | stp-web (StateDirectory) | stp-health reads `stp-analytics/limits`, stp-impostors reads `stp-co-issuers`, pos-backup reads `stp-agent-test`, all through `CAP_DAC_READ_SEARCH` | `stp-web:stp-web`, 0700, files 0600 |
+| `/var/lib/stp-analytics`, `stp-agent-test`, `stp-b20`, `stp-signals`, `stp-co-issuers`, `stp-code`, `stp-errors`, `stp-token-cards`, `stp-wallet-scans`, `stp-on-behalf` | stp-web (StateDirectory) | stp-health reads `stp-analytics/limits`, stp-impostors reads `stp-co-issuers`, pos-backup reads `stp-agent-test`, all through `CAP_DAC_READ_SEARCH` | `stp-web:stp-web`, 0700, files 0600 |
 | `/var/lib/stp-x402` (host drop-in), `stp-key30-keys` (host drop-in) | stp-web | pos-backup reads `stp-x402` through its capability; the owner's `x402-ref.mjs` and `partner-key.mjs` | `stp-web:stp-web`; the owner runs those tools with `sudo -u stp-web` |
 | `/var/lib/stp-partner-keys` | the owner (`partner-key.mjs issue`) | stp-web, read only (its sandbox keeps it read-only) | `stp-web:stp-web`; keys are issued with `sudo -u stp-web` |
 | `/var/lib/stp-paid` (payment alert outbox) | stp-web appends, stp-paid-alert (pos) trims | stp-paid-alert | `stp-web:stp-paid`, 2770 (setgid), files 0660 |
 | `/var/lib/stp-tg-bot-stats` (the bot's counts-only summary) | stp-tg-bot (pos) | stp-web | `pos:stp-web`, 2750 (setgid), files 0640 |
+| `/var/lib/stp-impostor-digest` (the weekly digest's published issues) | the owner (`impostor-digest.mjs --publish`, then copied in) | stp-web, read only (its sandbox keeps it read-only) | `pos:pos`, 0755, files 0644: nothing in it is private |
 | `/var/lib/pos`, `stp-anchors`, `stp-asn`, `stp-alerts/alive.json`, `/opt/stp` | the collectors, the anchor, the owner, stp-health, deploy | stp-web | unchanged: world-readable already |
 | `/etc/pos/*.env`, `/etc/pos/*.key`, `/etc/credstore` | the owner | systemd, as root, before the sandbox | unchanged: root's, 0600; stp-web cannot read any of them |
+
+**The digest folder is made by the owner, once, on the production host** (deploy does not make it, and stp-web never writes it):
+`sudo install -d -o pos -g pos -m 0755 /var/lib/stp-impostor-digest`, before the first issue is published. Each issue is
+then published as `pos` with `impostor-digest.mjs --publish YYYY-MM-DD --to /var/lib/stp-impostor-digest`, which
+writes its files 0644. Until the folder exists, /impostors/digest is the empty archive.
 
 The two shared directories are the narrowest grants we found:
 

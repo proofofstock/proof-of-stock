@@ -1,5 +1,5 @@
 // apps/landing-dry-run.test.mjs: the landing's positioning line ("... We dry-run the trade before you sign it."), the
-// side-by-side of a typical token checker and a trade simulation with its picture page, and the section "What
+// side-by-side of a typical token scanner and a trade simulation with its picture page, and the section "What
 // a real dry run means" (owner, 08.12). Each sentence on the page is held here to the code it describes, so the page
 // cannot outgrow the service: what is pinned to a block and what is not, what the dry run overrides and reads back,
 // that nothing is signed or sent, and that "run" never means a trade made for the reader. The live card is one real
@@ -8,7 +8,7 @@
 //
 // Run: node apps/landing-dry-run.test.mjs
 import fs from 'node:fs'
-import { exampleHtml, ledgerHtml, roundTripWords, withExample, cardPage, createExample, EXAMPLE, EXAMPLE_CLIENT, EXAMPLE_TTL_MS, EXAMPLE_MAX_AGE_MS, EXAMPLE_SLOT } from './stocks-dry-run.mjs'
+import { exampleHtml, ledgerHtml, withExample, cardPage, createExample, EXAMPLE, EXAMPLE_CLIENT, EXAMPLE_TTL_MS, EXAMPLE_MAX_AGE_MS, EXAMPLE_SLOT } from './stocks-dry-run.mjs'
 import { ledgerAnswer, BUY_HASH, SELL_HASH, LIST_SHA } from './landing-ledger.fixture.mjs'
 import { SITE_HEADLINE, SITE_TAGLINE, SITE_DESCRIPTION, HOME_DESCRIPTION } from '../evm/core/stocks/page-meta.mjs'
 import { parseInput, blockOf, QUOTE_TTL_S, SIMULATE_UNITS, assemble } from '../evm/core/stocks/simulate.mjs'
@@ -20,61 +20,42 @@ const html = read('./stocks-web/index.html'), css = read('./stocks-web/style.css
 const aero = read('./simulate/quote-aerodrome.mjs'), kyber = read('./simulate/quote-kyberswap.mjs'), sim = read('./simulate/sim-evm.mjs'), runner = read('./stocks-simulate.mjs')
 const proof = read('../evm/core/stocks/list-proof.mjs'), legal = read('../docs/legal.md'), docsHome = read('./stocks-docs.mjs')
 const code = (s) => s.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
-// The section as served also carries, since the home cuts (16.12), the steps of what we check in a closed expander and the
-// one line each on how it works and on the seal: each is held by its own tests, so the rules below are the dry run's own, read without them.
+// Since hero C (23.12) the section is the live $100 example alone, with one line under it; how a dry run works is on
+// docs/explanation/how-it-works.md ("The dry run"), and every sentence there is still held to the code below.
 const section = (html.match(/ {2}<section class="dry sec" id="dry-run"[\s\S]*?\n {2}<\/section>\n/) || [''])[0]
-const checksMore = (section.match(/\n {4}<details class="cmp-more cmp-checks" id="checks">[\s\S]*?\n {4}<\/details>/) || [''])[0]
-const howLine = (section.match(/\n {4}<p class="how-line">[^\n]*<\/p>/) || [''])[0]
-const sealLine = (section.match(/\n {4}<p class="seal-line" id="seal">[^\n]*<\/p>/) || [''])[0]
-const block = section.replace(checksMore, '').replace(howLine, '').replace(sealLine, '')
+const block = section
 const hero = (html.match(/<p class="hero-run">[\s\S]*?<\/p>/) || [''])[0]
+const howDoc = read('../docs/explanation/how-it-works.md')
+const dryDoc = (howDoc.match(/\n## The dry run\n[\s\S]*?(?=\n## )/) || [''])[0]
 const text = (s) => s.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
-const says = (s) => text(block).includes(s)
+const says = (s) => dryDoc.replace(/\*\*/g, '').replace(/\s+/g, ' ').includes(s)
 const cmpOf = (s) => (s.match(/<!--cmp-->[\s\S]*?<!--\/cmp-->/) || [''])[0]
 
 console.log('the line in the hero')
 check('the headline says what it is, once, and the h1 is that sentence (owner, 09.12)', (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/g) || []).length === 1 && text((html.match(/<h1 class="headline">([\s\S]*?)<\/h1>/) || [])[1] || '').trim() === SITE_HEADLINE && SITE_HEADLINE === 'The pre-trade layer for AI agents buying tokenized stocks.')
-check('the old question is the one the agent asks in the hero card, and the main button is "Connect your agent" to the setup', /<span class="wire-title" aria-hidden="true">Is this stock token the real one\?<\/span>/.test(html) && /aria-label="Is this stock token the real one\? /.test(html) && /<a class="hero-cta" href="#mcp">Connect your agent</.test(html) && html.indexOf('class="hero-cta"') < html.indexOf('class="wire"') && !html.includes('Others tell you what a token is'))
-check('the positioning line is there once, right under the headline and above the lede, and says dry-run: never "we run the trade" alone', hero && html.split('<p class="hero-run">').length === 2 && hero.includes('<b>' + SITE_TAGLINE + '</b>') && /<\/h1><\/div>\n {4}<p class="hero-run">[^\n]*<\/p>\n {4}<p class="lede">/.test(html) && SITE_TAGLINE === 'We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed.')
+check('the hero card is the live example, beside the headline, and the main button is "Connect your agent" to the setup', /<!--hero-ev--><aside class="ev ev-none" id="hero-ev"/.test(html) && /<a class="hero-cta" href="#mcp">Connect your agent/.test(html) && !/class="wire/.test(html))
+check('the positioning line is there once, right under the headline, and says dry-run before anything is signed: never "we run the trade" alone', hero && html.split('<p class="hero-run">').length === 2 && /<\/h1><\/div>\n {8}<p class="hero-run">[^\n]*<\/p>\n {8}<p class="hero-go">/.test(html) && /dry-run the swap before anything is signed/.test(hero) && !/class="lede"/.test(html))
 check('the same words open the page description (cut to 160 characters, as written in the file), the app description and the first line of llms.txt', SITE_DESCRIPTION.startsWith(SITE_HEADLINE + ' ' + SITE_TAGLINE + ' ') && HOME_DESCRIPTION.startsWith(SITE_HEADLINE + ' We prove the token, quote your size, dry-run the swap and hold your limits') && HOME_DESCRIPTION.length <= 160 && html.includes('<meta name="description" content="' + HOME_DESCRIPTION + '">') && /`> \$\{SITE_HEADLINE\} \$\{SITE_TAGLINE\} Tokenized stocks/.test(server) && !/['"<>&]/.test(SITE_DESCRIPTION))
-check('under it, one short line, not paragraphs (owner, 09.12): proof in every answer, the list by its hash, the pool at a pinned block, a buy never signed', hero === '<p class="hero-run"><b>' + SITE_TAGLINE + '</b></p>' && (html.match(/<p class="lede">([^<]*)<\/p>/) || [])[1] === 'Proof in every answer: the issuer\'s own list by its hash, the pool\'s quote at a pinned block, a buy simulated unsigned.' && html.split('<p class="lede">').length === 2)
-check('the eyebrow is one short line that names no chain the page hides: Robinhood Chain only where the page shows it, and no second "Base" beside the footer\'s', /<p class="kicker">RWA: tokenized stocks · Base<span class="rh-only"> · Robinhood Chain<\/span><\/p>/.test(html) && /\.no-rh \.rh-only \{ display: none !important; \}/.test(css) && !/<p class="kicker">[^\n]*Built on Base/.test(html))
+check('under the headline, one short line, not paragraphs (owner, 23.12, hero C): verify the token, price your size and dry-run the swap', hero === '<p class="hero-run">Verify the token, price your size and dry-run the swap before anything is signed.</p>')
+check('the eyebrow is one short line that names no chain the page hides: Robinhood Chain only where the page shows it, and no second "Base" beside the footer\'s', /<p class="kicker">RWA: tokenized stocks<span class="kicker-sep"> · <\/span><span class="kicker-chains">Base<span class="rh-only"> · Robinhood Chain<\/span><\/span><\/p>/.test(html) && /\.no-rh \.rh-only \{ display: none !important; \}/.test(css) && !/<p class="kicker">[^\n]*Built on Base/.test(html))
+// Lead, 23.12: on a phone it broke as "… · BASE ·" with a dot hanging at the end; it breaks before "Base" instead.
+check('...on a phone it breaks before "Base", never after a dot: the two chains stay one unit, the dot before them goes', /^\.kicker-chains \{ white-space: nowrap; \}$/m.test(css) && /@media \(max-width: 560px\) \{ \.kicker-sep \{ display: none; \} \.kicker-chains \{ display: block; \} \.no-rh \.kicker-sep, \.no-rh \.kicker-chains \{ display: inline; \} \}/.test(css))
 check('nowhere does the page say it trades, buys or executes for the reader', !/\bwe (?:run|execute|place|make) your (?:trade|order|swap)\b|\bwe (?:buy|trade|swap) for you\b/i.test(text(html)))
 // Since the Buy skill (owner, 08.12): our servers never trade for you, and the site, its API and its MCP tools enable no trading.
 check('the docs still promise our servers will never trade for you, and the legal page that the site and its tools enable no trading', docsHome.includes('Our servers never trade for you or touch your money.') && /The site, its API and its MCP tools enable no\s+trading/.test(legal) &&/signs, sends and returns no transaction/.test(legal))
 
 console.log('the section on the page')
-check('there is one, after how it works and the terminal and before the look-alikes, with what we check folded in it, a link to how it works and the seal in one line each', section && checksMore && howLine && sealLine && html.split('<section class="dry sec"').length === 2 && html.indexOf('<section class="flow sec"') > 0 && html.indexOf('<section class="flow sec"') < html.indexOf('id="terminal"') && html.indexOf('id="terminal"') > 0 && html.indexOf('</main>') < html.indexOf(section) && /^\n {2}<section class="board sec"/.test(html.slice(html.indexOf(section) + section.length)) && html.split('<section class="checks"').length === 2 && section.includes('<section class="checks"') && /<summary>What we check, step by step<\/summary>/.test(checksMore))
+check('there is one, first under the hero and before the terminal: a head, the live block, and one line under it', section && html.split('<section class="dry sec"').length === 2 && html.indexOf('</header>') < html.indexOf('<section class="dry sec"') && html.indexOf('<section class="dry sec"') < html.indexOf('<main class="term') && /<h2 id="dry-title">What the card above checks, and what a scanner misses<\/h2>/.test(block) && (block.match(/\n {4}<p class="dry-foot">/g) || []).length === 1)
 check('it needs nothing the CSP forbids, and fetches nothing', !/<script|<style|\sstyle=|\son[a-z]+=|https?:|\/\/[a-z]|<img|url\(/i.test(block.replace(/<!--[\s\S]*?-->/g, '')))
 check('every class it uses is styled', [...new Set([...(block + hero).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => /^dry|^hero-run|^cmp/.test(c)).every((c) => css.includes('.' + c)))
 const unasked = text(block).replaceAll('$100', '').replaceAll('&#8212;', '') + text(hero)
-check('no figure in it but the size the question names: nothing that could be read as a measurement', !/\d/.test(unasked) && text(block).split('$100').length === 3, (unasked.match(/\S*\d\S*/) || [''])[0])
-check('it names the venues it asks and no other service', [...new Set((text(block) + text(hero)).match(/\b[A-Z][a-z]+[A-Z][A-Za-z]+\b/g) || [])].sort().join() === 'KyberSwap', [...new Set((text(block) + text(hero)).match(/\b[A-Z][a-z]+[A-Z][A-Za-z]+\b/g) || [])].join())
-// Since 11.12 the section is one short loop (owner: "understood in two or three seconds"): the buy, the run on chain, and
-// the two ways it ends. What the four points and the table said stays in one expander, word for word where it is held to
-// the code below.
-check('one line on top, then the loop: the agent\'s buy, the run on chain, "would fill" or "would revert", as a list a reader without the motion still reads',
-  /<h3 id="dry-title">Before your agent signs, we run the exact swap on chain, and show if it would fail\.<\/h3>/.test(block) && /<ol class="dry-anim" aria-label="[^"]+">/.test(block)
-  && (block.match(/<li class="dry-step /g) || []).length === 3 && (block.match(/<li class="dry-wire" aria-hidden="true">/g) || []).length === 2
-  && /Your agent's buy[\s\S]*Dry run on chain[\s\S]*Would fill[\s\S]*Would revert/.test(text(block)))
-check('no grid of cards and no table any more: the details are one closed expander, and the receipt link stays',
-  !/<table|dry-points|dry-proof/.test(block.replace(cmpOf(block), '')) && (block.replace(cmpOf(block), '').match(/<details /g) || []).length === 1 && /<details class="dry-more dry-how"><summary>How it works<\/summary>/.test(block)
-  && /<p class="dry-foot"><b>Never signed, never sent\.<\/b>[^\n]*<a class="inline-link" href="docs\/how-to\/keep-a-receipt\.md">Keep a receipt<\/a><\/p>/.test(block))
-check('"would revert" names only what the run stops on, and the line under the loop promises a block only for a read on chain',
-  says('token paused, or wallet refused') && says('a pause or a refused wallet stops the dry run') && says('Proof in every answer: the issuer list\'s hash and, for a read on chain, the block\'s number and hash'))
-check('its links stay on this site and the pages exist', [...block.matchAll(/href="([^"]*)"/g)].length > 0 && [...block.matchAll(/href="([^"]*)"/g)].every((m) => /^docs\/[a-z0-9/-]+\.md$/.test(m[1]) && fs.existsSync(new URL('../' + m[1], import.meta.url))))
-check('a phone gets the loop as a column, the dot running down instead of across', /@media \(max-width: 860px\) \{\n {2}\.dry-anim \{ grid-template-columns: 1fr;[\s\S]*?\.dry-anim \.dry-dot \{ animation-name: dry-down; \} \.dry-anim \.dry-dot-2 \{ animation-name: dry-down-2; \}/.test(css))
-{
-  const own = css.split('\n').filter((l) => /^\.dry|^\.hero-run|^ {2}\.dry/.test(l)).join('\n')
-  check('its colours are the theme\'s', own.length > 800 && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test(own))
-  const frames = [...css.matchAll(/^@keyframes (dry-[\w-]+) \{([^\n]*)\}$/gm)]
-  const props = [...new Set(frames.flatMap((m) => [...m[2].matchAll(/([a-z-]+):/g)].map((x) => x[1])))]
-  const named = [...css.matchAll(/animation(?:-name)?: (dry-[\w-]+)/g)].map((m) => m[1])
-  check('its loop moves only transform and opacity, and every animation it names has its frames', frames.length === 7 && props.every((p) => p === 'transform' || p === 'opacity') && named.length >= 7 && named.every((n) => frames.some((f) => f[1] === n)) && !/transition/.test(own), props.join())
-  check('under reduced motion nothing in it moves, and it stands on its last frame: both ends lit, no dot', /@media \(prefers-reduced-motion: reduce\) \{ \.dry-anim \.dry-dot, \.dry-anim \.dry-dot-2, \.dry-step-run \.dry-ico::after, \.dry-out-ok, \.dry-out-no \{ animation: none; \} \.dry-dot \{ opacity: 0; \} \.dry-out-ok, \.dry-out-no \{ opacity: 1; \} \}/.test(css))
-}
+check('no figure in it but the size the question names and the cadence it says: nothing that could be read as a measurement', !/\d/.test(unasked.replace('about every 10 minutes', '')) && text(block).split('$100').length === 2, (unasked.match(/\S*\d\S*/) || [''])[0])
+check('the lead says no wallet is given, so it is quotes without the dry run; the line under it says a wallet runs the very swap, never signed', /No wallet is given here, so it is quotes without the dry run\./.test(block) && /<p class="dry-foot"><b>Never signed, never sent\.<\/b> With a wallet address the very swap is run on chain, unsigned: <a class="inline-link" href="demo">see one on \/demo<\/a> · <a class="inline-link" href="docs\/how-to\/keep-a-receipt\.md">Keep a receipt<\/a><\/p>/.test(block))
+check('no loop, no expander of its own and no checks folded in: those are on their docs pages', !/dry-anim|dry-how|cmp-checks|id="checks"|how-line/.test(block))
+check('its links stay on this site and the pages exist', [...block.replace(cmpOf(block), '').matchAll(/href="([^"]*)"/g)].length > 0 && [...block.replace(cmpOf(block), '').matchAll(/href="([^"]*)"/g)].every((m) => m[1] === 'demo' || (/^docs\/[a-z0-9/-]+\.md$/.test(m[1]) && fs.existsSync(new URL('../' + m[1], import.meta.url)))))
+check('the docs page says it held the expander, and the gaps line on the landing links that page', /This used to be the "How it works"\nexpander under the home page's live example \(`\/#dry-run`\)\./.test(howDoc) && /href="docs\/explanation\/how-it-works\.md">How it works<\/a>/.test(html))
 
-console.log('each sentence, against the code')
+console.log('each sentence, against the code (docs/explanation/how-it-works.md, "The dry run")')
 check('"Aerodrome\'s own quoter contract is called on chain, pinned to one block": the read is pinned by the head\'s hash',
   says('Aerodrome\'s own quoter contract is called on chain, pinned to one block') && /tag = \{ blockHash: String\(head\.hash\)\.toLowerCase\(\), requireCanonical: true \}/.test(aero) && /quoteExactInputSingle/.test(aero))
 check('"the answer carries that block\'s number and hash": the adapter hands both on, and the answer shows them only together',
@@ -113,22 +94,24 @@ const H = '0x' + 'ab'.repeat(32), SHA = 'cd'.repeat(32)
 const proofOf = (o = {}) => ({ issuer: 'coinbase', addresses_sha256: SHA, read_at: '2030-01-02T03:04:05.000Z', stale: false, reproduce: 'curl -fsS \'https://issuer.example/list\' | jq -r \'.tokens[]\' | sort | sha256sum', reproduce_unavailable: null, ...o })
 const body = (o = {}) => ledgerAnswer(o)
 const QS = ['Is it listed?', 'Who issues it?', 'What price would I get?', 'Does my size fit?', 'Can I sell it back?', 'Can I test the exact trade?', 'Can I verify it?']
-const heroOf = (c) => (String(c).match(/<div class="cmp-hero">[\s\S]*?<\/div><\/div><\/div>(?=<table)/) || [''])[0]
+const heroOf = (c) => (String(c).match(/<p class="cmp-asked">[\s\S]*?<\/p>(?=<table)/) || [''])[0]
+// The pay / get / sell-back row is the hero's card alone since 23.12 (owner: shown twice it read as a repeat).
+const noRow = (c) => !/cmp-step|cmp-flow|cmp-hero|cmp-arrow|>You pay</.test(String(c))
 const rowOf = (c, q) => (String(c).match(new RegExp(`<tr><th scope="row">${q.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&')}</th>[\\s\\S]*?</tr>`)) || [''])[0]
 const usOf = (c, q) => { const r = rowOf(c, q); return r.slice(r.indexOf('<td class="cmp-us">')) }
-const sec = (c, h) => (String(c).match(new RegExp(`<section class="cmp-sec"><h4>${h}</h4><div>[\\s\\S]*?</div></section>(?=<section|</details>)`)) || [''])[0]
+const sec = (c, h) => (String(c).match(new RegExp(`<section class="cmp-sec"><h3>${h}</h3><div>[\\s\\S]*?</div></section>(?=<section|</details>)`)) || [''])[0]
 const marks = (c, side) => QS.map((q) => { const r = rowOf(c, q); const cell = side === 'them' ? r.slice(r.indexOf('<td class="cmp-them">'), r.indexOf('<td class="cmp-us">')) : usOf(c, q); return ((cell.match(/<span class="cmp-m [^"]+" aria-hidden="true">([^<]+)<\/span>/) || [])[1] || '').replace('&#8212;', '\u2014') || (cell.includes('cmp-wallet') ? 'wallet' : '') })
 {
   const c = exampleHtml(body())
-  check('a quoted answer gives three layers in order: the hero, the table with its line under it, and the proof, closed, then the small print', c && /^<!--cmp-live--><div class="cmp-sim" id="dry-live"><div class="cmp-hero">[\s\S]*<\/div><table class="cmp-vs">[\s\S]*<\/table><p class="cmp-take">A checker tells you what the token is\. <b>We tell you what your trade will do\.<\/b><\/p><details class="cmp-more"><summary>Show the proof<\/summary>[\s\S]*<\/details><p class="cmp-fine">Facts with their time and source, not advice\.<\/p><\/div><!--\/cmp-live-->$/.test(c) && !/<details[^>]* open/.test(c))
+  check('a quoted answer gives three layers in order: the question, the table with its line under it, and the proof, closed, then the small print', c && /^<!--cmp-live--><div class="cmp-sim" id="dry-live"><p class="cmp-asked">[\s\S]*<\/p><table class="cmp-vs">[\s\S]*<\/table><p class="cmp-take">A scanner tells you what the token is\. <b>We tell you what your trade will do\.<\/b><\/p><details class="cmp-more"><summary>Show the proof<\/summary>[\s\S]*<\/details><p class="cmp-fine">Facts with their time and source, not advice\.<\/p><\/div><!--\/cmp-live-->$/.test(c) && !/<details[^>]* open/.test(c))
   const hero = heroOf(c)
-  check('the hero: you pay, you get with how far that is from the real share price, you sell straight back and what you\'d lose', tx(hero) === '› $100 of NVDAc on Base Live answered 2030-01-02 03:04 UTC You pay $100 You get 0.4567 NVDAc That\'s 0.67% above the real share price, which is $217.50 Sell straight back $99.42 You\'d lose 58¢', tx(hero))
+  check('the block opens with the question and its time, and holds no pay / get / sell-back row: those figures are the hero card\'s', tx(hero) === '› $100 of NVDAc on Base Live answered 2030-01-02 03:04 UTC' && noRow(c), tx(hero))
   check('...with the Live pill and the time the answer was made, as a machine reads it too', hero.includes('<span class="cmp-live">Live</span><span class="cmp-when">answered <time datetime="2030-01-02T03:04:06.000Z">2030-01-02 03:04 UTC</time></span>'))
-  check('the table is a real table: a caption, three column heads, and the seven plain questions as row heads, in order', /<table class="cmp-vs"><caption class="cmp-hide">[^<]+<\/caption><thead><tr><th scope="col" class="cmp-ask">Before you buy<\/th><th scope="col" class="cmp-them">Typical token checker<\/th><th scope="col" class="cmp-us">Proof of Stock<\/th><\/tr><\/thead><tbody>/.test(c) && JSON.stringify([...c.matchAll(/<th scope="row">([^<]+)<\/th>/g)].map((m) => m[1])) === JSON.stringify(QS))
+  check('the table is a real table: a caption, three column heads, and the seven plain questions as row heads, in order', /<table class="cmp-vs"><caption class="cmp-hide">[^<]+<\/caption><thead><tr><th scope="col" class="cmp-ask">Before you buy<\/th><th scope="col" class="cmp-them">Typical token scanner<\/th><th scope="col" class="cmp-us">Proof of Stock<\/th><\/tr><\/thead><tbody>/.test(c) && JSON.stringify([...c.matchAll(/<th scope="row">([^<]+)<\/th>/g)].map((m) => m[1])) === JSON.stringify(QS))
   check('a typical checker: ✓ ✓ ~ and four dashes, each with its word for a screen reader', JSON.stringify(marks(c, 'them')) === JSON.stringify(['✓', '✓', '~', '\u2014', '\u2014', '\u2014', '\u2014']) && JSON.stringify(QS.map((q) => tx(rowOf(c, q).slice(rowOf(c, q).indexOf('<td class="cmp-them">'), rowOf(c, q).indexOf('<td class="cmp-us">'))))) === JSON.stringify(['✓ yes', '✓ named', '~ sometimes', '\u2014 not asked', '\u2014 not given', '\u2014 not given', '\u2014 not given']))
   check('ours: a tick with a short answer from this answer, and "with a wallet" where no wallet was given', JSON.stringify(QS.map((q) => tx(usOf(c, q)))) === JSON.stringify(['✓ on Coinbase\'s list', '✓ from the issuer list', '✓ $218.96 each', '✓ yes, $100 fits', '✓ $99.42 back', 'with a wallet', '✓ proof on chain']) && JSON.stringify(marks(c, 'us')) === JSON.stringify(['✓', '✓', '✓', '✓', '✓', 'wallet', '✓']), JSON.stringify(QS.map((q) => tx(usOf(c, q)))))
   check('every mark is hidden from a screen reader, whose words stand beside it', [...c.matchAll(/<span class="cmp-m [^"]+"([^>]*)>/g)].every((m) => m[1] === ' aria-hidden="true"') && [...c.matchAll(/<span class="cmp-m /g)].length === 13)
-  check('the proof is five sections: price, your size, sell-back, dry run, proof', JSON.stringify([...c.matchAll(/<section class="cmp-sec"><h4>([^<]+)<\/h4>/g)].map((m) => m[1])) === JSON.stringify(['Price', 'Your size', 'Sell-back', 'Dry run', 'Proof']))
+  check('the proof is five sections: price, your size, sell-back, dry run, proof', JSON.stringify([...c.matchAll(/<section class="cmp-sec"><h3>([^<]+)<\/h3>/g)].map((m) => m[1])) === JSON.stringify(['Price', 'Your size', 'Sell-back', 'Dry run', 'Proof']))
   const price = sec(c, 'Price')
   check('Price: the size, the tokens and the price, from the source that quoted it, how long before the answer, at which block', /\$100\.00 of USDC → 0\.4567 NVDAc at effective \$218\.96 each/.test(tx(price)) && tx(price).includes('from Aerodrome\'s quoter, on chain · quoted 2 s before the answer · block 4242001 · one pool'))
   check('...the ruler says in words where the fill sits against the reference and the limit, once (prototype nit: no second sentence under it)', tx(price).includes('$218.96 your fill · +0.67% over Coinbase\'s reference · within the 3.00% default limit') && tx(c).split('within the 3.00%').length === 2 && tx(price).split('reference').length === 3 && tx(price).includes('$217.50 reference · updated 7 min ago'))
@@ -138,12 +121,15 @@ const marks = (c, side) => QS.map((q) => { const r = rowOf(c, q); const cell = s
   check('Your size: fit, the rule it was held to from the answer\'s own fit_rule, and the largest size probed to fit', tx(sec(c, 'Your size')).includes('fits Fit for this size: yes Quote rule: round trip costs at most 10%, buy at most 5% over the pool\'s own price.') && tx(sec(c, 'Your size')).includes('$100 · this trade fits up to at least $3,200'))
   check('Sell-back: where from, the dollars back, its cost and its block', tx(sec(c, 'Sell-back')) === 'Sell-back Sell-back now via Aerodrome returns $99.42 Round trip costs 0.58%. Sell-back read at block 4242003.', tx(sec(c, 'Sell-back')))
   check('Dry run: not in this example, said, in a hollow slot', sec(c, 'Dry run').includes('<p class="cmp-slot"><b>not in this example</b>: it gives no wallet address.'))
+  // Coordinator, 23.12: the dry run is the main promise, so the slot points to a page that runs one, on our own site.
+  check('...and points to a run of one on /demo, a link on this site', sec(c, 'Dry run').includes('unsigned: <a href="demo">see one run on /demo</a>.</p>') && (sec(c, 'Dry run').match(/<a /g) || []).length === 1)
   const proof = sec(c, 'Proof')
   check('Proof: each quote\'s block and hash and the list\'s hash, as chips a keyboard reaches, whose name holds the whole hash', [BUY_HASH, SELL_HASH, LIST_SHA].every((h) => new RegExp(`<button type="button" class="cmp-hash" aria-expanded="false" aria-label="[^"]*${h}\\. Show in full and copy">`).test(proof)) && tx(proof).includes('buy quote · block 4242001') && tx(proof).includes('sell-back · block 4242003') && proof.includes('No one-line command for this list: the list spans more than one page; follow next_page_token.'))
   check('...the issuer list: whose, when it was read, and its hash once on the whole block (prototype nit)', tx(proof).includes('issuer list · Coinbase · read 2030-01-02 03:03 UTC · sha256') && c.split(LIST_SHA).length === 2)
   check('...the last line says it is our own server\'s ask, how often, when, and that with no wallet there is no dry run', tx(proof).endsWith(`answered 2030-01-02 03:04 UTC by our own server, about every ${EXAMPLE_TTL_MS / 60e3} minutes · no wallet given, so quotes and no dry run`))
   check('...a chip shows the hash cut in the middle until opened, and the whole of it is in the page', proof.includes(`<span class="cmp-hash-a">${BUY_HASH.slice(0, 8)}</span><span class="cmp-hash-m">${BUY_HASH.slice(8, -6)}</span><span class="cmp-hash-z">${BUY_HASH.slice(-6)}</span>`) && /\.cmp-hash\[aria-expanded="false"\] \.cmp-hash-m \{ display: none; \}/.test(css))
-  check('the block needs nothing the CSP forbids and loads nothing', !/<script|<style|\sstyle=|\son[a-z]+=|<img|<a |src=/i.test(c))
+  // Its one link is to our own /demo, relative (coordinator, 23.12); nothing else links or loads.
+  check('the block needs nothing the CSP forbids and loads nothing; its one link is our own /demo', !/<script|<style|\sstyle=|\son[a-z]+=|<img|<a |src=/i.test(c.replace('<a href="demo">see one run on /demo</a>', '')) && (c.match(/<a /g) || []).length === 1)
   check('the route\'s text, which a pool\'s creator wrote, is never shown, nor the answer\'s sentence', !c.includes('onerror') && !c.includes('img') && !c.includes('A synthetic sentence'))
   const withCmd = exampleHtml(body({ verdict: { ...body().verdict, list_proof: proofOf() } }))
   check('a list with a one-line command gives it under Proof', withCmd.includes('Compute that hash from the issuer yourself:</p><pre class="dry-cmd">curl -fsS'))
@@ -158,25 +144,25 @@ console.log('every number is the answer\'s')
   const b = body()
   const b2 = body({ amount_in: { usd: 250, asset: 'USDC' }, quote: { ...b.quote, tokens_out: 0.9134, effective_price_usd: 301.07, age_s: 5, block: { number: 5151, hash: H } }, premium: { ...b.premium, reference_usd: 298.11, effective_premium: -0.0121, reference_age_s: 30 }, premium_check: { limit: 0.05, limit_source: 'caller', within: true }, sell_back: { ...b.sell_back, usd_back: 247.3, round_trip_cost: 0.0108, block: { number: 5152, hash: H } }, sizes: { ...b.sizes, requested_usd: 250, max_fit_usd: 900 } })
   const c2 = exampleHtml(b2)
-  check('another answer gives its own hero: what was paid, the tokens, below the real price, the dollars back and the loss worked out from them', tx(heroOf(c2)).endsWith('You pay $250 You get 0.9134 NVDAc That\'s 1.21% below the real share price, which is $298.11 Sell straight back $247.30 You\'d lose $2.70'), tx(heroOf(c2)))
+  check('another answer gives its own question line and still no pay / get / sell-back row', tx(heroOf(c2)).startsWith('› $100 of NVDAc on Base Live answered') && noRow(c2), tx(heroOf(c2)))
   check('...its own short answers in the table', JSON.stringify(['What price would I get?', 'Does my size fit?', 'Can I sell it back?'].map((q) => tx(usOf(c2, q)))) === JSON.stringify(['✓ $301.07 each', '✓ yes, $250 fits', '✓ $247.30 back']))
   const want = ['$250.00 of USDC', '0.9134 NVDAc', '$301.07', '$298.11 reference · updated 30 s ago', '−1.21% over', 'within the 5.00% limit given', '−5.00%', '+5.00%', 'returns $247.30', '1.08%', 'block 5151', 'block 5152', '$250 · this trade', 'fits up to at least $900']
   check('...and its own numbers everywhere in the proof: size, tokens, price, reference, gap, limit, sell-back, cost, blocks, probe', want.every((s) => tx(c2).includes(s)), want.filter((s) => !tx(c2).includes(s)).join(' | '))
   check('...and none of the first answer\'s', ['0.4567', '218.96', '217.50', '99.42', '0.58%', '58¢', '4242001', '3,200'].every((s) => !tx(c2).includes(s)))
-  const words = (paid, back) => tx(roundTripWords(paid, back))
-  check('what the round trip leaves is said honestly: a loss in cents or dollars, a gain as a gain, a rounding as less than a cent', words(100, 99.42) === 'You\'d lose 58¢' && words(100, 97.5) === 'You\'d lose $2.50' && words(100, 100.31) === 'You\'d get 31¢ more than you paid' && words(100, 99.996) === 'You\'d lose less than 1¢' && words(100, 100.004) === 'You\'d get less than 1¢ more than you paid' && words(100, 100) === 'You\'d get back what you paid')
+
+
   const gain = exampleHtml(body({ sell_back: { ...b.sell_back, usd_back: 100.31, round_trip_cost: -0.0031 } }))
-  check('...in the hero too: a sell-back above what was paid is not a loss', tx(heroOf(gain)).endsWith('Sell straight back $100.31 You\'d get 31¢ more than you paid') && !tx(heroOf(gain)).includes('lose'))
+  check('...a sell-back above what was paid is shown as dollars back in the table, with no hero row', tx(usOf(gain, 'Can I sell it back?')) === '✓ $100.31 back' && noRow(gain))
   const flat = exampleHtml(body({ premium: { ...b.premium, effective_premium: 0.00001 } }))
-  check('...and a gap that rounds to nothing is "about the real share price", not "0.00% above"', tx(heroOf(flat)).includes('That\'s about the real share price, which is $217.50') && !tx(heroOf(flat)).includes('0.00%'))
+  check('...and a gap that rounds to nothing makes no hero row either', noRow(flat))
 }
 console.log('a field the answer lacks is said, never shown as a zero or a tick')
 {
   const zero = (c) => /\$0\.00|\b0 NVDAc|>0<\/span>|\$0\b/.test(c)
   const noSell = exampleHtml(body({ sell_back: null }))
-  check('no sell-back: the hero says "sell-back not available", not $0; no tick in the table; the proof says so and has no sell chip', tx(heroOf(noSell)).includes('Sell straight back sell-back not available') && !/You'd (lose|get)/.test(tx(heroOf(noSell))) && tx(usOf(noSell, 'Can I sell it back?')) === '\u2014 not available' && tx(sec(noSell, 'Sell-back')) === 'Sell-back no sell-back in this answer.' && !zero(noSell) && !noSell.includes(SELL_HASH))
+  check('no sell-back: no tick in the table; the proof says so and has no sell chip', noRow(noSell) && tx(usOf(noSell, 'Can I sell it back?')) === '\u2014 not available' && tx(sec(noSell, 'Sell-back')) === 'Sell-back no sell-back in this answer.' && !zero(noSell) && !noSell.includes(SELL_HASH))
   const sbDown = exampleHtml(body({ sell_back: { result: 'unknown', reason: 'timed_out', source: 'aerodrome' } }))
-  check('a sell-back not read: the same in the hero and the table, and its code only in the proof', tx(heroOf(sbDown)).includes('sell-back not available') && !heroOf(sbDown).includes('timed_out') && sec(sbDown, 'Sell-back').includes('no sell-back: <b>unknown: timed_out</b>.') && !zero(sbDown))
+  check('a sell-back not read: the table says not available, and its code only in the proof', tx(usOf(sbDown, 'Can I sell it back?')) === '\u2014 not available' && !heroOf(sbDown).includes('timed_out') && sec(sbDown, 'Sell-back').includes('no sell-back: <b>unknown: timed_out</b>.') && !zero(sbDown))
   const sim = exampleHtml(body({ simulation: { result: 'would_succeed', head_block: 777 } }))
   check('a wallet\'s dry run, when an answer has one: a tick in the table, and the result as it came in the proof', tx(usOf(sim, 'Can I test the exact trade?')) === '✓ it would go through' && !sim.includes('cmp-wallet') && tx(sec(sim, 'Dry run')).includes('would_succeed at block 777'))
   const fails = exampleHtml(body({ simulation: { result: 'would_revert', reason: 'paused' } }))
@@ -186,11 +172,11 @@ console.log('a field the answer lacks is said, never shown as a zero or a tick')
   const noVenues = exampleHtml(body({ venues: undefined }))
   check('...and a venue the answer did not ask is not drawn at all', !/Uniswap|KyberSwap/.test(sec(noVenues, 'Price')))
   const noPrem = exampleHtml(body({ premium: { reference_usd: null, effective_premium: null, premium_refused: 'no_reference' }, premium_check: null }))
-  check('no premium: the hero says there is no real price to compare with, no ruler, and the reason in the proof', tx(heroOf(noPrem)).includes('You get 0.4567 NVDAc No real share price to compare it with right now') && !/above|below/.test(tx(heroOf(noPrem))) && !noPrem.includes('cmp-ruler') && tx(sec(noPrem, 'Price')).includes('No premium over Coinbase\'s reference is computed (no_reference), so there is no ruler.'))
+  check('no premium: no ruler, and the reason in the proof', noRow(noPrem) && !noPrem.includes('cmp-ruler') && tx(sec(noPrem, 'Price')).includes('No premium over Coinbase\'s reference is computed (no_reference), so there is no ruler.'))
   const notCompared = exampleHtml(body({ premium_check: { limit: 0.03, limit_source: 'default', within: null, within_refused: 'reference_held' } }))
   check('a gap not compared with the limit says so, without the session\'s reason', tx(sec(notCompared, 'Price')).includes('not compared with the 3.00% default limit') && !notCompared.includes('reference_held'))
   const outside = exampleHtml(body({ premium: { ...body().premium, effective_premium: 0.09 }, premium_check: { limit: 0.03, limit_source: 'default', within: false } }))
-  check('a fill outside the limit is said, and its mark stays on the drawing', tx(sec(outside, 'Price')).includes('+9.00% over Coinbase\'s reference · outside the 3.00% default limit') && outside.includes('x="994.0"') && tx(heroOf(outside)).includes('9.00% above'))
+  check('a fill outside the limit is said, and its mark stays on the drawing', tx(sec(outside, 'Price')).includes('+9.00% over Coinbase\'s reference · outside the 3.00% default limit') && outside.includes('x="994.0"'))
   const noSizes = exampleHtml(body({ sizes: undefined }))
   check('no size probe: said, and no meter', !noSizes.includes('cmp-meter') && tx(sec(noSizes, 'Your size')).includes('No size probe in this answer, so the largest size that fits is not shown.'))
   const between = exampleHtml(body({ sizes: { ...body().sizes, max_fit_usd: 800, max_fit: { bound: 'between', next_unfit_usd: 1600, probes: [], complete: false, aggregator_calls: 0 } } }))
@@ -207,7 +193,7 @@ console.log('a field the answer lacks is said, never shown as a zero or a tick')
   const half = exampleHtml(body({ quote: { ...body().quote, block: { number: 9, hash: 'not-a-hash' } }, sell_back: { ...body().sell_back, block: { number: 10, hash: '0x12' } } }))
   check('a block named by its number alone is no block: said so, and its number is not shown', !/block 9\b|block 10\b/.test(tx(half)) && tx(sec(half, 'Price')).includes('this source names no block') && tx(sec(half, 'Sell-back')).includes('from a source that names no block'))
   const t = exampleHtml(body({ outcome: 'checked', quote: { result: 'unknown', reason: 'no_fit_quote', source: null, block: null, fit: false, unfit: ['pool_thin', 'sell_back_low'] }, sell_back: { result: 'unknown', reason: 'no_buy_quote' } }))
-  check('a thin pool is shown as thin: no quote in the hero, no tick for the price, the size or the sell-back, the reason in the proof', tx(heroOf(t)).includes('You get no quote for this size') && JSON.stringify(['What price would I get?', 'Does my size fit?', 'Can I sell it back?'].map((q) => tx(usOf(t, q)))) === JSON.stringify(['\u2014 no price for this size', '\u2014 no price, so no fit', '\u2014 not available']) && tx(sec(t, 'Price')).includes('unknown: no_fit_quote no price for this size.') && !t.includes('cmp-ruler') && !t.includes('cmp-v-used') && !zero(t))
+  check('a thin pool is shown as thin: no tick for the price, the size or the sell-back, the reason in the proof', noRow(t) && JSON.stringify(['What price would I get?', 'Does my size fit?', 'Can I sell it back?'].map((q) => tx(usOf(t, q)))) === JSON.stringify(['\u2014 no price for this size', '\u2014 no price, so no fit', '\u2014 not available']) && tx(sec(t, 'Price')).includes('unknown: no_fit_quote no price for this size.') && !t.includes('cmp-ruler') && !t.includes('cmp-v-used') && !zero(t))
   const RULE = { max_pool_impact: 0.05, min_sell_back_share: 0.9, max_divergence: 0.02 }
   const fl = exampleHtml(body({ quote: { ...body().quote, fit: false, unfit: ['sell_back_low'], fit_rule: RULE } }))
   check('a size that does not fit is a cross, and the proof says the round trip it failed', tx(usOf(fl, 'Does my size fit?')) === '✗ no, not at $100' && tx(sec(fl, 'Your size')).includes('no sell_back_low (the round trip costs more than 10%)'))
@@ -216,9 +202,9 @@ console.log('a field the answer lacks is said, never shown as a zero or a tick')
   const n = exampleHtml(body({ outcome: 'checked', quote: { result: 'no_route', source: 'aerodrome', block: null }, sell_back: { result: 'unknown', reason: 'no_buy_quote' } }))
   check('no route is shown as no route', tx(sec(n, 'Price')).includes('no_route no price for this size.'))
   const r = exampleHtml(body({ outcome: 'refused', verdict: { listed: true, reason: 'halted', list_proof: proofOf({ reproduce: null, reproduce_unavailable: 'the list spans more than one page; follow next_page_token' }) }, quote: null, sell_back: null, premium: null, premium_check: null, venues: undefined, sizes: undefined }))
-  check('a refusal is shown as a refusal: no quote in the hero, its reason in the proof, and a list with no command says why', tx(heroOf(r)).includes('You get no quote the answer refused this trade; why is in the proof') && tx(sec(r, 'Price')).includes('refused: halted no quote is given.') && r.includes('No one-line command for this list') && !r.includes('<pre') && !zero(r))
+  check('a refusal is shown as a refusal: its reason in the proof, and a list with no command says why', noRow(r) && tx(sec(r, 'Price')).includes('refused: halted no quote is given.') && r.includes('No one-line command for this list') && !r.includes('<pre') && !zero(r))
   const unlisted = exampleHtml(body({ outcome: 'checked', verdict: { listed: false, symbol: 'NVDAc', list_proof: proofOf() }, quote: null, sell_back: null }))
-  check('a token not on the list: a cross in the table, the hero says so, and no price is given', tx(usOf(unlisted, 'Is it listed?')) === '✗ not on Coinbase\'s list' && tx(heroOf(unlisted)).includes('You get not on Coinbase\'s list so no quote is given') && tx(heroOf(unlisted)).includes('sell-back not available'))
+  check('a token not on the list: a cross in the table, and no price is given', tx(usOf(unlisted, 'Is it listed?')) === '✗ not on Coinbase\'s list' && tx(usOf(unlisted, 'What price would I get?')) === '\u2014 no price for this size' && noRow(unlisted))
   const x = exampleHtml(body({ summary: '<script>alert(1)</script> & "q"', verdict: { listed: true, symbol: '<b>NV</b>', list_proof: proofOf({ addresses_sha256: '"><script>', reproduce: '</pre><script>1</script>' }) }, quote: { result: 'unknown', reason: '<b>x</b>', source: '<i>', block: { number: 1, hash: '<svg onload=1>' } }, venues: { kyberswap: { result: 'unknown', reason: '<u>' } } }))
   check('every character is escaped, and a value that is not a plain code, hash, symbol or source is not shown at all', x && !/<script|<b>x|<b>NV|<i>|<svg o|<u>/.test(x) && !x.includes('&lt;b&gt;NV') && !x.includes('&lt;u&gt;') && tx(sec(x, 'Price')).includes('unknown no price'))
   const xv = exampleHtml(body({ venues: { kyberswap: { result: 'unknown', reason: '<u>x</u>' }, uniswap: { result: 'ok', tokens_out: 1, fit: false, unfit: ['<s>y</s>'] } } }))
@@ -230,13 +216,13 @@ const slot = (block.match(EXAMPLE_SLOT) || [''])[0], cmp = (block.match(/<!--cmp
 check('the page carries the block the renderer gives without an answer, byte for byte: one source for both', slot === ledgerHtml(null) && html.split('<!--cmp-live-->').length === 2 && html.split('<!--cmp-->').length === 2)
 check('...with no figure in it but the question\'s size, the seven questions, and a line that says no answer is on the page', !/\d/.test(tx(slot).replaceAll('$100', '')) && JSON.stringify([...slot.matchAll(/<th scope="row">([^<]+)<\/th>/g)].map((m) => m[1])) === JSON.stringify(QS) && tx(slot).includes('no live answer on the page right now') && !slot.includes('cmp-live"'))
 check('one question heads the block: the hero asks it', /^› \$100 of NVDAc on Base no live answer/.test(tx(heroOf(slot))) && EXAMPLE.usd === 100 && EXAMPLE.token === 'NVDAc' && EXAMPLE.chain === 'base')
-check('...and says what an answer would give, in words: the tokens, how far from the real price, the dollars back and the cost', tx(heroOf(slot)).endsWith('You pay $100 You get the tokens, quoted live and how far that is from the real share price Sell straight back the dollars back and what the round trip would cost you'), tx(heroOf(slot)))
+check('...and holds no pay / get / sell-back row without an answer either: the hero card carries that', noRow(slot), slot.slice(0, 300))
 check('the checker\'s side is a typical checker in general: it names no one and gives no figure', JSON.stringify(marks(slot, 'them')) === JSON.stringify(['✓', '✓', '~', '\u2014', '\u2014', '\u2014', '\u2014']) && !/[A-Z][a-z]+[A-Z]/.test(tx(slot.slice(slot.indexOf('<tbody>'), slot.indexOf('</tbody>')))))
 check('ours names what the answer carries, without a tick it has not earned', JSON.stringify(QS.map((q) => tx(usOf(slot, q)))) === JSON.stringify(['on the issuer’s own list, or not', 'from the issuer list', 'the price for your size', 'yes or no, and up to what size', 'the dollars you’d get back', 'with a wallet', 'proof on chain']) && !usOf(slot, 'Is it listed?').includes('cmp-m'))
 check('...and the proof, closed, names what each section holds', ['the issuer’s reference and the limit, on each venue asked', 'the largest size probed that does', 'what the round trip costs', 'With a wallet address, the very swap run on the chain’s node, unsigned', 'the issuer list’s hash with the command that computes it again'].every((s) => tx(slot).includes(s)))
 {
   const out = withExample(html, exampleHtml(body()))
-  check('with an answer the block takes that place, once, and a dollar sign in it is only a dollar sign', out.includes('<span class="cmp-live">Live</span>') && out.split(' id="dry-live"').length === 2 && !out.includes('no live answer on the page') && withExample('<!--cmp-live-->x<!--/cmp-live-->', '<!--cmp-live-->$& $1<!--/cmp-live-->') === '<!--cmp-live-->$& $1<!--/cmp-live-->')
+  check('with an answer the block takes that place, once, and a dollar sign in it is only a dollar sign', out.includes('<span class="cmp-live">Live</span>') && out.split(' id="dry-live"').length === 2 && !cmpOf(out).includes('no live answer on the page') && withExample('<!--cmp-live-->x<!--/cmp-live-->', '<!--cmp-live-->$& $1<!--/cmp-live-->') === '<!--cmp-live-->$& $1<!--/cmp-live-->')
 }
 console.log('reading it without the pictures')
 {
@@ -245,7 +231,7 @@ console.log('reading it without the pictures')
   check('the chips open and copy on a click, Enter or Space: a real button, handled in app.js; a focused chip is outlined', /closest\('\.cmp-hash'\)/.test(read('./stocks-web/app.js')) && /b\.setAttribute\('aria-expanded', String\(open\)\)/.test(read('./stocks-web/app.js')) && /\.cmp-hash:focus-visible \{ outline: 2px solid var\(--accent-hi\);/.test(css))
   check('the Live dot is the one thing that moves, and it stops under reduced motion', /@keyframes cmp-pulse \{ 50% \{ opacity: \.25; \} \}/.test(css) && /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-live::before \{ animation: none; \} \}/.test(css) && (css.match(/animation: cmp-/g) || []).length === 1 && !/\.cmp[^{]*\{[^}]*transition/.test(css))
   check('the block\'s rules use the site\'s fonts and colours, and no size of their own', (() => { const own = css.split('\n').filter((l) => /^\s*\.cmp/.test(l)).join('\n'); return own.length > 3000 && !/#[0-9a-f]{3,8}\b|rgba?\(|system-ui|ui-monospace|Menlo|Consolas/i.test(own) && !/font-size: \d|font: [^;]*\d+px/.test(own) })())
-  check('mono text in it wraps rather than running past a phone\'s edge', /\.cmp-vs th, \.cmp-vs td \{[^}]*min-width: 0; overflow-wrap: anywhere;/.test(css) && /\.cmp-big \{[^}]*overflow-wrap: anywhere;/.test(css) && /\.cmp-hash \{[^}]*overflow-wrap: anywhere; word-break: break-all;/.test(css) && /\.cmp-sec > div \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/.test(css))
+  check('mono text in it wraps rather than running past a phone\'s edge', /\.cmp-vs th, \.cmp-vs td \{[^}]*min-width: 0; overflow-wrap: anywhere;/.test(css) && /\.cmp-q \{[^}]*overflow-wrap: anywhere;/.test(css) && /\.cmp-hash \{[^}]*overflow-wrap: anywhere; word-break: break-all;/.test(css) && /\.cmp-sec > div \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/.test(css))
 }
 console.log('no session words on the landing (owner, 12.12)')
 {
@@ -270,8 +256,9 @@ console.log('no session words on the landing (owner, 12.12)')
   check('the card shows none of it, at a closed market, after hours or before the open: no "closed", after-hours, pre-market or reference held', cards.every((c) => c && !SESSION_WORDS.test(text(c))), cards.map((c) => (text(c || '').match(SESSION_WORDS) || [''])[0]).join())
   check('...and keeps the quote and its numbers', cards.every((c) => /of USDC →/.test(text(c)) && /\$\d/.test(text(c))))
   check('the answer\'s sentence, which carries the session, is never on the ledger', cards.every((c, i) => !text(c).includes(all[i].summary.slice(0, 40))))
-  const why = (html.match(/<section class="why sec"[\s\S]*?<\/section>/) || [''])[0], art = (why.match(/<svg class="why-art"[\s\S]*?<\/svg>/) || [''])[0]
-  check('the dry-run section and the picture of where the gaps open name no session: not in their text, not in a label', block && art && !SESSION_WORDS.test(text(block)) && !SESSION_WORDS.test(text(art)) && !SESSION_WORDS.test((art.match(/aria-label="([^"]*)"/) || [])[1] || ''), (text(art).match(SESSION_WORDS) || [''])[0])
+  // Since 23.12 the picture of where the gaps open is one line under the terminal; it says "between sessions" and no more.
+  const gaps = (html.match(/<p class="term-line" id="gaps">[^\n]*<\/p>/) || [''])[0]
+  check('the dry-run section and the line on where the gaps open name no session: not in their text, not in a label', block && gaps && !SESSION_WORDS.test(text(block)) && !SESSION_WORDS.test(text(gaps)), (text(gaps).match(SESSION_WORDS) || [''])[0])
 }
 
 console.log('the picture page')
@@ -285,7 +272,7 @@ console.log('the picture page')
   {
     // 08.12: the picture page's rules were written on .card, the class of the terminal's passport card, which then took the
     // picture's 1200 by 675. The picture has names of its own, and the passport card's rule is the only one on .card.
-    const picture = css.slice(css.indexOf('body.card-page {'), css.indexOf('\n.why {'))
+    const picture = css.slice(css.indexOf('body.card-page {'), css.indexOf('\n.agents h2 {'))
     const bare = css.split('\n').filter((l) => /^\.card[ {]/.test(l))
     check('the picture page borrows no class of the terminal: nothing in its rules names .card, and its markup has none', picture.length > 400 && !/\.card(?![-\w])/.test(picture) && !/\.card-(?!page)/.test(picture) && !/class="card[" ]/.test(idle) && idle.includes('<main class="shot">'))
     check('the passport card keeps its one rule, with no size of the picture in it', bare.length === 1 && /^\.card \{ border: 1px solid var\(--line\);/.test(bare[0]) && !/1200px|675px|width:|height:/.test(bare[0]), bare.map((l) => l.slice(0, 60)).join(' | '))
@@ -335,7 +322,7 @@ const tick = () => new Promise((resolve) => setImmediate(resolve))
   check('held() never starts an ask, and gives the card once a page view has had one made', before === null && asksByHeld === 0 && h === 1 && typeof quiet.held() === 'string' && quiet.held() === quiet.html())
 }
 check('the server asks through the same simulator as every caller, under a client key of its own, and only when told to',
-  /let exampleOn = exampleOpts\.enabled === true\n\s+liveExample = createExample\(\{ enabled: \(\) => exampleOn, now, log, run: exampleOpts\.run \|\| \(\(\) => \{\n\s+const p = parseSimulate\(\{ \.\.\.EXAMPLE \}, \{ fromText: false \}\)\n\s+if \(p\.error\) throw new Error\(p\.error\)\n\s+return simulator\.run\(p\.input, \{ client: EXAMPLE_CLIENT \}\)/.test(server) && EXAMPLE_CLIENT === 'landing-example')
+  /let exampleOn = exampleOpts\.enabled === true\n\s+const askExample = exampleOpts\.run \|\| \(\(\) => \{\n\s+const p = parseSimulate\(\{ \.\.\.EXAMPLE \}, \{ fromText: false \}\)\n\s+if \(p\.error\) throw new Error\(p\.error\)\n\s+return simulator\.run\(p\.input, \{ client: EXAMPLE_CLIENT \}\)\n\s+\}\)\n[^\n]*\n\s+liveExample = createExample\(\{ enabled: \(\) => exampleOn, now, log, run: \(\) => Promise\.resolve\(\)\.then\(askExample\)\.then\(\(r\) => \{\n\s+if \(r && r\.status === 200\) exampleBody = \{ body: r\.body, html: exampleHtml\(r\.body\) \}\n\s+return r\n\s+\}\) \}\)/.test(server) && EXAMPLE_CLIENT === 'landing-example')
 check('the running service turns it on, and one setting on the host turns it off', /\n  const app = createStocksWeb\((\{ errorReport \})?\)\n  app\.example\(process\.env\.STP_LANDING_EXAMPLE !== '0'\)\n/.test(server) && /example \(on\) \{ exampleOn = on === true \},/.test(server))
 {
   // The best exit (09.12): the venue of each leg is named, and the other exit is shown beside it when far apart.

@@ -1,5 +1,5 @@
 {
-  "_finding": "Overnight audit, 09.12: during an outage /impostors/card.png drew \"No look-alike on the list right now\" and was kept 600 s; a case link to a real fake on a chain not read said \"not on the list\"; a page built while no list was read could be served from cache once one was. Now: no report picture (503, no-store) while no chain is read, \"not on the list\" only where the chain was read, and the chains not read are part of the page's cache key.",
+  "_finding": "Overnight audit, 09.12: during an outage /impostors/card.png drew \"No look-alike on the list right now\" and was kept 600 s; a case link to a real fake on a chain not read said \"not on the list\"; a page built while no list was read could be served from cache once one was. Now: no report picture (503, no-store) while no chain is read, \"not on the list\" only where the chain was read, and the chains not read are part of the page's cache key. Since 23.12 the pages are kept until their inputs change: the chains not read left the key, and each chain's list freshness is in the page generation instead.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -31,10 +31,10 @@
       "expect": "FAIL ...and on the chain that was read: not on the list"
     },
     {
-      "name": "the chains not read left out of the page's cache key",
-      "find": "${tokState ? `&${tokState}` : ''}&x=${Object.keys(m.chains).filter((c) => m.chains[c].error).join(',')}`, build)",
-      "replace": "${tokState ? `&${tokState}` : ''}`, build)",
-      "expect": "FAIL the list back: the page built in the outage is not served again"
+      "name": "the issuer lists' freshness left out of the page generation",
+      "find": ".${listsFresh()}.",
+      "replace": ".",
+      "expect": "FAIL a list gone stale on the clock: the page built while it was fresh is not served again"
     },
     {
       "name": "the report picture kept ten minutes while a chain is not read",

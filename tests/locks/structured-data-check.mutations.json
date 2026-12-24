@@ -1,0 +1,58 @@
+{
+  "_finding": "SEO 23.12 (audit section 2, item 12): the validators' rules held in a test. Each rule fails the block it is about.",
+  "target": "apps/jsonld-check.mjs",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a reference is never resolved",
+      "find": "for (const r of refs) if (!defined.has(r.id))",
+      "replace": "for (const r of refs) if (false)",
+      "expect": "FAIL a reference to a node the block does not define"
+    },
+    {
+      "name": "a required property is not required",
+      "find": "if (n[k] === undefined) problems.push(",
+      "replace": "if (false) problems.push(",
+      "expect": "FAIL an Organization without its logo"
+    },
+    {
+      "name": "a type no check knows passes",
+      "find": "if (!need) { problems.push(",
+      "replace": "if (!need) { continue; problems.push(",
+      "expect": "FAIL a type no check knows"
+    },
+    {
+      "name": "any URL passes",
+      "find": "if (URL_KEYS.has(key) && !okUrl(v))",
+      "replace": "if (false)",
+      "expect": "FAIL a URL off the site"
+    },
+    {
+      "name": "any date passes",
+      "find": "if (DATE_KEYS.has(key) && !DATE_RE.test(v))",
+      "replace": "if (false)",
+      "expect": "FAIL a date that is not ISO"
+    },
+    {
+      "name": "a breadcrumb in any order",
+      "find": "if (li.position !== i + 1)",
+      "replace": "if (false)",
+      "expect": "FAIL a breadcrumb out of order"
+    },
+    {
+      "name": "an @id defined twice passes",
+      "find": "if (defined.has(n['@id'])) problems.push(",
+      "replace": "if (false) problems.push(",
+      "expect": "FAIL an @id defined twice"
+    },
+    {
+      "name": "a skipped heading level passes",
+      "find": "if (i && l > levels[i - 1] + 1)",
+      "replace": "if (false)",
+      "expect": "FAIL the outline finds a skipped level"
+    }
+  ]
+}

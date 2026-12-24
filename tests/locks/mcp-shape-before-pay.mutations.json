@@ -51,8 +51,8 @@
     },
     {
       "name": "the handler parses the body again",
-      "find": "partner: who.partner === true, msg })",
-      "replace": "partner: who.partner === true })",
+      "find": "partnerId: who.partnerId ?? null, msg })",
+      "replace": "partnerId: who.partnerId ?? null })",
       "expect": "FAIL /mcp: the body is parsed once"
     }
   ]

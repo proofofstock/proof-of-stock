@@ -15,6 +15,7 @@
 
 import { resolveTicker } from './simulate.mjs'
 import { noVerdict } from './answer-codes.mjs'
+import { ISSUERS } from './issuers.mjs'
 
 /**
  * The form of a ticker or ISIN argument: what is searched, never anything else. Nothing that starts with 0x: a cut-off
@@ -67,11 +68,11 @@ export function byTicker (rows, ticker, normalized = null) {
 /**
  * Resolves one ticker on one chain. `find(chain, query)` is the site's search with its held records (simulate_buy's own
  * data.find); it may throw (the list not loaded), and the caller answers that as it answers any unavailable list.
- * Returns { address, held? } or { refusal, candidates } (candidates: { symbol, address, match_quality, held? }, issuer-list
+ * Returns { address, held?, also_listed? } or { refusal, candidates } (candidates: { symbol, address, match_quality, held? }, issuer-list
  * records only, at most 10).
  */
 // `resolve` is simulate_buy's resolveTicker; a test may pass its own to show a reason outside the closed two is no answer.
-export function resolveTokenArg (find, chain, ticker, { resolve = resolveTicker } = {}) {
+export function resolveTokenArg (find, chain, ticker, { resolve = resolveTicker, prefer = null } = {}) {
   const found = find(chain, ticker)
   // ⚠ ONE ANSWER NEEDS EVERY LIST READ (review of #539, r2). "Exactly one" is a claim about every list of the chain: an
   //   exact row resolves only when the search says, positively, that it read fresh (coverage_verdict definite) and names
@@ -111,6 +112,29 @@ export function resolveTokenArg (find, chain, ticker, { resolve = resolveTicker 
     const both = kept.filter((r) => r && HEX40.test(lower(r.address)) && !imp.has(lower(r.address)))
     return { refusal: 'ticker_ambiguous', candidates: both.slice(0, 10).map((r) => ({ symbol: r.symbol ?? null, address: lower(r.address), match_quality: r.match_quality ?? null, ...(heldExact.includes(r) && r.reason ? { held: r.reason } : {}) })) }
   }
+  // ⚠ A DECISION PREFERS THE TOKEN WE FULLY CHECK (coordinator, 22.12). On Base a bare ticker (NVDA) names Dinari's
+  //   NVDA by its literal symbol, beside Coinbase's NVDAc by the bare ticker; Dinari publishes no pause state, so a
+  //   decision on it is UNKNOWN every time. For the two tools that decide or price a buy (prefer: 'checked'), the chain's
+  //   own issuer's token wins when it is the only one of that issuer the ticker names, and the others are named as
+  //   also_listed (address and issuer, our labels: never a token's own text). Two of the chain's own issuer's tokens
+  //   stay ambiguous. Only on a definite verdict; an ISIN names no symbol, so it never prefers.
+  // ⚠ ONLY THE BARE TICKER AGAINST A LITERAL SYMBOL (review of #731). The preference is for one shape alone: Coinbase's
+  //   row by its symbol less the "c" (NVDAc for NVDA), every other row by its literal symbol (Dinari's NVDA), the same
+  //   share when both ISINs are known. Two lists with the same literal symbol (NVDAc and a co-issuer's NVDAc) stay
+  //   ambiguous, as above. And any held row the query names, Coinbase's included (a new listing beside its live one), refuses
+  //   the preference: the rules below answer it, never a pick past a row in its hold.
+  const q = lower(ticker), sy = (r) => lower(r?.symbol), bare = (r) => sy(r).replace(/c$/, '')
+  if (prefer === 'checked' && chain === 'base' && found.coverage_verdict === 'definite' && !ISIN.test(String(ticker)) && !heldExact.some((h) => sy(h) === q || bare(h) === q)) {
+    // issuer == null is taken as Coinbase's only because own.includes(r) below: own is Base's issuer list, never a co-issuer's.
+    const cbRow = (r) => r?.issuer === 'coinbase' || (r?.issuer == null && r?.chain === 'base')
+    const checked = exactRows.filter((r) => own.includes(r) && cbRow(r) && HEX40.test(lower(r.address)) && !imp.has(lower(r.address)) && sy(r) !== q && bare(r) === q)
+    const others = kept.filter((r) => !checked.includes(r) && HEX40.test(lower(r.address)) && !imp.has(lower(r.address)))
+    const isinOf = (r) => (typeof r?.isin === 'string' && r.isin ? lower(r.isin) : null)
+    // sy(r) === q on the others is defence in depth: byTicker keeps only literal rows once one is literal.
+    const sameShare = checked.length === 1 && others.every((r) => sy(r) === q && !own.includes(r) && (!isinOf(r) || !isinOf(checked[0]) || isinOf(r) === isinOf(checked[0])))
+    if (checked.length > 1) return { refusal: 'ticker_ambiguous', candidates: [...checked, ...others].slice(0, 10).map((r) => ({ symbol: r.symbol ?? null, address: lower(r.address), match_quality: r.match_quality ?? null })) }
+    if (sameShare && others.length) return { address: lower(checked[0].address), also_listed: others.slice(0, 5).map((r) => ({ address: lower(r.address), issuer: Object.hasOwn(ISSUERS, r.issuer) ? r.issuer : null })) }
+  }
   const issuerOnly = exactRows.length || heldExact.length
     ? { match: kept.some((r) => exactRows.includes(r)) ? 'exact' : 'none', matches: kept.filter((r) => exactRows.includes(r)), held: kept.filter((r) => heldExact.includes(r)), query_normalized: null }
     : { match: found.match, matches: own, held, query_normalized: found.query_normalized ?? null }
@@ -135,6 +159,19 @@ export function resolveTokenArg (find, chain, ticker, { resolve = resolveTicker 
   if (t.refusal) return { refusal: t.refusal, candidates }
   if (!HEX40.test(lower(t.address)) || imp.has(lower(t.address))) return { refusal: 'ticker_not_exact', candidates }
   return { address: lower(t.address), ...(t.held ? { held: true } : {}) }
+}
+
+/**
+ * The other tokens a ticker named, beside the one a decision took (resolveTokenArg, prefer 'checked'): the field, and one
+ * sentence of ours after the answer's own summary. Addresses and our issuer labels only, never a token's own text.
+ */
+export function withAlsoListed (body, also, chosen = null) {
+  const list = (Array.isArray(also) ? also : []).filter((x) => x && HEX40.test(lower(x.address))).slice(0, 5).map((x) => ({ address: lower(x.address), issuer: Object.hasOwn(ISSUERS, x.issuer) ? x.issuer : null }))
+  if (!list.length || !body || typeof body !== 'object') return body
+  const words = list.map((x) => `${x.address}${x.issuer ? ` on ${ISSUERS[x.issuer].label}'s list` : ''}`).join(', ')
+  const took = HEX40.test(lower(chosen)) ? lower(chosen) : 'the token'
+  const sentence = `The ticker also names ${words}: this answer took ${took}, whose issuer's list publishes its pause state; pass another address to ask about it.`
+  return { ...body, also_listed: list, ...(typeof body.summary === 'string' ? { summary: `${body.summary} ${sentence}` } : {}) }
 }
 
 /**

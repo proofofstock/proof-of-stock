@@ -1,0 +1,46 @@
+{
+  "_finding": "Review 22.12: the digest command (main) refuses a date other than today's without --force and marks a forced issue, never turns a day that is no day into another, refuses when the page and the API disagree on the count, and records where it read from.",
+  "target": "scripts/outreach/impostor-digest.mjs",
+  "runner": [
+    "node",
+    "scripts/outreach/impostor-digest-main.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "another day without --force",
+      "find": "  if (forced && !argv.includes('--force')) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL another day than today (UTC) is refused without --force"
+    },
+    {
+      "name": "a day that is no day becomes another",
+      "find": "(!Number.isFinite(Date.parse(date + 'T12:00:00Z')) || today(Date.parse(date + 'T12:00:00Z')) !== date)",
+      "replace": "(!Number.isFinite(Date.parse(date + 'T12:00:00Z')))",
+      "expect": "FAIL a day that is no day is refused"
+    },
+    {
+      "name": "a forced issue not marked",
+      "find": "...(forced ? { forced: true } : {})",
+      "replace": "",
+      "expect": "FAIL with --force: written under that day, and marked forced"
+    },
+    {
+      "name": "the page and the API not compared",
+      "find": "    if (onPage !== d.listed) throw",
+      "replace": "    if (false) throw",
+      "expect": "FAIL the page shows another count than the API"
+    },
+    {
+      "name": "the origin not recorded",
+      "find": "  const issue = { ...d, origin, ",
+      "replace": "  const issue = { ...d, ",
+      "expect": "FAIL written under today's UTC day, with where and when it was read"
+    },
+    {
+      "name": "no time limit on an answer",
+      "find": "signal: AbortSignal.timeout(timeoutMs)",
+      "replace": "signal: undefined",
+      "expect": "FAIL no answer in time"
+    }
+  ]
+}

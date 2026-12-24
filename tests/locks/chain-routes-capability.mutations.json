@@ -1,0 +1,22 @@
+{
+  "_finding": "Each OpenAPI route advertises the chains of its own capability (review of #734): one shared parameter would offer a chain that can verify but not simulate on /api/simulate, where the parser and the MCP tool refuse it.",
+  "target": "apps/x402-discovery.mjs",
+  "runner": [
+    "node",
+    "apps/chains-consistency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "simulate advertises the verify chains",
+      "find": "          chainParam('simulate'),",
+      "replace": "          chainParam('verify'),",
+      "expect": "FAIL simulateBuy names the simulate capability in its source"
+    },
+    {
+      "name": "the series route advertises the verify chains",
+      "find": "            chainParam('peg'),",
+      "replace": "            chainParam('verify'),",
+      "expect": "FAIL historySeries names the peg capability in its source"
+    }
+  ]
+}

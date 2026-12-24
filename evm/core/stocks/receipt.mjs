@@ -8,6 +8,7 @@
 // stored receipt that was edited shows. Our daily anchors (/anchors/) put the archive's files in Bitcoin's timeline.
 // No signature and no key: what makes it checkable is the hashes, not trust in us.
 import crypto from 'node:crypto'
+import { chainsFor } from './chains.mjs'
 
 export const RECEIPT_FORMAT = 'proofofstock-receipt/1'
 export const VERIFY_RULE = 'listed: the exact contract address (lower case) is one of the addresses of the issuer list named by list.addresses_sha256. impostor: not listed, and its symbol or name copies a listed token or the issuer\'s naming. not_listed: neither.'
@@ -64,7 +65,7 @@ export const LIST_ORIGINS = Object.freeze(['https://proofofstock.xyz', 'https://
 // What a receipt may say, and the header our archive names a frozen list's chain by (the body is the hashed list, so the
 // chain cannot ride inside it). Outside review, 24.11: a receipt that pointed at another chain's list, or that said
 // "impostor" while its own listed field said otherwise, was printed as holding.
-export const RECEIPT_CHAINS = Object.freeze(['base', 'robinhood'])
+export const RECEIPT_CHAINS = chainsFor('signed')
 export const LIST_CHAIN_HEADER = 'x-pos-chain'
 const RECEIPT_ADDRESS = /^0x[0-9a-f]{40}$/
 const VERDICTS = Object.freeze(['listed', 'impostor', 'not_listed'])

@@ -9,8 +9,9 @@ import os from 'node:os'
 import path from 'node:path'
 import Ajv from 'ajv'
 import { createStocksWeb, PASSPORT_UNITS, PAID_VERIFY_BATCH, batchUnits } from './stocks-web.mjs'
-import { MAX_VERIFY_BATCH, toolsFor } from './stocks-mcp-http.mjs'
-import { apiPage, HTTP_ROUTES, TOOL_INFO, costWords, EXAMPLE_ADDRESS } from './stocks-api-page.mjs'
+import { MAX_VERIFY_BATCH, ADDRESSES_PER_UNIT, toolsFor } from './stocks-mcp-http.mjs'
+import { WIDGET_PER_MIN } from './stocks-widget.mjs'
+import { apiPage, HTTP_ROUTES, TOOL_INFO, costWords, passOverFree, EXAMPLE_ADDRESS } from './stocks-api-page.mjs'
 import { sitemapUrls } from './stocks-seo.mjs'
 
 let passed = 0, failed = 0
@@ -23,10 +24,10 @@ const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
 const unesc = (s) => String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
 const server = read('./stocks-web.mjs'), httpDoc = read('../docs/reference/http-api.md'), toolsDoc = read('../docs/reference/tools.md'), docsCss = read('./stocks-web/docs.css')
 const PER_MINUTE = Number((server.match(/export const FREE_PER_MINUTE = (\d+)/) || [])[1])
-const LIMITS = { perMinute: PER_MINUTE, passportUnits: PASSPORT_UNITS, freeBatch: MAX_VERIFY_BATCH, paidBatch: PAID_VERIFY_BATCH }
+const LIMITS = { perMinute: PER_MINUTE, passportUnits: PASSPORT_UNITS, freeBatch: MAX_VERIFY_BATCH, paidBatch: PAID_VERIFY_BATCH, addressesPerUnit: ADDRESSES_PER_UNIT, widgetPerMinute: WIDGET_PER_MIN }
 const PASS = { priceUsd: 0.01, passMinutes: 10, passRate: 600 }
 const tools = toolsFor(24)
-const render = (pass) => apiPage({ origin: 'https://proofofstock.com', version: '9.9.9', assets: { css: 'style.css', docsCss: 'docs.css', apiJs: 'api.js' }, tools, limits: LIMITS, pass })
+const render = (pass, limits = LIMITS) => apiPage({ origin: 'https://proofofstock.com', version: '9.9.9', assets: { css: 'style.css', docsCss: 'docs.css', apiJs: 'api.js' }, tools, limits, pass })
 const card = (page, id) => (page.match(new RegExp(`<article class="[^"]*" id="${id}">[\\s\\S]*?</article>`)) || [''])[0]
 const costOf = (c) => unesc((c.match(/<span class="ap-cost [^"]*">([^<]*)<\/span>/) || [])[1] || '')
 
@@ -46,24 +47,25 @@ const onPage = render(PASS), offPage = render(null)
   check('every tool card links to its anchor in the tools reference', tools.every((t) => toolsDoc.includes(`<a id="tool-${t.name}"></a>`)))
   const ajv = new Ajv({ strict: false })
   for (const t of tools) check(`the ${t.name} example sends arguments its own schema accepts`, ajv.validate(t.inputSchema, TOOL_INFO[t.name].args), JSON.stringify(ajv.errors))
-  check('the example address is a listed token\'s, as the docs use it', /^0x[0-9a-f]{40}$/.test(EXAMPLE_ADDRESS) && read('./stocks-web/index.html').includes('0xb2&hellip;108c') && EXAMPLE_ADDRESS.startsWith('0xb200') && EXAMPLE_ADDRESS.endsWith('108c'))
+  check('the example address is a listed token\'s, as the docs use it', /^0x[0-9a-f]{40}$/.test(EXAMPLE_ADDRESS) && read('../docs/reference/http-api.md').includes(EXAMPLE_ADDRESS) && EXAMPLE_ADDRESS.startsWith('0xb200') && EXAMPLE_ADDRESS.endsWith('108c'))
 }
 
 console.log('the prices are the server\'s')
 {
   check(`the free tier is the limiter's ${PER_MINUTE} units a minute`, PER_MINUTE > 0 && onPage.includes(`<b>${PER_MINUTE} units</b>`))
   check(`the passport costs ${PASSPORT_UNITS} units, over HTTP and over MCP`, costOf(card(onPage, 'r-passport')) === `${PASSPORT_UNITS} units` && costOf(card(onPage, 't-get_stock_passport')) === `${PASSPORT_UNITS} units`)
-  check('a batch costs ⌈n/10⌉, over HTTP and over MCP', costOf(card(onPage, 'r-verify-batch')) === '⌈n/10⌉ units' && costOf(card(onPage, 't-verify_stock_tokens')) === '⌈n/10⌉ units' && /Costs ⌈n\/10⌉ units of the rate limit/.test(httpDoc))
+  const BATCH = `⌈n/${ADDRESSES_PER_UNIT}⌉ units`
+  check(`a batch costs ${BATCH}, over HTTP and over MCP`, costOf(card(onPage, 'r-verify-batch')) === BATCH && costOf(card(onPage, 't-verify_stock_tokens')) === BATCH && httpDoc.includes(`Costs ${BATCH} of the rate limit`))
   check('the routes outside the limit say so: the badge, /anchors/; the payment state (for stp-health) is not on the page', !card(onPage, 'r-payments') && !onPage.includes('/api/status/payments') && ['r-badge', 'r-anchors'].every((id) => costOf(card(onPage, id)) === 'outside the limit') && costOf(card(onPage, 'r-find')) === '1 unit')
   check(`the free batch is the server's ${MAX_VERIFY_BATCH}, the paid one ${PAID_VERIFY_BATCH}`, card(onPage, 'r-verify-batch').includes(`up to ${MAX_VERIFY_BATCH} addresses`) && card(onPage, 'r-verify-big').includes(`${MAX_VERIFY_BATCH + 1} to ${PAID_VERIFY_BATCH} addresses`))
   // What MCP charges is what batchUnits() computes for that very request: the page cannot drift from the limiter.
   for (const t of tools) {
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: t.name, arguments: TOOL_INFO[t.name].args } })
     const units = batchUnits(body), words = costOf(card(onPage, `t-${t.name}`))
-    const want = TOOL_INFO[t.name].cost === 'batch' ? '⌈n/10⌉ units' : costWords(units, LIMITS)
-    check(`${t.name}: the page says ${words}, the limiter charges its example ${units}`, words === want && (TOOL_INFO[t.name].cost !== 'batch' || units === Math.ceil(TOOL_INFO[t.name].args.addresses.length / 10)))
+    const want = TOOL_INFO[t.name].cost === 'batch' ? BATCH : costWords(units, LIMITS)
+    check(`${t.name}: the page says ${words}, the limiter charges its example ${units}`, words === want && (TOOL_INFO[t.name].cost !== 'batch' || units === Math.ceil(TOOL_INFO[t.name].args.addresses.length / ADDRESSES_PER_UNIT)))
   }
-  check('what a minute buys is the limiter\'s arithmetic', onPage.includes(`<b>${Math.floor(PER_MINUTE / PASSPORT_UNITS)}</b><span>passports`) && onPage.includes(`<b>${Math.floor(PER_MINUTE / Math.ceil(MAX_VERIFY_BATCH / 10)) * MAX_VERIFY_BATCH}</b><span>addresses checked`))
+  check('what a minute buys is the limiter\'s arithmetic', onPage.includes(`<b>${Math.floor(PER_MINUTE / PASSPORT_UNITS)}</b><span>passports`) && onPage.includes(`<b>${Math.floor(PER_MINUTE / Math.ceil(MAX_VERIFY_BATCH / ADDRESSES_PER_UNIT)) * MAX_VERIFY_BATCH}</b><span>addresses checked`))
   check('with passes on: the pass\'s price, length and rate are the payment module\'s', costOf(card(onPage, 'r-pass')) === '0.01 USDC' && onPage.includes('0.01 USDC on Base buys 10 minutes at 600 units a minute') && card(onPage, 'r-pass').includes('curl -i &#39;https://proofofstock.com/api/pass&#39;'))
   check('…another price is printed as given, not as 0.01', render({ priceUsd: 0.05, passMinutes: 30, passRate: 900 }).includes('0.05 USDC on Base buys 30 minutes at 900 units a minute'))
   check('…and it says both x402 versions are taken', /x402, version 1 or 2/.test(onPage) && /\(v1\)/.test(card(onPage, 'r-pass')) && /\(v2\)/.test(card(onPage, 'r-pass')))
@@ -74,6 +76,21 @@ console.log('the prices are the server\'s')
   check('the list example names <hex> and what the digest must equal, never registry_hash pasted as is', /must print &lt;hex&gt;/.test(onPage) && !/api\/list\/&lt;registry_hash&gt;/.test(onPage))
   check('the big batch example runs as written: a shell variable, no brackets or spaces in the URL', /addresses=\$ADDRS/.test(onPage) && !/addresses=&lt;\d+ to \d+ addresses/.test(onPage))
   check('the free tier says who a client is and works one batch cost through', /per client \(one IP address; IPv6 by its \/56\)/.test(onPage) && /\(50 addresses: 5 units\)/.test(onPage))
+  // Every figure follows what it is handed: figures no constant has, so a number written into the page by hand shows.
+  {
+    const odd = { perMinute: 37, passportUnits: 4, freeBatch: 33, paidBatch: 99, addressesPerUnit: 7, widgetPerMinute: 211 }
+    const page = unesc(render({ priceUsd: 0.037, passMinutes: 13, passRate: 778 }, odd))
+    check('handed other figures, the page says them: the batch price, the pass\'s length, price and rate, the widget\'s limit',
+      page.includes('⌈n/7⌉ units') && page.includes('0.037 USDC on Base buys 13 minutes at 778 units a minute, above the free rate.') && page.includes('(211 a minute)') &&
+      page.includes('(33 addresses: 5 units)') && page.includes('at ⌈33/7⌉ = 5 units') && page.includes('<b>231</b><span>addresses checked') && page.includes('<b>37 units</b>'))
+    check('...and none of the figures it was not handed', !/⌈n\/10⌉|\/10⌉|ten times|240 a minute|\b10 minutes\b/.test(page), (page.match(/.{40}(?:⌈n\/10⌉|\/10⌉|ten times|240 a minute|\b10 minutes\b).{40}/) || [''])[0])
+    check('the pass over the free rate: a whole multiple is said as one, nothing while a raise reaches it', passOverFree(600, 60) === ', 10 times the free rate' && passOverFree(700, 60) === ', above the free rate' && passOverFree(600, 600) === '' && passOverFree(600, 900) === '')
+    check(`with the server's own figures it says the pass is ${PASS.passRate / PER_MINUTE} times the free rate`, onPage.includes(`${PASS.passRate} units a minute, ${PASS.passRate / PER_MINUTE} times the free rate.`))
+    const web = read('./stocks-web.mjs')
+    const route = (/if \(sub === '\/api'\) \{[\s\S]*?\n    \}\n/.exec(web) || [''])[0]
+    check('the server hands /api the limiter\'s rate as it stands, keys its cache by it, and the constants for batch and widget',
+      /const freeNow = RATE\.perMinute\b/.test(route) && /apiHtml\.rate !== freeNow/.test(route) && /perMinute: freeNow,/.test(route) && /addressesPerUnit: ADDRESSES_PER_UNIT, widgetPerMinute: WIDGET_PER_MIN/.test(route), route.slice(0, 300))
+  }
   check('with passes off: no price, no pass card, and it says so', !offPage.includes('USDC') && !card(offPage, 'r-pass') && /Paid passes<\/h2><span class="ap-badge off">off here/.test(offPage))
 }
 

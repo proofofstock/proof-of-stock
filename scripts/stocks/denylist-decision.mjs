@@ -12,6 +12,7 @@
 // with it is deployed; the log is public at /api/denylist/decisions and anchored daily. The reason is published: write
 // it for the person who disputed the row.
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+import { chainWords } from '../../evm/core/stocks/chains.mjs'
 import { decisionOf, flagKeyOf, DECISIONS, REASON_MAX } from '../../evm/core/stocks/denylist-decisions.mjs'
 
 /** --key=value and --key value arguments. */
@@ -29,7 +30,7 @@ export function argsOf (argv) {
 export function decisionRow ({ chain, address, decision, reason, at, kind = null, symbol = null, name = null }) {
   if (decision === 'remove' && !(typeof kind === 'string' && /^[a-z_]{1,40}$/.test(kind))) throw new Error('a removal needs the flag it is decided on: --kind, --symbol and --name as /api/impostors shows them')
   const d = decisionOf({ chain, address, decision, decided_at: new Date(at).toISOString(), reason, ...(decision === 'remove' ? { flag: flagKeyOf({ kind, symbol, name }) } : {}) })
-  if (!d) throw new Error(`a decision needs --chain=base or robinhood, --address=0x + 40 hex, --decision=${DECISIONS.join(' or ')} and a --reason in words (at most ${REASON_MAX} characters)`)
+  if (!d) throw new Error(`a decision needs --chain=${chainWords('impostors')}, --address=0x + 40 hex, --decision=${DECISIONS.join(' or ')} and a --reason in words (at most ${REASON_MAX} characters)`)
   return d
 }
 

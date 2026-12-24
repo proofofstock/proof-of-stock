@@ -1,0 +1,34 @@
+{
+  "_finding": "coordinator, #707 round after #720: the server hands /pricing the daily scan cap as its switch stands (apps/rule-modes.mjs): shadow, enforce, or nothing while off.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the mode not the switch's",
+      "find": "{ wallets: scanDaily.max, mode: ruleModes.scan_daily }",
+      "replace": "{ wallets: scanDaily.max, mode: 'shadow' }",
+      "expect": "FAIL ...as a cap once STP_MODE_SCAN_DAILY is enforce"
+    },
+    {
+      "name": "said while the rule is off",
+      "find": "const daily = ruleModes.scan_daily === 'off' ? null :",
+      "replace": "const daily = false ? null :",
+      "expect": "FAIL ...and not at all once it is off"
+    },
+    {
+      "name": "never handed to the page",
+      "find": "scanCap, scanDaily: daily,",
+      "replace": "scanCap,",
+      "expect": "FAIL the served page says the cap the server runs"
+    },
+    {
+      "name": "the node share's mode not handed to the page",
+      "find": "scanCap, scanDaily: daily, nodeShare: ruleModes.node_share,",
+      "replace": "scanCap, scanDaily: daily,",
+      "expect": "FAIL ...and the node share beside the simulated buys once STP_MODE_NODE_SHARE is enforce"
+    }
+  ]
+}

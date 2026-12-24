@@ -207,13 +207,20 @@ export function world (chain = 'base', o = {}) {
       // Robinhood Chain's known factories: the pool `rhPool` names ({ factory, param, pool }) at that factory, fee or
       // tick spacing; the zero address for any other ask, as a factory answers for a pair it has no pool of.
       if (RH_FACTORIES.has(c.to) && (f === SEL.getPoolByFee || f === SEL.getPoolBySpacing)) {
+        // Several pools of a route (`rhPools`: [{ factory, param, pool, pair: [a, b] }]): each named for its own pair only.
+        if (Array.isArray(wd.rhPools)) {
+          const [a0, a1] = [addrAt(c.data, 0), addrAt(c.data, 1)]
+          const hit = wd.rhPools.find((x) => x.factory === c.to && BigInt.asUintN(256, BigInt(x.param)) === at(c.data, 2) && [...x.pair].map((t) => t.toLowerCase()).sort().join() === [a0, a1].sort().join())
+          return { success: true, data: '0x' + w(hit ? BigInt(hit.pool) : 0) }
+        }
         const p = wd.rhPool
         if (p === 'fail') return { success: false, data: '0x' }
         return { success: true, data: '0x' + w(p && p.factory === c.to && BigInt.asUintN(256, BigInt(p.param)) === at(c.data, 2) ? BigInt(p.pool) : 0) }
       }
       // A pool's slot0: its mid as sqrtPriceX96 (`slot0`, default 2^96: one base unit for one, or `slot0At(block)` where
       // it differs by block), or a failure when null. A v4 pool's through the chain's StateView: the same.
-      const s0 = wd.slot0At ? wd.slot0At(wd.callBlock) : wd.slot0
+      // `slot0Of`: a mid per pool address, for a route across several pools.
+      const s0 = wd.slot0Of && Object.hasOwn(wd.slot0Of, c.to) ? wd.slot0Of[c.to] : wd.slot0At ? wd.slot0At(wd.callBlock) : wd.slot0
       if (ONCHAIN[chain] && c.to === ONCHAIN[chain].stateView && f === SEL.getSlot0) return s0 === null ? { success: false, data: '0x' } : { success: true, data: '0x' + w(s0 ?? (1n << 96n)) + w(0).repeat(3) }
       if (f === AERO.slot0) return s0 === null ? { success: false, data: '0x' } : { success: true, data: '0x' + w(s0 ?? (1n << 96n)) + w(0).repeat(5) }
       if (c.to === D.quoter && f === AERO.quoteExactInputSingle) {
@@ -454,7 +461,7 @@ export function world (chain = 'base', o = {}) {
         // The block of the pool state the quote was read from, as KyberSwap's hop names it (`kyberBlock`: a number, or a
         // function of the world; none by default).
         ...(wd.kyberBlock != null ? { poolExtra: { blockNumber: typeof wd.kyberBlock === 'function' ? wd.kyberBlock(wd) : wd.kyberBlock } } : {}) }]] }
-    return wd.kyber ? wd.kyber({ tokenIn, tokenOut, amountIn, sell, rs }) : { status: 200, body: { code: 0, data: { routeSummary: rs, routerAddress: KYBER_ROUTER } } }
+    return wd.kyber ? wd.kyber({ tokenIn, tokenOut, amountIn, sell, rs, query: q }) : { status: 200, body: { code: 0, data: { routeSummary: rs, routerAddress: KYBER_ROUTER } } }
   }
   function kyberBuilt (b) {
     const rs = b.routeSummary

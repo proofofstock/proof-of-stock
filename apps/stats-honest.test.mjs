@@ -47,7 +47,7 @@ console.log('1. the day is kept across a restart, and the restart is said')
     b.stop()
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 
-  check('the page\'s top line carries the day\'s starts', /2 starts today \(07:00, 09:15 UTC\); the day's counts are read from files and kept across them/.test(page({ restarts: '2 starts today (07:00, 09:15 UTC)' })))
+  check('the page\'s top line carries the day\'s starts', /2 starts today \(07:00, 09:15 UTC\); the day&#39;s counts are read from files and kept across them/.test(page({ restarts: '2 starts today (07:00, 09:15 UTC)' })))
 
   // The counter's labels: a caller's client name is held per pseudonym for the day; a restart reads it back.
   const adir = tmp('stats-honest-analytics-')
@@ -89,11 +89,14 @@ console.log('2. the recorder over the last hour, not the last run')
   check('no run in the hour: bad, whatever the last run was', recorderHour([run(90)], T).state === 'bad' && recorderHour([], T).state === 'bad')
   check('a run older than the hour is not judged', recorderHour([run(5), run(65, { aborted: 'x' })], T).state === 'ok')
   const html = page({ runs: { base: okHour, robinhood: failedEarlier } })
-  const tileOf = (h) => (/<div class="sx-kpi ([a-z]*)"><span class="sx-kl">Recorder, last hour<\/span><b class="sx-kn">(.*?)<\/b><span class="sx-kf">(.*?)<\/span>/.exec(h) || []).slice(1)
-  const [cls, val, foot] = tileOf(html)
-  check('the banner is the last hour: 1/2 ok, a warning, and the stopped run counted', cls === 'warn' && val === '1<small>/2 ok</small>' && /Robinhood 3 runs · 1 stopped/.test(foot) && /Base 4 runs · ok/.test(foot), `${cls} | ${val} | ${foot}`)
-  const [cls2, , foot2] = tileOf(page({ runs: { base: okHour, robinhood: spike } }))
-  check('...and a 429 burst shows its count', cls2 === 'warn' && foot2.includes(`${RATE_LIMIT_SPIKE + 29}×429`), `${cls2} ${foot2}`)
+  // The last hour sits in the status line on top (owner's spec, 23.12): a chain that is not ok is a problem with a link
+  // to the System tab; a chain that is ok is only counted when every chain is.
+  const probsOf = (h) => [...h.matchAll(/<label class="sx-prob ([a-z]+)" for="sx-t-system">(Recorder, [^<]*)<\/label>/g)].map((m) => ({ cls: m[1], text: m[2] }))
+  const probs = probsOf(html)
+  check('the status line is the last hour: the stopped run is a warning, the ok chain no problem', probs.length === 1 && probs[0].cls === 'warn' && /^Recorder, Robinhood: 3 runs · 1 stopped/.test(probs[0].text) && !/Base/.test(probs.map((p) => p.text).join('')), JSON.stringify(probs))
+  const probs2 = probsOf(page({ runs: { base: okHour, robinhood: spike } }))
+  check('...and a 429 burst shows its count', probs2.length === 1 && probs2[0].cls === 'warn' && probs2[0].text.includes(`${RATE_LIMIT_SPIKE + 29}×429`), JSON.stringify(probs2))
+  check('...and with every chain ok the line is green and says so', /<div class="sx-status ok"[^>]*>.*recorder 2\/2 ok/.test(page({ runs: { base: okHour, robinhood: okHour }, exam: { passed: 3, total: 3, failures_total: 0 } })))
   check('the Recorder tab says the hour too', /last hour: 3 runs · 1 stopped/.test(html))
 }
 
@@ -121,7 +124,7 @@ console.log('3. came from, per day, host only')
   check('over the days: per host, people and page loads, each by day', cf.hosts[0].host === 'x.example' && cf.hosts[0].people === 4 && cf.hosts[0].loads === 42 && cf.hosts[0].days[0].day === '2026-12-09' && cf.hosts[0].days[0].loads === 40, JSON.stringify(cf.hosts[0]))
   check('...and from when page loads were kept, from the data', cf.loadsSince === '2026-12-09')
   const html = page({ days })
-  check('the Visits tab has "Came from, by day" for the days shown, with the busiest day first', /Came from, by day/.test(html) && /09\.12 3\/40/.test(html) && /page loads kept since 09\.12; before it, people only/.test(html))
+  check('the Audience tab has "Came from, by day" for the days shown, with the busiest day first', /Came from, by day/.test(html) && /09\.12 3\/40/.test(html) && /page loads kept since 09\.12; before it, people only/.test(html))
 }
 
 console.log('4. server by day: before collection began')

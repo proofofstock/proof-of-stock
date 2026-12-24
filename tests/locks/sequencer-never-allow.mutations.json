@@ -20,7 +20,7 @@
     },
     {
       "name": "a missing sequencer on Base is up",
-      "find": ": input.chain === 'base' ? { state: 'unknown', reason: 'not_read' } : null",
+      "find": ": hasSequencer(input.chain) ? { state: 'unknown', reason: 'not_read' } : null",
       "replace": ": null",
       "expect": "FAIL ...and a Base answer with no sequencer at all: never allow"
     },

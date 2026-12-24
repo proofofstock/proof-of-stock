@@ -1,5 +1,5 @@
-// apps/layout-overflow-browser.test.mjs: nothing on the landing or the docs is wider than the screen, at 320, 375, 390, 768,
-// 1280 and 1920 px (owner, 09.12: the connect box "looks very bad on mobile and breaks the layout", its lines cut off
+// apps/layout-overflow-browser.test.mjs: nothing on the landing or the docs is wider than the screen, at 320, 360, 375, 390, 768,
+// 1024, 1280, 1440 and 1920 px (owner, 09.12: the connect box "looks very bad on mobile and breaks the layout", its lines cut off
 // with side scrollbars on desktop too; the docs' category cards overflowed at 320-375).
 //
 // The body clips sideways (style.css body { overflow-x: clip }), so document.documentElement.scrollWidth alone would
@@ -46,11 +46,11 @@ if (!BROWSER || typeof WebSocket !== 'function') {
   process.exit(0)
 }
 
-const WIDTHS = [320, 375, 390, 768, 1280, 1920]
+const WIDTHS = [320, 360, 375, 390, 768, 1024, 1280, 1440, 1920]
 
 // ── the app, on the loopback, with no network of its own ────────────────────────────────────────────────────────────
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-overflow-'))
-// The landing's side-by-side holds a live answer here (16.12: the hero, the table and the proof must fit a 390 px phone): a
+// The landing's side-by-side holds a live answer here (16.12: the table and the proof must fit a 390 px phone, and since 23.12 the hero's card that shows its figures): a
 // synthetic one, with wide numbers and a long command, so the widest the block gets is what is measured.
 const WIDE = ledgerAnswer({
   amount_in: { usd: 1000000, asset: 'USDC' },
@@ -169,10 +169,10 @@ try {
     check('every chip opened, the page is still as wide as the screen and nothing is past its edges', n >= 3 && m.inner === 390 && m.scrollWidth <= 390 && m.n === 0, JSON.stringify({ n, ...m }))
     const box = await js(`(() => { const r = document.getElementById('compare').getBoundingClientRect(); return { l: r.left, r: r.right, w: document.documentElement.clientWidth } })()`)
     check('...and the side-by-side itself sits inside it', box.l >= 0 && box.r <= box.w, JSON.stringify(box))
-    // The hero, the table and the proof each clip at their rounded edge, so what runs past one would be cut, not
+    // The hero's card, the table and the proof each clip at their rounded edge, so what runs past one would be cut, not
     // scrolled: nothing in them may.
-    const cut = await js(`(() => ['.cmp-hero', '.cmp-vs', '.cmp-more'].flatMap((sel) => { const box = document.querySelector(sel); const L = box.getBoundingClientRect(); return [...box.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > L.right + 1 || r.left < L.left - 1) }).slice(0, 5).map((e) => sel + ' ' + e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + '/' + Math.round(L.right)) }))()`)
-    check('...and nothing in the hero, the table or the proof runs past its own edge, where it would be cut', cut.length === 0, cut.join(', '))
+    const cut = await js(`(() => ['#hero-ev', '.cmp-vs', '.cmp-more'].flatMap((sel) => { const box = document.querySelector(sel); const L = box.getBoundingClientRect(); return [...box.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > L.right + 1 || r.left < L.left - 1) }).slice(0, 5).map((e) => sel + ' ' + e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + '/' + Math.round(L.right)) }))()`)
+    check('...and nothing in the hero\'s card, the table or the proof runs past its own edge, where it would be cut', cut.length === 0, cut.join(', '))
     await js(`document.querySelectorAll('.cmp-hash').forEach((b) => b.setAttribute('aria-expanded', 'false')); document.querySelector('.cmp-hash').focus(); true`)
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
@@ -189,9 +189,18 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 900, deviceScaleFactor: 1, mobile: true })
     await send('Page.navigate', { url: PAGES[0].url })
     await until(`document.readyState === 'complete' && !!document.getElementById('mcp-json')`)
-    const t = await js(`(() => { const x = (id) => document.getElementById(id).textContent; return { url: x('mcp-url'), cc: x('mcp-cc'), claude: x('mcp-claude-url'), gpt: x('mcp-gpt-url'), json: x('mcp-json') } })()`)
-    check('the Claude Code block copies one line: the command, a space, the URL', t.cc === 'claude mcp add --transport http proofofstock ' + t.url && !t.cc.includes('\n'), JSON.stringify(t.cc))
-    check('the Claude and ChatGPT buttons copy the URL alone', t.claude === t.url && t.gpt === t.url)
+    const t = await js(`(() => { const x = (id) => document.getElementById(id).textContent; return { url: x('mcp-url'), cc: x('mcp-cc'), gpt: x('mcp-gpt-url'), json: x('mcp-json') } })()`)
+    check('the Claude Code block copies one line: the command, a space, the URL', /^https?:\/\/\S+\/mcp$/.test(t.url) && t.cc === 'claude mcp add --transport http proofofstock ' + t.url && !t.cc.includes('\n'), JSON.stringify(t.cc))
+    check('the Claude desktop and ChatGPT buttons copy the URL alone', /data-copy="mcp-url">copy URL/.test(await js('document.querySelector(".ctab-claude").innerHTML')) && t.gpt === t.url)
+    // The client tabs (23.12) on a phone: CSS alone, so a tap on a label shows its panel and hides the one before.
+    const shown = `(() => ['claude', 'gpt', 'cursor', 'code'].filter((k) => getComputedStyle(document.querySelector('.ctab-' + k)).display !== 'none'))()`
+    const first = await js(shown)
+    await js(`document.querySelector('label[for="ct-gpt"]').click(); true`)
+    const afterGpt = await js(shown)
+    await js(`document.querySelector('label[for="ct-code"]').click(); true`)
+    const afterCode = await js(shown)
+    const tabsFit = await js(`(() => { const l = document.querySelector('.ctab-list').getBoundingClientRect(); return l.right <= innerWidth && l.left >= 0 })()`)
+    check('at 320 px the client tabs fit the screen, Claude shows first, and a tap on a tab shows its panel alone', tabsFit && first.join() === 'claude' && afterGpt.join() === 'gpt' && afterCode.join() === 'code', JSON.stringify({ tabsFit, first, afterGpt, afterCode }))
     let parsed = null
     try { parsed = JSON.parse(t.json) } catch (_) {}
     check('mcp.json, now over several lines, is still JSON with that URL', parsed && parsed.mcpServers?.proofofstock?.type === 'http' && parsed.mcpServers.proofofstock.url === t.url)

@@ -14,9 +14,21 @@
     },
     {
       "name": "the passport's price on the page is not the limiter's",
-      "find": "limits: { perMinute: RATE.perMinute, passportUnits: PASSPORT_UNITS,",
-      "replace": "limits: { perMinute: RATE.perMinute, passportUnits: 1,",
+      "find": "limits: { perMinute: freeNow, passportUnits: PASSPORT_UNITS,",
+      "replace": "limits: { perMinute: freeNow, passportUnits: 1,",
       "expect": "FAIL served, the passport is priced at the limiter's 3 units"
+    },
+    {
+      "name": "the page keeps the free rate it was first built with",
+      "find": "if (!apiHtml || apiHtml.rate !== freeNow) apiHtml =",
+      "replace": "if (!apiHtml) apiHtml =",
+      "expect": "FAIL the server hands /api the limiter's rate as it stands"
+    },
+    {
+      "name": "the page is handed a batch size of its own",
+      "find": "addressesPerUnit: ADDRESSES_PER_UNIT, widgetPerMinute: WIDGET_PER_MIN }",
+      "replace": "addressesPerUnit: 10, widgetPerMinute: WIDGET_PER_MIN }",
+      "expect": "FAIL the server hands /api the limiter's rate as it stands"
     }
   ]
 }

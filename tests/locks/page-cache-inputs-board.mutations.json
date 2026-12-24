@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #748: the landing's board of cases is kept within one page generation, so a case a refresh read is on the next landing rather than up to 30 seconds later.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the board back on a clock alone",
+      "find": "    const fresh = stillStands(boardCache)\n",
+      "replace": "    const fresh = Boolean(now() - boardCache.at < PAGE_CACHE_MS)\n",
+      "expect": "FAIL a case the archive gained, read by a refresh: the landing board counts it at once"
+    }
+  ]
+}

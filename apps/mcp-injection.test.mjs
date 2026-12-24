@@ -281,6 +281,14 @@ console.log('error paths')
     }
     check(`${tool}: no pass configured, no offer, whatever the service says`, await errText(busyWith(OFFER, { passOffer: null }), tool) === `${NODE_BUSY} (retry after 60 s)`)
     check(`${tool}: no skip_queue from the service, no offer`, await errText(busyWith(undefined), tool) === `${NODE_BUSY} (retry after 60 s)`)
+    // The offer is read at each answer: while a raise of the free minute reaches the pass's rate the site's getter says
+    // null, and the same server stops offering it (coordinator review of #707).
+    let offered = false
+    const timed = createMcpHttp(Object.defineProperty({ ...data, simulate: async () => ({ status: 503, body: { error: NODE_BUSY, retry_after_s: 60, skip_queue: OFFER } }), check: async () => ({ status: 503, body: { error: NODE_BUSY, retry_after_s: 60, skip_queue: OFFER } }) }, 'passOffer', { get: () => (offered ? OFFER : null) }))
+    const during = await errText(timed, tool)
+    offered = true
+    const later = await errText(timed, tool)
+    check(`${tool}: the pass offer is read at each answer: none during a raise, ours once it ends`, during === `${NODE_BUSY} (retry after 60 s)` && later === `${NODE_BUSY} (retry after 60 s) ${OFFER}`, JSON.stringify([during, later]))
     const far = await errText(createMcpHttp({ ...data, passOffer: OFFER, simulate: async () => ({ status: 503, body: { error: NODE_BUSY, retry_after_s: 1e9 } }), check: async () => ({ status: 503, body: { error: NODE_BUSY, retry_after_s: 'soon' } }) }), tool)
     check(`${tool}: a retry time out of range or not a number is dropped`, far === NODE_BUSY, far)
   }

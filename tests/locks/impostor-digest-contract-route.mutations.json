@@ -10,7 +10,25 @@
       "name": "the route renames the week's field",
       "find": "          new_last_7_days: items.filter(",
       "replace": "          new_7d: items.filter(",
-      "expect": "FAIL base: generated_at, listed and new_last_7_days are there"
+      "expect": "FAIL base: generated_at, published and new_last_7_days are there"
+    },
+    {
+      "name": "the route drops the published count",
+      "find": "published: items.length, note: j.note,",
+      "replace": "note: j.note,",
+      "expect": "FAIL base: generated_at, published and new_last_7_days are there"
+    },
+    {
+      "name": "the route publishes the list file's count as published",
+      "find": "published: items.length, note: j.note,",
+      "replace": "published: j.listed + 1, note: j.note,",
+      "expect": "FAIL /impostors: the share text gives the count the digest says"
+    },
+    {
+      "name": "a look-alike dated ahead counted in the week",
+      "find": "return f >= week && f <= t }).length,",
+      "replace": "return f >= week }).length,",
+      "expect": "FAIL the week is a number, never \"n/a\""
     }
   ]
 }

@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the exam report awaited by the refresh",
-      "find": "    exam.refresh().catch(() => {})\n",
-      "replace": "    await exam.refresh().catch(() => {})\n",
+      "find": "    exam.refresh().catch(() => {}).finally(bumpPages)\n",
+      "replace": "    await exam.refresh().catch(() => {}).finally(bumpPages)\n",
       "expect": "FAIL the site starts and listens while GitHub and the file share never answer"
     },
     {

@@ -1,0 +1,28 @@
+{
+  "_finding": "check_before_buy on Robinhood Chain without a wallet is UNKNOWN on transfers_allow_buyer (buyer_unknown), and next said only ask_again_later: asking again as it is never changes it (UNKNOWN diagnosis, 22.12). next now offers pass_wallet, and the summary ends with one fixed sentence.",
+  "target": "evm/core/stocks/next-steps.mjs",
+  "runner": [
+    "node",
+    "apps/next-steps.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no pass_wallet for buyer_unknown",
+      "find": "    if (wantsWallet) out.push(step('pass_wallet',",
+      "replace": "    if (false) out.push(step('pass_wallet',",
+      "expect": "FAIL only the buyer unknown, no wallet given"
+    },
+    {
+      "name": "asking again as it is beside the wallet",
+      "find": " && !(wantsWallet && x.reason === 'buyer_unknown')) || (!strictHeld && !wantsWallet)",
+      "replace": ") || !strictHeld",
+      "expect": "FAIL only the buyer unknown, no wallet given"
+    },
+    {
+      "name": "the wallet asked though one was given",
+      "find": "const wantsWallet = b.wallet_checked === false && ",
+      "replace": "const wantsWallet = ",
+      "expect": "FAIL ...a wallet was given"
+    }
+  ]
+}

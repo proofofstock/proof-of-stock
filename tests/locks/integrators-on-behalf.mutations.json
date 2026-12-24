@@ -1,0 +1,76 @@
+{
+  "_finding": "22.12: X-POS-On-Behalf-Of is a short opaque token, refused when it is an obvious wallet, hash, UUID or phone, its value never written, and the hashes held a day are bounded.",
+  "target": "apps/on-behalf-log.mjs",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any characters taken",
+      "find": "const TOKEN = new RegExp(`^[A-Za-z0-9_-]{${OBO_MIN_CHARS},${OBO_MAX_CHARS}}$`)",
+      "replace": "const TOKEN = new RegExp(`^[^]{${OBO_MIN_CHARS},${OBO_MAX_CHARS}}$`)",
+      "expect": "FAIL refuses junk"
+    },
+    {
+      "name": "a wallet taken as an id",
+      "find": "if (/^0x[0-9a-fA-F]+$/.test(raw) ||",
+      "replace": "if (false && /^0x[0-9a-fA-F]+$/.test(raw) ||",
+      "expect": "FAIL refuses a personal-looking value"
+    },
+    {
+      "name": "the raw value kept beside the counts",
+      "find": "      p.requests++\n",
+      "replace": "      p.requests++; p.last = value\n",
+      "expect": "FAIL the values are not in the file"
+    },
+    {
+      "name": "a hash of the value written beside the counts",
+      "find": ".update(keyId + '\\n' + value).digest('hex').slice(0, 16)",
+      "replace": ".update(keyId + '\\n' + value).digest('hex').slice(0, 16); st.h = h",
+      "expect": "FAIL the values are not in the file, nor any hash of them"
+    },
+    {
+      "name": "a UUID taken as an id",
+      "find": " || UUID.test(raw) ||",
+      "replace": " ||",
+      "expect": "FAIL refuses a personal-looking value \"0123abcd-ef45-"
+    },
+    {
+      "name": "32 hex characters taken as an id",
+      "find": "/[0-9a-fA-F]{32,}/.test(raw)",
+      "replace": "/[0-9a-fA-F]{40,}/.test(raw)",
+      "expect": "FAIL refuses a personal-looking value"
+    },
+    {
+      "name": "a phone with separators taken as an id",
+      "find": "/^[\\d_-]+$/.test(raw)",
+      "replace": "/^\\d+$/.test(raw)",
+      "expect": "FAIL refuses a personal-looking value \"555-123-4567\""
+    },
+    {
+      "name": "base64url hashes fit again",
+      "find": "export const OBO_MAX_CHARS = 42",
+      "replace": "export const OBO_MAX_CHARS = 64",
+      "expect": "FAIL refuses junk \"Ab9_xY7-"
+    },
+    {
+      "name": "no total cap",
+      "find": "s.size < distinctMax && seenTotal < distinctTotalMax",
+      "replace": "s.size < distinctMax",
+      "expect": "FAIL a key's distinct set stops at its cap"
+    },
+    {
+      "name": "a Bitcoin bech32 address taken as an id",
+      "find": " || BECH32.test(raw) ||",
+      "replace": " ||",
+      "expect": "FAIL refuses a personal-looking value \"bc1q"
+    },
+    {
+      "name": "a Solana-like base58 run taken as an id",
+      "find": " || BASE58_LONG.test(raw) ||",
+      "replace": " ||",
+      "expect": "FAIL refuses a personal-looking value \"Gh7KpGh7"
+    }
+  ]
+}

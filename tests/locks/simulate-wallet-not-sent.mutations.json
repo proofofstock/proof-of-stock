@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the quote names a stand-in sender",
-      "find": "&gasInclude=true`",
-      "replace": "&gasInclude=true&origin=0x000000000000000000000000000000000000dEaD`",
+      "find": "&gasInclude=true${only ? ",
+      "replace": "&gasInclude=true&origin=0x000000000000000000000000000000000000dEaD${only ? ",
       "expect": "FAIL ...nothing sent to KyberSwap names an address but the token, the stable and the contracts the code names"
     }
   ]

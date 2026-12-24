@@ -1,0 +1,16 @@
+{
+  "_finding": "Review of #752 (24.12): while the five-wallets-a-day cap is not enforced, the MCP tools page says it is being phased in before what it refuses.",
+  "target": "docs/reference/tools.md",
+  "runner": [
+    "node",
+    "apps/rule-modes-docs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the tools page says the sixth wallet is refused, unconditionally",
+      "find": "**Five wallets a day.** Being phased in: until the rule is switched on, the scan runs and is only counted. Once it is,",
+      "replace": "**Five wallets a day.** Always,",
+      "expect": "FAIL while it is not enforced, every"
+    }
+  ]
+}

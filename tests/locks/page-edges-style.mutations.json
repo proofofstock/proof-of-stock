@@ -1,0 +1,37 @@
+{
+  "_finding": "Outside layout review, 24.12: from 761px the landing's blocks under the hero ran narrower than the hero, and on a wide screen the site bar's brand and call sat at the window's edges while the content stood centred. The landing now runs one edge, the wide column less a gutter each side, and the bar stands on it (on the docs, on their 1600px grid).",
+  "target": "apps/stocks-web/style.css",
+  "runner": ["node", "apps/page-edges.test.mjs"],
+  "mutations": [
+    {
+      "name": "the landing's blocks back on the text column",
+      "find": "max-width: calc(var(--w-wide) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }",
+      "replace": "max-width: var(--w-text); margin-left: auto; margin-right: auto; }",
+      "expect": "FAIL the hero and every block under it share one edge"
+    },
+    {
+      "name": "the footer left off the landing's edge",
+      "find": " body > footer.site-foot.foot,",
+      "replace": "",
+      "expect": "FAIL the hero and every block under it share one edge"
+    },
+    {
+      "name": "the bar's brand and call back at the window's edges",
+      "find": "  .site-bar { padding-inline: max(var(--gutter), calc((100% + 2 * var(--page-pad) - var(--w-wide)) / 2 + var(--gutter))); }",
+      "replace": "  .site-bar { padding-inline: var(--gutter); }",
+      "expect": "FAIL the brand and the call stand on the wide column's content edges"
+    },
+    {
+      "name": "the docs' bar measured on the wide column, not their grid",
+      "find": "calc((100% + 2 * var(--page-pad) - 1600px) / 2 + var(--gutter))",
+      "replace": "calc((100% + 2 * var(--page-pad) - var(--w-wide)) / 2 + var(--gutter))",
+      "expect": "FAIL ...on the docs, on their 1600px grid's"
+    },
+    {
+      "name": "the body's gutter not named, so the bar is measured 16px short on the landing",
+      "find": "--page-pad: 16px; padding: 0 var(--page-pad) 24px;",
+      "replace": "padding: 0 16px 24px;",
+      "expect": "FAIL the body names its own gutter"
+    }
+  ]
+}

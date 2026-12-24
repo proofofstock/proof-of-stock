@@ -25,6 +25,8 @@ import { DEMO_HOSTS } from './stocks-demo-page.mjs'
 import { FOOT_COLUMNS } from './stocks-nav.mjs'
 import { SECURITY_HEADERS } from './stocks-web.mjs'
 import { KEEP_DAYS as PAYMENT_KEEP_DAYS } from './payment-context.mjs'
+import { IDLE_DAYS as WATCH_IDLE_DAYS, WARN_DAYS as WATCH_WARN_DAYS, SENT_KEEP_DAYS as WATCH_SENT_DAYS, STORE_FILE as WATCH_STORE } from '../scripts/stocks/wallet-watch.mjs'
+import { createOnBehalfLog, OBO_KEEP_DAYS } from './on-behalf-log.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -225,6 +227,27 @@ console.log('counts, the bot, keys, payments and errors, against their modules')
       check('a 30-day key\'s record is a partner key\'s plus the payment ref and when its receipt was confirmed, never the key, as the page says', !JSON.stringify(r30).includes(k30.key) && extra.sort().join() === 'delivered_at,paid_ref,payer_hash,payer_salt' && !JSON.stringify(r30).includes('7a'.repeat(20)) && /A 30-day key bought here is a partner key like any other, kept as its hash only, and its record also keeps the payment(?:'|&#39;|&#x27;)s reference, when you confirmed you had the key, and the paying wallet as a salted hash\. The key works only with a signature from the wallet that paid; one active session at a time\./.test(sectionOf('keys')), extra.join())
     } finally { fs.rmSync(kd, { recursive: true, force: true }) }
   }
+  // The end-agent counts (X-POS-On-Behalf-Of): per key and day, calls and distinct ids, never the id, kept as long as the
+  // page says, and outside the backup.
+  {
+    const od = fs.mkdtempSync(path.join(os.tmpdir(), 'privacy-obo-'))
+    try {
+      const T = Date.parse('2026-12-22T12:00:00Z'), ID = 'end-agent-privacy-42'
+      const log = createOnBehalfLog({ dir: od, now: () => T, timers: false })
+      log.record('0123abcd', ID); log.record('0123abcd', ID); log.record('0123abcd', 'end-agent-other-7')
+      await log.stop()
+      const files = fs.readdirSync(od), body = files.map((f) => fs.readFileSync(path.join(od, f), 'utf8')).join('')
+      const day = JSON.parse(body)
+      check('the end-agent counts hold, per key and day, the calls and the distinct ids, never an id, as the page says', files.join() === 'obo-2026-12-22.json' && !body.includes(ID) && !body.includes('end-agent') &&
+        Object.keys(day).sort().join() === 'day,distinct_restarted,partners,partners_capped' && Object.keys(day.partners['0123abcd']).sort().join() === 'distinct,distinct_capped,requests' &&
+        day.partners['0123abcd'].requests === 3 && day.partners['0123abcd'].distinct === 2, body)
+    } finally { fs.rmSync(od, { recursive: true, force: true }) }
+    const k = sectionOf('keys')
+    check(`...and the page says so: X-POS-On-Behalf-Of, counts per key and day, a salt made each day in memory only, the id never stored, ${OBO_KEEP_DAYS} days, not in the backup`,
+      k.includes('X-POS-On-Behalf-Of') && /counts per key and day/.test(k) && /a salt made for each day and held in memory only, never written/.test(k) && /The id itself is never stored or logged/.test(k) && k.includes(`kept for ${OBO_KEEP_DAYS} days and are not in the backup`))
+    const backup = read('../deployment/BACKUP.md')
+    check('...and the backup leaves the end-agent counts and the wallet scans out, by choice', !/^\| `\/var\/lib\/stp-(on-behalf|wallet-scans)`/m.test(backup) && /`\/var\/lib\/stp-on-behalf`[^\n]*`\/var\/lib\/stp-wallet-scans`[^\n]*stay out by choice/.test(backup))
+  }
   // A webhook subscription's record: the fields the page names, nothing else.
   {
     const lit = (/const s = \{ (id: 'wh_'[\s\S]*?last_test_at: 0 \})/.exec(read('./signals-webhooks.mjs')) || [])[1] || ''
@@ -377,6 +400,18 @@ console.log('the page itself')
   const css = read('stocks-web/style.css') + read('stocks-web/docs.css')
   const classes = [...new Set([...page.replace(/<footer[\s\S]*<\/footer>/, '').replace(/<header[\s\S]*?<\/header>/, '').matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))]
   check('every class the page uses is styled in the two sheets it loads', classes.length > 3 && classes.every((c) => new RegExp('\\.' + c + '[\\s{.:,\\[>)]').test(css)), classes.filter((c) => !new RegExp('\\.' + c + '[\\s{.:,\\[>)]').test(css)).join(' '))
+  // The wallet watch (owner 22.12): the one exception to "the full address is never kept", tied to its module and units.
+  {
+    const bot2 = sectionOf('bot'), wallets2 = sectionOf('wallets'), legal = read('../docs/legal.md')
+    const watchSrc = read('../scripts/stocks/wallet-watch.mjs'), tgUnit = read('../deployment/systemd/stp-tg-bot.service'), backup = read('../deployment/BACKUP.md')
+    check(`/privacy: a watch is deleted by /unwatch and /stop at once, a silent chat after ${WATCH_IDLE_DAYS} days with a warning ${WATCH_WARN_DAYS} before, as wallet-watch.mjs does`,
+      bot2.includes(`a chat silent for ${WATCH_IDLE_DAYS} days is deleted, with a warning ${WATCH_WARN_DAYS} days before`) && /dropChat\(h\); save\(\)\s+return 'Done: everything this chat had/.test(watchSrc) && /idle >= IDLE_DAYS \* 86400e3\) \{ dropChat\(h\)/.test(watchSrc))
+    check('...the wallets section names the watch as the one exception to "never kept"', wallets2.includes('The one exception is a wallet you ask the Telegram bot to watch'))
+    check(`legal.md says it: 90 and 7 days, alerts kept ${WATCH_SENT_DAYS} at most, its directory 0700, in no backup`,
+      legal.includes('## Wallet watch') && WATCH_IDLE_DAYS === 90 && WATCH_WARN_DAYS === 7 && legal.includes('for 90 days is deleted, with a warning 7 days before') && legal.includes(`in any case after ${WATCH_SENT_DAYS} days`) &&
+      legal.includes('`/var/lib/stp-wallet-watch`, 0700') && /StateDirectory=stp-tg-bot stp-wallet-watch\nStateDirectoryMode=0700/.test(tgUnit) && legal.includes('It is in no backup') && backup.includes('/var/lib/stp-wallet-watch') && !/POS_BACKUP_SOURCE=[^\n]*stp-wallet-watch/.test(read('../deployment/systemd/pos-backup.service')))
+    check('...the chat number encrypted, never a name or what is written; the store file is the one the module writes', legal.includes('the number itself, encrypted, so the bot can write to you') && /aes-256-gcm/.test(watchSrc) && WATCH_STORE === 'watch.json' && !/\.text\b|first_name|username/.test(watchSrc.replace(/\/\/[^\n]*/g, '')))
+  }
   check('English only, and never the word "checker"', !/[\u0400-\u04FF]/.test(page) && !/checker/i.test(page))
 }
 

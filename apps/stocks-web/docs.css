@@ -23,7 +23,7 @@
 .ic-check { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.8'/%3E%3C/svg%3E"); }
 .ic-arrow { --ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 8h11M9 3.5L13.5 8 9 12.5'/%3E%3C/svg%3E"); }
 
-body.dx { padding: 0; background: #08090c; --panel: #0e1015; --panel-2: #13161d; --hair: #1c202a; --soft: #a3abbc; }
+body.dx { padding: 0; --page-pad: 0px; background: #08090c; --panel: #0e1015; --panel-2: #13161d; --hair: #1c202a; --soft: #a3abbc; }
 body.dx a { text-decoration: none; }
 
 /* Top bar. */
@@ -360,78 +360,325 @@ body.dx .ap-sec-lede a, body.dx .ap-params a { text-decoration: underline; text-
 @media (max-width: 760px) { .ap-main { padding: 28px 16px 20px; } .ap-lede { font-size: var(--fs-body); } .ap-tier b { font-size: var(--fs-xl); } .ap-sec { margin-top: 44px; } .ap-sec-head h2 { font-size: var(--fs-h2); } .ap-cost { margin-left: 0; } }
 @media (prefers-reduced-motion: reduce) { .ap-route, .ap-jump a, .ap-copy, .ap-doc .i { transition: none; } .ap-doc:hover .i { transform: none; } }
 
+/* /pricing (apps/stocks-pricing-page.mjs, the owner's layout of 22.12, v4 and its glass look): three soft colour glows
+   behind the page; a hero with a pill; three glass tier cards, each tinted its own colour (Free green and loudest, the
+   pass blue, the key amber); the cost calculator in a glass panel, its result and meter taking the zone's colour; the
+   units table folded under it; the three x402 steps and four questions as glass cards. Site tokens only (--ok,
+   --accent, --warn, mixed with transparency), so the light scheme follows; teal and violet are this page's own, each
+   with a light-scheme shade dark enough for 4.5:1. Muted text on a tint is --dim, not --faint, and coloured text on a
+   strong tint is mixed toward --text: both measured. Without transparency (prefers-reduced-transparency), solid fills;
+   apps/pricing-layout-browser.test.mjs measures the text contrast on every tint. */
+body.pr { --pr-teal: #5fd4c4; --pr-violet: #b49cff; --pr-glass: color-mix(in srgb, var(--panel) 62%, transparent); position: relative; overflow-x: clip; }
+.pr-glows { position: absolute; inset: 0 0 auto; height: 1700px; overflow: hidden; pointer-events: none; z-index: -1; }
+.pr-glow { position: absolute; border-radius: 50%; }
+.pr-glow-ok { top: -220px; left: -160px; width: 620px; height: 620px; background: color-mix(in srgb, var(--ok) 10%, transparent); filter: blur(90px); }
+.pr-glow-accent { top: -120px; right: -200px; width: 640px; height: 640px; background: color-mix(in srgb, var(--accent-hi) 14%, transparent); filter: blur(100px); }
+.pr-glow-warn { top: 980px; left: 30%; width: 700px; height: 520px; background: color-mix(in srgb, var(--warn) 7%, transparent); filter: blur(110px); }
+.pr-main { display: flex; flex-direction: column; gap: 56px; }
+.pr-main > * { margin: 0; }
+.pr-hero { display: flex; flex-direction: column; gap: 16px; }
+.pr-hero h1 { max-width: 18ch; margin: 0; }
+.pr-pill { display: inline-flex; align-self: flex-start; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; border: 1px solid color-mix(in srgb, var(--accent-hi) 35%, transparent); border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-hi) 8%, transparent); color: var(--accent-hi); font: 500 var(--fs-2xs)/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.pr-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.pr-hero .ap-lede { margin: 0; }
+/* The glass: a translucent tint of the card's colour over what is behind it, blurred, a 1px border of the same colour
+   and a soft glow under it. --c is the card's colour. */
+.pr-tier, .pr-calc, .pr-fold, .pr-steps li, .pr-q { --c: var(--hair); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: var(--pr-glass);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.pr-tiers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: stretch; }
+.pr-tier { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 22px; border-radius: 18px;
+  background: color-mix(in srgb, var(--c) 7%, var(--pr-glass)); box-shadow: 0 20px 60px -30px color-mix(in srgb, var(--c) 50%, transparent); }
+.pr-free { --c: var(--ok); }
+.pr-pass { --c: var(--accent-hi); }
+.pr-key { --c: var(--warn); }
+.pr-pass.pr-off { --c: var(--hair); box-shadow: none; }
+.pr-tier-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.pr-tier-head h2 { margin: 0; font: 600 var(--fs-h3)/1.2 var(--sans); }
+.pr-free .pr-tier-head h2 { color: var(--ok); }
+.pr-pass .pr-tier-head h2 { color: var(--accent-hi); }
+.pr-tag { padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-radius: 999px; color: var(--c); font: 500 var(--fs-2xs)/1.3 var(--mono); white-space: nowrap; }
+.pr-pass.pr-off .pr-tag { color: var(--dim); }
+.pr-figure { display: flex; flex-direction: column; gap: 4px; }
+.pr-big { margin: 0; color: var(--ok); font: 800 var(--fs-hero)/1 var(--sans); letter-spacing: -.03em; }
+.pr-sub { margin: 0; color: var(--dim); font: var(--fs-xs)/1.4 var(--mono); }
+.pr-what { margin: 0; color: var(--warn); font: 800 var(--fs-xl)/1.15 var(--sans); letter-spacing: -.015em; }
+.pr-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; }
+.pr-price b { color: var(--text); font: 800 var(--fs-2xl)/1 var(--sans); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.pr-price span { color: var(--dim); font: var(--fs-body)/1.4 var(--sans); }
+.pr-text { margin: 0; color: var(--soft); font: var(--fs-body)/1.55 var(--sans); }
+.pr-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding-left: 18px; color: var(--text); font: var(--fs-body)/1.5 var(--sans); }
+.pr-list b { font-weight: 600; }
+.pr-tier code, .pr-fold code, .pr-steps code, .pr-pay-note code { font: var(--fs-code)/1.4 var(--mono); color: var(--accent-hi); overflow-wrap: anywhere; }
+.pr-ways { display: flex; flex-direction: column; gap: 8px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--warn) 22%, transparent); }
+.pr-ways p { margin: 0; color: var(--text); font: var(--fs-md)/1.5 var(--sans); }
+.pr-ways b { color: var(--warn); font-weight: 600; }
+.pr-ways .pr-ways-k { color: var(--soft); font: var(--fs-sm)/1.4 var(--sans); }
+.pr-key-note { margin: 0; color: var(--soft); font: var(--fs-sm)/1.5 var(--sans); }
+.pr-who { margin: 22px 0 0; color: var(--soft); font: var(--fs-md)/1.55 var(--sans); max-width: 70ch; }
+/* The calculator's two checkboxes (23.12): "with a wallet" beside the simulated buy, and "several addresses". */
+.pr-toggle { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--soft); font: var(--fs-md)/1.3 var(--sans); cursor: pointer; }
+.pr-toggle:has(input:disabled) { opacity: .45; cursor: default; }
+/* The simulated buy and its "with a wallet" toggle break as one, so the toggle never reads as the next chip's (review, 23.12). */
+.pr-chip-group { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-width: 0; }
+.pr-toggle input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-hi); }
+.pr-toggle i { color: var(--dim); font: normal var(--fs-2xs)/1 var(--mono); }
+/* A choice's chains, and how many addresses (24.12): a small select in the toggle's place, dimmed while not live. */
+.pr-select:has(select:disabled) { opacity: .45; }
+.pr-select select { min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass); color: var(--text); font: var(--fs-sm)/1.2 var(--sans); }
+.pr-several-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.pr-legend-k { margin-left: 8px; color: var(--dim); font: normal var(--fs-2xs)/1 var(--mono); }
+.pr-fit-aside { margin: 0; color: var(--soft); font: var(--fs-sm)/1.5 var(--sans); }
+.pr-terms .pr-terms-k { margin: 0; color: var(--dim); font: var(--fs-sm)/1.4 var(--sans); }
+.pr-terms p { margin: 6px 0 0; color: var(--soft); font: var(--fs-sm)/1.55 var(--sans); }
+/* The key's fold under the row (23.12): its note, the two ways to buy it and its terms, tucked close to the row. */
+.pr-main > .pr-keyfold { --c: var(--warn); margin-top: -36px; }
+.pr-keyfold-in { display: flex; flex-direction: column; gap: 14px; max-width: 80ch; padding: 0 20px 18px; }
+.pr-keyfold .pr-key-note { color: var(--text); font-size: var(--fs-body); }
+body.dx .pr-tier a:not(.pr-go), body.dx .pr-rule a, body.dx .pr-q a { color: var(--accent-hi); text-decoration: underline; text-underline-offset: 3px; }
+.pr-go { display: flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--c, var(--hair)) 45%, transparent); border-radius: 12px; color: var(--text); font: 500 var(--fs-body)/1.2 var(--sans); text-align: center; text-decoration: none; }
+.pr-tier > .pr-go, .pr-key-go { margin-top: auto; }
+.pr-go:hover { border-color: var(--accent-hi); }
+.pr-go-ok, .pr-go-fill, .pr-go-warn { border-color: transparent; font-weight: 700; }
+.pr-go-ok { background: var(--ok); }
+.pr-go-fill { background: var(--accent); }
+.pr-go-warn { background: var(--warn); }
+body.dx .pr-go-ok, body.dx .pr-go-warn { color: var(--ink); }
+body.dx .pr-go-fill, body.dx .pr-go-fill code { color: var(--on-accent); }
+.pr-key-go { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-key-go .pr-go { flex: 1 1 auto; min-height: 42px; font-size: var(--fs-sm); }
+.pr-go code { color: inherit; background: none; padding: 0; margin-left: 0.4em; font-size: inherit; }
+/* The calculator. */
+.pr-calc { --c: var(--line); display: flex; flex-direction: column; gap: 24px; padding: 32px; border-radius: 22px; }
+.pr-calc-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+.pr-calc-head h2, .pr-pay h2, .pr-faq h2 { margin: 0; font: 700 var(--fs-h2)/1.2 var(--sans); letter-spacing: -.01em; }
+.pr-calc-k { margin: 0; color: var(--dim); font: var(--fs-xs)/1.4 var(--mono); }
+.pr-rule { margin: 0; color: var(--soft); font: var(--fs-body)/1.55 var(--sans); }
+.pr-calc-form { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px 28px; }
+.pr-calc-form[hidden], .pr-rule[hidden] { display: none; }
+.pr-calc-in { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 6px; padding: 0; border: 0; min-width: 0; }
+.pr-chips legend, .pr-range { color: var(--soft); font: var(--fs-md)/1.3 var(--sans); }
+.pr-chips legend { margin-bottom: 10px; padding: 0; }
+.pr-chip { position: relative; --t: var(--ok); }
+.pr-t-teal { --t: var(--pr-teal); }
+.pr-t-accent { --t: var(--accent-hi); }
+.pr-t-violet { --t: var(--pr-violet); }
+.pr-t-warn { --t: var(--warn); }
+.pr-chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.pr-chip span { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--t) 28%, transparent); border-radius: 12px;
+  background: color-mix(in srgb, var(--t) 6%, transparent); color: var(--text); font: var(--fs-sm)/1.2 var(--sans); }
+.pr-chip i { color: color-mix(in srgb, var(--t) 70%, var(--text)); font: normal var(--fs-2xs)/1 var(--mono); }
+.pr-chip input:checked + span { border-color: var(--t); background: color-mix(in srgb, var(--t) 24%, transparent); }
+.pr-chip input:focus-visible + span { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.pr-range { display: flex; justify-content: space-between; gap: 12px; }
+.pr-range output { color: var(--text); font: var(--fs-md)/1.3 var(--mono); }
+.pr-calc-form input[type=range] { width: 100%; height: 28px; margin: 0 0 4px; accent-color: var(--accent-hi); }
+.pr-result { --c: var(--ok); align-self: start; display: flex; flex-direction: column; justify-content: flex-start; gap: 12px; min-width: 0; padding: 24px; border: 1px solid color-mix(in srgb, var(--c) 50%, transparent); border-radius: 18px;
+  background: color-mix(in srgb, var(--c) 11%, transparent); box-shadow: 0 24px 70px -30px color-mix(in srgb, var(--c) 58%, transparent); }
+.pr-result[data-zone="pass"] { --c: var(--accent-hi); }
+.pr-result[data-zone="talk"] { --c: var(--warn); }
+.pr-money { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.pr-money p { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 35%, transparent); }
+.pr-money span { min-height: 2.6em; color: var(--dim); font: var(--fs-xs)/1.3 var(--sans); }
+.pr-money b { color: color-mix(in srgb, var(--c) 80%, var(--text)); font: 800 var(--fs-h1)/1.15 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pr-fit { min-height: 2.8em; margin: 0; color: color-mix(in srgb, var(--c) 80%, var(--text)); font: 600 var(--fs-body)/1.4 var(--sans); }
+.pr-fit-note { min-height: 4.5em; margin: 0; color: var(--soft); font: var(--fs-sm)/1.5 var(--sans); }
+.pr-meter { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pr-meter-head { display: flex; justify-content: space-between; margin: 0; color: var(--dim); font: var(--fs-2xs)/1.3 var(--mono); }
+.pr-meter-head output { color: var(--text); }
+.pr-meter-bar { position: relative; display: flex; gap: 4px; height: 28px; }
+.pr-seg { --c: var(--ok); flex: 30 1 0; display: flex; align-items: center; min-width: 0; overflow: hidden; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-radius: 4px;
+  background: color-mix(in srgb, var(--c) 8%, transparent); color: color-mix(in srgb, var(--c) 65%, var(--text)); font: 600 var(--fs-xs)/1.1 var(--sans); white-space: nowrap; }
+.pr-seg-free { border-radius: 10px 4px 4px 10px; }
+.pr-seg-pass { --c: var(--accent-hi); flex-grow: 50; }
+.pr-seg-talk { --c: var(--warn); flex-grow: 20; border-radius: 4px 10px 10px 4px; }
+.pr-seg.on { background: color-mix(in srgb, var(--c) 30%, transparent); }
+.pr-marker { position: absolute; top: -4px; bottom: -4px; left: 1%; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--text); box-shadow: 0 0 12px color-mix(in srgb, var(--text) 80%, transparent); transition: left .2s ease; }
+.pr-calc-foot { margin: 0; color: var(--dim); font: var(--fs-sm)/1.5 var(--sans); }
+/* The folds: the units table and the questions. */
+.pr-fold, .pr-q { border-radius: 14px; }
+.pr-fold summary, .pr-q summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 50px; padding: 12px 20px; color: var(--text); font: 600 var(--fs-body)/1.4 var(--sans); list-style: none; cursor: pointer; }
+.pr-fold summary::-webkit-details-marker, .pr-q summary::-webkit-details-marker { display: none; }
+.pr-fold summary::after, .pr-q summary::after { content: "+"; flex: none; color: var(--dim); font: var(--fs-lg)/1 var(--sans); }
+.pr-fold[open] summary::after, .pr-q[open] summary::after { content: "−"; }
+.pr-fold summary:focus-visible, .pr-q summary:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; border-radius: 14px; }
+.pr-calc + .pr-fold { margin-top: -42px; }
+.pr-fold .pr-table-box { padding: 0 20px 16px; overflow-x: auto; }
+.pr-units-table { width: 100%; border-collapse: collapse; font: var(--fs-sm)/1.45 var(--sans); }
+.pr-units-table th { padding: 10px 12px 10px 0; color: var(--dim); font-weight: 500; text-align: left; }
+.pr-units-table td { padding: 10px 12px 10px 0; border-top: 1px solid var(--hair); color: var(--text); vertical-align: top; }
+.pr-units-table td:nth-child(2) code { color: var(--dim); }
+.pr-units-table .n { padding-right: 0; text-align: right; white-space: nowrap; font: var(--fs-sm)/1.45 var(--mono); font-variant-numeric: tabular-nums; }
+/* A phone: each call a block, its name and units on one line, its routes under them. */
+@media (max-width: 640px) {
+  .pr-units-table thead { display: none; }
+  .pr-units-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--hair); }
+  .pr-units-table tbody tr:first-child { border-top: 0; }
+  .pr-units-table td { padding: 0; border: 0; }
+  .pr-units-table td:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .pr-units-table td.n { grid-column: 2; grid-row: 1; white-space: normal; max-width: 13ch; }
+}
+/* How an agent pays, and the questions. */
+.pr-pay, .pr-faq { display: flex; flex-direction: column; gap: 18px; }
+.pr-faq { gap: 10px; max-width: 820px; }
+.pr-faq h2 { margin-bottom: 8px; }
+.pr-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.pr-steps li { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 22px; border-radius: 16px; }
+.pr-step-k { color: color-mix(in srgb, var(--accent-hi) 75%, var(--text)); font: 500 var(--fs-h2)/1.1 var(--mono); }
+.pr-step-ok { color: var(--ok); }
+.pr-steps b { color: var(--text); font: 600 var(--fs-body)/1.4 var(--sans); }
+.pr-steps li > span:last-child { color: var(--soft); font: var(--fs-body)/1.5 var(--sans); }
+.pr-pay-note { margin: 0; color: var(--soft); font: var(--fs-body)/1.55 var(--sans); }
+.pr-q p { margin: 0; padding: 0 20px 16px; color: var(--soft); font: var(--fs-body)/1.55 var(--sans); }
+.pr-foot { margin: 0; padding-top: 20px; border-top: 1px solid var(--hair); }
+@media (max-width: 980px) { .pr-tiers, .pr-steps, .pr-calc-form { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .pr-main { gap: 44px; }
+  .pr-tier, .pr-calc { padding: 20px; }
+  .pr-main > .pr-keyfold { margin-top: -28px; }
+  .pr-calc + .pr-fold { margin-top: -30px; }
+  .pr-result { padding: 18px; }
+  .pr-money b { font-size: var(--fs-xl); }
+  .pr-seg { padding: 0 6px; font-size: var(--fs-2xs); }
+}
+@media (prefers-color-scheme: light) {
+  body.pr { --pr-teal: #0b6b62; --pr-violet: #5b3cc4; --pr-glass: color-mix(in srgb, var(--panel) 78%, transparent); }
+  .pr-money p { background: color-mix(in srgb, var(--panel) 60%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .pr-marker { transition: none; } }
+/* No transparency asked for: no glows, no blur, solid fills of the same tints. */
+@media (prefers-reduced-transparency: reduce) {
+  .pr-glows { display: none; }
+  .pr-tier, .pr-calc, .pr-fold, .pr-steps li, .pr-q { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--panel); }
+  .pr-tier { background: color-mix(in srgb, var(--c) 7%, var(--panel)); }
+  .pr-result { background: color-mix(in srgb, var(--c) 11%, var(--panel)); }
+  .pr-chip span { background: color-mix(in srgb, var(--t) 6%, var(--panel)); }
+  .pr-chip input:checked + span { background: color-mix(in srgb, var(--t) 24%, var(--panel)); }
+  .pr-seg { background: color-mix(in srgb, var(--c) 8%, var(--panel)); }
+  .pr-seg.on { background: color-mix(in srgb, var(--c) 30%, var(--panel)); }
+  .pr-money p { background: var(--panel-2); }
+}
+
 /* The docs between a phone and a wide window: the site bar grows (style.css, 09.12), so the sticky sidebar starts
    below it. From 901 to 1100px the search box has a row of its own under the brand, tabs and call (109px); from 761
    to 900px the tabs have one too (144px). Measured in a browser. */
 @media (max-width: 1100px) and (min-width: 901px) { .dx-side { top: 109px; height: calc(100vh - 109px); } }
 @media (max-width: 900px) and (min-width: 761px) { .dx-side { top: 144px; height: calc(100vh - 144px); } }
 
-/* /stats: the owner's private dashboard (apps/stocks-stats.mjs). A title line, the weekly block, six tiles, tabs (radio
-   inputs, no script) and the open tab's panel. The page scrolls and every block takes the height its content needs
-   (owner, 11.12: blocks could not be seen at 100% zoom when the page was held to one screen and the panel got what
-   height was left). Text is 12 px or more and wraps rather than being cut; a wide table scrolls in its own strip, with
-   a shadow at the edge that has more. Dark like the site; light when the system asks for it, with green, amber and
-   red dark enough for 4.5:1 text on the light page.
-   apps/stats-layout-browser.test.mjs holds all of this at 1280, 1440, 1920 and 390 px. */
+/* /stats: the owner's private dashboard (apps/stocks-stats.mjs), laid out by the owner's spec of 23.12: a header with
+   the one period switch, a status line, six tiles 112 px tall, five tabs, and the open tab's blocks on a grid of six
+   columns (two charts, three lists from 1280 px; one chart, two lists from 700; one column below). The tabs, the
+   period and a card's views are radio inputs and CSS, no script; every radio is fixed to the top of the screen, so
+   focusing one never moves the page. A card is as tall as its content (align-items: start). Lists scroll inside their
+   box up to 280 px (176 px on Overview, so it fits 1440x900), tables up to 360 px with their head held; each box is a
+   keyboard stop and shows a shadow at the edge that has more; nothing else scrolls, and no box holds another. Text is
+   12 px or more and 4.5:1 against the page in both schemes. apps/stats-layout-browser.test.mjs holds all of this at
+   1280, 1440, 1920 and 390 px. .sx-kv, .sx-scroll and .sx-table are also the pricing page's. */
 body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, transparent); --sx-b1: var(--accent-hi);
   --sx-m0: color-mix(in srgb, var(--ok) 28%, transparent); --sx-m1: var(--ok); --sx-alt: #b18cff; }
 @media (prefers-color-scheme: light) {
   body.sx { --ink: #f4f6f9; --glass: #ffffff; --glass-2: #eef1f6; --line: #dde2ea; --text: #10131a; --dim: #475066; --faint: #5d6678;
     --accent-hi: #0052ff; --ok: #0e7544; --bad: #b42828; --warn: #8f5a00; --sx-alt: #6d3fd6;
     --panel: #ffffff; --panel-2: #eef1f6; --hair: #dde2ea; --soft: #475066; background: var(--ink); color: var(--text); }
-  body.sx .dx-bar { background: color-mix(in srgb, #ffffff 88%, transparent); }
 }
-.sx-main { max-width: 1600px; margin: 0 auto; padding: 16px 24px 32px; display: flex; flex-direction: column; gap: var(--sx-gap); }
-.sx-top-line { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; }
-.sx-main h1 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
-.sx-sub { color: var(--faint); font: var(--fs-sm)/1.5 var(--mono); margin: 0; overflow-wrap: anywhere; }
-.sx-built { margin-left: auto; color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
+.sx-main { max-width: 1600px; margin: 0 auto; padding: 10px 24px 16px; display: flex; flex-direction: column; gap: var(--sx-gap); }
+.sx .sx-r { position: fixed; top: 0; left: 0; }
 
-/* Tiles. */
+/* The header: one row of title, period, build and "?". */
+.sx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-height: 44px; position: relative; }
+.sx-head h1 { font: 700 var(--fs-lg)/1.2 var(--sans); margin: 0; white-space: nowrap; }
+.sx-head h1 a { color: inherit; text-decoration: none; }
+.sx-period, .sx-sysnav { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass); }
+.sx-period label, .sx-sysnav label { padding: 6px 12px; border-radius: 7px; color: var(--dim); font: 500 var(--fs-md)/1.2 var(--sans); cursor: pointer; white-space: nowrap; }
+.sx-period label:hover, .sx-sysnav label:hover { color: var(--text); }
+#sx-per-today:checked ~ .sx-head [for="sx-per-today"], #sx-per-yday:checked ~ .sx-head [for="sx-per-yday"], #sx-per-d7:checked ~ .sx-head [for="sx-per-d7"], #sx-per-d14:checked ~ .sx-head [for="sx-per-d14"] { color: var(--text); background: color-mix(in srgb, var(--accent-hi) 22%, transparent); }
+#sx-per-today:focus-visible ~ .sx-head [for="sx-per-today"], #sx-per-yday:focus-visible ~ .sx-head [for="sx-per-yday"], #sx-per-d7:focus-visible ~ .sx-head [for="sx-per-d7"], #sx-per-d14:focus-visible ~ .sx-head [for="sx-per-d14"] { outline: 2px solid var(--accent-hi); outline-offset: -2px; }
+.sx-built { margin-left: auto; color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
+.sx-links { display: flex; gap: 12px; }
+.sx-links a { color: var(--dim); font: 500 var(--fs-md)/1.2 var(--sans); text-decoration: none; }
+.sx-links a:hover { color: var(--text); }
+/* "?": one character closed; open, its text under it. In the header it opens over the page. */
+.sx-q { position: relative; }
+.sx-q > summary { list-style: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; color: var(--dim); font: 600 var(--fs-xs)/1 var(--mono); cursor: pointer; }
+.sx-q > summary::-webkit-details-marker { display: none; }
+.sx-q > p { margin: 6px 0 0; color: var(--dim); font: var(--fs-sm)/1.5 var(--sans); overflow-wrap: anywhere; }
+.sx-h .sx-q[open] { flex-basis: 100%; order: 9; }
+.sx-about > p { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: min(440px, 86vw); padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass); }
+
+/* The status line: green, or the problems, each a label that opens its System section. */
+.sx-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 40px; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass); font: var(--fs-sm)/1.5 var(--sans); }
+.sx-status.ok { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
+.sx-status.bad { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.sx-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
+.sx-dot.warn { background: var(--warn); } .sx-dot.bad { background: var(--bad); }
+.sx-st-h { font-weight: 600; }
+.sx-st-ok { color: var(--dim); overflow-wrap: anywhere; }
+.sx-prob { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.sx-prob.warn { color: var(--warn); } .sx-prob.bad { color: var(--bad); }
+
+/* Tiles: name and span, the value with a small line beside it, the change, one more line. 112 px tall. */
 .sx-kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sx-gap); }
-.sx-kpi { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); position: relative; }
+.sx-kpi { position: relative; box-sizing: border-box; height: 112px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, 38%); grid-template-areas: "l l" "n s" "c c" "f f"; align-content: start; column-gap: 8px; row-gap: 2px; padding: 8px 10px 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); }
 .sx-kpi::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; border-radius: 12px 0 0 12px; background: var(--accent-hi); opacity: .85; }
 .sx-kpi.mcp::before, .sx-kpi.ok::before { background: var(--ok); }
 .sx-kpi.warn::before { background: var(--warn); }
 .sx-kpi.bad::before { background: var(--bad); }
-.sx-kl { color: var(--faint); font: 600 var(--fs-xs)/1.3 var(--mono); letter-spacing: .05em; text-transform: uppercase; overflow-wrap: anywhere; }
-.sx-kn { font: 700 var(--fs-xl)/1.1 var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.sx-kn small, .sx-big small { font-size: var(--fs-md); font-weight: 500; color: var(--dim); margin-left: 2px; }
-.sx-kf { color: var(--dim); font: var(--fs-sm)/1.4 var(--sans); overflow-wrap: anywhere; }
+.sx-kpi.px-pay::before { background: var(--sx-alt); }
+.sx-kl { grid-area: l; color: var(--dim); font: 600 var(--fs-xs)/1.3 var(--sans); overflow-wrap: anywhere; }
+.sx-kt { color: var(--faint); font-weight: 400; }
+.sx-kn { grid-area: n; align-self: center; font: 700 var(--fs-lg)/1.2 var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sx-kn small, .sx-big small { font-size: var(--fs-sm); font-weight: 500; color: var(--dim); margin-left: 2px; }
+.sx-kc, .sx-kf { color: var(--dim); font: var(--fs-xs)/1.3 var(--sans); overflow-wrap: anywhere; }
+.sx-kc { grid-area: c; } .sx-kf { grid-area: f; }
+.px-spark { grid-area: s; align-self: center; width: 100%; height: 24px; overflow: visible; }
+.px-spark .px-ln { fill: none; stroke: var(--sx-b1); stroke-width: 1.5; }
+.px-spark .px-pt { fill: var(--sx-b0); }
+.px-spark .px-pt.last { fill: var(--sx-b1); }
+.px-spark .px-pt.last.part, .sx-kpi .px-spark .px-pt.last.part { fill: var(--glass); stroke: var(--sx-b1); stroke-width: 1.2; }
+.sx-kpi.mcp .px-spark .px-pt.last.part { stroke: var(--ok); }
+.sx-kpi.mcp .px-ln { stroke: var(--ok); } .sx-kpi.mcp .px-pt.last { fill: var(--ok); }
+.sx-kpi.warn .px-ln { stroke: var(--warn); } .sx-kpi.warn .px-pt.last { fill: var(--warn); }
+.sx-kpi.px-pay .px-ln { stroke: var(--sx-alt); } .sx-kpi.px-pay .px-pt.last { fill: var(--sx-alt); }
+.px-tr.up { color: var(--ok); } .px-tr.down { color: var(--bad); } .sx-kpi.warn .px-tr.up { color: var(--bad); } .sx-kpi.warn .px-tr.down { color: var(--ok); }
+.px-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 10px; }
 
-/* Tabs: one radio per tab; a checked radio shows its panel and lights its label. They wrap rather than hide. */
-/* The radios sit at the top of their own box, by the tabs: a click on a tab focuses its radio, and a radio at the top
-   of the page scrolled the page back up to it. */
-.sx-tabbed { position: relative; display: flex; flex-direction: column; gap: var(--sx-gap); }
-.sx-tabbed > .sx-r { top: 0; left: 0; }
-.sx-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
-.sx-tabs label { padding: 8px 14px 9px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--dim); font: 500 var(--fs-md)/1 var(--sans); cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s; }
+/* The period: a block per period, shown while its period is chosen, as if its wrapper were not there. */
+.sx-pv { display: none; }
+#sx-per-today:checked ~ * .pv-today, #sx-per-yday:checked ~ * .pv-yday, #sx-per-d7:checked ~ * .pv-d7, #sx-per-d14:checked ~ * .pv-d14 { display: contents; }
+
+/* Tabs: one radio per tab and per System section; a checked radio shows the blocks that carry its tab and lights its
+   label. On a phone they stay one row that scrolls sideways. */
+.sx-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 40px; box-sizing: border-box; border-bottom: 1px solid var(--line); }
+.sx-tabs label { padding: 10px 14px 10px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--dim); font: 500 var(--fs-md)/1 var(--sans); cursor: pointer; white-space: nowrap; transition: color .15s, border-color .15s; }
 .sx-tabs label:hover { color: var(--text); }
-.sx-panel { display: none; }
-#sx-t-overview:checked ~ .sx-panels .sx-p-overview, #sx-t-visits:checked ~ .sx-panels .sx-p-visits, #sx-t-mcp:checked ~ .sx-panels .sx-p-mcp, #sx-t-agents:checked ~ .sx-panels .sx-p-agents,
-#sx-t-recorder:checked ~ .sx-panels .sx-p-recorder, #sx-t-exam:checked ~ .sx-panels .sx-p-exam, #sx-t-days:checked ~ .sx-panels .sx-p-days { display: grid; }
-#sx-t-overview:checked ~ .sx-tabs [for="sx-t-overview"], #sx-t-visits:checked ~ .sx-tabs [for="sx-t-visits"], #sx-t-mcp:checked ~ .sx-tabs [for="sx-t-mcp"], #sx-t-agents:checked ~ .sx-tabs [for="sx-t-agents"],
-#sx-t-recorder:checked ~ .sx-tabs [for="sx-t-recorder"], #sx-t-exam:checked ~ .sx-tabs [for="sx-t-exam"], #sx-t-days:checked ~ .sx-tabs [for="sx-t-days"] { color: var(--text); border-bottom-color: var(--accent-hi); }
-#sx-t-overview:focus-visible ~ .sx-tabs [for="sx-t-overview"], #sx-t-visits:focus-visible ~ .sx-tabs [for="sx-t-visits"], #sx-t-mcp:focus-visible ~ .sx-tabs [for="sx-t-mcp"], #sx-t-agents:focus-visible ~ .sx-tabs [for="sx-t-agents"],
-#sx-t-recorder:focus-visible ~ .sx-tabs [for="sx-t-recorder"], #sx-t-exam:focus-visible ~ .sx-tabs [for="sx-t-exam"], #sx-t-days:focus-visible ~ .sx-tabs [for="sx-t-days"] { outline: 2px solid var(--accent-hi); outline-offset: -2px; border-radius: 6px 6px 0 0; }
-/* The Server tab (site speed, 08.12), apart from the lines above so another tab can be added there without a clash. */
-#sx-t-server:checked ~ .sx-panels .sx-p-server { display: grid; }
-#sx-t-server:checked ~ .sx-tabs [for="sx-t-server"] { color: var(--text); border-bottom-color: var(--accent-hi); }
-#sx-t-server:focus-visible ~ .sx-tabs [for="sx-t-server"] { outline: 2px solid var(--accent-hi); outline-offset: -2px; border-radius: 6px 6px 0 0; }
+#sx-t-overview:checked ~ .sx-tabs [for="sx-t-overview"], #sx-t-audience:checked ~ .sx-tabs [for="sx-t-audience"], #sx-t-agents:checked ~ .sx-tabs [for="sx-t-agents"], #sx-t-product:checked ~ .sx-tabs [for="sx-t-product"],
+#sx-t-system:checked ~ .sx-tabs [for="sx-t-system"], #sx-t-exam:checked ~ .sx-tabs [for="sx-t-system"], #sx-t-server:checked ~ .sx-tabs [for="sx-t-system"], #sx-t-names:checked ~ .sx-tabs [for="sx-t-system"], #sx-t-counted:checked ~ .sx-tabs [for="sx-t-system"] { color: var(--text); border-bottom-color: var(--accent-hi); }
+#sx-t-overview:focus-visible ~ .sx-tabs [for="sx-t-overview"], #sx-t-audience:focus-visible ~ .sx-tabs [for="sx-t-audience"], #sx-t-agents:focus-visible ~ .sx-tabs [for="sx-t-agents"], #sx-t-product:focus-visible ~ .sx-tabs [for="sx-t-product"],
+#sx-t-system:focus-visible ~ .sx-tabs [for="sx-t-system"], #sx-t-exam:focus-visible ~ .sx-panels [for="sx-t-exam"], #sx-t-server:focus-visible ~ .sx-panels [for="sx-t-server"], #sx-t-names:focus-visible ~ .sx-panels [for="sx-t-names"], #sx-t-counted:focus-visible ~ .sx-panels [for="sx-t-counted"] { outline: 2px solid var(--accent-hi); outline-offset: -2px; border-radius: 6px 6px 0 0; }
+.sx-blk { display: none; min-width: 0; }
+#sx-t-overview:checked ~ .sx-panels .t-overview, #sx-t-audience:checked ~ .sx-panels .t-audience, #sx-t-agents:checked ~ .sx-panels .t-agents, #sx-t-product:checked ~ .sx-panels .t-product,
+#sx-t-system:checked ~ .sx-panels .t-system, #sx-t-exam:checked ~ .sx-panels .t-exam, #sx-t-server:checked ~ .sx-panels .t-server, #sx-t-names:checked ~ .sx-panels .t-names, #sx-t-counted:checked ~ .sx-panels .t-counted { display: block; }
+#sx-t-system:checked ~ .sx-panels .t-sys, #sx-t-exam:checked ~ .sx-panels .t-sys, #sx-t-server:checked ~ .sx-panels .t-sys, #sx-t-names:checked ~ .sx-panels .t-sys, #sx-t-counted:checked ~ .sx-panels .t-sys { display: flex; }
+#sx-t-system:checked ~ .sx-panels [for="sx-t-system"], #sx-t-exam:checked ~ .sx-panels .sx-sysnav [for="sx-t-exam"], #sx-t-server:checked ~ .sx-panels .sx-sysnav [for="sx-t-server"], #sx-t-names:checked ~ .sx-panels .sx-sysnav [for="sx-t-names"], #sx-t-counted:checked ~ .sx-panels .sx-sysnav [for="sx-t-counted"] { color: var(--text); background: color-mix(in srgb, var(--accent-hi) 22%, transparent); }
+.sx-sysnav { justify-self: start; }
 
-/* Panels: rows of cards, each as tall as its content; the cards of a row share the tallest's height. */
-.sx-panel { gap: var(--sx-gap); grid-template-rows: none; align-content: start; }
-.sx-row { display: grid; gap: var(--sx-gap); align-items: stretch; }
+/* The open tab's blocks: a grid of six columns; a chart takes half, a list a third. */
+.sx-panels { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sx-gap); align-items: start; }
+.w-full { grid-column: 1 / -1; } .w-half { grid-column: span 3; } .w-third { grid-column: span 2; }
+.sx-nodl { margin: 0; color: var(--faint); font: var(--fs-sm)/1.5 var(--mono); overflow-wrap: anywhere; }
+.sx-row { display: grid; gap: var(--sx-gap); align-items: start; }
+.sx-row + .sx-row { margin-top: var(--sx-gap); }
 .sx-row.c1 { grid-template-columns: minmax(0, 1fr); }
 .sx-row.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sx-row.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.sx-row.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.sx-col { display: flex; flex-direction: column; gap: var(--sx-gap); min-width: 0; }
-.sx-card { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--glass); }
-.sx-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 0 0 10px; }
+.sx-card { position: relative; margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--glass); }
+.sx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; }
 .sx-h h2 { font: 600 var(--fs-xs)/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--dim); margin: 0; overflow-wrap: anywhere; }
 .sx-leg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); overflow-wrap: anywhere; min-width: 0; }
-.sx-legrow { display: flex; justify-content: flex-start; margin: 8px 0 0; }
+.sx-legrow { display: flex; justify-content: flex-start; margin: 0 0 4px; }
+.sx-vh { color: var(--dim); font-weight: 600; }
+.sx-lh { margin: 0 0 6px; color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
 .sx-k { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--sx-b1); }
 .sx-k.b0 { background: var(--sx-b0); }
 .mcp .sx-k.b0 { background: var(--sx-m0); }
@@ -443,13 +690,65 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-k.mk { height: 2px; vertical-align: 2px; background: var(--dim); }
 .sx-sep { height: 1px; background: var(--line); margin: 8px 0; }
 .sx-none, .sx-more { color: var(--faint); font: var(--fs-sm)/1.5 var(--mono); margin: 4px 0 0; overflow-wrap: anywhere; }
+.sx-vtop { margin: 0 0 10px; }
+/* A card's views: a switch in its head, one view open. Up to six views; the agents chart has two switches of two. The
+   views sit in their own box (.sx-vs), so nothing above them is counted with them. */
+.sx-vt { display: flex; flex-wrap: wrap; gap: 0; margin-left: auto; }
+.sx-vt + .sx-vt { margin-left: 8px; }
+.sx-vt label { padding: 3px 6px; border: 1px solid transparent; border-radius: 6px; color: var(--dim); font: 500 var(--fs-xs)/1.4 var(--sans); cursor: pointer; white-space: nowrap; }
+.sx-vt label:hover { color: var(--text); }
+.sx-vs > .sx-v { display: none; }
+.sx-views > .sx-vs > .sx-v:only-child,
+.sx-views > input:nth-of-type(1):checked ~ .sx-vs > .sx-v:nth-of-type(1), .sx-views > input:nth-of-type(2):checked ~ .sx-vs > .sx-v:nth-of-type(2), .sx-views > input:nth-of-type(3):checked ~ .sx-vs > .sx-v:nth-of-type(3),
+.sx-views > input:nth-of-type(4):checked ~ .sx-vs > .sx-v:nth-of-type(4), .sx-views > input:nth-of-type(5):checked ~ .sx-vs > .sx-v:nth-of-type(5), .sx-views > input:nth-of-type(6):checked ~ .sx-vs > .sx-v:nth-of-type(6),
+.sx-views2 > input:nth-of-type(1):checked ~ input:nth-of-type(3):checked ~ .sx-vs > .sx-v:nth-of-type(1), .sx-views2 > input:nth-of-type(1):checked ~ input:nth-of-type(4):checked ~ .sx-vs > .sx-v:nth-of-type(2),
+.sx-views2 > input:nth-of-type(2):checked ~ input:nth-of-type(3):checked ~ .sx-vs > .sx-v:nth-of-type(3), .sx-views2 > input:nth-of-type(2):checked ~ input:nth-of-type(4):checked ~ .sx-vs > .sx-v:nth-of-type(4) { display: block; }
+.sx-views > input:nth-of-type(1):checked ~ .sx-h .sx-vt label:nth-of-type(1), .sx-views > input:nth-of-type(2):checked ~ .sx-h .sx-vt label:nth-of-type(2), .sx-views > input:nth-of-type(3):checked ~ .sx-h .sx-vt label:nth-of-type(3),
+.sx-views > input:nth-of-type(4):checked ~ .sx-h .sx-vt label:nth-of-type(4), .sx-views > input:nth-of-type(5):checked ~ .sx-h .sx-vt label:nth-of-type(5), .sx-views > input:nth-of-type(6):checked ~ .sx-h .sx-vt label:nth-of-type(6),
+.sx-views2 > input:nth-of-type(1):checked ~ .sx-h .sx-vt:nth-of-type(1) label:nth-of-type(1), .sx-views2 > input:nth-of-type(2):checked ~ .sx-h .sx-vt:nth-of-type(1) label:nth-of-type(2),
+.sx-views2 > input:nth-of-type(3):checked ~ .sx-h .sx-vt:nth-of-type(2) label:nth-of-type(1), .sx-views2 > input:nth-of-type(4):checked ~ .sx-h .sx-vt:nth-of-type(2) label:nth-of-type(2) { color: var(--text); border-color: var(--line); background: var(--glass-2); }
+.sx-views > input:focus-visible ~ .sx-h .sx-vt, .sx-views2 > input:focus-visible ~ .sx-h .sx-vt { outline: 2px solid var(--accent-hi); outline-offset: 2px; border-radius: 6px; }
+/* A fold: a card whose body opens on a click (the day table). */
+.sx-fold > summary { list-style: none; cursor: pointer; margin: 0; padding: 3px 0; }
+.sx-fold > summary::-webkit-details-marker { display: none; }
+.sx-fold > summary h2::before { content: "▸ "; }
+.sx-fold[open] > summary { margin-bottom: 8px; }
+.sx-fold[open] > summary h2::before { content: "▾ "; }
+/* A row of numbers. */
+.sx-stats { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; }
+.sx-stats li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sx-stats .k { color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
+.sx-stats .v { font: 600 var(--fs-md)/1.4 var(--sans); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
-/* Histograms: an SVG that stretches to a plot of fixed height, labels in as many equal columns below. */
-.sx-chart { display: flex; flex-direction: column; }
-.sx-plot { position: relative; height: 180px; margin-top: 2px; }
-.sx-svg { position: absolute; left: 0; right: 0; top: 18px; bottom: 0; width: 100%; height: calc(100% - 18px); overflow: visible; }
-.sx-ymax { position: absolute; top: 0; left: 0; color: var(--faint); font: var(--fs-xs)/1 var(--mono); }
-.sx-nodata { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font: var(--fs-sm)/1 var(--mono); }
+/* Scrolling boxes: a list up to 280 px, a table up to 360 px (head held), each with a shadow at the edge that has more:
+   backgrounds that move with the content cover the shadows at the ends. */
+.sx-list { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; border-radius: 6px;
+  background: linear-gradient(var(--glass) 30%, transparent) top / 100% 28px no-repeat local,
+    linear-gradient(transparent, var(--glass) 70%) bottom / 100% 28px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--text) 30%, transparent), transparent) top / 100% 10px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 30%, transparent), transparent) bottom / 100% 10px no-repeat scroll; }
+#sx-t-overview:checked ~ .sx-panels .sx-list { max-height: 176px; }
+.sx-tscroll { max-height: 360px; overflow: auto; overscroll-behavior: contain; border-radius: 6px;
+  background: linear-gradient(transparent, var(--glass) 70%) bottom / 100% 28px no-repeat local,
+    linear-gradient(to right, var(--glass) 30%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--glass) 30%, transparent) right / 32px 100% no-repeat local,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 30%, transparent), transparent) bottom / 100% 10px no-repeat scroll,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 30%, transparent), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 30%, transparent), transparent) right / 12px 100% no-repeat scroll; }
+.sx-tscroll thead th { position: sticky; top: 0; z-index: 1; background: var(--glass); }
+.sx-list:focus-visible, .sx-tscroll:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.sx-scroll { overflow-x: auto; max-width: 100%;
+  background: linear-gradient(to right, var(--glass) 30%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--glass) 30%, transparent) right / 32px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 30%, transparent), transparent) left / 12px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 30%, transparent), transparent) right / 12px 100% no-repeat scroll; }
+
+/* Histograms: an SVG that stretches to a plot of 180 px (150 on a phone), short values and days in as many equal
+   columns below; a value's exact number shows on hover, or on a tap (the label takes focus). */
+.sx-ptop { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin: 0 0 4px; }
+.sx-plot { position: relative; height: 180px; }
+.sx-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.sx-ymax { color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); }
 .sx-svg .g { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; }
 .sx-svg .g0 { stroke: var(--line); stroke-width: 1; }
 .sx-svg .hit { fill: transparent; }
@@ -464,10 +763,12 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-svg .mk { stroke: var(--dim); stroke-width: 2; }
 .sx-s:hover .hit { fill: color-mix(in srgb, var(--text) 6%, transparent); }
 .sx-s:hover .b0, .sx-s:hover .b1 { filter: brightness(1.2); }
-/* A day's value under its bar: a long number breaks onto a second line at its thousands' thin space (stocks-stats.mjs
-   axisValue), never inside a group, rather than run into the next day's. */
-.sx-x { list-style: none; margin: 6px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 3px; text-align: center; font: var(--fs-xs)/1.3 var(--mono); }
-.sx-x li { display: flex; flex-direction: column; min-width: 0; }
+.sx-x { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 2px; text-align: center; font: var(--fs-xs)/1.3 var(--mono); }
+.sx-x li { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 4px; cursor: default; }
+.sx-x li:focus { outline: none; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.sx-x li:hover::after, .sx-x li:focus::after { content: attr(data-v); position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: 240px; padding: 4px 8px; border-radius: 6px; background: var(--text); color: var(--ink); font: var(--fs-xs)/1.35 var(--sans); text-align: left; white-space: normal; pointer-events: none; }
+.sx-x li:first-child::after, .sx-x li:nth-child(2)::after { left: 0; transform: none; }
+.sx-x li:last-child::after, .sx-x li:nth-last-child(2)::after { left: auto; right: 0; transform: none; }
 .sx-x b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sx-x span { color: var(--faint); overflow-wrap: anywhere; }
 .sx-x li.warn b { color: var(--warn); }
@@ -478,8 +779,8 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-stack .bad { fill: var(--bad); }
 .sx-big { margin: 0 0 10px; font: 700 var(--fs-2xl)/1 var(--sans); font-variant-numeric: tabular-nums; }
 
-/* Top lists: label, bar, count, on one grid so the columns line up. A long label wraps; it is never cut. */
-.sx-top { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, 30%) auto; column-gap: 10px; row-gap: 4px; align-items: center; font: var(--fs-sm)/1.45 var(--sans); }
+/* Lists: label, bar, count, on one grid so the columns line up. A long label wraps; it is never cut. */
+.sx-top { list-style: none; margin: 0; padding: 0 4px 0 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(40px, 30%) auto; column-gap: 10px; row-gap: 4px; align-items: center; font: var(--fs-sm)/1.45 var(--sans); }
 .sx-top li { display: contents; }
 .sx-top .k { overflow-wrap: anywhere; min-width: 0; }
 .sx-top b { text-align: right; font: 600 var(--fs-sm)/1.45 var(--mono); font-variant-numeric: tabular-nums; }
@@ -496,15 +797,9 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-kv .k { color: var(--faint); font: var(--fs-xs)/1.75 var(--mono); max-width: 22ch; overflow-wrap: anywhere; }
 .sx-kv .v { overflow-wrap: anywhere; min-width: 0; font-variant-numeric: tabular-nums; }
 .sx-kv .v.warn { color: var(--warn); }
-.sx-kv small { color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); }
+.sx-kv small, .sx-table small { color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); }
 
-/* Tables: as wide as their card; one wider than it scrolls inside its .sx-scroll strip, which shows a shadow at the
-   side that has more (backgrounds that move with the content cover the shadows at the ends). */
-.sx-scroll { overflow-x: auto; max-width: 100%;
-  background: linear-gradient(to right, var(--glass) 30%, transparent) left / 32px 100% no-repeat local,
-    linear-gradient(to left, var(--glass) 30%, transparent) right / 32px 100% no-repeat local,
-    radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--text) 30%, transparent), transparent) left / 12px 100% no-repeat scroll,
-    radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--text) 30%, transparent), transparent) right / 12px 100% no-repeat scroll; }
+/* Tables: as wide as their box; a wider one scrolls sideways in the same box, never in a second one. */
 .sx-table { width: 100%; border-collapse: collapse; font: var(--fs-table)/1.5 var(--mono); }
 .sx-table th { text-align: left; color: var(--faint); font-weight: 400; padding: 3px 10px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .sx-table td { padding: 4px 10px 4px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); white-space: nowrap; }
@@ -516,51 +811,60 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-table tbody tr:hover td { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .sx-empty td { color: var(--faint); }
 
-/* "Product, per week" (apps/stocks-product.mjs): four tiles with an eight-week line each, then four short lists. */
-.px { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border: 1px solid color-mix(in srgb, var(--accent-hi) 45%, var(--line)); border-radius: 14px; }
-.px-head { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; }
-.px-head h2 { font: 600 var(--fs-xs)/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; margin: 0; }
-.px-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.px-kpi { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "l l" "n s" "f f"; align-items: end; column-gap: 12px; }
-.px-kpi .sx-kl { grid-area: l; } .px-kpi .sx-kn { grid-area: n; } .px-kpi .sx-kf { grid-area: f; }
-.px-kpi.px-pay::before { background: var(--sx-alt); }
-.px-spark { grid-area: s; width: 100%; height: 30px; overflow: visible; }
-.px-spark .px-ln { fill: none; stroke: var(--sx-b1); stroke-width: 1.5; }
-.px-spark .px-pt { fill: var(--sx-b0); }
-.px-spark .px-pt.last { fill: var(--sx-b1); }
-.px-kpi.warn .px-ln { stroke: var(--warn); } .px-kpi.warn .px-pt.last { fill: var(--warn); }
-.px-kpi.px-pay .px-ln { stroke: var(--sx-alt); } .px-kpi.px-pay .px-pt.last { fill: var(--sx-alt); }
-.px-tr.up { color: var(--ok); } .px-tr.down { color: var(--bad); } .px-kpi.warn .px-tr.up { color: var(--bad); } .px-kpi.warn .px-tr.down { color: var(--ok); }
-.px .sx-card { padding: 10px 12px; }
-
-/* The recorder's two chains side by side only where each run table fits its half whole, the stop reason included;
-   below that one chain over the other. */
-@media (max-width: 1500px) { .sx-row.rec { grid-template-columns: minmax(0, 1fr); } .sx-p-server .sx-row.c3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-/* The Server tab's route and upstream tables have up to eleven columns: one over the other at every width. */
-.sx-p-server .sx-row.c2 { grid-template-columns: minmax(0, 1fr); }
-/* Narrower windows: tiles in three columns, rows of three or four cards in two. */
-@media (max-width: 1100px) {
+/* The Server section's route and upstream tables have up to eleven columns: one over the other at every width. */
+.t-server .sx-row.c2 { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 1500px) { .t-server .sx-row.c3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* 700 to 1279 px: three tiles a row, one chart, two lists. */
+@media (max-width: 1279px) {
   .sx-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .px-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sx-row.c3, .sx-row.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .w-half { grid-column: 1 / -1; } .w-third { grid-column: span 3; }
 }
-/* A phone: one column. A chart keeps a readable width per day and scrolls sideways in its strip, like a table. */
-@media (max-width: 700px) {
-  .sx-main { padding: 12px 12px 24px; }
+/* Agents by day, all and returning (apps/stats-agent-trend.mjs): the last full day's number and its change against a
+   week before, bars per day with the 7-day average over them, today lighter, the first and last day under the plot. */
+.sx-tr-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0 0 6px; font: var(--fs-sm)/1.4 var(--mono); color: var(--faint); }
+.sx-tr-n { color: var(--text); font: 600 var(--fs-h2)/1.1 var(--sans); font-variant-numeric: tabular-nums; }
+.sx-tr-ch.up { color: var(--ok); }
+.sx-tr-ch.down { color: var(--warn); }
+.sx-tr-ch.flat, .sx-tr-ch.none { color: var(--faint); }
+.sx-trend .sx-svg .avg { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.sx-trend .sx-s.part .b1 { opacity: 0.4; }
+.sx-k.avg { height: 2px; vertical-align: 2px; background: var(--text); }
+.sx-k.part { opacity: 0.4; }
+.mcp .sx-k.part { background: var(--sx-m1); }
+.sx-trend .sx-leg .sx-k { margin-left: 8px; }
+.sx-trend .sx-leg .sx-k:first-child { margin-left: 0; }
+.sx-tr-x { display: flex; justify-content: space-between; margin: 4px 0 0; color: var(--faint); font: var(--fs-xs)/1.3 var(--mono); }
+.sx-tr-t { margin-top: 6px; }
+.sx-tr-t > summary { cursor: pointer; color: var(--faint); font: var(--fs-sm)/1.5 var(--mono); }
+.sx-tr-t[open] > summary { margin-bottom: 6px; }
+/* A phone: two tiles a row, then one column; the tabs one row that scrolls sideways. */
+@media (max-width: 699px) {
+  .sx-main { padding: 8px 12px 16px; }
   .sx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .px-kpis { grid-template-columns: minmax(0, 1fr); }
-  .sx-kpi { padding: 10px 12px 10px 14px; }
-  .sx-kn { font-size: var(--fs-lg); }
+  .sx-kpi { padding: 8px 8px 8px 12px; }
+  .w-half, .w-third { grid-column: 1 / -1; }
   .sx-built { margin-left: 0; }
-  .sx-row.c2, .sx-row.c3, .sx-row.c4 { grid-template-columns: minmax(0, 1fr); }
-  .sx-tabs label { padding: 8px 10px 9px; font-size: var(--fs-sm); }
+  .sx-tabs { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
+  .sx-tabs label { padding: 10px 10px; }
+  .sx-row.c2, .sx-row.c3, .t-server .sx-row.c3 { grid-template-columns: minmax(0, 1fr); }
   .sx-plot { height: 150px; }
-  .sx-chartbody > .sx-plot, .sx-chartbody > .sx-x { min-width: 540px; }
+  .sx-card { padding: 10px 10px; }
+  .sx-x { column-gap: 0; }
+  .sx-vt { margin-left: 0; }
   .sx-kv.two { grid-template-columns: minmax(auto, max-content) minmax(0, 1fr); }
   .sx-table { font-size: var(--fs-xs); }
 }
 /* /now (apps/stocks-now-page.mjs): the issuer's tokens against the chain, one table per chain. */
 .nw-main { max-width: var(--w-wide); margin: 0 auto; padding: 36px 16px 20px; }
+/* From 761px the column has the wide pages' gutter, and /now itself opens as its sibling tabs do (outside layout review,
+   24.12): their top space, their page headline, their sans lead. The token pages and guides that share .nw-main
+   (.tk-main) keep their own heading. A phone keeps all of it as it was. */
+@media (min-width: 761px) {
+  .nw-main { padding-left: var(--gutter); padding-right: var(--gutter); }
+  .nw-main:not(.tk-main) { padding-top: 44px; }
+  .nw-main:not(.tk-main) > h1 { font-size: var(--fs-hero); line-height: 1.06; }
+  .nw-lede { font: var(--fs-lead)/1.6 var(--sans); }
+}
 .nw-main h1 { font: 600 var(--fs-h1)/1.25 var(--sans); margin: 0 0 10px; }
 .nw-lede { color: var(--dim); max-width: 760px; margin: 0 0 8px; }
 .nw-market { color: var(--warn); font: var(--fs-sm)/1.5 var(--mono); margin: 0 0 22px; }
@@ -638,12 +942,20 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .gd-main section > p, .gd-main section > ul, .gd-steps { color: var(--dim); max-width: 820px; line-height: 1.6; }
 .gd-steps { padding-left: 20px; }
 .gd-steps li { margin: 0 0 8px; }
+/* A glossary guide (guide.terms): each word, then its sense, at its own anchor. */
+.gd-terms { max-width: 820px; margin: 0; }
+.gd-terms dt { font-weight: 600; margin: 16px 0 4px; scroll-margin-top: 80px; }
+.gd-terms dd { margin: 0; color: var(--dim); line-height: 1.6; }
 .gd-table caption { caption-side: bottom; text-align: left; color: var(--faint); padding: 8px; font-size: var(--fs-sm); }
 .gd-table td, .gd-table th[scope="row"] { white-space: normal; vertical-align: top; padding: 8px; }
 .gd-table code { font-size: inherit; }
 .gd-list { list-style: none; padding: 0; max-width: 820px; }
 .gd-list li { margin: 0 0 14px; }
 .gd-list .nw-sub { display: block; color: var(--dim); }
+/* The weekly digest (apps/stocks-impostor-digest.mjs): an issue's lines and its card. */
+.dg-lines { max-width: 820px; padding-left: 20px; }
+.dg-lines li { margin: 0 0 8px; }
+.dg-card { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; }
 .gd-related { color: var(--dim); }
 @media (max-width: 760px) {
   .tk-grid { grid-template-columns: minmax(0, 1fr); }

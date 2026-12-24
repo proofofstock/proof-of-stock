@@ -1,0 +1,37 @@
+{
+  "_finding": "Outside layout review, 24.12: /now had a 16px gutter, a 32px headline and a monospace lead where its sibling tabs have a 24px gutter, a page headline and a sans lead. From 761px it now matches them; a phone keeps its layout, and the token pages and guides that share the column keep their own heading.",
+  "target": "apps/stocks-web/docs.css",
+  "runner": ["node", "apps/page-edges.test.mjs"],
+  "mutations": [
+    {
+      "name": "/now keeps its own 16px gutter",
+      "find": "  .nw-main { padding-left: var(--gutter); padding-right: var(--gutter); }",
+      "replace": "  .nw-main { padding-left: 16px; padding-right: 16px; }",
+      "expect": "FAIL /now and the pages that share its column take the gutter"
+    },
+    {
+      "name": "/now's headline back to the small size",
+      "find": "  .nw-main:not(.tk-main) > h1 { font-size: var(--fs-hero); line-height: 1.06; }",
+      "replace": "  .nw-main:not(.tk-main) > h1 { font-size: var(--fs-h1); line-height: 1.06; }",
+      "expect": "FAIL /now opens as its siblings do"
+    },
+    {
+      "name": "the token pages take /now's headline too",
+      "find": "  .nw-main:not(.tk-main) > h1 {",
+      "replace": "  .nw-main > h1 {",
+      "expect": "FAIL ...and the token pages and guides sharing .nw-main keep their own heading"
+    },
+    {
+      "name": "/now's lead monospace again",
+      "find": "  .nw-lede { font: var(--fs-lead)/1.6 var(--sans); }",
+      "replace": "  .nw-lede { font: var(--fs-lead)/1.6 var(--mono); }",
+      "expect": "FAIL /now opens as its siblings do"
+    },
+    {
+      "name": "the phone's /now headline lost",
+      "find": "  .nw-main h1 { font-size: var(--fs-h1); }",
+      "replace": "  .nw-main h1 { font-size: var(--fs-hero); }",
+      "expect": "FAIL /now on a phone: its top space and headline size as before"
+    }
+  ]
+}

@@ -16,7 +16,7 @@
 //   states. It is not advice, and the answer says so. No sentence of ours names a token's own text: only the issuer's
 //   symbol (a listed token), our rule names and reason codes, and numbers we computed.
 
-import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER, PRICE_IMPACT_BASES, FIT_RULE, QUOTE_TTL_S } from './simulate.mjs'
+import { DEFAULT_MAX_PREMIUM, MAX_PREMIUM_MAX, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, looksLikeKey, KEY_WARNING, WALLET_IN_URL, unitsOf as simulateUnits, DISCLAIMER, PRICE_IMPACT_BASES, FIT_RULE, QUOTE_TTL_S, TOKEN_FORM_ERROR } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, READING_STALE_S } from './passport.mjs'
 import { ANSWER_TTL_S, NO_FINGERPRINT_NOTE, UNKNOWN_PROXY_NOTE } from './code-fingerprint.mjs'
 import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
@@ -25,6 +25,7 @@ import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
 import { codeFields, buyCodeOf } from './answer-codes.mjs'
 import { TICKER, TICKER_REFUSALS } from './ticker-arg.mjs'
 import { sentenceSymbol } from './untrusted-text.mjs'
+import { chainsFor, hasSequencer } from './chains.mjs'
 export const DECISIONS = Object.freeze(['allow', 'deny', 'unknown'])
 
 /**
@@ -132,6 +133,10 @@ export const UNKNOWN_REASONS = Object.freeze([
   // factory names). The recorder's mid is never used instead: it is minutes old. no_mid and mid_stale were its reasons
   // while it was; they are no longer said, and stay so that the enum loses no value.
   'no_mid_at_quote', 'no_mid', 'mid_stale',
+  // max_price_impact against a mid read at our own head, the quote naming no block (22.12): the age of the pool state
+  // the aggregator priced on is unknown, so the impact holds only with this wallet's dry run (its minimum out) behind
+  // it (mid_at_head_unbacked), and a price clearly under that mid is a stale quote, never a zero impact (mid_at_head_stale).
+  'mid_at_head_unbacked', 'mid_at_head_stale', 'mid_dry_run_apart',
   'transfers_unread', 'buyer_unknown', 'pool_life_unavailable', 'pool_not_tracked', 'paused_unknown', 'not_lookalike_unproven',
   // Not unknown, and never counted: the caller's policy turned the rule off (enforced: false).
   'turned_off',
@@ -195,9 +200,12 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 // A ticker as simulate_buy takes it (TSLA, TSLAc, an ISIN): resolved to one issuer-listed address before anything runs,
 // by the one rule every tool shares (./ticker-arg.mjs).
 export { TICKER_REFUSALS }
-export const TOKEN_ERROR = 'token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes)'
+/** The same refusal as simulate_buy's, so both say a ticker never starts with 0x. */
+export const TOKEN_ERROR = TOKEN_FORM_ERROR
 const POOL_ID = /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/
 const POOL_ID_V4 = /^0x[0-9a-fA-F]{64}$/
+// The chains' names, one per check_before_buy chain (apps/chains-consistency.test.mjs holds the keys equal to
+// chainsFor('check_before_buy')); which chains are accepted is the table's.
 const CHAINS = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'Coinbase', robinhood: 'Robinhood' })
 // The registry key of each chain's own issuer, and the names of the other issuers whose lists the server reads.
@@ -218,7 +226,7 @@ export function parseInput (raw, { fromText = false } = {}) {
   for (const k of Object.keys(raw)) if (!FIELDS.has(k)) return { error: `unknown argument ${nameOf(k)}` }
   const num = (v, re) => (typeof v === 'number' ? v : fromText && typeof v === 'string' && re.test(v.trim()) ? Number(v.trim()) : NaN)
   const { chain, token } = raw
-  if (typeof chain !== 'string' || !Object.hasOwn(CHAINS, chain)) return { error: 'chain must be one of base, robinhood' }
+  if (typeof chain !== 'string' || !chainsFor('check_before_buy').includes(chain) || !Object.hasOwn(CHAINS, chain)) return { error: `chain must be one of ${chainsFor('check_before_buy').join(', ')}` }
   // An address, or a ticker the checker resolves to exactly one issuer-listed address first (owner, 15.12: one call per
   // purchase, as simulate_buy takes it). byAddress says which; a ticker keeps its spelling until it is resolved.
   if (typeof token !== 'string' || !(ADDRESS.test(token) || TICKER.test(token))) return { error: TOKEN_ERROR }
@@ -604,7 +612,46 @@ function simulatedRule (sim, { wallet, requireDryRun, chain, now }) {
   return r('simulated_buy', true, { value: 'quoted', limit, evidence: ev, basis: 'quote_only' })
 }
 /** What the impact was measured against, said in the evidence: a pool mid (slot0) read with the quote. */
-const IMPACT_AGAINST = Object.freeze({ own_pool_mid: 'the quoted pool\'s own mid (slot0), read at the quote\'s block', single_pool_mid: 'the mid of the one pool the whole route goes through (slot0), read with the quote', aerodrome_pool_mid: 'the mid (slot0) of the Aerodrome pool quoted in the same answer, read at its quote\'s block and within 2% of the issuer\'s current reference; the route itself is not that one pool' })
+export const IMPACT_AGAINST = Object.freeze({ own_pool_mid: 'the quoted pool\'s own mid (slot0), read at the quote\'s block', single_pool_mid: 'the mid of the one pool the whole route goes through (slot0), read with the quote', aerodrome_pool_mid: 'the mid (slot0) of the Aerodrome pool quoted in the same answer, read at its quote\'s block and within 2% of the issuer\'s current reference; the route itself is not that one pool', single_pool_mid_at_head: 'the mid of the one pool the whole route goes through (slot0), mid read at head, quote block unknown: read at our own head, within 15 s of the quote; the quote\'s own pool state age is unknown, so it holds only with this wallet\'s dry run behind it', route_mid: 'the mid of the whole route across pools: every leg\'s pool mid (slot0) at the quote\'s block, each pool confirmed by a known factory, every pool that trades the stock tracked by pool life', route_mid_at_head: 'the mid of the whole route across pools, mid read at head, quote block unknown: every leg\'s pool mid (slot0) at our own head within 15 s of the quote, each pool confirmed by a known factory, every pool that trades the stock tracked by pool life; the quote\'s own pool state age is unknown, so it holds only with this wallet\'s dry run behind it' })
+/** The bases of a mid read at our own head, the quote naming no block. */
+export const AT_HEAD_BASES = Object.freeze(['single_pool_mid_at_head', 'route_mid_at_head'])
+/**
+ * Under this impact (a price this far under a mid read at our head), the quote is read as priced on a stale pool state,
+ * never as a trade with no impact: a buy cannot pay less than the pool's own mid unless the two are of other moments.
+ */
+export const AT_HEAD_STALE_BELOW = -0.001
+/**
+ * Blocks a mid read at our head and the dry run behind it may lie apart, per chain: about two of the chain's blocks.
+ * Robinhood Chain (an Arbitrum Orbit chain) makes blocks well under a second apart, and simulate_buy pins the dry run
+ * to the mid's own block, so in the normal case they are the same block and the bound only meets a lost pin.
+ */
+export const MID_DRY_RUN_MAX_BLOCKS = Object.freeze({ robinhood: 2, base: 2 })
+const maxBlocksApartOf = (sim) => MID_DRY_RUN_MAX_BLOCKS[sim && sim.chain] ?? 2
+const DEC = /^\d{1,78}$/
+// A mid's output for the whole input is a product of squared sqrt prices and 2^192 terms: often far past 78 digits.
+const BIG = /^\d{1,400}$/
+/**
+ * The impact of what the dry run delivers, against the same mid the quoted impact was measured on, minus one. Exactly
+ * from the mid's own output (premium.price_impact_mid_out, { num, den } base units) over the credit when the answer
+ * names it; else from the quoted impact, the mid's output being (1 + quoted impact) x the quoted output. Null when the
+ * dry run names no credit, or neither the mid's output nor the quote's.
+ */
+export function creditImpactOf (quotedImpact, q, s, midOut = null) {
+  const c = s && s.transfers ? s.transfers.token_credit_base_units : null
+  if (typeof c !== 'string' || !DEC.test(c)) return null
+  const credit = BigInt(c)
+  if (!(credit > 0n)) return null
+  const SCALE = 10n ** 18n
+  let x = null
+  if (midOut && typeof midOut.num === 'string' && typeof midOut.den === 'string' && BIG.test(midOut.num) && BIG.test(midOut.den) && BigInt(midOut.den) > 0n) {
+    x = Number((BigInt(midOut.num) * SCALE) / (BigInt(midOut.den) * credit)) / 1e18 - 1
+  } else {
+    const o = q ? q.tokens_out_base_units : null
+    if (typeof o !== 'string' || !DEC.test(o) || !(BigInt(o) > 0n) || !Number.isFinite(quotedImpact)) return null
+    x = (1 + quotedImpact) * (Number((BigInt(o) * SCALE) / credit) / 1e18) - 1
+  }
+  return Number.isFinite(x) ? Math.round(x * 1e12) / 1e12 : null
+}
 function impactRule (sim, limit) {
   const p = sim.premium || null
   const q = sim.quote || null
@@ -616,6 +663,42 @@ function impactRule (sim, limit) {
   // A number is taken only with a basis that says it was measured against a mid read with the quote: an answer without
   // one (an older simulate_buy, which measured against the recorder's mid) decides nothing.
   if (!basis || !Number.isFinite(p.price_impact)) return r('max_price_impact', null, { limit, evidence: ev, reason: 'no_mid_at_quote' })
+  // ⚠ A MID READ AT OUR HEAD (22.12 review): its 15 s bound is between our head and the moment the quote was received,
+  //   never the age of the pool state the aggregator priced on. A stale snapshot's output against a fresh mid can show
+  //   a small or negative impact. So a price clearly under the mid is stale, never zero; and one within the limit holds
+  //   only with this wallet's dry run succeeding behind it (the swap at its minimum out, against the chain now).
+  //   Without one it is unknown. One over the limit still fails: a deny is never made by waiting.
+  // ⚠ AND JUDGED ON WHAT THE DRY RUN DELIVERS (22.12 review): a dry run that would succeed proves only a credit of at
+  //   least the quoted output less the slippage, so the impact the buyer gets can be the quoted one plus the slippage.
+  //   The impact is measured again on the dry run's own credit (simulation.transfers.token_credit_base_units) against
+  //   the same head mid, and the limit judged on that; with no credit to read, the quoted impact plus the whole slippage
+  //   must fit the limit, or it is unknown.
+  // ⚠ AND OF ONE MOMENT (22.12 review): the credit is of the dry run's block, the mid of the block it was read at. Should
+  //   the pool's price fall between the two, the credit rises and the impact measured on it understates. simulate_buy
+  //   pins the dry run to the mid's block; when it could not (the node lost that block), the two may be at most
+  //   MID_DRY_RUN_MAX_BLOCKS apart, else it is unknown (mid_dry_run_apart). Either block unnamed is apart.
+  if (AT_HEAD_BASES.includes(basis)) {
+    if (p.price_impact < AT_HEAD_STALE_BELOW) return r('max_price_impact', null, { value: p.price_impact, limit, evidence: ev, reason: 'mid_at_head_stale' })
+    if (p.price_impact > limit) return r('max_price_impact', false, { value: p.price_impact, limit, evidence: ev, reason: 'over_limit' })
+    const s = sim.simulation || null
+    if (!(s && s.result === 'would_succeed')) return r('max_price_impact', null, { value: p.price_impact, limit, evidence: ev, reason: 'mid_at_head_unbacked' })
+    const midBlock = Number.isSafeInteger(p.price_impact_mid_block) ? p.price_impact_mid_block : null
+    const dryBlock = s && Number.isSafeInteger(s.head_block) ? s.head_block : null
+    const credited = creditImpactOf(p.price_impact, q, s, p.price_impact_mid_out)
+    const ev2 = { ...ev, quoted_impact: p.price_impact, mid_block: midBlock, dry_run: { head_block: dryBlock }, judged_on: credited == null ? 'quoted_impact_plus_slippage' : 'dry_run_credit' }
+    // The dry run on the mid's own pinned block, by hash (block_basis quote_block); a fallback to a fresh head at the
+    // same height after a reorg is not that block, so it is apart too.
+    const apart = midBlock == null || dryBlock == null || s.block_basis !== 'quote_block' || Math.abs(dryBlock - midBlock) > maxBlocksApartOf(sim)
+    if (apart) return r('max_price_impact', null, { value: p.price_impact, limit, evidence: ev2, reason: 'mid_dry_run_apart' })
+    if (credited == null) {
+      const slip = Number.isInteger(q.slippage_bps) ? q.slippage_bps / 10_000 : null
+      const judged = slip == null ? null : Math.round((p.price_impact + slip) * 1e12) / 1e12
+      if (judged == null || judged > limit) return r('max_price_impact', null, { value: judged ?? p.price_impact, limit, evidence: ev2, reason: 'mid_at_head_unbacked' })
+      return r('max_price_impact', true, { value: judged, limit, evidence: ev2 })
+    }
+    if (credited < AT_HEAD_STALE_BELOW) return r('max_price_impact', null, { value: credited, limit, evidence: ev2, reason: 'mid_at_head_stale' })
+    return credited <= limit ? r('max_price_impact', true, { value: credited, limit, evidence: ev2 }) : r('max_price_impact', false, { value: credited, limit, evidence: ev2, reason: 'over_limit' })
+  }
   // One way: a price below the mid is no impact against the buyer.
   return p.price_impact <= limit ? r('max_price_impact', true, { value: p.price_impact, limit, evidence: ev }) : r('max_price_impact', false, { value: p.price_impact, limit, evidence: ev, reason: 'over_limit' })
 }
@@ -838,7 +921,7 @@ export function rulesOf ({ input, sim, passport, current = null, now = NaN }) {
   //   with all three price rules off got allow while the sequencer was down): simulated_buy, which no policy turns off,
   //   is unknown too, sequencer_not_up. A quote read from a chain whose sequencer is not up is no evidence that this
   //   buy goes through at that price. A simulated_buy that failed still fails.
-  const seq = sim.context && sim.context.sequencer ? sim.context.sequencer : input.chain === 'base' ? { state: 'unknown', reason: 'not_read' } : null
+  const seq = sim.context && sim.context.sequencer ? sim.context.sequencer : hasSequencer(input.chain) ? { state: 'unknown', reason: 'not_read' } : null
   const ofBaseSequencer = (x) => (seq && seq.state !== 'up' && x.ok === true ? { ...x, ok: null, reason: 'sequencer_not_up', evidence: { ...(x.evidence || {}), sequencer: { state: seq.state ?? null, reason: seq.reason ?? null, status_since: seq.status_since ?? null, grace_until: seq.grace_until ?? null } } } : x)
   // ⚠ NO PRICE FROM A ROBINHOOD CHAIN HEAD THAT IS NOT CURRENT (sourceless-checks audit, 15.12). Robinhood Chain has no
   //   sequencer feed; the head the answer read is the yardstick instead. The same rules as Base's sequencer, held the
@@ -939,7 +1022,17 @@ export function leadOf (a) {
   // Spec C: outside the regular session the session's plain line comes first.
   // Only about a token an issuer lists: the line speaks of the issuer's price, which an unlisted address has none of.
   const listed = (a.rules || []).some((x) => x.rule === 'issuer_listed' && x.ok === true)
-  return listed && a.market && a.market.note ? `${a.market.note} ${lead}` : lead
+  const out = listed && a.market && a.market.note ? `${a.market.note} ${lead}` : lead
+  return buyerUnknownOf(a) ? `${out} ${BUYER_UNKNOWN_HINT}` : out
+}
+/**
+ * UNKNOWN only because no wallet was given for a rule that needs the buyer (transfers_allow_buyer, reason buyer_unknown:
+ * Robinhood Chain's token not paused, or Base's B20 restricted): the one call that can clear it is the same one with the
+ * buyer's public address. Said in one fixed sentence, and as next's pass_wallet (evm/core/stocks/next-steps.mjs).
+ */
+export const BUYER_UNKNOWN_HINT = 'Repeat with wallet, your public address, to check transfers_allow_buyer for that buyer.'
+export function buyerUnknownOf (a) {
+  return Boolean(a && a.decision === 'unknown' && a.wallet_checked === false && Array.isArray(a.rules) && a.rules.some((x) => x && x.enforced && x.rule === 'transfers_allow_buyer' && x.ok == null && x.reason === 'buyer_unknown'))
 }
 function leadWords (a) {
   const chain = CHAINS[a.chain]

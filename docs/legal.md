@@ -53,7 +53,12 @@ you may hold or trade a tokenized stock is a matter between you, the issuer and 
 - Automated use must respect the published rate limits (see
   [Known limitations](explanation/methodology.md#known-limitations)).
 - The code is under the MIT license. The data the site serves is free to read and to quote with its time and source.
-- Bulk redistribution of the data, or building a competing list from it, needs our written permission.
+- Bulk mirroring of the data (copying the dataset or the history wholesale), or building a competing list from it,
+  needs our written permission.
+- Reselling our answers, or serving them onward free, is allowed to anyone who keeps the three rules on
+  [Integrators & resellers](https://proofofstock.com/integrators) (attribution, freshness, the signed receipt passed
+  through unchanged when you ask for one). A partner key is recommended, not required. See
+  [Use of our data](#use-of-our-data).
 - Training models on the data, or collecting it into a dataset, is not allowed: see [Use of our data](#use-of-our-data).
 
 ## Use of our data
@@ -76,14 +81,21 @@ files.
 - Showing an answer to a person, with its time and its source.
 - Search engines and answer engines reading and indexing the pages, and quoting or citing them with a link.
 - Quoting the data in an article, a post or a report, with its time and source.
+- Reselling our answers, or serving them onward free, to your own agents and users, in your own product and at your own
+  price: allowed to anyone who keeps the three rules on [Integrators & resellers](https://proofofstock.com/integrators)
+  (attribution, freshness, the signed receipt passed through unchanged when you ask for one). A partner key is
+  recommended, not required. Bulk mirroring is not part of it.
 
 **Not allowed:**
 
 - Using our answers, pages, lists, look-alike list, history, buyer figures or archives to train, fine-tune or evaluate
   a machine-learning model, or as retrieval data stored for one.
 - Systematic or bulk collection into a dataset: scraping the pages, or calling the API or the MCP server at scale to
-  archive what they answer, beyond what your own decisions need.
-- Reselling, republishing in bulk or redistributing the data, raw or repackaged.
+  archive what they answer, beyond what your own or your users' decisions need.
+- Bulk mirroring: copying the dataset or the history wholesale, or republishing or redistributing it in bulk, raw or
+  repackaged. Serving answers onward one call at a time under the three rules is not this. The look-alike list
+  (`/denylist.json`) too: loading it into your own wallet, app or agent and warning your users from it is allowed;
+  republishing the file publicly as your own list or feed is bulk mirroring.
 
 If you want any of that, write to [hello@proofofstock.com](mailto:hello@proofofstock.com) first; a written
 permission from us is the only exception.
@@ -212,6 +224,12 @@ Beside them each day keeps how many scans there were by source, chain and outcom
 counted through a keyed hash with a random key that is made for each day, held in memory and never written; only the
 number is kept. The full address is never stored. None of it is published, sold or shared.
 
+An integrator calling with a partner key may send `X-POS-On-Behalf-Of`, an id of its own for the end agent a call
+serves (since 22 December 2026, `apps/on-behalf-log.mjs`). We keep counts per key and day: how many calls carried it,
+and how many different ids there were, counted through a keyed hash with a random key that is made for each day, held
+in memory and never written; only the number is kept. The id itself is never stored or logged. The counts are kept for
+360 days and are not in the backup. None of it is published, sold or shared.
+
 To show how many AI agents used the site in the last 30 days, a program that calls the MCP server or the API is also
 kept as one of about a million buckets, picked by a keyed hash of its address and user agent with a random key that
 stays on our server, one file a day, each deleted after 30 days. Without that key nobody can tell from these files
@@ -291,6 +309,42 @@ consumers shared it, is frozen and we are told; write to us to have it unfrozen.
 that tab's session storage until the key is in your hands, so a reload cannot lose it, then removes them. It never
 keeps the key or a session.
 
+## Wallet watch
+
+Only if you ask for it: in a private chat with [@ProofofStockBot](https://t.me/ProofofStockBot), with `/watch` and a
+wallet address. Until you do, nothing in this section applies to you. It is the one place we keep the full address of a
+wallet someone gave us. A scan keeps only its last four characters ([what we count](#what-we-count)); a watch has to
+read the same wallet again every day, so it keeps the address whole, for as long as the watch lasts. You choose to share
+it, and you can delete it at any time.
+
+For each watch we keep, on the bot's own server: the wallet's full address; the chains you chose; when the watch began
+and when the wallet was last read; the stock tokens found in it, each as its contract address, whether it is the
+issuer's own token or a look-alike, and the issuer's ticker; and which alerts were already sent to you, with their time,
+so none is sent twice. For your chat we keep a keyed hash of its number, so your watches can be found when you write;
+the number itself, encrypted, so the bot can write to you; and when you last sent a watch command. Never your name,
+your username or what you write. The keys are made on that server, are kept apart from these records, and never leave it.
+
+What is done with it: when the watch starts, and then about once a day, our server reads the wallet's balances of the
+stock tokens and look-alikes we know from the chain's node, as a scan does, and the node sees the address as it does for
+a scan. These reads are not counted as scans. The alerts are matched on our server against what the last read found,
+with no further call: a look-alike found in the wallet; for an issuer's token it holds, a trading halt, a pause
+by the issuer or by the token's contract (and their end), a split or another change of the issuer's multiplier announced
+or made, the token no longer on the issuer's list, or its pool price straying from the issuer's past our published line. Each alert names
+only the issuer's ticker, the last four characters of the wallet and the chain. They are facts, not advice. The watch
+never asks for a key, a signature or a payment, and cannot move anything in the wallet.
+
+How long: `/unwatch <address>` deletes that watch at once, and `/stop` deletes everything of your chat at once. A
+chat that sends no watch command for 90 days is deleted, with a warning 7 days before; `/list` keeps it. A chat that
+blocks the bot, or no longer exists, is deleted at the first alert that cannot reach it. An alert's record is deleted
+with its watch, and in any case after 120 days.
+
+Where: in a directory on that server (`/var/lib/stp-wallet-watch`, 0700) that the bot's service account and the
+server's administrator can read. The site and every other service of ours are run so that the path does not exist for
+them; a program started by hand under the bot's account could still read it, as the administrator can. It is in no backup: a deleted watch is gone at
+once, and if the server were lost the watches would be lost with it, and you would send `/watch` again. Nothing of it
+goes into a log: a log line about the watch carries no address and no chat. Nothing of it is published, sold or shared;
+the owner of this site sees only daily counts (how many wallets are watched, how many alerts and reads were made).
+
 ## Who our servers talk to
 
 Our servers send nothing about a visitor to anyone. To do their work they read from, and in three cases write to,
@@ -318,7 +372,10 @@ these services; each is named so that a reader can check what leaves our host:
 - **Telegram**: alerts about our own service, to us, among them a message for each payment and when its pass ends
   (its reference, route, kind of client and use counts, never a wallet address or a transaction); and [@ProofofStockBot](https://t.me/ProofofStockBot), which reads
   the messages sent to it and answers them. It writes no message to disk, and a chat only as a keyed hash for the
-  counts above; a chat's number is held in memory only to answer it and to limit how often it is answered.
+  counts above; a chat's number is held in memory only to answer it and to limit how often it is answered, except for a
+  chat that uses the [wallet watch](#wallet-watch), whose number is kept encrypted for as long as its watch lasts.
+- **the chains, for a wallet watch**: once when a watch starts and then about once a day, the wallet's balances of the
+  tokens we know, read from the chain's node, which sees the address as it does for a scan.
 
 Cloudflare serves the site. The fonts come from this site too, not from Google Fonts, so a page view tells no font host
 who is reading. Nothing else on the page reaches a third party.

@@ -102,7 +102,7 @@ curl -sS https://proofofstock.com/api/agent-test/<test_id> -o receipt.json
 node scripts/agent-test-check.mjs receipt.json
 ```
 
-The checker:
+The verify script:
 
 - fetches the record from us again and compares the bytes;
 - checks each frozen issuer list against its hash;

@@ -1,0 +1,28 @@
+{
+  "_finding": "The two buy tools must ask the resolver for the token we fully check, and say the other one (review of the UNKNOWN diagnosis, 22.12).",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "check_before_buy does not prefer",
+      "find": "resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' })",
+      "replace": "resolveTokenArg(find, input.chain, input.token)",
+      "expect": "FAIL a bare ticker on Base decides Coinbase's token"
+    },
+    {
+      "name": "the other token is not said",
+      "find": "  return withAlsoListed({ ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }, input.also_listed, input.token)",
+      "replace": "  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }",
+      "expect": "FAIL a bare ticker on Base decides Coinbase's token"
+    },
+    {
+      "name": "the sentence does not name the chosen address",
+      "find": "}, input.also_listed, input.token)",
+      "replace": "}, input.also_listed)",
+      "expect": "FAIL ...in one sentence of ours after the summary"
+    }
+  ]
+}

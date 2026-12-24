@@ -23,6 +23,7 @@ import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { alert } from '../lib/alert.mjs'
 import { keyAllowed } from './simulate-probe.mjs'
+import { chainsFor } from '../../evm/core/stocks/chains.mjs'
 
 const has = (s, sub) => typeof s === 'string' && s.includes(sub)
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -170,10 +171,10 @@ async function main () {
   const args = process.argv.slice(2)
   const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d }
   const site = String(opt('site', 'https://proofofstock.com')).replace(/\/+$/, '')
-  const chains = opt('chain', 'all') === 'all' ? ['base', 'robinhood'] : [opt('chain')]
+  const chains = opt('chain', 'all') === 'all' ? [...chainsFor('simulate')] : [opt('chain')]
   const usd = Number(opt('usd', '50')), limit = Number(opt('limit', '0')), pace = Number(opt('pace-ms', '1500'))
   const deadline = Date.now() + Number(opt('budget-min', '100')) * 60e3
-  if (!chains.every((c) => c === 'base' || c === 'robinhood') || !(usd > 0)) { console.error('usage: --chain base|robinhood|all --usd N --limit N'); process.exit(2) }
+  if (!chains.every((c) => chainsFor('simulate').includes(c)) || !(usd > 0)) { console.error('usage: --chain base|robinhood|all --usd N --limit N'); process.exit(2) }
   const headers = { accept: 'application/json', 'user-agent': 'proofofstock-invariants' }
   const key = process.env.STP_INVARIANTS_KEY || process.env.STP_PROBE_KEY
   if (key && keyAllowed(site)) headers['x-pos-key'] = key

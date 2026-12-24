@@ -1,0 +1,39 @@
+{
+  "target": "docs/explanation/how-it-works.md",
+  "runner": [
+    "node",
+    "apps/landing-dry-run.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every override is said to be read back",
+      "find": "and the dollar balance and allowance are read\nback before the swap.",
+      "replace": "and every override is read\nback before the swap.",
+      "expect": "FAIL \"the dollar balance and allowance are read back before the swap\""
+    },
+    {
+      "name": "KyberSwap is said to be pinned to a block too",
+      "find": "it names no block, and the answer says so.",
+      "replace": "it is pinned to the same block.",
+      "expect": "FAIL \"KyberSwap's router is asked beside it; it names no block\""
+    },
+    {
+      "name": "the command is promised in every answer",
+      "find": "where one command can do it, gives the command",
+      "replace": "always gives the command",
+      "expect": "FAIL \"where one command can do it, gives the command\""
+    },
+    {
+      "name": "no transaction is said to be handed back",
+      "find": "no transaction is signed, sent or handed back.",
+      "replace": "no transaction is sent.",
+      "expect": "FAIL \"no transaction is signed, sent or handed back\""
+    },
+    {
+      "name": "the docs page forgets it held the expander",
+      "find": "This used to be the \"How it works\"\nexpander",
+      "replace": "This is the\nexpander",
+      "expect": "FAIL the docs page says it held the expander"
+    }
+  ]
+}

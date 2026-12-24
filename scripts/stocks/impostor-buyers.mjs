@@ -1033,7 +1033,7 @@ if (isEntryPoint(import.meta.url)) {
   installRpcUsage({ service: 'stp-impostors', script: 'impostor-buyers' })
   const arg = (k) => (process.argv.find((a) => a.startsWith(`--${k}=`)) || '').slice(k.length + 3) || null
   const chain = arg('chain')
-  if (!BUYS_CHAINS[chain]) { console.error('[stock-impostor-buyers] --chain=base|robinhood'); process.exit(2) }
+  if (!BUYS_CHAINS[chain]) { console.error(`[stock-impostor-buyers] --chain=${Object.keys(BUYS_CHAINS).join('|')}`); process.exit(2) }
   const dir = path.join(path.resolve(dataRoot(chain, { arg: arg('root') }) || '.'), 'stock-peg')
   const stateDir = path.resolve(arg('state-dir') || path.join(STATE_ROOT, chain))
   const backfill = process.argv.includes('--backfill')

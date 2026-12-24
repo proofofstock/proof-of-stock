@@ -25,6 +25,7 @@ ProtectSystem=strict
 # The owner's secrets do not exist for it (systemd itself reads EnvironmentFile= before this applies).
 InaccessiblePaths=-/etc/pos -/etc/stp
 InaccessiblePaths=-/var/lib/stp-impostor-buyers
+InaccessiblePaths=-/var/lib/stp-wallet-watch
 # It reads no data at all: only the site, over the network.
 InaccessiblePaths=-/var/lib/pos -/var/lib/stp
 ProtectHome=true

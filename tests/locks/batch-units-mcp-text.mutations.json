@@ -1,0 +1,16 @@
+{
+  "_finding": "23.12 review of #707: the batch cost an agent reads in the MCP tool and in the OpenAPI /verify was a typed ten while the server and /pricing take ADDRESSES_PER_UNIT. Both now take the constant.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the MCP tool types its ten again",
+      "find": "per ' + ADDRESSES_PER_UNIT + ' addresses.",
+      "replace": "per ten addresses.",
+      "expect": "FAIL the MCP batch tool and the OpenAPI /verify state the addresses a unit"
+    }
+  ]
+}

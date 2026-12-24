@@ -46,7 +46,7 @@
       "name": "a case page's key leaves out the list's version",
       "find": "casePages.get(`${m.version}|",
       "replace": "casePages.get(`|",
-      "expect": "FAIL ...and the list's version: a new list is never served from an old case build"
+      "expect": "FAIL ...and the list's version with no refresh: a week figure that moved is a new case build"
     },
     {
       "name": "the case pages are not bounded in bytes",
@@ -76,7 +76,7 @@
       "name": "the version leaves out the totals",
       "find": "[v.rows, v.bought, v.tally.length]",
       "replace": "v.rows",
-      "expect": "FAIL ...and the list's version: a new list is never served from an old case build"
+      "expect": "FAIL ...and the case's picture link moves with the totals"
     }
   ]
 }

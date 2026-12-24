@@ -5,11 +5,12 @@
 // false are the chain's words, anything else is null.
 //
 // Run: node apps/simulate/pool-mid.test.mjs
-import { singlePoolMid, tokenPause, midAtQuote, quoteBlockOf, onePoolOf, MAX_QUOTE_LAG_BLOCKS, PAUSED_SELECTOR } from './pool-mid.mjs'
+import { singlePoolMid, tokenPause, midAtQuote, quoteBlockOf, onePoolOf, routePathsOf, routeMid, MAX_QUOTE_LAG_BLOCKS, MAX_HEAD_MID_LAG_S, PAUSED_SELECTOR } from './pool-mid.mjs'
 import { v4PoolId, V4_POOL_MANAGERS } from './quote-kyberswap.mjs'
 import { world, T, POOL, POOL2, strip } from './fake-world.mjs'
 import { ONCHAIN, PIN_BEHIND } from '../../scripts/stocks/onchain-pools.mjs'
 import { STABLES } from './sim-evm.mjs'
+import { IMPACT_AGAINST } from '../../evm/core/stocks/check-before-buy.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -19,6 +20,7 @@ const check = (label, cond, detail) => {
 }
 
 const URL_ = 'https://rpc.example'
+const OTHER_T = '0x' + '88'.repeat(20)
 const USDG = STABLES.robinhood.address
 const [UNI, , AERO] = ONCHAIN.robinhood.factories
 const NAMED = { factory: UNI.address, param: 3000, pool: POOL }
@@ -125,6 +127,80 @@ console.log('the quote\'s block, as its hop names it')
   check('onePoolOf: a market maker\'s quote (a pool name that is neither an address nor a v4 id) is no pool', onePoolOf({ route: [[{ pool: 'pmm_' + 'ab'.repeat(44) }]] }) === null)
   check('midAtQuote: a quote that is not ok, no read', await midAtQuote({ fetchImpl: wd.fetchImpl, url: URL_, chain: 'robinhood', quote: { result: 'unknown' }, tokenIn: USDG, tokenOut: T }) === null)
 }
+
+console.log('no block named: the mid at our own head, and said so (22.12)')
+{
+  const wd = rh({ head: 5000 })
+  const pinned = 5000 - PIN_BEHIND
+  const timeOf = (n) => 1764600000 + n * 2
+  const q = (quotedAt, hop = {}) => ({ result: 'ok', singlePool: POOL, quotedAt, routeSummary: { route: [[{ pool: POOL, ...hop }]] } })
+  const at = await midAtQuote({ fetchImpl: wd.fetchImpl, url: URL_, chain: 'robinhood', quote: q(timeOf(pinned) * 1000 + 3000), tokenIn: USDG, tokenOut: T })
+  check('a quote naming no block, our head seconds from it: the mid at our head, read_at head, quote_block null', at && at.block_number === pinned && at.read_at === 'head' && at.quote_block === null && at.sqrtPriceX96 === SQRT.toString(), JSON.stringify(at))
+  const reads = calls(wd, '3850c7bd')
+  // By that head's hash (EIP-1898, canonical), the block the dry run is pinned to: never a height another block can take.
+  const tagOf = reads.length ? reads.at(-1).params[1] : null
+  check('...the slot0 read at that pinned head, by its hash and canonical', tagOf && typeof tagOf === 'object' && tagOf.blockHash === at.block_hash && tagOf.requireCanonical === true && /^0x[0-9a-f]{64}$/.test(tagOf.blockHash), JSON.stringify(tagOf))
+  const edge = MAX_HEAD_MID_LAG_S * 1000
+  const w1 = rh({ head: 5000 })
+  check('...the head exactly MAX_HEAD_MID_LAG_S from the quote: still a mid', (await midAtQuote({ fetchImpl: w1.fetchImpl, url: URL_, chain: 'robinhood', quote: q(timeOf(pinned) * 1000 + edge), tokenIn: USDG, tokenOut: T })) !== null)
+  const w2 = rh({ head: 5000 })
+  check('...a second further, after the quote: no mid', (await midAtQuote({ fetchImpl: w2.fetchImpl, url: URL_, chain: 'robinhood', quote: q(timeOf(pinned) * 1000 + edge + 1000), tokenIn: USDG, tokenOut: T })) === null)
+  const w3 = rh({ head: 5000 })
+  check('...a second further, before the quote (our head ahead of it): no mid', (await midAtQuote({ fetchImpl: w3.fetchImpl, url: URL_, chain: 'robinhood', quote: q(timeOf(pinned) * 1000 - edge - 1000), tokenIn: USDG, tokenOut: T })) === null)
+  const w4 = rh({ head: 5000 })
+  check('...a quote with no time of its own: no mid', (await midAtQuote({ fetchImpl: w4.fetchImpl, url: URL_, chain: 'robinhood', quote: q(undefined), tokenIn: USDG, tokenOut: T })) === null)
+  const w5 = rh({ head: 5000 })
+  const named = await midAtQuote({ fetchImpl: w5.fetchImpl, url: URL_, chain: 'robinhood', quote: q(0, { poolExtra: { blockNumber: 4990 } }), tokenIn: USDG, tokenOut: T })
+  check('a quote that names its block: read there, read_at quote_block, whatever its time', named && named.block_number === 4990 && named.read_at === 'quote_block' && named.quote_block === 4990, JSON.stringify(named))
+}
+
+console.log('a route across pools: the product of its legs\' mids, tracked stock pools only (22.12)')
+{
+  // The hop token sorts above the stock, so its second leg runs token1 to token0: both directions are in one route.
+  const MIDT = '0x' + 'e7'.repeat(20), PA = '0x' + 'a1'.repeat(20), PB = '0x' + 'b1'.repeat(20), PC = '0x' + 'c1'.repeat(20)
+  const SA = (1n << 96n) * 2n, SB = (1n << 96n) * 5n, SC = (1n << 96n) * 4n
+  const rhPools = [{ factory: UNI.address, param: 3000, pool: PA, pair: [USDG, MIDT] }, { factory: UNI.address, param: 3000, pool: PB, pair: [MIDT, T] }, { factory: UNI.address, param: 500, pool: PC, pair: [USDG, T] }]
+  const routed = (o = {}) => world('robinhood', { rhPools, slot0Of: { [PA]: SA, [PB]: SB, [PC]: SC }, head: 5000, ...o })
+  const Q192 = 1n << 192n
+  const px = (s, a, b) => a.toLowerCase() < b.toLowerCase() ? [s * s, Q192] : [Q192, s * s]
+  const hop = (pool, a, b, amt, block = 4990) => ({ pool, tokenIn: a, tokenOut: b, swapAmount: String(amt), ...(block == null ? {} : { poolExtra: { blockNumber: block } }) })
+  const two = (blk) => ({ route: [[hop(PA, USDG, MIDT, 600, blk), hop(PB, MIDT, T, 1, blk)], [hop(PC, USDG, T, 400, blk)]] })
+  const quote = (rs, quotedAt = 0) => ({ result: 'ok', quotedAt, routeSummary: rs })
+  const tracked = new Set([PB, PC])
+  const wd = routed()
+  const m = await midAtQuote({ fetchImpl: wd.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(4990)), tokenIn: USDG, tokenOut: T, tracked })
+  const [a1, a2] = px(SA, USDG, MIDT), [b1, b2] = px(SB, MIDT, T), [c1, c2] = px(SC, USDG, T)
+  // 600 × a × b + 400 × c, as one exact fraction.
+  const want = (600n * a1 * b1 * c2 + 400n * c1 * a2 * b2) * 1n, wantDen = a2 * b2 * c2
+  const got = m ? BigInt(m.mid_out[0]) * wantDen === want * BigInt(m.mid_out[1]) : false
+  check('two splits, one of two legs: the sum of each split\'s input times the product of its legs\' mids, exactly', m && m.route === true && got && m.legs === 3 && m.block_number === 4990 && m.read_at === 'quote_block', JSON.stringify(m))
+  check('...every pool of the route named', m && [PA, PB, PC].every((x) => m.pools.includes(x)) && m.pools.length === 3)
+  const w2 = routed()
+  check('a stock leg through a pool pool life does not track: no mid, and no read', (await midAtQuote({ fetchImpl: w2.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(4990)), tokenIn: USDG, tokenOut: T, tracked: new Set([PC]) })) === null && calls(w2, '3850c7bd').length === 0)
+  const w2b = routed()
+  check('...the hop between other tokens need not be tracked (pool life tracks the stock\'s pools): PA untracked, still a mid', (await midAtQuote({ fetchImpl: w2b.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(4990)), tokenIn: USDG, tokenOut: T, tracked: new Set([PB, PC]) })) !== null)
+  const w3 = routed()
+  check('no tracked pools given: no mid', (await midAtQuote({ fetchImpl: w3.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(4990)), tokenIn: USDG, tokenOut: T })) === null)
+  const w4 = routed({ rhPools: rhPools.filter((x) => x.pool !== PA) })
+  check('a leg no known factory names (the hop between other tokens included): no mid', (await midAtQuote({ fetchImpl: w4.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(4990)), tokenIn: USDG, tokenOut: T, tracked })) === null)
+  const w5 = routed({ slot0Of: { [PA]: SA, [PB]: null, [PC]: SC } })
+  check('a leg whose slot0 fails: no mid', (await midAtQuote({ fetchImpl: w5.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(4990)), tokenIn: USDG, tokenOut: T, tracked })) === null)
+  const pinned = 5000 - PIN_BEHIND
+  const w6 = routed()
+  const nb = await midAtQuote({ fetchImpl: w6.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(null), (1764600000 + pinned * 2) * 1000), tokenIn: USDG, tokenOut: T, tracked })
+  check('a route naming no block: read at our head, read_at head', nb && nb.route === true && nb.read_at === 'head' && nb.block_number === pinned && nb.quote_block === null, JSON.stringify(nb))
+  const w7 = routed()
+  check('...and its head too far from the quote: no mid', (await midAtQuote({ fetchImpl: w7.fetchImpl, url: URL_, chain: 'robinhood', quote: quote(two(null), (1764600000 + pinned * 2 + MAX_HEAD_MID_LAG_S + 1) * 1000), tokenIn: USDG, tokenOut: T, tracked })) === null)
+  check('routePathsOf: a path that does not start at tokenIn: null', routePathsOf({ route: [[hop(PB, MIDT, T, 1)]] }, USDG, T) === null)
+  check('routePathsOf: a path that ends elsewhere: null', routePathsOf({ route: [[hop(PA, USDG, MIDT, 5)]] }, USDG, T) === null)
+  check('routePathsOf: hops that do not chain token to token: null', routePathsOf({ route: [[hop(PA, USDG, MIDT, 5), hop(PB, OTHER_T, T, 1)]] }, USDG, T) === null)
+  check('routePathsOf: a split with no input amount: null', routePathsOf({ route: [[{ ...hop(PC, USDG, T, 1), swapAmount: undefined }]] }, USDG, T) === null)
+  check('routePathsOf: a market maker\'s hop (no pool we can read): null', routePathsOf({ route: [[{ ...hop(PC, USDG, T, 1), pool: 'pmm_1' }]] }, USDG, T) === null)
+  const direct = await routeMid({ fetchImpl: routed().fetchImpl, url: URL_, chain: 'robinhood', routeSummary: two(4990), tokenIn: USDG, tokenOut: T, tracked, block: 4990, head: { number: pinned } })
+  check('routeMid on its own: the same exact mid', direct && direct.mid_out[0] === m.mid_out[0] && direct.mid_out[1] === m.mid_out[1])
+}
+
+check('check_before_buy\'s evidence names the head bound this module holds (MAX_HEAD_MID_LAG_S)', ['single_pool_mid_at_head', 'route_mid_at_head'].every((b) => IMPACT_AGAINST[b].includes(`within ${MAX_HEAD_MID_LAG_S} s of the quote`)))
 
 console.log('the token\'s own paused()')
 {

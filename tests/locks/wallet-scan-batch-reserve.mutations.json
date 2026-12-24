@@ -1,0 +1,106 @@
+{
+  "_finding": "Red-team review, 22.12: a scan of both chains cost a whole site's node budget in a handful of scans, and a crowd of free callers could leave a paying agent with busy. Balances are read SCAN_BATCH (500) to one eth_call, multicall sending a batch whole so the calls made are the calls reserved; where passes are sold a quarter of the budget is kept for paid callers, who still keep to their own share.",
+  "target": "apps/stocks-wallet-scan.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a batch split again at multicall's own chunk",
+      "find": "balanceCall(t, wallet)), block.number, { chunk: size }); break }",
+      "replace": "balanceCall(t, wallet)), block.number); break }",
+      "expect": "FAIL each batch of SCAN_BATCH reads is one node call"
+    },
+    {
+      "name": "batches of 100 again",
+      "find": "export const SCAN_BATCH = 500\n",
+      "replace": "export const SCAN_BATCH = 100\n",
+      "expect": "FAIL each batch of SCAN_BATCH reads is one node call"
+    },
+    {
+      "name": "no reserve: unpaid scans take the whole budget",
+      "find": "if (paid !== true && used + n > cap - reserve && decide(",
+      "replace": "if (false && used + n > cap - reserve && decide(",
+      "expect": "FAIL the scans' reserve: a quarter, and enforced"
+    },
+    {
+      "name": "any truthy claim counted as paid",
+      "find": "if (paid !== true && used + n > cap - reserve",
+      "replace": "if (!paid && used + n > cap - reserve",
+      "expect": "FAIL the scans' reserve: a quarter, and enforced"
+    },
+    {
+      "name": "the reserve a fifth again",
+      "find": "export const SCAN_PAID_RESERVE_PCT = 25\n",
+      "replace": "export const SCAN_PAID_RESERVE_PCT = 20\n",
+      "expect": "FAIL the scans' reserve: a quarter, and enforced"
+    },
+    {
+      "name": "the reserve's switch ignored: always enforced",
+      "find": "&& decide(reserveMode, 'scan_reserve', onRule) === 'refuse') return false",
+      "replace": "&& decide('enforce', 'scan_reserve', onRule) === 'refuse') return false",
+      "expect": "FAIL shadow: an unpaid scan into the reserve is served as before"
+    },
+    {
+      "name": "off still keeps a reserve",
+      "find": "const reserve = reserveMode === 'off' ? 0 : Math.floor(",
+      "replace": "const reserve = Math.floor(",
+      "expect": "FAIL off: no reserve is kept, nothing counted"
+    },
+    {
+      "name": "the reserve is not bounded",
+      "find": "reservePct < 0 || reservePct > 80",
+      "replace": "reservePct < 0",
+      "expect": "FAIL ...a reserve below 0, past 80 % or not a whole number is refused at start"
+    },
+    {
+      "name": "the scan never says it is paid",
+      "find": "    const granted = cost > 0 && permit(cost, client, paid === true)\n",
+      "replace": "    const granted = cost > 0 && permit(cost, client, false)\n",
+      "expect": "FAIL a paid scan asks the budget as paid"
+    },
+    {
+      "name": "a truthy claim reaches the budget as paid",
+      "find": "permit(cost, client, paid === true)",
+      "replace": "permit(cost, client, paid)",
+      "expect": "FAIL a paid scan asks the budget as paid"
+    },
+    {
+      "name": "a refused batch fails the chain at once",
+      "find": "            if (next >= size || now() > deadline) throw e\n",
+      "replace": "            throw e\n",
+      "expect": "FAIL a batch the node refuses is asked again at half the size"
+    },
+    {
+      "name": "the step down goes below 50",
+      "find": "const next = Math.max(SCAN_BATCH_MIN, Math.floor(size / 2))",
+      "replace": "const next = Math.max(1, Math.floor(size / 2))",
+      "expect": "FAIL a node that refuses even 50 reads"
+    },
+    {
+      "name": "the smaller size forgotten after the scan",
+      "find": "            stepped.set(chain, { size, until: now() + SCAN_BATCH_STEP_HOLD_MS })\n",
+      "replace": "",
+      "expect": "FAIL ...the smaller size kept for the chain"
+    },
+    {
+      "name": "the step not logged",
+      "find": "            log(`[scan] ${chain}: a batch of ${size} not answered; stepping down to ${next}`)\n",
+      "replace": "",
+      "expect": "FAIL ...the step said once in the log"
+    },
+    {
+      "name": "the host's batch not range-checked",
+      "find": "if (!Number.isInteger(n) || n < SCAN_BATCH_MIN || n > SCAN_BATCH_MAX) throw",
+      "replace": "if (!Number.isInteger(n)) throw",
+      "expect": "FAIL STP_SCAN_BATCH: unset is 500"
+    },
+    {
+      "name": "the host's batch ignored",
+      "find": "  const configured = batch == null ? scanBatchOf(env) : batch\n",
+      "replace": "  const configured = batch == null ? SCAN_BATCH : batch\n",
+      "expect": "FAIL STP_SCAN_BATCH: unset is 500"
+    }
+  ]
+}

@@ -32,13 +32,13 @@
     },
     {
       "name": "the wallet rides on every progress line",
-      "find": "        emit({ t: 'read', chain, done: Math.min(i + batch, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })",
-      "replace": "        emit({ t: 'read', chain, wallet, done: Math.min(i + batch, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })",
+      "find": "        emit({ t: 'read', chain, done: Math.min(i + size, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })",
+      "replace": "        emit({ t: 'read', chain, wallet, done: Math.min(i + size, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })",
       "expect": "FAIL no line it emits carries the wallet"
     },
     {
       "name": "the node cap is not asked",
-      "find": "    const granted = cost > 0 && permit(cost, client)\n",
+      "find": "    const granted = cost > 0 && permit(cost, client, paid === true)\n",
       "replace": "    const granted = true\n",
       "expect": "FAIL no node answer left under the cap: busy, and the node is not asked"
     },
@@ -110,8 +110,8 @@
     },
     {
       "name": "the node calls not reserved first",
-      "find": "    const granted = cost > 0 && permit(cost, client)\n",
-      "replace": "    const granted = cost > 0 && permit(1, client)\n",
+      "find": "    const granted = cost > 0 && permit(cost, client, paid === true)\n",
+      "replace": "    const granted = cost > 0 && permit(1, client, paid === true)\n",
       "expect": "FAIL the calls a chain makes are reserved before the first, and no more are made"
     },
     {
@@ -142,7 +142,7 @@
       "name": "the default sized by guess",
       "find": "export const SCAN_NODE_CALLS_PER_MIN = 600",
       "replace": "export const SCAN_NODE_CALLS_PER_MIN = 120",
-      "expect": "FAIL the default budget fits a few dozen scans of both chains a minute, and one client at least a few"
+      "expect": "FAIL ...so the default budget fits two dozen such scans a minute, and one client seven"
     },
     {
       "name": "an incomplete lead silent on a flagged look-alike unread",
@@ -170,8 +170,8 @@
     },
     {
       "name": "each chain reserved on its own",
-      "find": "    const granted = cost > 0 && permit(cost, client)\n",
-      "replace": "    const granted = plans.every((p) => p.error || permit(p.cost, client))\n",
+      "find": "    const granted = cost > 0 && permit(cost, client, paid === true)\n",
+      "replace": "    const granted = plans.every((p) => p.error || permit(p.cost, client, paid === true))\n",
       "expect": "FAIL a scan of both chains reserves every call of both in one go, for its caller"
     },
     {

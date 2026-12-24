@@ -14,8 +14,8 @@
     },
     {
       "name": "#pay sent to a page that does not exist",
-      "find": "const MOVED = { pay: 'docs/how-to/pay-per-call.md' }",
-      "replace": "const MOVED = { pay: 'docs/how-to/pay.md' }",
+      "find": "pay: 'docs/how-to/pay-per-call.md' }",
+      "replace": "pay: 'docs/how-to/pay-later.md' }",
       "expect": "FAIL ...and those pages exist under docs/"
     },
     {

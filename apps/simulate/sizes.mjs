@@ -1,3 +1,4 @@
+// @ts-check
 // apps/simulate/sizes.mjs: simulate_buy at more than one size (owner, 09.12): a small reference size beside the one asked,
 // so the part of the round trip that grows with size (the pool's impact) is told apart from the part that does not
 // (fees, a token's tax), and the largest size that still fits the quote rule, `max_fit_usd`, found by a few bounded
@@ -14,6 +15,53 @@
 
 import { MIN_SELL_BACK_BPS, MAX_POOL_IMPACT } from '../../evm/core/stocks/simulate.mjs'
 
+/**
+ * One size quoted on the line's venue: a buy quote and its sell-back. `back` is what the sell-back returns, in dollars.
+ * @typedef {object} ProbeQuote
+ * @property {string} result             ok | no_route | unknown
+ * @property {string | null} [reason]
+ * @property {number | null} [back]
+ * @property {number | null} [impact]    the buy's pool impact over the pool's own mid, null when the mid was not read
+ * @property {number} [aggregatorCalls]  what the probe really spent of the aggregator budget
+ */
+/**
+ * The size asked, already quoted by the answer.
+ * @typedef {object} AskedSize
+ * @property {number} usd
+ * @property {string} result
+ * @property {number | null} [back]
+ * @property {number | null} [impact]
+ */
+/**
+ * One probe as the answer says it.
+ * @typedef {object} Probe
+ * @property {number} usd
+ * @property {string} result
+ * @property {string} [reason]
+ * @property {number | null} round_trip_cost
+ * @property {number | null} pool_price_impact
+ * @property {boolean | null} fit       null when the size could not be read
+ * @property {string[]} unfit           which part of the quote rule it failed
+ */
+/**
+ * The sizes block of the answer.
+ * @typedef {object} Sizes
+ * @property {string} venue
+ * @property {string} exit_venue
+ * @property {number} requested_usd
+ * @property {number | null} requested_round_trip_cost
+ * @property {{ usd: number, result: string, reason?: string, round_trip_cost: number | null } | null} reference
+ * @property {number | null} size_cost     the part of the round trip that grows with size
+ * @property {number | null} max_fit_usd
+ * @property {{ bound: 'between' | 'at_least' | 'below_smallest' | 'unknown', next_unfit_usd: number | null, probes: Probe[], complete: boolean, aggregator_calls: number, rule: { min_sell_back_share: number, max_pool_impact: number } }} max_fit
+ */
+
+/**
+ * @param {unknown} x
+ * @returns {x is number}
+ */
+const finite = (x) => Number.isFinite(x)
+
 /** The most Aerodrome probes (RPC reads only) one answer makes for max_fit_usd. */
 export const MAX_RPC_PROBES = 4
 /** The most aggregator calls one answer spends on sizes: the reference (2) and one probe (2). */
@@ -24,20 +72,26 @@ export const STEP = 4
 export const MAX_PROBE_USD = 10_000_000
 /** The smallest size probed, in dollars: below it gas and rounding are the round trip. */
 export const MIN_PROBE_USD = 1
-/** The reference size: a tenth of the size asked, between MIN_PROBE_USD and $10. */
+/**
+ * The reference size: a tenth of the size asked, between MIN_PROBE_USD and $10.
+ * @param {number} usd
+ */
 export const referenceUsdOf = (usd) => Math.max(MIN_PROBE_USD, Math.min(10, Math.round(usd * 10) / 100))
+/** @param {number} x */
 const cents = (x) => Math.round(x * 100) / 100
 
 /**
  * Whether one probe fits the quote rule. `back` and `usd` in dollars, `impact` the pool impact or null (not read).
+ * @param {{ result?: string, back?: number | null, usd: number, impact?: number | null }} p
  * @returns {{ fit: boolean|null, unfit: string[] }}
  */
 export function probeFit ({ result, back, usd, impact }) {
   if (result === 'no_route') return { fit: false, unfit: ['no_route'] }
-  if (result !== 'ok' || !Number.isFinite(back) || !(usd > 0)) return { fit: null, unfit: [] }
+  if (result !== 'ok' || !finite(back) || !(usd > 0)) return { fit: null, unfit: [] }
+  /** @type {string[]} */
   const unfit = []
   if (back / usd < Number(MIN_SELL_BACK_BPS) / 10_000) unfit.push('sell_back_low')
-  if (Number.isFinite(impact) && impact > MAX_POOL_IMPACT) unfit.push('pool_thin')
+  if (finite(impact) && impact > MAX_POOL_IMPACT) unfit.push('pool_thin')
   return { fit: unfit.length === 0, unfit }
 }
 
@@ -47,16 +101,22 @@ export function probeFit ({ result, back, usd, impact }) {
  * @param {object} o
  * @param {string} o.venue          the buy's venue, aerodrome | kyberswap | uniswap
  * @param {string} [o.exitVenue]    the sell-back's venue (the best exit of the size asked); the buy's by default
- * @param {object} o.asked
- * @param {(usd: number) => Promise<object>} o.probe
+ * @param {AskedSize} o.asked
+ * @param {(usd: number) => Promise<ProbeQuote | null>} o.probe
  * @param {() => boolean} [o.open]  whether a new probe may still start (the answer's time for sizes); past it, what was
  *   found is said with `complete: false`
+ * @returns {Promise<Sizes>}
  */
 export async function sizesOf ({ venue, exitVenue = venue, asked, probe, open = () => true }) {
   // Either leg through the aggregator makes the search an aggregator one, held to its call budget.
   const aggregator = venue === 'kyberswap' || exitVenue === 'kyberswap'
   const perProbe = (venue === 'kyberswap' ? 1 : 0) + (exitVenue === 'kyberswap' ? 1 : 0)
   let aggCalls = 0, rpcProbes = 0, complete = true
+  /**
+   * One probe within the budget, or null when none may start.
+   * @param {number} usd
+   * @returns {Promise<Probe | null>}
+   */
   const one = async (usd) => {
     if (!open()) { complete = false; return null }
     if (aggregator && aggCalls + perProbe > MAX_AGGREGATOR_CALLS) { complete = false; return null }
@@ -66,12 +126,12 @@ export async function sizesOf ({ venue, exitVenue = venue, asked, probe, open = 
     aggCalls += perProbe
     if (!aggregator) rpcProbes++
     const r = await probe(usd)
-    aggCalls += (r && Number.isFinite(r.aggregatorCalls) ? r.aggregatorCalls : perProbe) - perProbe
+    aggCalls += (r && finite(r.aggregatorCalls) ? r.aggregatorCalls : perProbe) - perProbe
     const f = probeFit({ ...r, usd })
-    return { usd, result: r ? r.result : 'unknown', ...(r && r.reason ? { reason: r.reason } : {}), round_trip_cost: r && r.result === 'ok' && Number.isFinite(r.back) ? 1 - r.back / usd : null, pool_price_impact: r && Number.isFinite(r.impact) ? r.impact : null, fit: f.fit, unfit: f.unfit }
+    return { usd, result: r ? r.result : 'unknown', ...(r && r.reason ? { reason: r.reason } : {}), round_trip_cost: r && r.result === 'ok' && finite(r.back) ? 1 - r.back / usd : null, pool_price_impact: r && finite(r.impact) ? r.impact : null, fit: f.fit, unfit: f.unfit }
   }
   const askedFit = probeFit(asked)
-  const askedRt = asked.result === 'ok' && Number.isFinite(asked.back) ? 1 - asked.back / asked.usd : null
+  const askedRt = asked.result === 'ok' && finite(asked.back) ? 1 - asked.back / asked.usd : null
   // The reference: the same venue at a tenth of the size. What it costs is what does not grow with size.
   const refUsd = referenceUsdOf(asked.usd)
   // When the size asked fits, the search's first probe (STEP times it) is made whatever the reference says, so the two
@@ -83,10 +143,16 @@ export async function sizesOf ({ venue, exitVenue = venue, asked, probe, open = 
   const sizeCost = askedRt != null && reference && reference.round_trip_cost != null ? askedRt - reference.round_trip_cost : null
   // The search for the largest size that fits: up by STEP while it fits, or down by STEP until it does, then one step
   // between the last fit and the first unfit while probes are left.
+  /** @type {Probe[]} */
   const probes = []
+  /** @type {number | null} */
   let fitAt = askedFit.fit === true ? asked.usd : null, unfitAt = askedFit.fit === false ? asked.usd : null
   if (ref && ref.fit === true && fitAt == null) fitAt = ref.usd
   if (ref && ref.fit === false && (unfitAt == null || ref.usd < unfitAt)) unfitAt = ref.usd
+  /**
+   * @param {Probe | null | undefined} p
+   * @returns {p is null | undefined | (Probe & { fit: null })}
+   */
   const stop = (p) => !p || p.fit == null
   if (askedFit.fit === true) {
     for (let usd = asked.usd * STEP; usd <= MAX_PROBE_USD; usd *= STEP) {

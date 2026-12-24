@@ -1,0 +1,34 @@
+{
+  "_finding": "22.12 (owner): the ratchet names a new untyped module, and a listed one that is typed or gone.",
+  "target": "scripts/ts-ratchet.mjs",
+  "runner": [
+    "node",
+    "scripts/typecheck.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "unlisted untyped modules are let through",
+      "find": "    unlisted: unchecked.filter((p) => !onList.has(p)),",
+      "replace": "    unlisted: [],",
+      "expect": "FAIL a new module without the line is named"
+    },
+    {
+      "name": "a listed module that is typed or gone stays on the list",
+      "find": "    stale: [...onList].filter((p) => !isUnchecked.has(p)).sort(),",
+      "replace": "    stale: [],",
+      "expect": "FAIL a listed module that gains the line, or is gone, is to come off the list"
+    },
+    {
+      "name": "tests count as modules",
+      "find": "export const inScope = (p) => !/\\.test\\.[cm]?js$/.test(p) && ",
+      "replace": "export const inScope = (p) => ",
+      "expect": "FAIL the ratchet covers the JavaScript of apps/, evm/ and scripts/ less tests and fixtures"
+    },
+    {
+      "name": "the list may grow",
+      "find": "    grown: before ? [...onList].filter((p) => !before.has(p)).sort() : [],",
+      "replace": "    grown: [],",
+      "expect": "FAIL a name the earlier list lacked is growth"
+    }
+  ]
+}

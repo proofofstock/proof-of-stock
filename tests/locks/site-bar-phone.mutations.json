@@ -27,15 +27,39 @@
     },
     {
       "name": "the tabs too wide to share the row",
-      "find": "  .site-tab { padding: 8px 7px; }\n  .site-scan-long",
-      "replace": "  .site-tab { padding: 8px 10px; }\n  .site-scan-long",
+      "find": "@media (max-width: 420px) { .site-scan-short { display: none; } .site-tab, .site-scan { padding: 8px 5px; } }",
+      "replace": "@media (max-width: 420px) { .site-scan-short { display: none; } .site-tab, .site-scan { padding: 8px 10px; } }",
       "expect": "FAIL 375 px, /stocks/: nothing wraps, spills or overlaps"
     },
     {
       "name": "the word kept where it does not fit",
-      "find": "@media (max-width: 364px) { .site-scan-short { display: none; } }",
-      "replace": "@media (max-width: 364px) { .site-scan-short { display: inline; } }",
+      "find": "@media (max-width: 420px) { .site-scan-short { display: none; } .site-tab, .site-scan { padding: 8px 5px; } }",
+      "replace": "@media (max-width: 420px) { .site-scan-short { display: inline; } .site-tab, .site-scan { padding: 8px 5px; } }",
       "expect": "FAIL 320 px, /stocks/: nothing wraps, spills or overlaps"
+    },
+    {
+      "name": "the tabs as wide as before Pricing just over 900px",
+      "find": "@media (max-width: 1000px) and (min-width: 901px) { .site-tab { padding: 9px 9px; } }",
+      "replace": "",
+      "expect": "FAIL every width from 320 to 1600 px"
+    },
+    {
+      "name": "the docs search box as wide as before beside five tabs",
+      "find": " .site-bar.has-extra .site-extra .dx-search { width: 200px; } }",
+      "replace": " }",
+      "expect": "FAIL every width from 320 to 1600 px"
+    },
+    {
+      "name": "/scan's tabs left beside an empty scan column on a phone",
+      "find": "@media (max-width: 560px) { .site-bar.no-scan, .site-bar.no-scan.has-extra {",
+      "replace": "@media (max-width: 1px) { .site-bar.no-scan, .site-bar.no-scan.has-extra {",
+      "expect": "FAIL every width from 320 to 1600 px"
+    },
+    {
+      "name": "the word \"Scan\" kept on a 390px phone beside five tabs",
+      "find": "@media (max-width: 420px) { .site-scan-short { display: none; }",
+      "replace": "@media (max-width: 1px) { .site-scan-short { display: none; }",
+      "expect": "FAIL 390 px, /stocks/: nothing wraps, spills or overlaps"
     }
   ]
 }

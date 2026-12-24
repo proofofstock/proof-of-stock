@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #748: the Impostor Report and its cases say whether the 30-day key is on sale; the sale is in the page generation, so a sale that closes between refreshes is not served from an open-sale build.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sale left out of the page generation",
+      "find": ".${keySale() ? 'sale' : 'nosale'}.",
+      "replace": ".",
+      "expect": "FAIL a sale that closes between two refreshes: the page built while it was open is not served"
+    }
+  ]
+}

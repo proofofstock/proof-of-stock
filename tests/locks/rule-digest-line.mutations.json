@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 22.12: the new refusals' shadow counts reach the owner in the daily digest as one line of counts per rule, never a caller.",
+  "target": "scripts/stocks/limit-alerts.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/limit-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no would-have-refused line",
+      "find": "  if (ruled) lines.push(`- would-have-refused (calls, not callers): ${RULES.map((r) => `${r} ${would[r]}`).join(', ')}`)\n",
+      "replace": "",
+      "expect": "FAIL one line, each rule's would-have-refused"
+    },
+    {
+      "name": "a day with no hit is silent",
+      "find": "  if (ruled) lines.push(",
+      "replace": "  if (RULES.some((r) => would[r])) lines.push(",
+      "expect": "FAIL a day the site counted with no hit says zeros"
+    },
+    {
+      "name": "refusals hidden",
+      "find": "  if (RULES.some((r) => refused[r])) lines.push(`- refused by the new rules (calls):",
+      "replace": "  if (false) lines.push(`- refused by the new rules (calls):",
+      "expect": "FAIL ...and a line of the refusals of a rule switched on"
+    }
+  ]
+}

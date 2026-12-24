@@ -16,8 +16,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { LEVELS, emojiOf, worstEmoji } from '../lib/severity.mjs'
+import { chainsFor } from '../../evm/core/stocks/chains.mjs'
 
-const CHAIN = '(base|robinhood)'
+// peg: the alerts digested are the price recorder's (gaps, frozen pools), so its chains.
+const CHAIN = `(${chainsFor('peg').join('|')})`
 /** Checks whose state (bad, then cleared) is told in the daily message. Exact keys, never a bare prefix. */
 export const DIGEST_STATES = Object.freeze([
   new RegExp(`^lone-pool:${CHAIN}$`), new RegExp(`^disagree:${CHAIN}$`), new RegExp(`^dexscreener:${CHAIN}$`), new RegExp(`^slow:${CHAIN}$`),

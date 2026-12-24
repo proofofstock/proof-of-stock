@@ -23,12 +23,15 @@ const SITE = 'https://proofofstock.com'
 const UNESCAPE = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': '\'' }
 const text = (s) => String(s).replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => UNESCAPE[e])
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+/** The three guides the owner approved on 23.12 with two questions each; every other guide keeps three at least. */
+const APPROVED_2312 = ['tokenized-stocks-glossary', 'why-an-agent-checks-before-a-trade', 'who-needs-a-pre-trade-check']
 const ADVICE = /\b(profit\w*|bargain\w*|cheap\w*|opportunit\w*|arbitrage\w*|undervalued|overvalued|recommend(?!ation of any)\w*|upside|you should buy|safe to buy)\b/i
 const assets = { css: 'style.css?v=1', docsCss: 'docs.css?v=1' }
 
 console.log('every guide')
 {
-  check('four to six guides, each slug unique and URL-safe', GUIDES.length >= 4 && GUIDES.length <= 6 && new Set(GUIDES.map((g) => g.slug)).size === GUIDES.length && GUIDES.every((g) => /^[a-z0-9-]+$/.test(g.slug)))
+  // Nine since 23.12: the owner approved the glossary, why an agent checks and who needs a check beside the six.
+  check('four to nine guides, each slug unique and URL-safe', GUIDES.length >= 4 && GUIDES.length <= 9 && new Set(GUIDES.map((g) => g.slug)).size === GUIDES.length && GUIDES.every((g) => /^[a-z0-9-]+$/.test(g.slug)))
   for (const g of GUIDES) {
     const html = guidePage({ guide: g, assets })
     const first = (html.match(/<h1>[\s\S]*?<\/h1>\s*<p class="tk-answer">([\s\S]*?)<\/p>/) || [])[1] || ''
@@ -36,7 +39,9 @@ console.log('every guide')
     check(`${g.slug}: the first paragraph after the title is the direct answer, one to three sentences`, first && words >= 20 && words <= 90 && (text(first).match(/[.?!](\s|$)/g) || []).length <= 4, `${words} words`)
     check(`${g.slug}: a "Checked on" line with its date`, html.includes(`Checked on <time datetime="${g.checked}">`) && /^\d{4}-\d{2}-\d{2}$/.test(g.checked))
     check(`${g.slug}: primary sources, each an https link to the issuer's or regulator's own site`, g.sources.length >= 2 && g.sources.every((s) => /^https:\/\/(api\.coinbase\.com|docs\.base\.org|docs\.robinhood\.com|docs\.ondo\.finance|docs\.xstocks\.fi|docs\.dinari\.com|github\.com\/dinaricrypto|www\.sec\.gov)(\/|$)/.test(s.url)), g.sources.map((s) => s.url).join(' '))
-    check(`${g.slug}: three to five questions, each on the page in the same words`, g.faq.length >= 3 && g.faq.length <= 5 && g.faq.every((f) => html.includes(`<h3>${esc(f.q)}</h3>`) && html.includes(`<p>${esc(f.a)}</p>`)))
+    // Three to five; two only for the three guides of 23.12, which carry the two questions the owner approved.
+    const faqMin = APPROVED_2312.includes(g.slug) ? 2 : 3
+    check(`${g.slug}: ${faqMin === 2 ? 'two' : 'three'} to five questions, each on the page in the same words`, g.faq.length >= faqMin && g.faq.length <= 5 && g.faq.every((f) => html.includes(`<h3>${esc(f.q)}</h3>`) && html.includes(`<p>${esc(f.a)}</p>`)))
     const ld = guideJsonLd({ site: SITE, url: `${SITE}/guides/${g.slug}`, guide: g, logo: SITE + '/logo.png' })
     const parsed = JSON.parse(JSON.stringify(ld))
     const node = (t) => parsed['@graph'].find((n) => n['@type'] === t)

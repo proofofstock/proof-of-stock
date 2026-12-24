@@ -1,0 +1,304 @@
+{
+  "_finding": "22.12: /pricing's cost calculator reads every figure from the page, which the server writes from the limiter's constants and the x402 configuration; none is written in the script. Token checks past the free minute go in batches (never a pass sold for them), wallet scans are metered like any call and held to the per-caller ceiling, a pass is bought for busy hours only and never raises the rate. 23.12 (owner and an outside test): four choices, one \"several addresses\" checkbox, one-sentence notes, the money always in cents, and wallet scans past the node ceiling shown whole and never priced as served. 24.12 (an outside test of about 35 cases): token checks are counted one by one unless \"in batches\" is ticked; the scans name their chains and each chain its own ceiling, with the meter in \"talk to us\" past it; no \"rest of the day free\" at 24 hours; several addresses priced together, with the wallets they need (a wallet keeps passMinutes / cooldown addresses paid) and the 30-day key compared; the scans' daily cap and the node's share said beside the result. Review of #752 (24.12): scans from several addresses share the whole scan budget, so past data-scan-site together they are talk to us; the notes, the daily cap, the node share (enforced only) and the foot in shorter words; slider 2 says tokens in batches. Re-review of #752: while the scans' paid reserve is enforced, free-zone addresses together are held to data-scan-site-free (the budget less the reserve), paid ones to the whole figure; at exactly the site figure it is not talk to us.",
+  "target": "apps/stocks-web/pricing.js",
+  "runner": [
+    "node",
+    "apps/pricing-calc.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the free limit written in",
+      "find": "var zone = capped || crowded ? 'talk' : units <= F.free ?",
+      "replace": "var zone = capped || crowded ? 'talk' : units <= 60 ?",
+      "expect": "FAIL the free limit is the page's, not 60"
+    },
+    {
+      "name": "the pass's rate written in",
+      "find": "(F.passRate && units <= F.passRate ? 'pass' : 'talk')",
+      "replace": "(F.passRate && units <= 600 ? 'pass' : 'talk')",
+      "expect": "FAIL the pass's rate is the page's, not 600"
+    },
+    {
+      "name": "a pass offered where none is sold",
+      "find": "(F.passRate && units <= F.passRate ? 'pass' : 'talk')",
+      "replace": "(units <= 600 ? 'pass' : 'talk')",
+      "expect": "FAIL with no pass sold, past free is talk to us"
+    },
+    {
+      "name": "token checks batched though the toggle is off",
+      "find": "batch: k.hasAttribute('data-batch') && Boolean(batch && batch.checked)",
+      "replace": "batch: k.hasAttribute('data-batch')",
+      "expect": "FAIL 120 token checks a minute one by one"
+    },
+    {
+      "name": "a batch counted at a unit per address",
+      "find": "if (input.batch && F.perUnit) { units = Math.ceil(asked / F.perUnit); batched = true }",
+      "replace": "if (input.batch && F.perUnit) { units = asked; batched = true }",
+      "expect": "FAIL ...in batches (the toggle)"
+    },
+    {
+      "name": "the addresses a unit written in",
+      "find": "if (input.batch && F.perUnit) { units = Math.ceil(asked / F.perUnit); batched = true }",
+      "replace": "if (input.batch && F.perUnit) { units = Math.ceil(asked / 10); batched = true }",
+      "expect": "FAIL the addresses a unit are the page's, not 10"
+    },
+    {
+      "name": "scans past the ceiling priced as a pass serving them all (the outside test's bug)",
+      "find": "var zone = capped || crowded ? 'talk' : ",
+      "replace": "var zone = crowded ? 'talk' : ",
+      "expect": "FAIL ...7 scans a minute"
+    },
+    {
+      "name": "the demand cut to the ceiling",
+      "find": "var units = asked * input.units",
+      "replace": "var units = served * input.units",
+      "expect": "FAIL wallet scans past the per-caller ceiling"
+    },
+    {
+      "name": "the scan ceiling no longer held",
+      "find": "var capped = Boolean(cap && asked > cap)",
+      "replace": "var capped = false",
+      "expect": "FAIL wallet scans past the per-caller ceiling"
+    },
+    {
+      "name": "a pass said to serve scans under a ceiling lower than the free ones",
+      "find": "var byPass = cap > free && Boolean(F.passRate)",
+      "replace": "var byPass = Boolean(F.passRate)",
+      "expect": "FAIL 30 wallet scans a minute past a ceiling of one"
+    },
+    {
+      "name": "each chain alone left unsaid",
+      "find": "var alone = !one && F.scanCapBase && F.scanCapRobinhood ?",
+      "replace": "var alone = false ?",
+      "expect": "FAIL 7 scans a minute"
+    },
+    {
+      "name": "a whole day of passes, not the busy hours",
+      "find": "Math.ceil(input.hours * 60 / F.passMinutes)",
+      "replace": "Math.ceil(24 * 60 / F.passMinutes)",
+      "expect": "FAIL a pass for every busy stretch"
+    },
+    {
+      "name": "the pass's minutes written in",
+      "find": "Math.ceil(input.hours * 60 / F.passMinutes)",
+      "replace": "Math.ceil(input.hours * 60 / 10)",
+      "expect": "FAIL the pass's minutes and price are the page's"
+    },
+    {
+      "name": "a month of 31 days",
+      "find": "Math.round(day * 30 * 1e6) / 1e6",
+      "replace": "Math.round(day * 31 * 1e6) / 1e6",
+      "expect": "FAIL a pass for every busy stretch"
+    },
+    {
+      "name": "the month rounded to whole dollars again",
+      "find": "'\u2248 $' + v.toFixed(2)",
+      "replace": "'\u2248 $' + (v < 10 ? v.toFixed(2) : v.toFixed(0))",
+      "expect": "FAIL ...and the money reads"
+    },
+    {
+      "name": "past the pass, a stack of passes",
+      "find": "note: 'Over ' + (F.passRate || F.free) + ' units a minute is not sold today: write to '",
+      "replace": "note: 'Buy more passes: write to '",
+      "expect": "FAIL past the pass: talk to us"
+    },
+    {
+      "name": "the form left hidden",
+      "find": "  form.hidden = false\n",
+      "replace": "\n",
+      "expect": "FAIL the form is hidden as rendered, and the script shows it"
+    },
+    {
+      "name": "the key pushed from one address too",
+      "find": "var n = input.several ? Math.max(2, Math.floor(input.addresses || 2)) : 1",
+      "replace": "var n = Math.max(2, Math.floor(input.addresses || 2))",
+      "expect": "FAIL from one address: no word of several addresses"
+    },
+    {
+      "name": "the money said for all the addresses in the free zone",
+      "find": "var all = e.n > 1 && e.zone === 'pass'",
+      "replace": "var all = e.n > 1",
+      "expect": "FAIL ...but never in the free zone"
+    },
+    {
+      "name": "the key's rate written in the hint",
+      "find": "' A 30-day key (' + F.keyUsd + ' USDC, ' + F.keyRate + ' u a minute shared) costs '",
+      "replace": "' A 30-day key (' + F.keyUsd + ' USDC, 600 u a minute shared) costs '",
+      "expect": "FAIL from 5 addresses, in the pass zone"
+    },
+    {
+      "name": "one wallet said to pay for every address",
+      "find": "var wallets = zone === 'pass' && keeps ? Math.ceil(n / keeps) : null",
+      "replace": "var wallets = zone === 'pass' && keeps ? 1 : null",
+      "expect": "FAIL several addresses: the passes and the money are all of them"
+    },
+    {
+      "name": "what one wallet covers typed in",
+      "find": "' (one wallet covers ' + e.keeps +",
+      "replace": "' (one wallet covers ' + 2 +",
+      "expect": "FAIL from 5 addresses, in the pass zone"
+    },
+    {
+      "name": "the key offered where none is sold",
+      "find": "if (F.keyUsd && F.keyRate) {",
+      "replace": "if (true) {",
+      "expect": "FAIL from several addresses: the wallets they need, and no key is offered"
+    },
+    {
+      "name": "the wallet's units ignored",
+      "find": "withWallet && wallet && wallet.checked ? k.getAttribute('data-units-wallet')",
+      "replace": "false ? k.getAttribute('data-units-wallet')",
+      "expect": "FAIL ...with a wallet: its units"
+    },
+    {
+      "name": "the wallet toggle shown on every choice",
+      "find": "if (wallet) wallet.disabled = !withWallet",
+      "replace": "if (wallet) wallet.disabled = false",
+      "expect": "FAIL it opens on token checks, 20 a minute"
+    },
+    {
+      "name": "the money for one address, whatever the count",
+      "find": "var day = zone === 'pass' ? Math.round(passes * n * (F.passUsd || 0) * 1e6) / 1e6",
+      "replace": "var day = zone === 'pass' ? Math.round(passes * (F.passUsd || 0) * 1e6) / 1e6",
+      "expect": "FAIL several addresses: the passes and the money are all of them"
+    },
+    {
+      "name": "a wallet said to keep one address only",
+      "find": "Math.max(1, Math.floor(F.passMinutes / F.passCooldown))",
+      "replace": "1",
+      "expect": "FAIL several addresses: the passes and the money are all of them"
+    },
+    {
+      "name": "the key always said cheaper",
+      "find": "(month > F.keyUsd ? 'less' : month < F.keyUsd ? 'more' : 'the same')",
+      "replace": "'less'",
+      "expect": "FAIL from 5 addresses, in the pass zone"
+    },
+    {
+      "name": "the key never said too small",
+      "find": "key = all > F.keyRate ? ' A 30-day key (' + F.keyRate + ' u a minute shared) is too small for ' + all + ' u.'\n            :",
+      "replace": "key = false ? ''\n            :",
+      "expect": "FAIL ...and too small when all of them together"
+    },
+    {
+      "name": "\"the rest of the day free\" at 24 hours again",
+      "find": "var restFree = input.hours >= 24 ? '' : ', the rest of the day free'",
+      "replace": "var restFree = ', the rest of the day free'",
+      "expect": "FAIL 24 busy hours"
+    },
+    {
+      "name": "the marker left in the pass segment past the scan ceiling",
+      "find": "return e.zone === 'talk' && at < talkFrom + 4 ? talkFrom + 4 : at",
+      "replace": "return at",
+      "expect": "FAIL ...and scans past their ceiling put it in \"talk to us\""
+    },
+    {
+      "name": "one chain held to the both-chains ceiling",
+      "find": "if (chain === 'base') return F.scanCapBase || null",
+      "replace": "if (chain === 'base') return F.scanCap || null",
+      "expect": "FAIL 12 of Base alone"
+    },
+    {
+      "name": "the chosen chain ignored",
+      "find": "chain: chain ? chain.value : 'both'",
+      "replace": "chain: 'both'",
+      "expect": "FAIL 7 scans a minute of Robinhood Chain alone"
+    },
+    {
+      "name": "the chain unnamed in the verdict",
+      "find": "' scans a minute' + (one ? where : '') + '.'",
+      "replace": "' scans a minute.'",
+      "expect": "FAIL 12 of Base alone"
+    },
+    {
+      "name": "every aside shown whatever the choice",
+      "find": "(asides[j]).hidden = asides[j].getAttribute('data-aside') !== kind",
+      "replace": "(asides[j]).hidden = false",
+      "expect": "FAIL wallet scans: the daily cap shows"
+    },
+    {
+      "name": "the batch toggle live on every choice",
+      "find": "if (batch) batch.disabled = !k.hasAttribute('data-batch')",
+      "replace": "if (batch) batch.disabled = false",
+      "expect": "FAIL 20 simulated buys a minute for 4 hours"
+    },
+    {
+      "name": "the chains live on every choice",
+      "find": "if (chain) chain.disabled = !k.hasAttribute('data-scan')",
+      "replace": "if (chain) chain.disabled = false",
+      "expect": "FAIL it opens on token checks, 20 a minute"
+    },
+    {
+      "name": "scans from several addresses held only to their own ceiling (the review's bug)",
+      "find": "var zone = capped || crowded ? 'talk' : ",
+      "replace": "var zone = capped ? 'talk' : ",
+      "expect": "FAIL 5 addresses \u00d7 5 scans of both chains"
+    },
+    {
+      "name": "the addresses counted once against the site",
+      "find": "var crowded = Boolean(!capped && site && n * asked > site)",
+      "replace": "var crowded = Boolean(!capped && site && asked > site)",
+      "expect": "FAIL 5 addresses \u00d7 5 scans of both chains"
+    },
+    {
+      "name": "token checks held to the scans' site figure",
+      "find": "var site = input.scan && n > 1 ? (unpaid ?",
+      "replace": "var site = n > 1 ? (unpaid ?",
+      "expect": "FAIL ...and token checks from several addresses never meet it"
+    },
+    {
+      "name": "one chain held to the both-chains site figure",
+      "find": "if (chain === 'base') return F.scanSiteBase || null",
+      "replace": "if (chain === 'base') return F.scanSite || null",
+      "expect": "FAIL ...Base alone, 25 of the 36 it serves"
+    },
+    {
+      "name": "the site figure never read from the form",
+      "find": " scanSite: num('data-scan-site'),",
+      "replace": " scanSite: null,",
+      "expect": "FAIL 5 addresses \u00d7 5 scans of both chains"
+    },
+    {
+      "name": "the slider label left on calls in batches",
+      "find": "callsK.textContent = (input.batch ? callsK.getAttribute('data-k-batch') : callsK.getAttribute('data-k')) || callsK.textContent",
+      "replace": "callsK.textContent = callsK.getAttribute('data-k') || callsK.textContent",
+      "expect": "FAIL slider 2 reads \"Tokens a minute\" in batches"
+    },
+    {
+      "name": "exactly the site figure counted as past it",
+      "find": "var crowded = Boolean(!capped && site && n * asked > site)",
+      "replace": "var crowded = Boolean(!capped && site && n * asked >= site)",
+      "expect": "FAIL ...6 \u00d7 4 = 24, exactly what it serves"
+    },
+    {
+      "name": "Robinhood Chain alone held to the both-chains site figure",
+      "find": "if (chain === 'robinhood') return F.scanSiteRobinhood || null",
+      "replace": "if (chain === 'robinhood') return F.scanSite || null",
+      "expect": "FAIL ...Robinhood Chain alone, 10 \u00d7 8"
+    },
+    {
+      "name": "what unpaid callers get never read",
+      "find": "return F.scanSiteFree || siteOf(F, chain)",
+      "replace": "return siteOf(F, chain)",
+      "expect": "FAIL free scans from"
+    },
+    {
+      "name": "paid scans held to what unpaid callers get",
+      "find": "var unpaid = units <= F.free",
+      "replace": "var unpaid = true",
+      "expect": "FAIL ...paid scans"
+    },
+    {
+      "name": "unpaid callers' figure said as the whole site's",
+      "find": "unpaid = Boolean(unpaid && site && site !== siteOf(F, input.chain))",
+      "replace": "unpaid = false",
+      "expect": "FAIL free scans from"
+    },
+    {
+      "name": "Base alone held to both chains' unpaid figure",
+      "find": "if (chain === 'base') return F.scanSiteFreeBase || siteOf(F, chain)",
+      "replace": "if (chain === 'base') return F.scanSiteFree || siteOf(F, chain)",
+      "expect": "FAIL ...Base alone, free past its unpaid 27"
+    }
+  ]
+}

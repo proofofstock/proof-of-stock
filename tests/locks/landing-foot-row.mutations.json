@@ -1,0 +1,57 @@
+{
+  "target": "apps/stocks-landing-foot.mjs",
+  "runner": [
+    "node",
+    "apps/site-tabs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a link appears twice in the row",
+      "find": "'record', 'status', 'pricing'",
+      "replace": "'record', 'status', 'docs', 'pricing'",
+      "expect": "FAIL /stocks/: the footer is one row"
+    },
+    {
+      "name": "Pricing leaves the row",
+      "find": "'status', 'pricing', 'integrators'",
+      "replace": "'status', 'integrators'",
+      "expect": "FAIL /stocks/: the footer is one row"
+    },
+    {
+      "name": "a link takes its own words",
+      "find": "return `<a class=\"sf-link\" href=\"${esc(href)}\">${esc(l.label)}</a>`",
+      "replace": "return `<a class=\"sf-link\" href=\"${esc(href)}\">${esc(l.label.toUpperCase())}</a>`",
+      "expect": "FAIL /stocks/: the footer is one row"
+    },
+    {
+      "name": "Guides leaves the row",
+      "find": "'demo', 'guides', 'docs'",
+      "replace": "'demo', 'docs'",
+      "expect": "FAIL /stocks/: the footer is one row"
+    },
+    {
+      "name": "Proofs leaves the row",
+      "find": "'api', 'proofs', 'record'",
+      "replace": "'api', 'record'",
+      "expect": "FAIL /stocks/: the footer is one row"
+    },
+    {
+      "name": "Integrators leaves the row",
+      "find": "'pricing', 'integrators', 'security'",
+      "replace": "'pricing', 'security'",
+      "expect": "FAIL /stocks/: the footer is one row"
+    },
+    {
+      "name": "security.txt joins the row",
+      "find": "'legal', 'privacy'])",
+      "replace": "'legal', 'privacy', 'security-txt'])",
+      "expect": "FAIL /stocks/: security.txt is off the row"
+    },
+    {
+      "name": "without /security the row drops security.txt too",
+      "find": "(id === 'security' && !security ? 'security-txt' : id)",
+      "replace": "(id === 'security' && !security ? 'nothing' : id)).filter((id) => id !== 'nothing').map((id) => id",
+      "expect": "FAIL the row built without /security links security.txt"
+    }
+  ]
+}

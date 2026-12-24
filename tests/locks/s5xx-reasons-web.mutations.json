@@ -1,0 +1,100 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/server-5xx-reasons.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the finish hook drops the reason",
+      "find": ", res.statusCode, reasonOfFinished(res)) }",
+      "replace": ", res.statusCode) }",
+      "expect": "FAIL ...counted as registry_not_loaded at /verify, single and batch"
+    },
+    {
+      "name": "an exception's 500 untagged",
+      "find": "send(tag5xx(res, 'unhandled'), 500",
+      "replace": "send(res, 500",
+      "expect": "FAIL an exception in a route is a 500 counted unhandled"
+    },
+    {
+      "name": "a stale list told as never loaded at verify",
+      "find": "if (r.status === 'unavailable') tag5xx(r, verifyRefusalReason(r.body, Boolean(reg?.records)))",
+      "replace": "if (r.status === 'unavailable') tag5xx(r, verifyRefusalReason(r.body, false))",
+      "expect": "FAIL ...counted as registry_stale, never not loaded"
+    },
+    {
+      "name": "/verify drops the verdict's tag",
+      "find": "return send(carry5xx(r, res), 503, r.body, undefined, { 'access-control-allow-origin': '*',",
+      "replace": "return send(res, 503, r.body, undefined, { 'access-control-allow-origin': '*',",
+      "expect": "FAIL ...counted as registry_not_loaded at /verify, single and batch"
+    },
+    {
+      "name": "a batch drops the verdict's tag",
+      "find": "return send(carry5xx(r, res), 503, r.body, undefined, { ...cors,",
+      "replace": "return send(res, 503, r.body, undefined, { ...cors,",
+      "expect": "FAIL ...counted as registry_not_loaded at /verify, single and batch"
+    },
+    {
+      "name": "the passport's not-loaded 503 untold",
+      "find": "detail: reg?.error ?? null } }, 'registry_not_loaded')",
+      "replace": "detail: reg?.error ?? null } }, 'other')",
+      "expect": "FAIL ...at /api/passport, by address and by ticker"
+    },
+    {
+      "name": "the passport's stale 503 untold",
+      "find": "detail: reg.error ?? null } }, 'registry_stale')",
+      "replace": "detail: reg.error ?? null } }, 'other')",
+      "expect": "FAIL ...counted as registry_stale, never not loaded"
+    },
+    {
+      "name": "the passport's hold without its reason",
+      "find": "registry_age_s: Math.round((now() - reg.at) / 1000) } }, heldReason(held.reason))",
+      "replace": "registry_age_s: Math.round((now() - reg.at) / 1000) } }, 'held')",
+      "expect": "FAIL ...counted as held:chain_unconfirmed at /verify (single, batch, the other chain), /api/passport and /api/simulate"
+    },
+    {
+      "name": "/api/passport drops the tag",
+      "find": "send(carry5xx(r, res), r.status, withNextBody('get_stock_passport'",
+      "replace": "send(res, r.status, withNextBody('get_stock_passport'",
+      "expect": "FAIL ...at /api/passport, by address and by ticker"
+    },
+    {
+      "name": "/api/passport by ticker untagged",
+      "find": "send(tag5xx(res, caughtReason(e, () => listUnreadReason(chain))), 503,",
+      "replace": "send(res, 503,",
+      "expect": "FAIL ...at /api/passport, by address and by ticker"
+    },
+    {
+      "name": "/api/simulate drops the tag",
+      "find": "send(carry5xx(r, res), r.status, withNextBody('simulate_buy'",
+      "replace": "send(res, r.status, withNextBody('simulate_buy'",
+      "expect": "FAIL ...at /api/simulate, by address (the verdict's 503) and by ticker (the search's)"
+    },
+    {
+      "name": "an unread list told the wrong way round",
+      "find": ".some((x) => registries.get(x)?.records) ? 'registry_stale' : 'registry_not_loaded')",
+      "replace": ".some((x) => registries.get(x)?.records) ? 'registry_not_loaded' : 'registry_stale')",
+      "expect": "FAIL ...at check_before_buy by ticker, /api/find, the token list and /healthz"
+    },
+    {
+      "name": "/healthz untagged",
+      "find": "ok ? res : tag5xx(res, 'registry_not_loaded')",
+      "replace": "res",
+      "expect": "FAIL ...at check_before_buy by ticker, /api/find, the token list and /healthz"
+    },
+    {
+      "name": "the token list always says not loaded",
+      "find": "t.missing.every((c) => registries.get(c)?.records) ? 'registry_stale' : 'registry_not_loaded'",
+      "replace": "'registry_not_loaded'",
+      "expect": "FAIL ...counted as registry_stale, never not loaded"
+    },
+    {
+      "name": "check_before_buy not told why a list is unread",
+      "find": "unreadReason: listUnreadReason,",
+      "replace": "",
+      "expect": "FAIL ...at check_before_buy by ticker, /api/find, the token list and /healthz"
+    }
+  ]
+}

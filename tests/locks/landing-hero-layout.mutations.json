@@ -1,0 +1,40 @@
+{
+  "_finding": "Owner, 23.12, at 1920x910: \"the main text on the left is squeezed so hard it is awful\", and the counts under it sat in a narrow box with every label on two lines; then (lead and owner, 23.12) \"it looks uneven, not centred\": four equal centred columns, one-line labels, one dot, the link on its own line. These mutations bring the squeeze and the unevenness back.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/trust-strip.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the columns lose the line between them",
+      "find": ".ts-cell + .ts-cell { border-left: 1px solid var(--line); }\n",
+      "replace": "",
+      "expect": "FAIL four equal columns, number and label on one centre line"
+    },
+    {
+      "name": "a label may wrap in a row of four",
+      "find": ".ts-label { display: block; font: 500 var(--fs-md)/1.35 var(--sans); letter-spacing: .02em; color: var(--dim); white-space: nowrap; }",
+      "replace": ".ts-label { display: block; font: 500 var(--fs-md)/1.35 var(--sans); letter-spacing: .02em; color: var(--dim); }",
+      "expect": "FAIL four equal columns, number and label on one centre line"
+    },
+    {
+      "name": "\"How we count\" goes back to the corner",
+      "find": ".ts-foot { display: flex; justify-content: center;",
+      "replace": ".ts-foot { display: flex; justify-content: flex-end;",
+      "expect": "FAIL four equal columns, number and label on one centre line"
+    },
+    {
+      "name": "the numbers go back to 20 px",
+      "find": "font: 600 var(--fs-stat)/1.1 var(--mono);",
+      "replace": "font: 600 var(--fs-lg)/1.1 var(--mono);",
+      "expect": "FAIL a number is 26 px on a phone up to 40 px on a wide screen"
+    },
+    {
+      "name": "the band is not held to 940 px",
+      "find": "max-width: 940px; margin: 0 auto; padding: 24px 0;",
+      "replace": "margin: 0; padding: 24px 0;",
+      "expect": "FAIL a number is 26 px on a phone up to 40 px on a wide screen"
+    }
+  ]
+}

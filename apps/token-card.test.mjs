@@ -5,13 +5,12 @@
 //   - the first day of a verdict stays when the server restarts; a changed verdict replaces the old file;
 //   - past the drawing budget nothing is drawn, and the route serves the site's shared og.png, never a broken image;
 //   - the page's og:image and twitter:image carry the share's picture and its signature; with no assets, the shared one;
-//   - the module, its background script and this test pass tsc (POS_TYPES_TEST=required in CI).
+//   - the module, its background script and this test opt in to the type check (scripts/typecheck.test.mjs runs it).
 //
 // All fixtures here are synthetic. Run: node apps/token-card.test.mjs
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { createStocksWeb } from './stocks-web.mjs'
 import { tokenVerdict, verdictSig, createTokenCards, tokenCard, tokenCardAssets, verdictAlt, VERDICT_CODES, lookalikeWords, uncheckedWords, W, H, LAYOUT, COLUMN_LABELS, DRAWS_PER_MIN, REDRAW_EVERY_MS, MEM_MAX, cardTones, COLOURS, TICKER_RE as CARD_TICKER_RE } from './stocks-token-card.mjs'
@@ -238,6 +237,23 @@ console.log('served')
   } finally {
     await plain.stop()
   }
+  // Pages and the card's inputs are kept until their inputs change (23.12): a refresh that takes the ticker off the list,
+  // five seconds after the card was served and in the same minute, is seen by the next card request.
+  {
+    let t = NOW + 1e3, gone = false
+    const f = async (/** @type {unknown} */ url) => (gone && String(url).startsWith(COINBASE_URL) ? { ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: '0x' + 'a1'.repeat(20), symbol: 'AMDc', name: 'AMD', isin: 'US0079031078', multiplier: '1', nav_price: '150', nav_price_updated_at: '2026-11-08T12:00:00Z', total_supply: '5' }] }) } : fetchImpl(url))
+    const a3 = createStocksWeb({ ...common, now: () => t, fetchImpl: /** @type {typeof fetch} */ (/** @type {unknown} */ (f)), tokenCards: { dir: cardsDir } })
+    const p4 = portOf(await a3.start(0, '127.0.0.1'))
+    try {
+      const listed = await fetch(`http://127.0.0.1:${p4}/stocks/token/NVDA/card.png`)
+      gone = true
+      t = NOW + 5e3
+      await a3.refreshAll()
+      t = NOW + 6e3
+      const after = await fetch(`http://127.0.0.1:${p4}/stocks/token/NVDA/card.png`)
+      check('a refresh that takes the ticker off the list: its card is a 404 at once, not the inputs read before it', listed.status === 200 && after.status === 404, `${listed.status} → ${after.status}`)
+    } finally { await a3.stop() }
+  }
   // Outside audit, 17.12: a list not read never gives "None flagged in the last 14 days". (a) The look-alike lists stopped being
   // written six hours ago; the issuer's name carries characters HTML must escape. (b) Robinhood's list cannot be read.
   /** @param {(url: string) => any} f @param {object} [extra] */
@@ -306,16 +322,9 @@ console.log('served')
 
 console.log('typed')
 {
-  const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
-  if (!fs.existsSync(tsc)) {
-    if (process.env.POS_TYPES_TEST === 'required') check('typescript is installed for the type check (npm ci)', false)
-    else console.log('  SKIP the type check: typescript is not installed (npm ci installs it; CI sets POS_TYPES_TEST=required)')
-  } else {
-    const files = ['./stocks-token-card.mjs', '../scripts/og/token-assets.mjs', './token-card.test.mjs'].map((f) => fileURLToPath(new URL(f, import.meta.url)))
-    for (const f of files) check(`${path.basename(f)} opts in with // @ts-check`, fs.readFileSync(f, 'utf8').startsWith('// @ts-check\n'))
-    const r = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--strict', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext', '--skipLibCheck', '--types', 'node', ...files], { encoding: 'utf8', env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' } })
-    check('they pass tsc --strict', r.status === 0, (r.stdout + r.stderr).slice(0, 1200))
-  }
+  // The type check itself is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
+  const files = ['./stocks-token-card.mjs', '../scripts/og/token-assets.mjs', './token-card.test.mjs'].map((f) => fileURLToPath(new URL(f, import.meta.url)))
+  for (const f of files) check(`${path.basename(f)} opts in with // @ts-check`, fs.readFileSync(f, 'utf8').startsWith('// @ts-check\n'))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

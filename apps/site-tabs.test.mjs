@@ -1,6 +1,6 @@
 // apps/site-tabs.test.mjs: the bar at the top of every page (owner, 22.11; four tabs and one button since 09.12). Every
-// page the site renders arrives with the same header set: the logo home, Now, Impostors, Demo Agent and Docs in that
-// order, and one primary button, "Connect your agent", that opens the one-click MCP install on the landing (#mcp).
+// page the site renders arrives with the same header set: the logo home, Now, Impostors, Demo Agent, Docs and Pricing (23.12) in
+// that order, and one primary button, "Connect your agent", that opens the one-click MCP install on the landing (#mcp).
 // The current tab is marked, and only it. Methodology, Proofs and the API reference are reached from Docs; Status and
 // History from the footer of every page; none of their old addresses is gone. The landing's ticker sits under the terminal,
 // and Robinhood Chain stays hidden there.
@@ -13,6 +13,7 @@ import { createStocksWeb } from './stocks-web.mjs'
 import { TABS, CTA, FOOT_COLUMNS, FOOT_LINE, siteTabs, siteBar, siteFoot, siteFootCols, tabOfDoc } from './stocks-nav.mjs'
 import { tokenPage, notFoundPage } from './stocks-token-page.mjs'
 import { labPage } from './stocks-lab-page.mjs'
+import { LANDING_FOOT_IDS, landingFootRow } from './stocks-landing-foot.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -28,11 +29,11 @@ const tabsOf = (nav) => [...nav.matchAll(/<a class="site-tab" href="([^"]*)"( ar
 const ctaOf = (bar) => { const m = String(bar).match(/<a class="site-cta" href="([^"]*)">[\s\S]*?<\/a>/); return m ? { href: m[1], text: m[0].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() } : null }
 const brandOf = (bar) => (String(bar).match(/<a class="site-brand" href="([^"]*)"/) || [])[1]
 
-const OWNER_TABS = 'Now,Impostors,Demo Agent,Docs'
+const OWNER_TABS = 'Now,Impostors,Demo Agent,Docs,Pricing'
 
 console.log('the bar itself')
 {
-  check('four tabs in the owner\'s order: Now, Impostors, Demo Agent, Docs', TABS.map((t) => t.label).join(',') === OWNER_TABS)
+  check('five tabs in the owner\'s order: Now, Impostors, Demo Agent, Docs, Pricing (23.12)', TABS.map((t) => t.label).join(',') === OWNER_TABS)
   check('no Home tab: the logo is the way home', !TABS.some((t) => /home/i.test(t.id) || /^home$/i.test(t.label) || t.href === ''))
   check('Impostors opens the Impostor Report', TABS.find((t) => t.id === 'impostors')?.href === 'impostors')
   check('the button reads "Connect your agent" and opens the one-click install on the landing', CTA.label === 'Connect your agent' && CTA.href === '#mcp')
@@ -50,13 +51,14 @@ console.log('the bar itself')
   check('every class the bar and the footer use is styled in style.css, which every page loads', [...new Set([...(bar + siteFoot()).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].every((c) => new RegExp('\\.' + c + '[\\s{.:,\\[]').test(css)))
   check('the current tab is told to screen readers, not only drawn', /\.site-tab\[aria-current="page"\]/.test(css) && bar.includes('aria-current="page"'))
   // Owner, 09.12: a footer of four columns and one line, the same on every page.
-  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token, Guides | Developers: Docs, Token list, MCP tools, Connect your agent, Widget, API reference, Look-alike list, llms.txt, Badge, Agent test | Trust: How we check, Proofs, Status, History, Track record, security.txt | Company: Pricing, Terms, Privacy, Security, Contact, X, Telegram'
+  const COLS = 'Product: Now, Impostors, Demo Agent, Check a token, Guides | Developers: Docs, Token list, MCP tools, Connect your agent, Widget, API reference, Look-alike list, llms.txt, Badge, Agent test | Trust: How we check, Proofs, Status, History, Track record, security.txt | Company: Pricing, Terms, Privacy, Security, Integrators, About, Contact, X, Telegram'
   check('the footer: four columns in the owner\'s order, each with its links', FOOT_COLUMNS.map((c) => `${c.label}: ${c.links.map((l) => l.label).join(', ')}`).join(' | ') === COLS)
   check('the footer\'s bottom line', FOOT_LINE === '© Proof of Stock · Built on Base' && siteFoot().includes('<span class="sf-copy">© Proof of Stock · Built on Base</span>'))
   const company = Object.fromEntries(FOOT_COLUMNS[3].links.map((l) => [l.label, l.href]))
   check('Company: Pricing, Terms, Privacy, a Contact that mails hello@, the project\'s X and Telegram', company.Pricing === 'pricing' && company.Terms === 'terms' && company.Privacy === 'privacy' && company.Contact === 'mailto:hello@proofofstock.com' && company.X === 'https://x.com/proofofstock' && company.Telegram === 'https://t.me/ProofofStockBot')
   check('a link out of the site opens apart and passes no opener; a link in it does not', [...siteFoot({ root: '../' }).matchAll(/<a class="sf-link" href="([^"]*)"([^>]*)>/g)].every((m) => /^https:/.test(m[1]) === /target="_blank" rel="me noopener noreferrer"/.test(m[2])))
-  check('no About page is linked', !FOOT_COLUMNS.some((c) => c.links.some((l) => /about/i.test(l.label + l.href))))
+  // Owner, 23.12: /about is published, and Company links it once, after Integrators.
+  check('About is linked once, in Company, to /about', FOOT_COLUMNS.flatMap((c) => c.links.filter((l) => /about/i.test(l.label + l.href)).map((l) => `${c.label}:${l.href}`)).join() === 'Company:about')
   check('on the landing, Status carries the live dot and the exam chip\'s place right after it; elsewhere a plain link', /<a class="sf-link" href="\.\/status" id="foot-status"><span class="foot-dot" aria-hidden="true"><\/span>Status<\/a><!--exam-->/.test(siteFootCols({ landing: true })) && !/foot-status|<!--exam-->/.test(siteFoot()))
 }
 
@@ -71,7 +73,7 @@ console.log('the bar fits: the button never hidden, the tabs never wrapped or sc
   check('on a phone the scan joins the tabs\' row, after them, with no row of its own (owner, 19.12; measured by apps/site-bar-phone-browser.test.mjs)', /@media \(max-width: 560px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ grid-template-columns: minmax\(0, 1fr\) auto auto; grid-template-areas: "brand cta cta" "tabs tabs scan" "extra extra extra"; column-gap: 0; \}/.test(css))
   check('the scan is never hidden by a rule, and its words shorten only where the row is tight', !/\.site-scan \{[^}]*display: none/.test(css) && /@media \(max-width: 1240px\) and \(min-width: 901px\) \{ \.site-scan-long \{ display: none; \} \.site-scan-short \{ display: inline; \}/.test(css))
   check('beside the docs search box below 1100px the search takes a row under the tabs, the scan and the button', /@media \(max-width: 1100px\) \{\n  \.site-bar\.has-extra \{ grid-template-columns: auto minmax\(0, 1fr\) auto auto; grid-template-areas: "brand tabs scan cta" "extra extra extra extra";/.test(css))
-  check('on the narrowest phones the logo stands alone and the tabs tighten, so all four fit at 320px', /@media \(max-width: 360px\) \{ \.site-name \{ display: none; \} \.site-tab, \.site-scan \{ padding: 8px 7px; font-size: var\(--fs-sm\); \} \}/.test(css))
+  check('on the narrowest phones the logo stands alone and the tabs tighten, so all five fit at 320px', /@media \(max-width: 360px\) \{ \.site-name \{ display: none; \} \.site-tab, \.site-scan \{ padding: 8px 4px; font-size: var\(--fs-sm\); \} \}/.test(css))
   check('on a phone the bar scrolls away with the page', /@media \(max-width: 760px\) \{\n  \.site-bar, \.site-bar\.has-extra \{ position: static;/.test(css))
   check('docs: the sticky sidebar starts below the taller bar between a phone and a wide window', /@media \(max-width: 1100px\) and \(min-width: 901px\) \{ \.dx-side \{ top: 109px;/.test(docsCss) && /@media \(max-width: 900px\) and \(min-width: 761px\) \{ \.dx-side \{ top: 144px;/.test(docsCss))
 }
@@ -79,8 +81,9 @@ console.log('the bar fits: the button never hidden, the tabs never wrapped or sc
 console.log('the landing: the bar on top, the ticker right above the terminal, the install the button opens')
 {
   check('the landing has one placeholder for the bar, right after the background and before the hero', /<div class="bg"[^\n]*\n  <!--site-bar-->\n\n  <header class="hero">/.test(html) && html.split('<!--site-bar-->').length === 2)
-  const tape = html.indexOf('<div class="tape"'), how = html.indexOf('<section class="flow sec"'), term = html.indexOf('id="terminal"'), checks = html.indexOf('<section class="checks"')
-  check('the ticker is still on the page (moved, not removed): under how it works, above the terminal, before the three checks', tape > 0 && term > 0 && tape > how && tape < term && term < checks, `how ${how}, tape ${tape}, terminal ${term}, checks ${checks}`)
+  // Since 23.12 (hero C) the terminal comes after the live example, and the ticker right above it.
+  const tape = html.indexOf('<div class="tape"'), dry = html.indexOf('<section class="dry sec"'), term = html.indexOf('id="terminal"'), agents = html.indexOf('<section class="agents sec"')
+  check('the ticker is still on the page (moved, not removed): under the live example, above the terminal, before connecting an agent', tape > 0 && term > 0 && tape > dry && dry > 0 && tape < term && term < agents, `dry ${dry}, tape ${tape}, terminal ${term}, agents ${agents}`)
   check('the ticker keeps what app.js fills: #tape inside a .tape-track', /<div class="tape-track"><div id="tape" class="tape-run"><\/div><\/div>/.test(html) && read('./stocks-web/app.js').includes("$('#tape')"))
   check('Robinhood Chain stays hidden on the landing', /<body class="no-rh">/.test(html))
   check('the one-click install the button opens is on the landing, once', html.split(' id="mcp"').length === 2)
@@ -89,11 +92,12 @@ console.log('the landing: the bar on top, the ticker right above the terminal, t
   // The landing keeps its own lead (the brand, the links for agents) and its icons around the shared columns and line,
   // which the server writes in (stocks-web.mjs), so they are the same as on every other page.
   const foot = (html.match(/<footer class="site-foot foot sec">[\s\S]*?<\/footer>/) || [''])[0]
-  check('the landing footer: its lead (the brand only: no row of chips, owner 12.12), then the shared columns, the note, and the shared line before its icons', /<div class="sf-lead">\s*<div class="foot-brand">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<!--site-foot-cols-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
+  // Since 23.12 the landing's footer is one row of about ten of the columns' links (apps/stocks-landing-foot.mjs).
+  check('the landing footer: its lead (the brand only: no row of chips, owner 12.12), then its row of links, the note, and the shared line before its icons', /<div class="sf-lead">\s*<div class="foot-brand">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<!--site-foot-row-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
   // Owner, 09.12: an Email button beside X, Telegram, the bot and GitHub, the same size and stroke, to hello@.
   const mailSvg = decodeURIComponent((css.match(/\.i-mail \{ --i: url\("data:image\/svg\+xml,([^"]+)"\)/) || [])[1] || '')
   check('the icon row ends with Email before GitHub: a mailto hello@, named Email, an envelope drawn in the icons\' stroke', /<span class="i i-bot" aria-hidden="true"><\/span><\/a>\s*<a class="foot-ic" href="mailto:hello@proofofstock\.com" aria-label="Email"[^>]*><span class="i i-mail" aria-hidden="true"><\/span><\/a>\s*<!--source-->/.test(foot) && /viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1\.5' stroke-linecap='round' stroke-linejoin='round'/.test(mailSvg))
-  check('the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)', !/<a |foot-nav|foot-link/.test((foot.match(/<div class="sf-lead">[\s\S]*?<!--site-foot-cols-->/) || ['<a '])[0]) && ['tokenlist.json', 'denylist.json', 'docs/how-to/embed-a-badge.md'].every((h) => FOOT_COLUMNS[1].links.some((l) => l.href === h)))
+  check('the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)', !/<a |foot-nav|foot-link/.test((foot.match(/<div class="sf-lead">[\s\S]*?<!--site-foot-row-->/) || ['<a '])[0]) && ['tokenlist.json', 'denylist.json', 'docs/how-to/embed-a-badge.md'].every((h) => FOOT_COLUMNS[1].links.some((l) => l.href === h)))
   check('the disclaimer under the columns is plain text: no dotted link inside it', /<p class="foot-note">[^<]*(<span class="rh-only">[^<]*<\/span>[^<]*)?<\/p>/.test(foot) && /named in each answer and in the methodology\.<\/p>/.test(foot))
 }
 
@@ -108,7 +112,7 @@ const abs = (href, from) => { const u = new URL(href, base + from); return u.pat
 try {
   // [path, the tab marked (null: none)]
   const pages = [
-    ['/stocks/', null], ['/stocks/now', 'now'], ['/stocks/impostors', 'impostors'], ['/stocks/demo', 'demo'],
+    ['/stocks/', null], ['/stocks/now', 'now'], ['/stocks/impostors', 'impostors'], ['/stocks/demo', 'demo'], ['/stocks/pricing', 'pricing'],
     ['/stocks/status', null], ['/stocks/history', null], ['/stocks/api', 'docs'], ['/stocks/agent-test', null],
     ['/stocks/docs/', 'docs'], ['/stocks/docs/explanation/methodology.md', 'docs'], ['/stocks/docs/how-to/check-us.md', 'docs'],
     ['/stocks/docs/reference/http-api.md', 'docs'], ['/stocks/docs/how-to/alert-on-gap.md', 'docs'],
@@ -132,7 +136,7 @@ try {
     // The header set, as a browser resolves it from this page: the logo's target, each tab's label and target, the button.
     const set = JSON.stringify({ home: abs(brandOf(bar) || '#none', p), tabs: tabs.map((t) => `${t.label}=${abs(t.href, p)}`), cta: cta && `${cta.text}=${abs(cta.href, p)}` })
     sets.set(p, set)
-    check(`${p}: the four tabs in order and the button`, tabs.map((t) => t.label).join(',') === OWNER_TABS && cta?.text === '+ Connect your agent', set)
+    check(`${p}: the five tabs in order and the button`, tabs.map((t) => t.label).join(',') === OWNER_TABS && cta?.text === '+ Connect your agent', set)
     // The wallet scan (owner, 17.12): its entry on every page, between the tabs and the button, to /scan.
     const scanA = (bar.match(/<a class="site-scan" href="([^"]*)"/) || [])[1]
     check(`${p}: the "Scan a wallet" entry, between the tabs and the button, to /scan`, scanA && abs(scanA, p) === '/stocks/scan' && bar.indexOf('site-tabs') < bar.indexOf('site-scan') && bar.indexOf('site-scan') < bar.indexOf('site-cta'), String(scanA))
@@ -143,15 +147,35 @@ try {
     const fset = JSON.stringify({ cols: [...cols.matchAll(/<nav class="sf-col" aria-label="([^"]+)"><p class="sf-head">[^<]*<\/p>([\s\S]*?)<\/nav>/g)].map((m) => `${m[1]}: ` + [...m[2].matchAll(/<a class="sf-link" href="([^"]*)"[^>]*>(?:<span[^>]*><\/span>)?([^<]+)<\/a>/g)].map((a) => `${a[2]}=${/^(https|mailto):/.test(a[1]) ? a[1] : abs(a[1], p)}`).join(', ')), line: (page.match(/<span class="sf-copy">([^<]*)<\/span>/) || [])[1] })
     feet.set(p, fset)
     check(`${p}: one footer, after the page's own content`, footers.length === 1 && page.lastIndexOf('<footer class="site-foot') > page.lastIndexOf('</main>'), String(footers.length))
+    if (p === '/stocks/') {
+      // The landing's row: each link is a column's, with the column's words and target, none twice, Pricing among them.
+      const row = (page.match(/<nav class="sf-row" aria-label="Footer">([\s\S]*?)<\/nav>/) || [])[1] || ''
+      const got = [...row.matchAll(/<a class="sf-link" href="([^"]*)"[^>]*>(?:<span[^>]*><\/span>)?([^<]+)<\/a>/g)].map((a) => `${a[2]}=${abs(a[1], p)}`)
+      const all = FOOT_COLUMNS.flatMap((c) => c.links)
+      const secOn = page.includes('href="./security"')
+      const wantRow = LANDING_FOOT_IDS.map((id) => (id === 'security' && !secOn ? 'security-txt' : id)).map((id) => all.find((l) => l.id === id)).filter((l) => !!l).map((l) => `${l.label}=${abs('./' + l.href, p)}`)
+      // Guides, Proofs and Integrators too (outside review of #746): the home page's only links to them.
+      check('/stocks/: the footer is one row of about a dozen of the columns\' links, each with its words and target, none twice, Pricing, Guides, Proofs and Integrators among them, and the same line', !page.includes('class="sf-cols"') && got.length >= 12 && got.length <= 15 && new Set(got).size === got.length && JSON.stringify(got) === JSON.stringify(wantRow) && ['Pricing=/stocks/pricing', 'Guides=/stocks/guides/', 'Proofs=/stocks/docs/how-to/check-us.md', 'Integrators=/stocks/integrators'].every((x) => got.includes(x)) && (page.match(/<span class="sf-copy">([^<]*)<\/span>/) || [])[1] === FOOT_LINE.replace(/&/g, '&amp;'), got.join(' '))
+      for (const m of row.matchAll(/href="([^"]*)"/g)) { if (/^(https|mailto):/.test(m[1])) continue; const u = abs(m[1], p).split('#')[0]; if (!opened.has(u)) opened.set(u, (await get(u)).status) }
+      // security.txt is off the row because /security, which the row links, links it in its own text; without that page
+      // it stands in the row itself. Either way the home page leads to it.
+      if (got.some((x) => x.startsWith('Security='))) {
+        const sec = await (await get('/stocks/security')).text()
+        const own = sec.replace(/<footer class="site-foot[\s\S]*?<\/footer>/, '')
+        check('/stocks/: security.txt is off the row, and /security links it in its own text', !got.some((x) => /security\.txt/.test(x)) && /<a href="https:\/\/proofofstock\.com\/\.well-known\/security\.txt">/.test(own))
+      } else check('/stocks/: with no /security page, security.txt is in the row itself', got.includes('security.txt=/stocks/.well-known/security.txt'), got.join(' '))
+      const off = landingFootRow({ root: './', security: false })
+      check('the row built without /security links security.txt in its place, and Security not at all', off.includes('<a class="sf-link" href="./.well-known/security.txt">security.txt</a>') && !off.includes('href="./security"') && off.indexOf('security.txt') > off.indexOf('Integrators') && off.indexOf('security.txt') < off.indexOf('Terms'))
+    }
     for (const m of cols.matchAll(/href="([^"]*)"/g)) { if (/^(https|mailto):/.test(m[1])) continue; const u = abs(m[1], p).split('#')[0]; if (!opened.has(u)) opened.set(u, (await get(u)).status) }
     for (const u of [brandOf(bar), ...tabs.map((t) => t.href)].map((h) => abs(h, p))) if (!opened.has(u)) opened.set(u, (await get(u)).status)
   }
   const want = JSON.stringify({ home: '/stocks/', tabs: TABS.map((t) => `${t.label}=/stocks/${t.href}`), cta: '+ Connect your agent=/stocks/#mcp' })
   const odd = [...sets].filter(([, s]) => s !== want).map(([p]) => p)
-  check('every page has the same header set: the logo home, the four tabs to the same pages, the button to the landing\'s #mcp', odd.length === 0, odd.join(' ') + ' ' + (odd[0] ? sets.get(odd[0]) : ''))
+  check('every page has the same header set: the logo home, the five tabs to the same pages, the button to the landing\'s #mcp', odd.length === 0, odd.join(' ') + ' ' + (odd[0] ? sets.get(odd[0]) : ''))
   const fwant = JSON.stringify({ cols: FOOT_COLUMNS.map((c) => `${c.label}: ` + c.links.map((l) => `${l.label}=${/^(https|mailto):/.test(l.href) ? l.href : '/stocks/' + l.href.replace(/^#/, '#')}`).join(', ').replaceAll('=/stocks/#', '=/stocks/#')), line: FOOT_LINE })
-  const fodd = [...feet].filter(([, s]) => s !== fwant).map(([p]) => p)
-  check('every page has the same footer: the four columns with the same links to the same pages, and the same line', fodd.length === 0, fodd.join(' ') + ' ' + (fodd[0] ? feet.get(fodd[0]) : '') + ' WANT ' + fwant)
+  const fodd = [...feet].filter(([p, s]) => p !== '/stocks/' && s !== fwant).map(([p]) => p)
+  check('every page but the landing has the same footer: the four columns with the same links to the same pages, and the same line', fodd.length === 0, fodd.join(' ') + ' ' + (fodd[0] ? feet.get(fodd[0]) : '') + ' WANT ' + fwant)
   // The two data feeds fail closed with a 503 while their list is not read, as here: an answer, not a broken link. Here
   // exactly 503: a 200 would be a list served that was never read.
   const FEEDS = new Set(['/stocks/tokenlist.json', '/stocks/denylist.json'])

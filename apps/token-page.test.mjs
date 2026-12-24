@@ -336,15 +336,16 @@ console.log('served')
     await coDown.stop()
   }
   // Ondo's list read, then not: a page built while it was fresh is not served once it is stale, even within the cache.
-  let clock = NOW, ondoUp = true
+  // Read 30 s into a minute, so it goes stale (60 s) inside the next one: the page generation's minute does not move.
+  let clock = NOW + 30e3, ondoUp = true
   const ondoReader = async () => { if (!ondoUp) throw new Error('down'); return [{ issuer: 'ondo', chain_id: 4663, address: O, symbol: 'NVDAon', name: 'NVIDIA (Ondo Tokenized)', isin: ISIN, multiplier: null, paused: null, reference: null, supplied: true, supply_known: false }] }
   const flip = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, now: () => clock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { readers: { ondo: ondoReader }, freshS: 60 }, b20: { enabled: false } })
   const fp = await flip.start(0, '127.0.0.1')
   try {
     const getF = async (p) => (await fetch(`http://127.0.0.1:${fp.port}/stocks${p}`)).text()
-    clock = NOW + 50e3; ondoUp = false
+    clock = NOW + 80e3; ondoUp = false
     const fresh = await getF('/token/NVDA')
-    clock = NOW + 70e3
+    clock = NOW + 100e3
     const stale = await getF('/token/NVDA')
     check('the page says Ondo\'s list publishes no pause state for its token: unknown, not "not paused"', fresh.includes('Ondo&#39;s list publishes no pause state for it, so whether it is paused is unknown here'), fresh.slice(0, 0))
     check('a page built with every list read is not served once a list is stale (the cache key holds what was not checked)', !fresh.includes('not checked') && stale.includes('Ondo&#39;s list on Robinhood Chain was not checked'), `${fresh.includes('not checked')} ${stale.includes('not checked')}`)

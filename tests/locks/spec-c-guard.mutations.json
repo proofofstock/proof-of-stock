@@ -14,8 +14,8 @@
     },
     {
       "name": "the guard's lead does not put the line first",
-      "find": "  return listed && a.market && a.market.note ? `${a.market.note} ${lead}` : lead",
-      "replace": "  return lead",
+      "find": "  const out = listed && a.market && a.market.note ? `${a.market.note} ${lead}` : lead",
+      "replace": "  const out = lead",
       "expect": "FAIL Spec C: the guard's lead puts the session's line first"
     },
     {

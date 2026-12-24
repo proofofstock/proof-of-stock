@@ -1,0 +1,58 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/stocks-server-timings.mjs",
+  "runner": [
+    "node",
+    "apps/server-5xx-reasons.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a reason stored as sent",
+      "find": "const k = asReason(reason)",
+      "replace": "const k = String(reason)",
+      "expect": "FAIL an untagged 5xx and a word off the list are other"
+    },
+    {
+      "name": "a torn s5xx_by kept whole",
+      "find": "if (isReason(k) && Number.isSafeInteger(n) && n > 0) out[k] = n",
+      "replace": "out[k] = n",
+      "expect": "FAIL a torn s5xx_by keeps only the list's words with whole counts; a non-object is dropped"
+    },
+    {
+      "name": "the unexplained remainder dropped",
+      "find": "if (total > told) by.other = (by.other || 0) + total - told",
+      "replace": "",
+      "expect": "FAIL ...and what no reason explains is other"
+    },
+    {
+      "name": "a file's s5xx_by not cleaned",
+      "find": "    const by = cleanBy(r.s5xx_by)\n    if (Object.keys(by).length) r.s5xx_by = by; else delete r.s5xx_by\n",
+      "replace": "",
+      "expect": "FAIL a torn s5xx_by keeps only the list's words with whole counts; a non-object is dropped"
+    },
+    {
+      "name": "no title on the 5xx cell",
+      "find": "r.s5xx ? new Titled(r.s5xx, reasonsText(reasonsOf(r))) : r.s5xx",
+      "replace": "r.s5xx",
+      "expect": "FAIL the 5xx cell's title gives the reasons, most first"
+    },
+    {
+      "name": "every 5xx a problem again",
+      "find": "level: all.s5xx ? j.level : null",
+      "replace": "level: all.s5xx ? 'bad' : null",
+      "expect": "FAIL ...and few designed refusals of many requests are no problem"
+    },
+    {
+      "name": "the reasons left out of the text",
+      "find": "today${summary ? ` (${summary})` : ''}",
+      "replace": "today",
+      "expect": "FAIL the status line's text names each route and its reasons"
+    },
+    {
+      "name": "upstream called by design",
+      "find": "j.external ? `${j.external} upstream or busy` : ''",
+      "replace": "j.external ? `${j.external} refused by design` : ''",
+      "expect": "FAIL ...and only the designed refusals are called by design: upstream and busy are named apart"
+    }
+  ]
+}

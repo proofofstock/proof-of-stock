@@ -1,6 +1,6 @@
-// apps/landing-order.test.mjs: the order of the front page (owner, 08.12): the hero with the positioning line, "How it
-// works", the ticker, the terminal, the "try" chips under it, then "What a real dry run means". The terminal is not the
-// first thing under the hero, so everything that runs a command from elsewhere on the page (the ticker, the board)
+// apps/landing-order.test.mjs: the order of the front page (owner, 23.12, hero C): the hero with its evidence card, the
+// live $100 example, the ticker, the terminal, the "try" chips under it, connecting an agent, the look-alikes, trust
+// and three questions, the footer. The terminal is not the first thing under the hero, so everything that runs a command from elsewhere on the page (the ticker, the board)
 // must bring the terminal into view and focus it before it runs: a click that answers off screen looks like nothing
 // happened. Smooth, unless the reader asked for less motion; a page opened by a passport link starts at the terminal.
 //
@@ -15,20 +15,22 @@ const html = read('./stocks-web/index.html'), js = read('./stocks-web/app.js'), 
 console.log('the order of the page')
 {
   const at = (s) => html.indexOf(s)
-  // Owner, 16.12 (home cuts): how it works left for its own page, what we check folded under the $100 block, the pay
-  // section became a line in the agents' section, the seal's demo a line under the block. The drawing of how it works
-  // came back the same day, in its old place under the hero (owner): the cards under it did not.
-  const marks = ['<header class="hero">', '<p class="hero-run">', '</header>', '<section class="flow sec" id="how"', '<div class="tape"', '<main class="term idle" id="terminal"', '</main>', '<div class="term-try">', '<section class="dry sec" id="dry-run"', '<section class="checks"', '<p class="seal-line" id="seal">', '<section class="board sec" id="findings"', '<section class="agents sec" id="mcp"', '<p class="agent-pay" id="pay">', '<section class="why sec"', '<section class="faq sec" id="faq"', '<footer class="site-foot']
+  // Owner, 23.12 (hero C, "live evidence"): the hero with its evidence card and the counts, then the live $100 example
+  // with the comparison, the terminal with its head, ticker, chips and the gaps line, connecting an agent as tabs, the
+  // fresh look-alikes, trust in one line with three questions, and the footer. How it works, what we check and where the
+  // gaps open are a link each, to their own pages.
+  const marks = ['<header class="hero">', '<p class="hero-run">', '<!--hero-ev-->', '<div class="trust" id="trust"', '</header>', '<section class="dry sec" id="dry-run"', '<!--cmp-->', '<div class="sec sec-head">', '<div class="tape"', '<main class="term idle" id="terminal"', '</main>', '<div class="term-try">', '<p class="term-line" id="gaps">', '<section class="agents sec" id="mcp"', '<div class="ctabs">', '<section class="board sec" id="findings"', '<section class="faq sec" id="faq"', '<p class="seal-line" id="seal">', '<details class="qa">', '<footer class="site-foot']
   const pos = marks.map(at)
-  check('hero with the positioning line, how it works, the ticker, the terminal, its chips, the $100 block with what we check and the seal, the look-alikes, agents with the pay line, where the gaps open, questions, footer', pos.every((p, i) => p > 0 && (i === 0 || p > pos[i - 1])), marks.map((m, i) => `${pos[i]}`).join(' '))
-  const between = html.slice(html.indexOf('</section>', at('<section class="flow sec" id="how"')) + 10, at('<main class="term')).replace(/<!--[\s\S]*?-->/g, '').trim()
-  // Since 16.12 the terminal's group opens like every section, with its own head (eyebrow, heading, lead) above the ticker.
-  check('nothing stands between the hero and how it works, and only the terminal\'s head and the ticker between how it works and the terminal', /\n {2}<\/header>\n\n {2}<section class="flow sec" id="how"/.test(html) && html.split('class="flow sec"').length === 2 && !html.includes('flow-card') && /^<div class="sec sec-head">\n {4}<p class="sec-eye" aria-hidden="true">[^<]+<\/p>\n {4}<h3>[^<]+<\/h3>\n {4}<p class="sec-lead">[^<]+<\/p>\n {2}<\/div>\s*<div class="tape" [^>]*>\n {4}<div class="tape-track"><div id="tape" class="tape-run"><\/div><\/div>\n {2}<\/div>$/.test(between) && /\n {2}<main class="term idle" id="terminal" tabindex="-1" aria-label="Proof of Stock terminal">/.test(html), between.slice(0, 80))
+  check('hero with its line, the evidence card and the counts, the $100 example, the terminal with its chips and the gaps line, connecting an agent, the look-alikes, trust and questions, footer', pos.every((p, i) => p > 0 && (i === 0 || p > pos[i - 1])), marks.map((m, i) => `${pos[i]}`).join(' '))
+  check('the $100 example stands right under the hero, nothing between', /\n {2}<\/header>\n\n {2}<section class="dry sec" id="dry-run"/.test(html))
+  // The paid-pass line stays, one line in the agents section (the server drops it where passes are off).
+  check('no drawing of how it works, no what-we-check cards and no gaps section are left on the page; the pass line is one line in the agents section', !/class="flow|id="how"|id="checks"|class="checks"|class="why|flow\.js/.test(html) && html.split('id="pay"').length === 2 && html.indexOf('<section class="agents sec"') < html.indexOf('id="pay"') && html.indexOf('id="pay"') < html.indexOf('<section class="board sec"'))
+  const between = html.slice(html.indexOf('\n  </section>', at('<section class="dry sec" id="dry-run"')) + 13, at('<main class="term')).replace(/<!--[\s\S]*?-->/g, '').trim()
+  check('nothing stands between the example and the terminal but the terminal\'s head and the ticker', /^<div class="sec sec-head">\n {4}<p class="sec-eye" aria-hidden="true">[^<]+<\/p>\n {4}<h2>[^<]+<\/h2>\n {4}<p class="sec-lead">[^<]+<\/p>\n {2}<\/div>\s*<div class="tape" [^>]*>\n {4}<div class="tape-track"><div id="tape" class="tape-run"><\/div><\/div>\n {2}<\/div>$/.test(between) && /\n {2}<main class="term idle" id="terminal" tabindex="-1" aria-label="Proof of Stock terminal">/.test(html), between.slice(0, 80))
   check('the terminal is on the front page, once, and no tab leads to a terminal page of its own', html.split('<main class="term').length === 2 && html.split('id="terminal"').length === 2 && !/href="[^"]*terminal[^"#]*"/.test(html))
-  check('the chips stand right under the terminal, each names a command, and the hero has none left', /\n {2}<\/main>\n\n {2}<div class="term-try">\n/.test(html) && (html.slice(at('<div class="term-try">'), at('<section class="dry sec" id="dry-run"')).match(/<button type="button" class="chip( wide-only)?" data-run="[^"]+">/g) || []).length === 8 && !/data-run|hero-try/.test(html.slice(at('<header class="hero">'), at('</header>'))))
-  // Owner, 16.12: one gap between sections (apps/landing-rhythm-browser.test.mjs measures it); inside the terminal's
-  // group the ticker stands close under its head and the terminal close under the ticker.
-  check('the spacing follows the order: the section gap above each group, the ticker close under its head, the terminal close under the ticker', !/\.hero \+ \.flow \{/.test(css) && !/\.flow \+ \.tape \{/.test(css) && /\n\.tape \+ \.term \{ margin-top: 12px; \}/.test(css) && /\n\.sec-head \+ \.tape \{ margin-top: 22px; \}/.test(css))
+  check('the chips stand right under the terminal, each names a command, and the hero has none left', /\n {2}<\/main>\n\n {2}<div class="term-try">\n/.test(html) && (html.slice(at('<div class="term-try">'), at('<p class="term-line"')).match(/<button type="button" class="chip( wide-only)?" data-run="[^"]+">/g) || []).length === 8 && !/data-run|hero-try/.test(html.slice(at('<header class="hero">'), at('</header>'))))
+  check('the gaps line is one line under the chips, linking the gaps now, how it works and what we check', /<p class="term-line" id="gaps">[^<]*65 hours[^<]*<a class="inline-link" href="now">See the gaps now<\/a> · <a class="inline-link" href="docs\/explanation\/how-it-works\.md">How it works<\/a> · <a class="inline-link" href="docs\/explanation\/methodology\.md">What we check<\/a><\/p>\n/.test(html))
+  check('the spacing follows the order: the section gap above each group, the ticker close under its head, the terminal close under the ticker', /\n\.tape \+ \.term \{ margin-top: 12px; \}/.test(css) && /\n\.sec-head \+ \.tape \{ margin-top: 22px; \}/.test(css))
   check('a jump to the terminal clears the sticky bar, and the focused window draws no ring for a pointer', /html:has\(\.tape\) \{ scroll-padding-top: 72px; \}/.test(css) && /\.term:focus:not\(:focus-visible\) \{ outline: none; \}/.test(css))
 }
 

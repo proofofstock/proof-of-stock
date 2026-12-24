@@ -85,7 +85,7 @@ No outside firm has audited this service. Plainly, that means none of these has 
 - the service as a whole: the site, the JSON API, the MCP server and the paid passes;
 - the method, how an answer reaches its verdict ([`docs/explanation/methodology.md`](docs/explanation/methodology.md));
 - the `@proofofstock/guard` package;
-- the signed verdicts. They are signed today with a test-stage key that carries no standing
+- the signed verdicts. While signing is on, they are signed with a test-stage key that carries no standing
   ([`docs/reference/signed-verdicts.md`](docs/reference/signed-verdicts.md)); a production key comes only after an
   outside audit.
 

@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the code reader spends the paid reserve",
-      "find": "nodePermit: () => nodePermit(false) }",
-      "replace": "nodePermit: () => nodePermit(true) }",
+      "find": "nodePermit: () => nodePermit(false) === true }",
+      "replace": "nodePermit: () => nodePermit(true) === true }",
       "expect": "FAIL the code reader's permit stops at cap − reserve"
     }
   ]

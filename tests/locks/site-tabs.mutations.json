@@ -28,7 +28,7 @@
       "name": "the tab reads a bare Demo",
       "find": "  Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),\n  // Docs carries",
       "replace": "  Object.freeze({ id: 'demo', label: 'Demo', href: 'demo' }),\n  // Docs carries",
-      "expect": "FAIL four tabs in the owner's order"
+      "expect": "FAIL five tabs in the owner's order"
     },
     {
       "name": "a docs page is put back under a tab of its own",

@@ -1,8 +1,40 @@
 {
   "_finding": "20.12: /pricing still said the 30-day key was not on sale after it went on sale. The page follows the sale's state.",
   "target": "apps/stocks-pricing-page.mjs",
-  "runner": ["node", "apps/pricing-page.test.mjs"],
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
   "mutations": [
-    { "name": "always not on sale", "find": "keySale ? `30-day key: on sale", "replace": "false ? `30-day key: on sale", "expect": "FAIL the 30-day key on sale" }
+    {
+      "name": "always not on sale",
+      "find": "<span class=\"pr-tag\">${keySale ? 'one payment' : 'not on sale yet'}</span>",
+      "replace": "<span class=\"pr-tag\">${false ? 'one payment' : 'not on sale yet'}</span>",
+      "expect": "FAIL the 30-day key on sale"
+    },
+    {
+      "name": "the key's rate written in, not the sold key's constant",
+      "find": "<p class=\"pr-what\">${esc(SOLD_UNITS_PER_MINUTE)} units a minute, from any address</p>",
+      "replace": "<p class=\"pr-what\">600 units a minute, from any address</p>",
+      "expect": "FAIL the key card and the questions take the rate, the freeze count and the key's History window from their constants"
+    },
+    {
+      "name": "the key's card says a pass is still needed for the batch and History",
+      "find": "It also opens what a pass opens, with no pass bought: batches of up to ${esc(PAID_VERIFY_BATCH)} addresses, and History, ${esc(SERIES_CREDITS_PER_PASS)} token-days every ${esc(KEY_SERIES_WINDOW_MIN)} minutes. ",
+      "replace": "History and batches over ${esc(L.maxBatch)} addresses still take a ${esc(price)} pass. ",
+      "expect": "FAIL ...and what else it opens, said in the fold from key-opens"
+    },
+    {
+      "name": "the key's History window written in",
+      "find": "token-days every ${esc(KEY_SERIES_WINDOW_MIN)} minutes",
+      "replace": "token-days every 10 minutes",
+      "expect": "FAIL the key card and the questions take the rate, the freeze count and the key's History window from their constants"
+    },
+    {
+      "name": "the two ways read as two steps",
+      "find": "<p class=\"pr-ways-k\">Two ways to buy it, either one:</p>",
+      "replace": "<p class=\"pr-ways-k\">To buy it:</p>",
+      "expect": "FAIL ...two ways to buy it, either one"
+    }
   ]
 }

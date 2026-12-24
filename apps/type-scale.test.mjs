@@ -77,8 +77,8 @@ for (const [f, sels] of Object.entries(widths)) {
 }
 check('every page column is --w-text or --w-wide', off.length === 0, off.join(','))
 check('the two widths are written once, in :root', /--w-text: \d+px;/.test(root) && /--w-wide: \d+px;/.test(root))
-check('the table pages take the wide one: /now and /token, /impostors, /api', /\.nw-main \{ max-width: var\(--w-wide\)/.test(docs) && /\.ir \{[^}]*max-width: var\(--w-wide\)/.test(css['impostors.css']) && /\.ap-main \{ max-width: var\(--w-wide\)/.test(docs))
-check('the text pages take the narrow one: /status, /history, /demo', /\.st-main \{ max-width: var\(--w-text\)/.test(docs) && /\.hs-main \{ max-width: var\(--w-text\)/.test(docs) && /\.dm-main \{ max-width: var\(--w-text\)/.test(css['demo.css']))
+check('the table pages take the wide one: /now and /token, /impostors, /api, /demo (24.12)', /\.nw-main \{ max-width: var\(--w-wide\)/.test(docs) && /\.ir \{[^}]*max-width: var\(--w-wide\)/.test(css['impostors.css']) && /\.ap-main \{ max-width: var\(--w-wide\)/.test(docs) && /\.dm-main \{ max-width: var\(--w-wide\)/.test(css['demo.css']))
+check('the text pages take the narrow one: /status, /history', /\.st-main \{ max-width: var\(--w-text\)/.test(docs) && /\.hs-main \{ max-width: var\(--w-text\)/.test(docs))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

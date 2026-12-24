@@ -1,0 +1,16 @@
+{
+  "_finding": "Wallet watch (owner, 22.12): the store holds full wallet addresses, so the site runs blind to it.",
+  "target": "deployment/systemd/stp-web.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the site can see the watch store",
+      "find": "\nInaccessiblePaths=-/var/lib/stp-wallet-watch\n",
+      "replace": "\n",
+      "expect": "FAIL ...and no other unit can see it, the site and the backup included"
+    }
+  ]
+}

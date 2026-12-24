@@ -14,6 +14,7 @@ import { toolsFor } from './stocks-mcp-http.mjs'
 import { llmsTxt, loadDocs } from './stocks-web.mjs'
 import { TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
 import { FOOT_COLUMNS } from './stocks-nav.mjs'
+import { LANDING_FOOT_IDS } from './stocks-landing-foot.mjs'
 import { DENYLIST_PATH } from './stocks-denylist.mjs'
 import { BLOCKED } from '../deployment/cloudflare/killswitch/logic.mjs'
 
@@ -28,10 +29,11 @@ const html = read('./stocks-web/index.html')
 const description = JSON.parse(read('../server.json')).description
 const llms = llmsTxt(loadDocs(), 'https://proofofstock.com', '0.0.0')
 // The landing's links are relative to the site's root ("tokenlist.json"); llms.txt names full URLs.
-// The footer's columns are written into the landing by the server (apps/stocks-nav.mjs FOOT_COLUMNS), so they count.
-const footHrefs = FOOT_COLUMNS.flatMap((c) => c.links.map((l) => l.href))
-// A footer link's title names the route it shows (Badge: /badge.svg), as the landing's chip did until 12.12.
-const footTitles = FOOT_COLUMNS.flatMap((c) => c.links.map((l) => l.title || '')).join(' ')
+// The landing's footer row is written in by the server from the columns (apps/stocks-landing-foot.mjs), so its links
+// count; the rest of the columns are not on the landing since 23.12 and do not.
+const footLinks = FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => LANDING_FOOT_IDS.includes(l.id))
+const footHrefs = footLinks.map((l) => l.href)
+const footTitles = footLinks.map((l) => l.title || '').join(' ')
 const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`) || footHrefs.includes(route.slice(1)) || footTitles.includes(route + ':')
 const outside = (s) => description.includes(s) || llms.includes(s)
 
@@ -62,19 +64,26 @@ console.log('every route the kill switch guards')
 console.log('the capabilities the owner named, 27.11')
 {
   check('/tokenlist.json: linked from the landing and named in llms.txt', linked(TOKEN_LIST_PATH) && llms.includes('https://proofofstock.com' + TOKEN_LIST_PATH))
+  // Every other page carries the full footer columns (apps/stocks-nav.mjs), not the landing's short row: there the
+  // token list is a link and the badge link names its route.
+  const allLinks = FOOT_COLUMNS.flatMap((c) => c.links)
+  check('the other pages\' footer links the token list and names /badge.svg on its badge link', allLinks.some((l) => l.href === TOKEN_LIST_PATH.slice(1)) && allLinks.some((l) => (l.title || '').startsWith('/badge.svg:')))
   check('/denylist.json: linked from the landing and named in llms.txt', linked(DENYLIST_PATH) && llms.includes('https://proofofstock.com' + DENYLIST_PATH))
   check('the agent test: linked from the landing and named in llms.txt', linked('/agent-test') && /\[Agent test\]\(https:\/\/proofofstock\.com\/agent-test\)/.test(llms))
   // The landing says it among what we check, in plain words; outside, the registry's description says "transfer rules"
   // and llms.txt names B20.
-  const checks = (html.match(/<section class="checks"[\s\S]*?<\/section>/) || [''])[0]
+  // Since 23.12 the checks are on the methodology page; the landing says it in its first question's answer.
+  const checks = (html.match(/<details class="qa">\s*<summary>Is it safe to buy what you verify\?<\/summary>\s*<p>[^\n]*<\/p>/) || [''])[0]
   check('the B20 transfer rules: in what the landing checks, with what the chain can say (open, restricted or paused)', /transfer rules \(B20\)/.test(checks) && /open, restricted or paused/.test(checks))
   check('...and in server.json\'s description or llms.txt', /transfer rules/.test(description) || /B20/.test(llms))
 }
 
 console.log('the first screen says the check and the simulated buy, not only "real or fake"')
 {
-  const lede = (html.match(/<p class="lede">([\s\S]*?)<\/p>/) || [])[1] || ''
-  check('the lede names the check against the issuer\'s list and the simulated buy', /issuer's own list/.test(lede) && /a buy simulated unsigned/.test(lede.replace(/<span class="wide-only">[^<]*<\/span>/g, '')), lede)
+  // Hero C (23.12): the line under the headline says the check and the dry run; the evidence card beside it reads the
+  // issuer list.
+  const lede = (html.match(/<p class="hero-run">([\s\S]*?)<\/p>/) || [])[1] || ''
+  check('the lede names the check against the issuer\'s list and the simulated buy', /^Verify the token, /.test(lede) && /dry-run the swap before anything is signed/.test(lede) && /<!--hero-ev-->/.test(html), lede)
   check('server.json says the pre-trade layer, names check_before_buy (owner, 15.12), the issuer proof, the quote and the dry run within the registry\'s 100 characters (owner, 09.12)', description.length <= 100 && /^Pre-trade layer for agents/.test(description) && /\bcheck_before_buy\b/.test(description) && /issuer proof/.test(description) && /quote/.test(description) && /dry-run/.test(description) && /Base/.test(description) && /Robinhood Chain/.test(description), description.length + ' ' + description)
 }
 

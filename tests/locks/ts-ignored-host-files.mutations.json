@@ -1,0 +1,40 @@
+{
+  "_finding": "23.12: evm/core/stocks/x402.mjs is a host file the .gitignore names, copied in beside the deploy tree and never tracked. The ratchet counted it as an untyped module there and failed the deploy gate, while CI, which never has it, passed. The scan now leaves out the plain paths the root .gitignore names, read from the file because a deploy tree has no .git.",
+  "target": "scripts/typecheck.mjs",
+  "runner": [
+    "node",
+    "scripts/typecheck.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the scan walks into a file the .gitignore names",
+      "find": "      if (SKIP_PATHS.has(p) || ignored.has(p)) continue\n",
+      "replace": "      if (SKIP_PATHS.has(p)) continue\n",
+      "expect": "FAIL an ignored module without // @ts-check sitting in the tree is not asked to carry it"
+    },
+    {
+      "name": "a path taken back with ! stays ignored",
+      "find": "    if (back) out.delete(p)\n    else out.add(p)\n",
+      "replace": "    out.add(p)\n",
+      "expect": "FAIL the .gitignore names its plain paths"
+    },
+    {
+      "name": "a glob is read as a plain path",
+      "find": " || /[*?[\\\\]/.test(p)",
+      "replace": "",
+      "expect": "FAIL the .gitignore names its plain paths"
+    },
+    {
+      "name": "a leading slash is kept, so an anchored path never matches",
+      "find": ".replace(/^\\//, '')",
+      "replace": "",
+      "expect": "FAIL the .gitignore names its plain paths"
+    },
+    {
+      "name": "a tree with no .gitignore makes the scan throw",
+      "find": "  try { text = fs.readFileSync(path.join(root, '.gitignore'), 'utf8') } catch { return out }\n",
+      "replace": "  text = fs.readFileSync(path.join(root, '.gitignore'), 'utf8')\n",
+      "expect": "FAIL a tree with no .gitignore ignores nothing"
+    }
+  ]
+}

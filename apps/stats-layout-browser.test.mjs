@@ -1,21 +1,24 @@
-// apps/stats-layout-browser.test.mjs: every block of /stats can be read at 100% zoom (owner, 11.12: "many blocks I don't
-// see unless I zoom in"). The page used to fit one screen with the body clipped, so the tabs' panels got what height was
-// left under the weekly block and the tiles: at 1280x800 the Overview charts were 25 px tall and every card under them
-// scrolled inside itself. Now the page scrolls and each block takes the height its content needs.
+// apps/stats-layout-browser.test.mjs: /stats as the owner's spec of 23.12 lays it out (stages 1 to 3; deployment/STATS.md
+// "The layout"). It replaces the rule of 11.12 that nothing scrolls inside a card: lists and tables now scroll inside
+// their own box, and nothing else does.
 //
 // The page is apps/stats-layout-fixture.mjs: SYNTHETIC data with every block filled (long names, big numbers, warnings),
 // and the same page with no data at all. A headless Chrome (or Edge, or Chromium) opens both under the real CSP at
-// 1280x800, 1440x900, 1920x1080 and 390x844 (a phone), clicks through every tab, and checks:
-//   - every block (weekly cards and tiles, the six tiles, each card of the open tab) has a box at least 120x40;
-//   - no block hides its content: nothing scrolls or is cut inside a card; a wide table scrolls only inside its own
-//     .sx-scroll strip, which shows a cue at its edge, and from 1280 px up no table needs to (the recorder's stop
-//     reason sat out of view at the right of its table);
-//   - no text is cut short with an ellipsis, and no text is under 12 px;
-//   - text has a contrast of 4.5:1 or more against the page;
-//   - every chart has a plot at least 120 px tall and as wide as its card;
-//   - nothing is wider than the screen; a click on a tab leaves the page where it was (the radios used to sit at the
-//     top of the page, and focusing one scrolled up to it); and no error reaches the console (a style the CSP drops
-//     is one).
+// 1280x800, 1440x900, 1920x1080, 1024x768 (the middle layout) and 390x844 (a phone), clicks through every tab and
+// System section, and checks:
+//   - the tabs start no lower than 320 px at 1440x900 and 700 px at 390x844; at 1440x900 Overview fits 900 px and no
+//     tab is taller than 1800 px;
+//   - the six tiles are 112 px tall, six a row from 1280 px, three from 700, two below; Overview shows two charts a
+//     row from 1280 px, one below, and its three lists three, two and one a row;
+//   - every card is as tall as its content: no more than 48 px empty at its bottom, and nothing hidden inside it;
+//   - only lists (.sx-list, up to 280 px) and tables (.sx-tscroll, up to 360 px, the head held) scroll, each a
+//     keyboard stop with a shadow cue, none inside another; no list ends in "+N more";
+//   - no text is cut short with an ellipsis, none is under 12 px, all of it is 4.5:1 against the page;
+//   - every chart shown has a plot at least 120 px tall and as wide as its card;
+//   - the period and a card's views switch with no script; a tab with blocks left out says so in one "No data" line,
+//     and the empty page draws no chart and no list;
+//   - nothing is wider than the screen; a click on a tab leaves the page where it was; and no error reaches the
+//     console (a style the CSP drops is one).
 // Each size is checked in the dark scheme and the light one: headless Chrome on the CI host draws light by default, and
 // the light palette's green and amber were under 4.5:1 there while a dark desktop Chrome never showed it (12.12).
 //
@@ -23,7 +26,8 @@
 // (apps/demo-browser-launch.mjs), unless POS_BROWSER_TEST=required or --required is given. The lock manifests pass
 // --required: on the CI host (12.12) Chrome sometimes took longer than the 10 s this suite waited, every run skipped,
 // and every mutation survived as a green run. A lock run with no browser is now red, never green. STATS_SHOTS=<dir>
-// also saves a full-page PNG per page, width, scheme and tab there (synthetic data only).
+// also saves a full-page PNG per page, width, scheme and tab there (synthetic data only). Chrome starts with
+// CHROME_FLAGS, which carry the flag that stops it probing for a Windows password.
 //
 // Run: node apps/stats-layout-browser.test.mjs
 import fs from 'node:fs'
@@ -59,11 +63,13 @@ if (!BROWSER || typeof WebSocket !== 'function') {
   process.exit(0)
 }
 
-const SIZES = [[1280, 800], [1440, 900], [1920, 1080], [390, 844]]
-const SCHEMES = ['dark', 'light']
-const TABS = ['overview', 'visits', 'mcp', 'agents', 'recorder', 'exam', 'days', 'server']
+// STATS_ONLY=1440x900,390x844:dark narrows a run by hand; a lock or CI run never sets it.
+const ONLY = (process.env.STATS_ONLY || '').split(':')
+const SIZES = [[1280, 800], [1440, 900], [1920, 1080], [1024, 768], [390, 844]].filter(([w, h]) => !ONLY[0] || ONLY[0].split(',').includes(`${w}x${h}`))
+const SCHEMES = ['dark', 'light'].filter((s) => !ONLY[1] || ONLY[1] === s)
+const TABS = ['overview', 'audience', 'agents', 'product', 'system', 'exam', 'server', 'names', 'counted']
 const SHOTS = process.env.STATS_SHOTS || null
-const MIN_FONT = 12, MIN_CONTRAST = 4.5, MIN_PLOT = 120
+const MIN_FONT = 12, MIN_CONTRAST = 4.5, MIN_PLOT = 120, TILE_H = 112, MAX_GAP = 48, LIST_MAX = 280, TABLE_MAX = 360
 
 const fixture = await serveStatsFixture(0)
 const ORIGIN = `http://127.0.0.1:${fixture.port}`
@@ -104,33 +110,53 @@ const js = async (expr) => { const r = await send('Runtime.evaluate', { expressi
 const until = async (expr, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(100) } return false }
 
 // Everything measured in one pass over the page as it stands, for the tab that is open.
-const MEASURE = (tab) => `(() => {
+const MEASURE = `(() => {
   const W = document.documentElement.clientWidth
   const box = (e) => e.getBoundingClientRect()
   const shown = (e) => { const r = box(e); return r.width > 0 && r.height > 0 }
   const name = (e) => ((e.querySelector('h2, .sx-kl') || e).textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 36)
-  const inScroll = (e) => !!e.closest('.sx-scroll')
-  const panel = document.querySelector('.sx-p-${tab}')
-  const blocks = [...document.querySelectorAll('.px .sx-card, .px .sx-kpi, .sx-main > .sx-kpis > .sx-kpi'), ...panel.querySelectorAll('.sx-card')]
-  const small = [], hidden = [], cut = [], dim = [], tiny = []
+  const SCROLL = '.sx-list, .sx-tscroll'
+  const scrolls = (e) => { const cs = getComputedStyle(e); return /auto|scroll/.test(cs.overflowY + cs.overflowX) }
+  const tiles = [...document.querySelectorAll('.sx-main > .sx-kpis > .sx-kpi')]
+  const cards = [...document.querySelectorAll('.sx-panels .sx-card')].filter(shown)
+  const blocks = [...tiles, ...cards]
+  const small = [], hidden = [], cut = [], dim = [], tiny = [], gaps = [], badScroll = [], more = []
   for (const b of blocks) {
     const r = box(b)
     if (!(r.width >= 120 && r.height >= 40)) small.push(name(b) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height))
     if (b.scrollHeight > b.clientHeight + 1 || b.scrollWidth > b.clientWidth + 1) hidden.push(name(b) + ' ' + b.scrollWidth + 'x' + b.scrollHeight + ' in ' + b.clientWidth + 'x' + b.clientHeight)
   }
-  // Text: every element that holds text of its own, in the blocks and on the page's top line.
+  // Empty space at a card's bottom: from its last shown child to its inner edge.
+  for (const c of cards) {
+    const cs = getComputedStyle(c), inner = box(c).bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth)
+    let last = box(c).top + parseFloat(cs.paddingTop)
+    for (const k of c.querySelectorAll('*')) { if (!shown(k) || k.parentElement.closest(SCROLL)) continue; last = Math.max(last, box(k).bottom) }
+    if (inner - last > ${MAX_GAP}) gaps.push(name(c) + ' ' + Math.round(inner - last) + ' px')
+  }
+  // Scrolling: only lists and tables, each a keyboard stop with a cue, none inside another, within its height.
+  for (const e of document.querySelectorAll('.sx-main *')) {
+    if (!shown(e) || !scrolls(e)) continue
+    if (e.matches('.sx-tabs') && W < 700) continue
+    if (!e.matches(SCROLL)) { badScroll.push('scrolls but is no list or table: ' + e.tagName.toLowerCase() + '.' + [...e.classList].join('.')); continue }
+    const cs = getComputedStyle(e), max = e.matches('.sx-list') ? ${LIST_MAX} : ${TABLE_MAX}
+    if (!(parseFloat(cs.maxHeight) <= max) || box(e).height > max + 1) badScroll.push(name(e.closest('.sx-card')) + ' taller than ' + max)
+    if (e.tabIndex !== 0) badScroll.push(name(e.closest('.sx-card')) + ' no keyboard stop')
+    if (!/gradient/.test(cs.backgroundImage)) badScroll.push(name(e.closest('.sx-card')) + ' no cue at its edge')
+    if (e.parentElement.closest(SCROLL) || [...e.querySelectorAll('*')].some((k) => k.matches(SCROLL) || scrolls(k))) badScroll.push(name(e.closest('.sx-card')) + ' a scroll inside a scroll')
+    if (e.matches('.sx-tscroll')) for (const th of e.querySelectorAll('thead th')) if (getComputedStyle(th).position !== 'sticky') { badScroll.push(name(e.closest('.sx-card')) + ' table head not held'); break }
+  }
+  for (const c of cards) if (/\\+\\d+ more(?! addresses)/.test(c.textContent)) more.push(name(c))
+  // Text: every element that holds text of its own, in the blocks, the header, the status line and the tabs.
   const lum = (c) => { const m = c.match(/[\\d.]+/g).map(Number); const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }; return { l: 0.2126 * f(m[0]) + 0.7152 * f(m[1]) + 0.0722 * f(m[2]), a: m.length > 3 ? m[3] : 1 } }
   const bg = lum(getComputedStyle(document.body).backgroundColor)
-  const scope = [document.querySelector('.sx-top-line'), document.querySelector('.sx-tabs'), ...blocks]
+  const scope = [document.querySelector('.sx-head'), document.querySelector('.sx-status'), document.querySelector('.sx-tabs'), ...document.querySelectorAll('.sx-panels .sx-nodl, .sx-panels .sx-sysnav'), ...blocks]
   for (const root of scope) {
-    if (!root) continue
+    if (!root || !shown(root)) continue
     for (const e of [root, ...root.querySelectorAll('*')]) {
       if (!shown(e) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue
       const cs = getComputedStyle(e), fs = parseFloat(cs.fontSize)
       if (fs < ${MIN_FONT}) tiny.push(name(e) + ' ' + fs + 'px')
-      // Cut: a box that clips its text. Spilled: a block whose text runs out of it into its neighbour's (a value
-      // under a chart's bar wider than its day).
-      if (!inScroll(e) && cs.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) cut.push(name(e))
+      if (!e.closest(SCROLL) && cs.overflowX !== 'visible' && e.scrollWidth > e.clientWidth + 1) cut.push(name(e))
       else if (cs.display !== 'inline' && cs.display !== 'contents' && e.tagName !== 'TD' && e.tagName !== 'TH' && e.scrollWidth > e.clientWidth + 1) cut.push(name(e) + ' (spills)')
       let op = 1; for (let p = e; p; p = p.parentElement) op *= Number(getComputedStyle(p).opacity)
       const fg = lum(cs.color), l = fg.l * fg.a * op + bg.l * (1 - fg.a * op)
@@ -138,16 +164,14 @@ const MEASURE = (tab) => `(() => {
       if (ratio < ${MIN_CONTRAST}) dim.push(name(e) + ' ' + ratio.toFixed(2))
     }
   }
-  // Charts: a plot of some height, as wide as its card's content.
-  const charts = [...document.querySelectorAll('.px-spark'), ...panel.querySelectorAll('.sx-chart')].map((c) => {
-    if (c.classList.contains('px-spark')) { const r = box(c); return r.width >= 60 && r.height >= 20 ? null : 'spark ' + Math.round(r.width) + 'x' + Math.round(r.height) }
-    const p = c.querySelector('.sx-plot'), s = c.querySelector('.sx-svg'), r = box(p), sr = box(s)
+  // Charts: every plot shown is of some height and as wide as its card's content.
+  const charts = [...document.querySelectorAll('.sx-panels .sx-chartbody')].filter(shown).map((b) => {
+    const c = b.closest('.sx-card'), p = b.querySelector('.sx-plot'), s = b.querySelector('.sx-svg'), r = box(p), sr = box(s)
     return r.height >= ${MIN_PLOT} && sr.height >= ${MIN_PLOT} - 20 && r.width >= c.clientWidth - 40 ? null : name(c) + ' plot ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' svg ' + Math.round(sr.width) + 'x' + Math.round(sr.height)
   }).filter(Boolean)
-  // A wide strip must say it scrolls: the cue class is set where it is wider than its box.
-  const strips = [...panel.querySelectorAll('.sx-scroll')].filter((s) => shown(s) && s.scrollWidth > s.clientWidth + 1 && getComputedStyle(s).overflowX !== 'auto').map(name)
-  // From 1280 px up no table needs its strip: every column, the recorder's stop reason included, is in view.
-  const scrolled = W >= 1280 ? [...panel.querySelectorAll('.sx-scroll')].filter((s) => shown(s) && s.scrollWidth > s.clientWidth + 1).map((s) => name(s.closest('.sx-card')) + ' ' + s.scrollWidth + '/' + s.clientWidth) : []
+  const sparks = [...document.querySelectorAll('.px-spark')].filter(shown).filter((c) => { const r = box(c); return !(r.width >= 30 && r.height >= 20) }).map((c) => 'spark ' + Math.round(box(c).width))
+  // From 1280 px up no table needs to scroll sideways: every column is in view.
+  const scrolled = W >= 1280 ? [...document.querySelectorAll('.sx-panels .sx-tscroll')].filter((s) => shown(s) && s.scrollWidth > s.clientWidth + 1).map((s) => name(s.closest('.sx-card')) + ' ' + s.scrollWidth + '/' + s.clientWidth) : []
   // Nothing past the screen's edges, unless a box of its own that scrolls holds it.
   const out = []
   for (const el of document.querySelectorAll('body *')) {
@@ -157,12 +181,76 @@ const MEASURE = (tab) => `(() => {
     while (p && p !== document.body) { if (getComputedStyle(p).overflowX !== 'visible') { held = true; break } p = p.parentElement }
     if (!held) out.push(el.tagName.toLowerCase() + '.' + [...el.classList].join('.') + ' ' + Math.round(r.left) + '..' + Math.round(r.right))
   }
-  return { inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, pageScrolls: getComputedStyle(document.body).overflowY !== 'hidden' && document.body.scrollHeight <= document.body.clientHeight + 1,
-    n: blocks.length, small, hidden, cut: [...new Set(cut)], tiny: [...new Set(tiny)], dim: [...new Set(dim)], charts, strips, scrolled, out: out.slice(0, 6), nOut: out.length }
+  // Rows: how many tiles, charts and lists share the first row of each.
+  const perRow = (els) => { const s = els.filter(shown); if (!s.length) return 0; const t = Math.round(box(s[0]).top); return s.filter((e) => Math.abs(box(e).top - t) < 2).length }
+  const chartBlocks = [...document.querySelectorAll('.sx-panels > .sx-blk')].filter((b) => shown(b) && b.querySelector('.sx-chart'))
+  const listBlocks = [...document.querySelectorAll('.sx-panels > .sx-blk')].filter((b) => shown(b) && b.classList.contains('w-third'))
+  return { inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight,
+    tabsTop: Math.round(box(document.querySelector('.sx-tabs')).top + scrollY),
+    pageScrolls: getComputedStyle(document.body).overflowY !== 'hidden' && document.body.scrollHeight <= document.body.clientHeight + 1,
+    tileH: [...new Set(tiles.map((t) => Math.round(box(t).height)))], tileRow: perRow(tiles), chartRow: perRow(chartBlocks), listRow: perRow(listBlocks),
+    start: getComputedStyle(document.querySelector('.sx-panels')).alignItems,
+    nodata: [...document.querySelectorAll('.sx-panels .sx-nodl')].filter(shown).length,
+    drawn: [...document.querySelectorAll('.sx-panels .sx-chartbody, .sx-panels .sx-list')].filter(shown).length,
+    n: blocks.length, small, hidden, gaps, badScroll, more, cut: [...new Set(cut)], tiny: [...new Set(tiny)], dim: [...new Set(dim)], charts: [...charts, ...sparks], scrolled, out: out.slice(0, 6), nOut: out.length }
 })()`
 const few = (a) => a.slice(0, 6).join('; ') + (a.length > 6 ? ` (+${a.length - 6})` : '')
 
 const errors = []
+// Walks every switch on the page by clicking its labels, as a reader would: each view card through each of its views
+// (a two-switch card through each pair), each period on each tab, each System section. Returns what went wrong.
+const SWEEP = `(async () => {
+  const wait = () => new Promise((r) => setTimeout(r, 30))
+  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 }
+  const pvSeen = (e) => [...e.children].some(seen)
+  const click = async (id) => { document.querySelector('label[for="' + id + '"]').click(); await wait() }
+  const TABS = ${JSON.stringify(TABS)}, SYS = TABS.slice(4), PER = ['today', 'yday', 'd7', 'd14']
+  const out = { cards: 0, choices: 0, views: [], groups: 0, periods: [], sections: 0, system: [] }
+  const done = new Set()
+  for (const tab of TABS) {
+    await click('sx-t-' + tab)
+    for (const card of document.querySelectorAll('.sx-views, .sx-views2')) {
+      if (done.has(card) || !seen(card)) continue
+      done.add(card); out.cards++
+      const name = card.getAttribute('aria-label') || '?'
+      const radios = [...card.querySelectorAll(':scope > input[type=radio]')]
+      const views = [...card.querySelectorAll(':scope > .sx-vs > .sx-v')]
+      const two = card.classList.contains('sx-views2')
+      const picks = two ? [[0, 2], [0, 3], [1, 2], [1, 3]] : radios.length ? radios.map((_, i) => [i]) : [[]]
+      if (views.length !== picks.length) out.views.push(name + ': ' + views.length + ' views for ' + picks.length + ' choices')
+      for (const [n, pick] of picks.entries()) {
+        for (const i of pick) await click(radios[i].id)
+        out.choices++
+        const open = views.map((v, i) => (seen(v) ? i : -1)).filter((i) => i >= 0)
+        if (open.length !== 1 || open[0] !== n) out.views.push(name + ' choice ' + (n + 1) + ': views ' + JSON.stringify(open.map((i) => i + 1)) + ' open')
+      }
+      for (const i of picks[0]) await click(radios[i].id)
+    }
+    for (const p of PER) {
+      await click('sx-per-' + p)
+      const groups = new Set([...document.querySelectorAll('.sx-pv')].map((e) => e.parentElement).filter(seen))
+      if (p === 'today') out.groups += groups.size
+      for (const g of groups) {
+        // A view can serve several periods (one div, all their classes): it must carry the chosen one.
+        const open = [...g.children].filter((e) => e.classList.contains('sx-pv') && pvSeen(e)).map((e) => [...e.classList].filter((c) => c.startsWith('pv-')).join(' '))
+        if (open.length !== 1 || !open[0].split(' ').includes('pv-' + p)) out.periods.push(tab + ' ' + p + ' ' + (g.className || g.tagName) + ': ' + JSON.stringify(open))
+      }
+    }
+    await click('sx-per-today')
+    if (SYS.includes(tab)) {
+      out.sections++
+      const shown = [...document.querySelectorAll('.sx-panels .sx-blk')].filter(seen)
+      const own = shown.filter((b) => b.classList.contains('t-' + tab))
+      const other = shown.filter((b) => !b.classList.contains('t-' + tab) && !b.classList.contains('t-sys'))
+      if (!own.length) out.system.push(tab + ': none of its blocks shown')
+      if (other.length) out.system.push(tab + ': shows ' + other.map((b) => b.className).join(', '))
+      if (!shown.some((b) => b.classList.contains('t-sys'))) out.system.push(tab + ': no section switch')
+    }
+  }
+  await click('sx-t-overview')
+  return out
+})()`
+
 try {
   // Required: a browser that will not start is a failure here, even in CI, where the launcher would skip.
   const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser, env: REQUIRED ? {} : process.env })
@@ -185,14 +273,16 @@ try {
       await send('Page.navigate', { url: p.url })
       if (!await until(`document.readyState === 'complete' && !!document.querySelector('.sx-panels') && document.fonts.status === 'loaded'`)) { check(`${p.name} at ${w}: loads`, false); continue }
       await sleep(100)
-      const bad = { small: [], hidden: [], cut: [], tiny: [], dim: [], charts: [], strips: [], scrolled: [] }
+      const bad = { small: [], hidden: [], gaps: [], badScroll: [], more: [], cut: [], tiny: [], dim: [], charts: [], scrolled: [], tall: [], nodata: [] }
       let page = null
       for (const tab of TABS) {
         await js(`document.querySelector('label[for="sx-t-${tab}"]').click()`)
         await sleep(60)
-        const m = await js(MEASURE(tab))
+        const m = await js(MEASURE)
         if (!page) page = m
-        for (const k of Object.keys(bad)) for (const x of m[k]) bad[k].push(`${tab}: ${x}`)
+        for (const k of ['small', 'hidden', 'gaps', 'badScroll', 'more', 'cut', 'tiny', 'dim', 'charts', 'scrolled']) for (const x of m[k]) bad[k].push(`${tab}: ${x}`)
+        if (w === 1440 && m.height > 1800) bad.tall.push(`${tab}: ${m.height} px`)
+        if (p.name === 'empty' && (!m.nodata || m.drawn)) bad.nodata.push(`${tab}: ${m.nodata} No data lines, ${m.drawn} charts or lists drawn`)
         if (m.nOut) page = { ...page, out: [...(page.out || []), ...m.out.map((x) => `${tab}: ${x}`)], nOut: (page.nOut || 0) + m.nOut }
         if (m.scrollWidth > w) page = { ...page, scrollWidth: Math.max(page.scrollWidth, m.scrollWidth) }
         if (SHOTS && (p.name === 'full' || tab === 'overview')) {
@@ -200,19 +290,49 @@ try {
           fs.writeFileSync(path.join(SHOTS, `${p.name}-${w}-${scheme}-${tab}.png`), Buffer.from(shot.data, 'base64'))
         }
       }
-      // A tab clicked further down the page leaves the page where it was (or as far down as a shorter panel allows).
-      const jump = await js(`(async () => { document.querySelector('label[for="sx-t-overview"]').click(); const t = document.querySelector('.sx-tabs'); scrollTo(0, t.getBoundingClientRect().top + scrollY - 40); const y0 = scrollY; document.querySelector('label[for="sx-t-visits"]').click(); await new Promise((r) => setTimeout(r, 150)); return { y0, y1: scrollY, max: document.documentElement.scrollHeight - innerHeight } })()`)
       const at = `${p.name} page at ${w}${scheme === 'light' ? ' (light)' : ''}`
-      check(`${at}: a click on a tab keeps the page where it is`, Math.abs(jump.y1 - Math.min(jump.y0, jump.max)) <= 2, JSON.stringify(jump))
+      // The spec's acceptance, measured on Overview as the page opens.
+      if (w === 1440) check(`${at}: the tabs start no lower than 320 px`, page.tabsTop <= 320, `${page.tabsTop} px`)
+      if (w === 390) check(`${at}: the tabs start no lower than 700 px`, page.tabsTop <= 700, `${page.tabsTop} px`)
+      if (w === 1440 && p.name === 'full') check(`${at}: Overview fits one screen of 900 px`, page.height <= 900, `${page.height} px`)
+      if (w === 1440) check(`${at}: no tab is taller than 1800 px`, bad.tall.length === 0, few(bad.tall))
+      check(`${at}: the six tiles are ${TILE_H} px tall`, page.tileH.length === 1 && Math.abs(page.tileH[0] - TILE_H) <= 1, JSON.stringify(page.tileH))
+      const cols = w >= 1280 ? [6, 2, 3] : w >= 700 ? [3, 1, 2] : [2, 1, 1]
+      check(`${at}: ${cols[0]} tiles a row`, page.tileRow === cols[0], String(page.tileRow))
+      if (p.name === 'full') check(`${at}: Overview has ${cols[1]} chart(s) and ${cols[2]} list(s) a row`, page.chartRow === cols[1] && page.listRow === cols[2], `${page.chartRow} charts, ${page.listRow} lists`)
+      check(`${at}: cards are as tall as their content (align-items: start)`, page.start === 'start')
+      check(`${at}: no card has more than ${MAX_GAP} px empty at its bottom`, bad.gaps.length === 0, few(bad.gaps))
       check(`${at}: the page scrolls, it is not clipped to one screen`, page.pageScrolls)
       check(`${at}: every block has a box of at least 120x40`, bad.small.length === 0, few(bad.small))
       check(`${at}: no block hides content inside itself`, bad.hidden.length === 0, few(bad.hidden))
+      check(`${at}: only lists and tables scroll, in their own box with a cue, none inside another`, bad.badScroll.length === 0, few(bad.badScroll))
+      check(`${at}: a list shows every row, no "+N more"`, bad.more.length === 0, few(bad.more))
       check(`${at}: no text is cut short`, bad.cut.length === 0, few(bad.cut))
       check(`${at}: no text under ${MIN_FONT} px`, bad.tiny.length === 0, few(bad.tiny))
       check(`${at}: text contrast ${MIN_CONTRAST}:1 or more`, bad.dim.length === 0, few(bad.dim))
       check(`${at}: every chart has a plot at least ${MIN_PLOT} px tall, as wide as its card`, bad.charts.length === 0, few(bad.charts))
-      check(`${at}: a wide table scrolls in its own strip`, bad.strips.length === 0, few(bad.strips))
-      if (w >= 1280) check(`${at}: every table fits its card whole, no column out of view`, bad.scrolled.length === 0, few(bad.scrolled))
+      if (w >= 1280) check(`${at}: every table fits its box sideways, no column out of view`, bad.scrolled.length === 0, few(bad.scrolled))
+      if (p.name === 'empty') check(`${at}: every tab says "No data" in one line and draws no empty chart or list`, bad.nodata.length === 0, few(bad.nodata))
+      // The switches, with no script: the period changes the tiles, a card's view changes what it shows.
+      if (p.name === 'full') {
+        const sw = await js(`(async () => {
+          const tag = () => [...document.querySelectorAll('.sx-kpis .sx-kt')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent).join('|')
+          document.querySelector('label[for="sx-t-overview"]').click()
+          const t0 = tag(); document.querySelector('label[for="sx-per-d7"]').click(); await new Promise((r) => setTimeout(r, 60)); const t1 = tag()
+          document.querySelector('label[for="sx-per-today"]').click()
+          return { t0, t1, scripts: document.scripts.length }
+        })()`)
+        check(`${at}: the period switch works with no script (tiles say 7 days)`, sw.scripts === 0 && /today/.test(sw.t0) && /7 days/.test(sw.t1) && !/today/.test(sw.t1), JSON.stringify(sw))
+      }
+      // Every switch through every choice (outside review of #743: one card's first view showed nothing, its second
+      // the first, and nothing measured it). Each choice must show exactly one view, the one it names.
+      const sweep = await js(SWEEP)
+      check(`${at}: every view card shows exactly one view, the chosen one, for every choice`, (sweep.cards > 0 || p.name === 'empty') && sweep.views.length === 0, `${sweep.cards} cards, ${sweep.choices} choices; ${few(sweep.views)}`)
+      check(`${at}: every period shows exactly one of its views wherever the page follows the period`, (sweep.groups > 0 || p.name === 'empty') && sweep.periods.length === 0, `${sweep.groups} groups; ${few(sweep.periods)}`)
+      check(`${at}: every System section shows its own blocks and none of another's`, sweep.sections === 5 && sweep.system.length === 0, `${sweep.sections} sections; ${few(sweep.system)}`)
+      // A tab clicked further down the page leaves the page where it was (or as far down as a shorter panel allows).
+      const jump = await js(`(async () => { document.querySelector('label[for="sx-t-overview"]').click(); const t = document.querySelector('.sx-tabs'); scrollTo(0, t.getBoundingClientRect().top + scrollY - 40); const y0 = scrollY; document.querySelector('label[for="sx-t-audience"]').click(); await new Promise((r) => setTimeout(r, 150)); return { y0, y1: scrollY, max: document.documentElement.scrollHeight - innerHeight } })()`)
+      check(`${at}: a click on a tab keeps the page where it is`, Math.abs(jump.y1 - Math.min(jump.y0, jump.max)) <= 2, JSON.stringify(jump))
       check(`${at}: as wide as the screen, nothing past its edges`, page.inner === w && page.scrollWidth <= w && !page.nOut, JSON.stringify({ inner: page.inner, scrollWidth: page.scrollWidth, out: page.out }))
       check(`${at}: no error in the console`, errors.length === 0, few(errors))
     }

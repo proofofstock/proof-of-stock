@@ -1,5 +1,5 @@
 {
-  "_finding": "22.12: the digest read only window_days === 7 and in_window while /api/impostors answers new_last_7_days per chain (the public window is 14 days), and an issue printed n/a for the week. A contract test serves the real route to digestOf.",
+  "_finding": "22.12: the digest read only window_days === 7 and in_window while /api/impostors answers new_last_7_days per chain (the public window is 14 days), and an issue printed n/a for the week. A contract test serves the real route to digestOf. Review 22.12: every field the digest reads, the bought.* figures and flags, the fewer-than shape, the error shape and the page's share text.",
   "target": "scripts/outreach/impostor-digest.mjs",
   "runner": [
     "node",
@@ -8,15 +8,57 @@
   "mutations": [
     {
       "name": "the old field names only",
-      "find": "    week: sum((x) => num(x.new_last_7_days) ?? (x.window_days === 7 ? num(x.in_window) : null)),",
-      "replace": "    week: sum((x) => (x.window_days === 7 ? num(x.in_window) : null)),",
+      "find": "  const week = sum((x) => count(x.new_last_7_days))",
+      "replace": "  const week = sum((x) => (x.window_days === 7 ? count(x.in_window) : null))",
       "expect": "FAIL the week is a number, never \"n/a\""
     },
     {
       "name": "the public window counted as the week",
-      "find": "    week: sum((x) => num(x.new_last_7_days) ?? (x.window_days === 7 ? num(x.in_window) : null)),",
-      "replace": "    week: sum((x) => num(x.in_window)),",
+      "find": "  const week = sum((x) => count(x.new_last_7_days))",
+      "replace": "  const week = sum((x) => count(x.in_window))",
       "expect": "FAIL the week is a number, never \"n/a\""
+    },
+    {
+      "name": "likely real buyers read under another name",
+      "find": "  const realBuyers = realDistinct ? most((x) => count(x.bought && x.bought.likely_real_buyers)) : null",
+      "replace": "  const realBuyers = realDistinct ? most((x) => count(x.bought && x.bought.real_buyers)) : null",
+      "expect": "FAIL base alone: the digest says its distinct buyers"
+    },
+    {
+      "name": "dollars read under another name",
+      "find": "  const realUsd = counted ? sum((x) => dollars(x.bought && x.bought.likely_real_usd)) : null",
+      "replace": "  const realUsd = counted ? sum((x) => dollars(x.bought && x.bought.real_usd)) : null",
+      "expect": "FAIL base alone: the digest says its distinct buyers"
+    },
+    {
+      "name": "the buyers' time read under another name",
+      "find": "  const boughtStale = bought.some((b) => b && !freshAt(b.as_of, builtAt))",
+      "replace": "  const boughtStale = bought.some((b) => b && !freshAt(b.asOf, builtAt))",
+      "expect": "FAIL base alone: the digest says its distinct buyers"
+    },
+    {
+      "name": "the history being read under another name",
+      "find": "    readingHistory: counted ? sum((x) => count(x.bought && x.bought.reading_history)) : null,",
+      "replace": "    readingHistory: counted ? sum((x) => count(x.bought && x.bought.reading)) ?? 0 : null,",
+      "expect": "FAIL ...and the history still being read is counted"
+    },
+    {
+      "name": "the fewer-than shape counted as totals",
+      "find": "  const counted = !boughtStale && bought.every((b) => b && b.fewer_than === undefined)",
+      "replace": "  const counted = !boughtStale && bought.every((b) => b)",
+      "expect": "FAIL ...and the digest says no buyer figure for the issue"
+    },
+    {
+      "name": "the page's count read from another sentence",
+      "find": "  const m = /data-share-text=\"Impostor Report: ([\\d,]+) contracts pose /.exec(String(html))",
+      "replace": "  const m = /data-share-text=\"Impostor Report: ([\\d,]+) look-alikes /.exec(String(html))",
+      "expect": "FAIL /impostors: the share text gives the count"
+    },
+    {
+      "name": "the most copied read from anywhere on the page",
+      "find": "  const attr = /data-share-text=\"Impostor Report: [^\"]*\"/.exec(String(html))",
+      "replace": "  const attr = /data-share-text=\"Impostor Report: x[^\"]*\"/.exec(String(html))",
+      "expect": "FAIL /impostors: the share text gives the most copied"
     }
   ]
 }

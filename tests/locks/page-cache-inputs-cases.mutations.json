@@ -1,0 +1,16 @@
+{
+  "_finding": "Page cache, 23.12: the case pages of the Impostor Report are kept until the page generation moves; a refresh must never leave a case built before it in service.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-buyers-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the case pages kept with no generation in their key",
+      "find": "ttlMs: PAGE_CACHE_CAP_MS, now, generation: pageInputs, seen: (hit) => cacheSeen('impostor cases', hit)",
+      "replace": "ttlMs: PAGE_CACHE_CAP_MS, now, seen: (hit) => cacheSeen('impostor cases', hit)",
+      "expect": "FAIL a refresh invalidates the case pages: the same case is built again after it"
+    }
+  ]
+}

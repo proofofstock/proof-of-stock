@@ -1,6 +1,7 @@
 /* apps/stocks-web/demo.css: /demo (apps/stocks-demo-page.mjs, demo.js). The agent's chat on the site's black and blue,
    on top of style.css and docs.css. Green / red / amber only for verdicts, as everywhere else. */
-.dm-main { max-width: var(--w-text); }
+/* The wide column since 24.12 (outside layout review): the same edges as /pricing, /now and /impostors. */
+.dm-main { max-width: var(--w-wide); }
 .dm-hero .ap-lede { margin-bottom: 18px; }
 .dm-promise { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; list-style: none; color: var(--soft); font: 500 var(--fs-sm)/1.4 var(--sans); }
 .dm-promise .i { color: var(--ok); margin-right: 6px; }

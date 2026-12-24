@@ -11,6 +11,10 @@ import { productOfRows } from '../scripts/stocks/analytics-report.mjs'
 import { productDays, weeksOf, productBlock, createPayers, ownWalletsOf, shortWallet, LOG_SPAN_MIN, RATE_LIMIT_TRIES, RATE_LIMIT_WAIT_MS, PAUSE_MAX_MS } from './stocks-product.mjs'
 import { statsPage } from './stocks-stats.mjs'
 import { USDC_BASE, TRANSFER_TOPIC, FIRST_PARTY_PAYERS, OUR_PAYERS } from './base-rpc.mjs'
+// productBlock gives the parts /stats places (owner's spec, 23.12): four tiles for the top row, the week card and the AI
+// card for the Product tab. The checks read them as one string, in that order.
+/** @param {any} o */
+const pb = (o) => { const b = productBlock(o); return b.tiles.join('') + b.weekCard + b.aiCard }
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -157,35 +161,38 @@ check('a week with no file says so rather than zero', weeks[0].days_with_data ==
   const fc = fw[fw.length - 1]
   check('first-party payments are counted apart, never into external payers', fc.payers === 2 && fc.payments === 3 && fc.fp_payers === 1 && fc.fp_payments === 2 && Math.abs(fc.fp_usdc - 0.02) < 1e-9 && !fc.top_payers.some((r) => r.wallet === AUTOPAY))
   check('a first-party payer keeps its label', fc.fp_top[0].label === 'Bazaar autopay' && fc.fp_top[0].wallet === AUTOPAY && fw[fw.length - 2].fp_payments === 1)
-  const fh = productBlock({ weeks: fw, payers: { configured: true, read_at: 1, payments, first_party: fp, ours_left_out: 3, own_wallets: 3 } })
-  const payTile = (h) => (h.match(/<span class="sx-kl">External payers<\/span><b class="sx-kn">([^<]*)<\/b>/) || [])[1]
-  const extPart = fh.slice(fh.indexOf('<h2>External payers</h2>'), fh.indexOf('First-party, ours, not counted above'))
+  const fh = pb({ weeks: fw, payers: { configured: true, read_at: 1, payments, first_party: fp, ours_left_out: 3, own_wallets: 3 } })
+  const payTile = (h) => (h.match(/<span class="sx-kl">External payers <span class="sx-kt">· week<\/span><\/span><b class="sx-kn">([^<]*)<\/b>/) || [])[1]
+  const extPart = fh.slice(fh.indexOf('aria-label="External payers, this week"'), fh.indexOf('First-party, ours, not counted above'))
   check('the block shows first-party payers apart, labelled, and says they are not counted', fh.includes('2 first-party apart') && fh.includes('First-party, ours, not counted above') && fh.includes(`Bazaar autopay · ${shortWallet(AUTOPAY)}`))
   check('the external tile and list hold no first-party payer', payTile(fh) === '2' && extPart.length > 0 && extPart.includes(shortWallet(W2)) && !extPart.includes(shortWallet(AUTOPAY)), `${payTile(fh)} ${extPart.length}`)
-  check('first-party not read: the list is absent, not "none"', !productBlock({ weeks: weeksOf(days, { today: TODAY, payments, firstParty: null }), payers: { configured: true, read_at: 1, payments, ours_left_out: 0, own_wallets: 1 } }).includes('First-party, ours'))
-  check('no first-party payment says so', productBlock({ weeks: weeksOf(days, { today: TODAY, payments, firstParty: [] }), payers: { configured: true, read_at: 1, payments, ours_left_out: 0, own_wallets: 1 } }).includes('no first-party payment this week'))
+  check('first-party not read: the list is absent, not "none"', !pb({ weeks: weeksOf(days, { today: TODAY, payments, firstParty: null }), payers: { configured: true, read_at: 1, payments, ours_left_out: 0, own_wallets: 1 } }).includes('First-party, ours'))
+  check('no first-party payment says so', pb({ weeks: weeksOf(days, { today: TODAY, payments, firstParty: [] }), payers: { configured: true, read_at: 1, payments, ours_left_out: 0, own_wallets: 1 } }).includes('no first-party payment this week'))
 }
 check('without a chain read, payments are unknown, not none', weeksOf(days, { today: TODAY, payments: null }).every((w) => w.payers === null))
 
 console.log('the block')
 {
-  const html = productBlock({ weeks, payers: { configured: true, read_at: 1, payments, ours_left_out: 2, own_wallets: 1 } })
-  check('four tiles: calling apps, warning share, embedding sites, external payers', ['Calling apps', 'Warning share', 'Embedding sites', 'External payers'].every((w) => html.includes(`<span class="sx-kl">${w}</span>`)))
+  const html = pb({ weeks, payers: { configured: true, read_at: 1, payments, ours_left_out: 2, own_wallets: 1 } })
+  check('four tiles: calling apps, warning share, embedding sites, external payers', ['Calling apps', 'Warning share', 'Embedding sites', 'External payers'].every((w) => html.includes(`<span class="sx-kl">${w} <span class="sx-kt">· week</span></span>`)))
   check('each number with its trend against the week before', /<b class="sx-kn">3<\/b>/.test(html) && html.includes('▲ +2 vs the week before') && html.includes('<b class="sx-kn">40%</b>') && html.includes('▲ +20 pt vs the week before'), html.match(/px-tr[^<]*/g)?.join(' | '))
-  check('...and an eight-week line beside each (the four, and the two AI tiles)', (html.match(/<svg class="px-spark"/g) || []).length === 6)
+  check('...and an eight-week line beside each of the four (the AI tiles wait for weeks with labels)', (html.match(/<svg class="px-spark"/g) || []).length === 4 && !html.includes('AI referrals'))
   check('the warning tile says the counts, and the classes are listed', html.includes('4 of 10 answers') && html.includes('impostor') && html.includes('premium over limit'))
   check('embeds say they count hosts, not views, because of the CDN\'s cache', /hosts, not views/.test(html) && /caches it 4 h/.test(html))
   check('wallets shortened, never whole', html.includes(shortWallet(W2)) && !html.includes(W2) && !html.includes(W1))
   check('our own wallets are said to be kept apart', html.includes('1 wallet of ours kept apart (2 transfers in all)'))
-  check('top apps: at most ten', (() => { const many = weeksOf([{ day: '2026-12-16', product: prod(Array.from({ length: 14 }, (_, i) => [`app${i}`, 14 - i])) }], { today: TODAY }); const h = productBlock({ weeks: many }); return h.includes('app9') && !h.includes('app10') })())
+  // Every row the week kept, in a list that scrolls in its own box, its row count in the heading (owner's spec, 23.12).
+  check('top apps: every row, counted in the heading, in a list box', (() => { const many = weeksOf([{ day: '2026-12-16', product: prod(Array.from({ length: 14 }, (_, i) => [`app${i}`, 14 - i])) }], { today: TODAY }); const h = pb({ weeks: many }); return h.includes('app13') && h.includes('<p class="sx-lh">14 apps</p><div class="sx-list" tabindex="0"') && !/\+\d+ more/.test(h) })())
   const evil = weeksOf([{ day: '2026-12-16', product: prod([['<img src=x onerror=alert(1)>', 1]], {}, [['"><b>', 1]]) }], { today: TODAY })
-  const eh = productBlock({ weeks: evil })
+  const eh = pb({ weeks: evil })
   check('every label from outside is escaped', !eh.includes('<img src=x') && !eh.includes('"><b>') && eh.includes('&lt;img'))
   check('a week before with no file gets no arrow, rather than growth from nothing', eh.includes('no week before') && !eh.includes('▲'))
-  check('no payee: the tile says so rather than zero', productBlock({ weeks, payers: { configured: false } }).includes('passes are not sold on this server'))
-  check('a chain not read yet says it is reading, and one that failed says why', productBlock({ weeks, payers: { configured: true, read_at: null, error: null } }).includes('reading the chain') && productBlock({ weeks, payers: { configured: true, read_at: null, error: 'eth_getLogs: the node answered 503' } }).includes('chain not read: eth_getLogs: the node answered 503'))
-  const page = statsPage({ days: [], runs: {}, exam: null, now: Date.parse('2026-12-17T08:00:00Z'), version: '0', assets: { css: 'a', docsCss: 'b' }, product: html })
-  check('/stats opens with the block, above the day tiles', page.indexOf('Product, per week') > 0 && page.indexOf('Product, per week') < page.indexOf('<div class="sx-kpis">'))
+  check('no payee: the tile says so rather than zero', pb({ weeks, payers: { configured: false } }).includes('passes are not sold on this server'))
+  check('a chain not read yet says it is reading, and one that failed says why', pb({ weeks, payers: { configured: true, read_at: null, error: null } }).includes('reading the chain') && pb({ weeks, payers: { configured: true, read_at: null, error: 'eth_getLogs: the node answered 503' } }).includes('chain not read: eth_getLogs: the node answered 503'))
+  const page = statsPage({ days: [], runs: {}, exam: null, now: Date.parse('2026-12-17T08:00:00Z'), version: '0', assets: { css: 'a', docsCss: 'b' }, product: productBlock({ weeks, payers: { configured: true, read_at: 1, payments, ours_left_out: 2, own_wallets: 1 } }) })
+  const tiles = page.slice(page.indexOf('<div class="sx-kpis">'), page.indexOf('<nav class="sx-tabs"'))
+  check('/stats: the four weekly tiles sit in the top row, after the two day tiles', ['People', 'Agents with calls', 'Calling apps', 'Warning share', 'Embedding sites', 'External payers'].every((w, i, a) => tiles.indexOf(`<span class="sx-kl">${w} `) >= 0 && (!i || tiles.indexOf(`<span class="sx-kl">${w} `) > tiles.indexOf(`<span class="sx-kl">${a[i - 1]} `))))
+  check('...and the weekly lists are one card on Overview and the Product tab', /<div class="sx-blk w-third t-overview t-product"><section class="sx-card sx-views px" aria-label="Product, per week">/.test(page))
 }
 
 console.log('paying wallets, from the chain')
@@ -228,7 +235,7 @@ console.log('paying wallets, from the chain')
   check('our own payments are kept apart as first-party, with their label', s.first_party.length === 2 && fpOf(OURS)?.label === 'Checked Buyer' && fpOf(OURS)?.value === 0.01 && !s.first_party.some((x) => !(x.from === OURS || x.from === OURS2)), JSON.stringify(s.first_party))
   check('a wallet of ours with no label is shown as "ours"', fpOf(OURS2)?.label === 'ours')
   check('our own dust is no first-party payment either, and is counted apart', s.first_party.every((x) => x.value >= 0.01) && s.ours_below_price === 1)
-  check('...and the note says so', productBlock({ weeks, payers: s }).includes('3 transfers in all, 1 of them under the pass price'))
+  check('...and the note says so', pb({ weeks, payers: s }).includes('3 transfers in all, 1 of them under the pass price'))
   check('the first-party wallets in the code: lowercase addresses, each labelled, exactly the test wallet, the autopay and Checked Buyer', FIRST_PARTY_PAYERS.every((x) => /^0x[0-9a-f]{40}$/.test(x.wallet) && x.label && x.does) && OUR_PAYERS.length === FIRST_PARTY_PAYERS.length && JSON.stringify([...OUR_PAYERS].sort()) === JSON.stringify(['0x376a832d9827b157c9e7502e11af1e45c8224a88', '0x37ae2d86d16c47c081d95e80405b3d890aa176a2', '0xfe0e21f7e76621daf2715d066e923f0b5d9a80a3']))
   check('a transfer to another address in the answer is not a payment to us', !s.payments.some((x) => x.at > (HEAD_TS - 100) * 1000))
   refuseWide = false

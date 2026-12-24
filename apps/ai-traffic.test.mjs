@@ -104,7 +104,11 @@ try {
     const rows = rowsOf(dir), text = fs.readFileSync(path.join(dir, 'hits-2026-12-18.jsonl'), 'utf8')
     check('a known crawler is written as its label', rows[0].ua_class === 'bot' && rows[0].bot === 'gptbot')
     check('an unknown bot is written as "other"', rows[1].ua_class === 'bot' && rows[1].bot === 'other')
-    check('the raw user agent never reaches the file', !text.includes('unique-fingerprint') && !text.includes('WeirdCrawler') && !text.includes('8842') && !text.includes('openai.com') && !text.includes('Mozilla'))
+    // The short marker is looked for outside `visitor`: that field is a random salted hash, and a hex digest holds any
+    // four digits now and then (CI, 22.12), so the whole line would fail by chance with no user agent in it. The long
+    // markers cannot come by chance and are looked for everywhere, the hash included.
+    const bare = rows.map(({ visitor, ...rest }) => JSON.stringify(rest)).join('\n')
+    check('the raw user agent never reaches the file', !text.includes('unique-fingerprint') && !text.includes('WeirdCrawler') && !bare.includes('8842') && !text.includes('openai.com') && !text.includes('Mozilla'))
     check('a tool (not a bot) carries no bot field', rows[2].ua_class === 'tool' && !('bot' in rows[2]))
   }
   {
@@ -166,11 +170,14 @@ try {
   check('AI referrals: assistants only, search engines and "other" left out', cur.ai_visits === 4 && cur.top_referrals.some(([k]) => k === 'google'), JSON.stringify(cur))
   check('AI crawlers: the "ai" group only, every bot counted apart', cur.ai_bot_loads === 7 && cur.bot_loads === 11)
   check('a week whose days predate the labels shows no number, not zero', old.days_with_data === 1 && old.ai_visits === null && old.ai_bot_loads === null)
-  const html = productBlock({ weeks, payers: null })
-  check('the panel has an AI referrals tile and an AI crawlers tile, each with its eight-week line',
-    html.includes('<span class="sx-kl">AI referrals</span><b class="sx-kn">4</b>') && html.includes('<span class="sx-kl">AI crawlers</span><b class="sx-kn">7</b>') &&
+  // /stats places the AI card on the Product tab (owner's spec, 23.12): its two tiles over the two lists, one card.
+  const html = productBlock({ weeks, payers: null }).aiCard
+  check('the AI card has an AI referrals tile and an AI crawlers tile, each with its eight-week line',
+    html.includes('<span class="sx-kl">AI referrals <span class="sx-kt">· week</span></span><b class="sx-kn">4</b>') && html.includes('<span class="sx-kl">AI crawlers <span class="sx-kt">· week</span></span><b class="sx-kn">7</b>') &&
     html.includes('aria-label="AI referrals by week, eight weeks"') && html.includes('aria-label="Page loads by AI crawlers by week, eight weeks"'))
   check('the lists name labels and counts only', html.includes('google (search)') && html.includes('other (utm_source off the list)') && html.includes('gptbot · ai') && html.includes('googlebot · search'))
+  const unlabelled = productBlock({ weeks: weeks.slice(0, -2), payers: null })
+  check('...and weeks with no labels draw no AI card, and say why', unlabelled.aiCard === '' && unlabelled.missing.some(([w, why]) => w === 'AI assistants, per week' && /not counted before 18\.12/.test(why)))
 
   console.log('what we say')
   const legal = fs.readFileSync(new URL('../docs/legal.md', import.meta.url), 'utf8')

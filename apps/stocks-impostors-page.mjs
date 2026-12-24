@@ -428,6 +428,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">
   <link rel="stylesheet" href="${esc(assets.irCss)}">
+  <link rel="alternate" type="application/atom+xml" title="Impostor Report: the weekly digest" href="impostors/digest.xml">
   ${assets.irJs ? `<script src="${esc(assets.irJs)}" defer></script>` : ''}
   ${keySale && assets.qrJs ? `<script src="${esc(assets.qrJs)}" defer></script>` : ''}
   ${keySale && assets.buyJs ? `<script src="${esc(assets.buyJs)}" defer></script>` : ''}
@@ -445,7 +446,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
       <div class="ir-mast-row">
         <div>
           <h1>Impostor Report</h1>
-          <p class="ir-dek">Contracts that pose as an issuer's stock token on ${esc(names.map((c) => CHAIN_LABEL[c] || c).join(' and '))}. None is on the issuer's own list; each copies a listed token's symbol, its name or the issuer's naming. Ranked, dated, and set beside the real contract.</p>
+          <p class="ir-dek">Contracts that pose as an issuer's stock token on ${esc(names.map((c) => CHAIN_LABEL[c] || c).join(' and '))}. None is on the issuer's own list; each copies a listed token's symbol, its name or the issuer's naming. Ranked, dated, and set beside the real contract. Each week's figures: <a href="impostors/digest">the weekly digest</a>.</p>
           <p class="ir-meta"><span><b>Data as of</b><i>${esc(stamp(asOf))}, ${esc(utc(asOf).slice(11))}</i></span><span><b>Method</b><i>each contract against the issuer's own list, rebuilt every hour${note(1)}</i></span><span><b>Sources</b><i>${esc(names.map((c) => ISSUER_LABEL[c] || c).join(' and '))} issuer lists; reads from the chain</i></span></p>
         </div>
         <p class="ir-date"><span>As of</span><time datetime="${esc(new Date(asOf).toISOString())}">${esc(stamp(asOf))}</time><span>${esc(utc(asOf).slice(11))}</span>${listAge != null ? `<span class="ir-age">list rebuilt ${esc(ageWords(listAge))} ago</span>` : ''}</p>

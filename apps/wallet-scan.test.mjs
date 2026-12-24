@@ -14,7 +14,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, SCAN_HEALTH_CAP, HEALTH_MS, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS } from './stocks-wallet-scan.mjs'
+import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, SCAN_HEALTH_CAP, HEALTH_MS, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS, SCAN_BATCH, SCAN_PAID_RESERVE_PCT, SCAN_BATCH_MIN, scanBatchOf } from './stocks-wallet-scan.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
 import { siteBar, SCAN } from './stocks-nav.mjs'
 import { createStocksWeb, SECURITY_HEADERS, batchUnits } from './stocks-web.mjs'
@@ -36,7 +36,7 @@ const REAL = { NVDA: '0xb200000000000000000000' + 'a1'.repeat(9), TSLA: '0xb2000
 const RH_REAL = hexOf('b5', 20)
 const FAKE = hexOf('c3', 20), WEAK = hexOf('c4', 20), RH_FAKE = hexOf('c5', 20)
 // The wallets: each one's balances on the fake node.
-const W = { clean: hexOf('1a', 20), mixed: hexOf('2b', 20), empty: hexOf('3c', 20), rh: hexOf('4d', 20), rhReal: hexOf('5e', 20) }
+const W = { clean: hexOf('1a', 20), mixed: hexOf('2b', 20), empty: hexOf('3c', 20), rh: hexOf('4d', 20), rhReal: hexOf('5e', 20), watch: hexOf('9e', 20) }
 const UPPER = (a) => '0x' + a.slice(2).toUpperCase()
 const E18 = 10n ** 18n
 const BAL = {
@@ -45,6 +45,7 @@ const BAL = {
   [W.empty]: {},
   [W.rh]: { [RH_FAKE]: E18 },
   [W.rhReal]: { [RH_REAL]: 2n * E18 },
+  [W.watch]: { [REAL.TSLA]: E18, [FAKE]: E18 },
 }
 
 console.log('the request')
@@ -349,7 +350,7 @@ console.log('the scan itself, on a fake node')
   check('...nor named again while the lists cannot be read', sDrop.chainStatus('base').unread_tokens.length === 0)
   const clog = []
   await createWalletScan({ data: { ...data, targetsOf: () => ({ listed: Array.from({ length: 1500 }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0')), lookalikes: [] }) }, fetchImpl: node, env, now: () => NOW, budgetPerMin: 40, log: (m) => clog.push(m) }).run({ wallet: W.mixed, chains: ['base'] }, () => {})
-  check('a list grown past its share of the budget is said in the log, at what one scan costs', clog.length === 1 && /one scan costs 18 of the 40 node calls/.test(clog[0]) && chainCalls(1500) === 18, clog[0])
+  check('a list grown past its share of the budget is said in the log, at what one scan costs', clog.length === 1 && /one scan costs 6 of the 40 node calls/.test(clog[0]) && chainCalls(1500) === 6, clog[0])
   LONG.add(REAL.TSLA)
   const sumL = await createWalletScan({ data, fetchImpl: node, env, now: () => NOW }).run({ wallet: W.clean, chains: ['base'] }, () => {})
   LONG.clear()
@@ -358,8 +359,43 @@ console.log('the scan itself, on a fake node')
   const many = Array.from({ length: 3500 }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0'))
   const longData = { ...data, targetsOf: () => ({ listed: many, lookalikes: [FAKE] }) }
   const lg = []
+  const callsBeforeG = nodeCalls.length
   const sumG = await createWalletScan({ data: longData, fetchImpl: node, env, now: () => NOW }).run({ wallet: W.mixed, chains: ['base'] }, (o) => lg.push(o))
+  // A batch of SCAN_BATCH reads goes to the node as one eth_call (multicall's chunk is the batch), so the calls made are
+  // the calls reserved: never a batch split again under the budget's count (red-team review, 22.12).
+  check('each batch of SCAN_BATCH reads is one node call: a long list makes exactly the calls it reserved', SCAN_BATCH === 500 && nodeCalls.length - callsBeforeG === chainCalls(3501), `${nodeCalls.length - callsBeforeG} calls, ${chainCalls(3501)} reserved`)
   check('a list longer than any cap is read to its end: the look-alike last on it is found', sumG.lookalike === 1 && sumG.read === 3501 && lg.some((o) => o.t === 'holding' && o.address === FAKE))
+  // The batch from the host, and a step down when the node does not answer one (coordinator's audit of #720): the keyed
+  // node has no failover, so a size it refuses must not fail every scan of the chain.
+  let badB = 0
+  for (const v of ['49', '1001', '2.5', 'lots', '-500']) { try { scanBatchOf({ STP_SCAN_BATCH: v }) } catch (_) { badB++ } }
+  check('STP_SCAN_BATCH: unset is 500; a whole number from 50 to 1000 is taken; anything else stops the start', scanBatchOf({}) === SCAN_BATCH && scanBatchOf({ STP_SCAN_BATCH: ' 250 ' }) === 250 && scanBatchOf({ STP_SCAN_BATCH: '50' }) === SCAN_BATCH_MIN && badB === 5 && (() => { try { createWalletScan({ data, fetchImpl: node, env: { ...env, STP_SCAN_BATCH: 'big' } }); return false } catch (_) { return true } })(), String(badB))
+  {
+    const sizes = []
+    let tooBig = 200 // the node refuses a call of more reads than this, as a provider capping its body or gas would
+    const capped = async (url, init) => {
+      const b = JSON.parse(init.body)
+      if (b.method === 'eth_call') { const n = decodeAggregate3Calldata(b.params[0].data).length; sizes.push(n); if (n > tooBig) return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: b.id, error: { code: -32000, message: 'request too large' } }) } }
+      return node(url, init)
+    }
+    let ct = NOW
+    const slog = []
+    const ss = createWalletScan({ data: longData, fetchImpl: capped, env: { ...env, STP_SCAN_BATCH: '500' }, now: () => ct, log: (m) => slog.push(m) })
+    const ls = []
+    const sumS = await ss.run({ wallet: W.mixed, chains: ['base'] }, (o) => ls.push(o))
+    check('a batch the node refuses is asked again at half the size, and the scan reads the whole list', sumS.read === 3501 && sumS.lookalike === 1 && !ls.some((o) => o.t === 'chain_error') && sizes[0] === 500 && sizes[1] === 250 && sizes[2] === 125, JSON.stringify(sizes.slice(0, 4)))
+    check('...the step said once in the log, in fixed words, without the wallet', slog.filter((m) => /stepping down/.test(m)).length === 2 && slog.includes('[scan] base: a batch of 500 not answered; stepping down to 250') && !slog.join().includes(W.mixed.slice(2)), JSON.stringify(slog))
+    check('...the smaller size kept for the chain: /api/status and the next scan\'s reserve use it', ss.chainStatus('base').batch === 125 && ss.chainStatus('base').calls_per_scan === chainCalls(3501, 125))
+    sizes.length = 0
+    await ss.run({ wallet: W.mixed, chains: ['base'] }, () => {})
+    check('...so the next scan asks at that size from the first batch', sizes[0] === 125 && sizes.every((n) => n <= 125), JSON.stringify(sizes.slice(0, 3)))
+    ct += 60 * 60_000
+    check('...for an hour, then the host\'s size again', ss.chainStatus('base').batch === 500)
+    tooBig = 10
+    const dl = []
+    const sumD = await createWalletScan({ data: longData, fetchImpl: capped, env, now: () => NOW, log: (m) => dl.push(m) }).run({ wallet: W.mixed, chains: ['base'] }, (o) => dl.push(o))
+    check('a node that refuses even 50 reads: the chain is node_unavailable as before, never clean', sumD.chains.base?.error === 'node_unavailable' && dl.some((o) => o.t === 'chain_error' && o.error === 'node_unavailable') && dl.filter((m) => typeof m === 'string' && /stepping down/.test(m)).length === 4, JSON.stringify(dl.filter((m) => typeof m === 'string')))
+  }
   // Every call to the node is reserved from the scans' budget before the first: none is made beyond it.
   let reserved = 0
   const before = nodeCalls.length
@@ -399,12 +435,45 @@ console.log('the scan itself, on a fake node')
   const asked = []
   await createWalletScan({ data: twoData, fetchImpl: node, env, now: () => NOW, permit: (n, c) => { asked.push([n, c]); return true } }).run({ wallet: W.mixed, chains: ['base', 'robinhood'], client: 'k' }, () => {})
   check('a scan of both chains reserves every call of both in one go, for its caller', asked.length === 1 && asked[0][0] === 2 * chainCalls(4) && asked[0][1] === 'k', JSON.stringify(asked))
+  // Paid travels to the budget as the server's own true only (red-team review, 22.12).
+  const paidAsked = []
+  const spy = createWalletScan({ data: twoData, fetchImpl: node, env, now: () => NOW, permit: (n, c, p) => { paidAsked.push(p); return true } })
+  await spy.run({ wallet: W.mixed, chains: ['base'], client: 'k', paid: true }, () => {})
+  await spy.run({ wallet: W.mixed, chains: ['base'], client: 'k', paid: 'yes' }, () => {})
+  await spy.run({ wallet: W.mixed, chains: ['base'], client: 'k' }, () => {})
+  check('a paid scan asks the budget as paid; a claim or nothing asks as anonymous', JSON.stringify(paidAsked) === '[true,false,false]', JSON.stringify(paidAsked))
   const refused = []
   const sumNo = await createWalletScan({ data: twoData, fetchImpl: node, env, now: () => NOW, permit: (n) => n <= chainCalls(4) }).run({ wallet: W.mixed, chains: ['base', 'robinhood'] }, (o) => refused.push(o))
   check('...and refused whole: neither chain read when both do not fit, no verdict, nothing to pay for', sumNo.chains.base.error === 'busy' && sumNo.chains.robinhood.error === 'busy' && !refused.some((o) => o.t === 'read') && walletVerdictOf(sumNo) === 'unavailable')
-  // The default sized from a scan's real cost: both chains at the lists' size today fit many times in a minute.
-  const both = chainCalls(500) + chainCalls(220)
-  check('the default budget fits a few dozen scans of both chains a minute, and one client at least a few', Math.floor(SCAN_NODE_CALLS_PER_MIN / both) >= 30 && Math.floor(createScanBudget().clientCap / both) >= 8, both + ' calls a scan')
+  // The default sized from a scan's real cost: both chains at the lists' size of 22.12 (about 2,300 targets on Base and
+  // 4,900 on Robinhood Chain) cost 8 + 13 calls in batches of 500, where batches of 100 cost 26 + 52.
+  const both = chainCalls(2300) + chainCalls(4900)
+  check('a scan of both chains at the lists\' size of 22.12 costs 21 calls, about a quarter of what batches of 100 cost', both === 21 && chainCalls(2300, 100) + chainCalls(4900, 100) === 78, both + ' calls a scan')
+  check('...so the default budget fits two dozen such scans a minute, and one client seven', Math.floor(SCAN_NODE_CALLS_PER_MIN / both) >= 24 && Math.floor(createScanBudget().clientCap / both) >= 7, both + ' calls a scan')
+  // The paid reserve (red-team review and its economics, 22.12): a quarter of the budget; unpaid scans stop short of it
+  // when enforced, are served and counted in shadow, and off keeps none.
+  let rc = NOW
+  const hitsR = []
+  const rb = createScanBudget({ perMin: 100, reservePct: SCAN_PAID_RESERVE_PCT, now: () => rc, onRule: (r, e) => hitsR.push([r, e]) })
+  const anonFill = [rb.take(25, 'a1'), rb.take(25, 'a2'), rb.take(25, 'a3')]
+  check('the scans\' reserve: a quarter, and enforced, unpaid callers stop at the budget less it, even one holding nothing', SCAN_PAID_RESERVE_PCT === 25 && rb.reserve === 25 && rb.reserveMode === 'enforce' && anonFill.every(Boolean) && !rb.take(1, 'a5') && !rb.take(1, 'a5', 'yes'), JSON.stringify(anonFill))
+  check('...counted as refused for scan_reserve', hitsR.length === 2 && hitsR.every(([r, e]) => r === 'scan_reserve' && e === true), JSON.stringify(hitsR))
+  check('...a paid caller still scans from the reserve', rb.take(25, 'payer', true) && !rb.take(1, 'payer2', true), String(rb.reserve))
+  const rs = createScanBudget({ perMin: 200, reservePct: SCAN_PAID_RESERVE_PCT, now: () => rc })
+  check('...and a paid caller keeps to its own client share: a pass does not lift it', rs.take(50, 'payer', true) && !rs.take(1, 'payer', true) && rs.take(1, 'payer2', true), String(rs.clientCap))
+  hitsR.length = 0
+  const sh = createScanBudget({ perMin: 100, reservePct: SCAN_PAID_RESERVE_PCT, reserveMode: 'shadow', now: () => rc, onRule: (r, e) => hitsR.push([r, e]) })
+  check('shadow: an unpaid scan into the reserve is served as before, and counted as would-have-refused', sh.take(25, 'a1') && sh.take(25, 'a2') && sh.take(25, 'a3') && sh.take(25, 'a4') && !sh.take(1, 'a5') && hitsR.length === 1 && hitsR[0][0] === 'scan_reserve' && hitsR[0][1] === false, JSON.stringify(hitsR))
+  hitsR.length = 0
+  const offB = createScanBudget({ perMin: 100, reservePct: SCAN_PAID_RESERVE_PCT, reserveMode: 'off', now: () => rc, onRule: (r, e) => hitsR.push([r, e]) })
+  check('off: no reserve is kept, nothing counted', offB.reserve === 0 && offB.take(25, 'a1') && offB.take(25, 'a2') && offB.take(25, 'a3') && offB.take(25, 'a4') && hitsR.length === 0)
+  check('...and a mode not in the list is refused at start', (() => { try { createScanBudget({ reserveMode: 'on' }); return false } catch (_) { return true } })())
+  check('...and no budget keeps a reserve unless asked (a server that sells no pass)', createScanBudget().reserve === 0 && createScanBudget({ perMin: 100 }).take(100, 'x'))
+  let badRes = 0
+  for (const v of [-1, 81, 2.5, '20']) { try { createScanBudget({ reservePct: v }) } catch (_) { badRes++ } }
+  check('...a reserve below 0, past 80 % or not a whole number is refused at start', badRes === 4, String(badRes))
+  rc += 60_000
+  check('...and a minute later the budget is whole again for anonymous callers', rb.take(25, 'a5'))
   const beforeLate = nodeCalls.length
   let t = NOW
   const late = await createWalletScan({ data, fetchImpl: node, env, now: () => (t += 30_000), budgetMs: 25_000 }).run({ wallet: W.mixed, chains: ['base'] }, () => {})
@@ -758,6 +827,24 @@ try {
   const ae = await api({ wallet: W.empty, chain: 'both' })
   said.push(ae.text)
   check('API, an empty wallet: verdict empty, no holding, both chains scanned', ae.r.status === 200 && ae.json?.wallet_verdict === 'empty' && ae.json.holdings.length === 0 && ae.json.chains.base.scanned && ae.json.chains.robinhood.scanned)
+  // ---- the Telegram bot's wallet watch: two routes for a process on this host only (routeWatch) ----
+  console.log('the wallet watch\'s routes')
+  const watchCall = (p, { method = 'POST', body = null, headers = {} } = {}) => fetch(`http://127.0.0.1:${port}/stocks/internal/watch${p}`, { method, headers: { 'content-type': 'application/json', ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const wBefore = nodeCalls.length
+  const viaProxy = await watchCall('/scan', { body: { wallet: W.watch, chain: 'base' }, headers: { 'x-real-ip': '198.51.100.40' } })
+  const viaFwd = await watchCall('/scan', { body: { wallet: W.watch, chain: 'base' }, headers: { 'x-forwarded-for': '198.51.100.41' } })
+  const sigProxy = await watchCall('/signals', { method: 'GET', headers: { 'x-real-ip': '198.51.100.42' } })
+  check('watch routes: a request that came through the proxy (X-Real-IP or X-Forwarded-For) is a plain 404, and the node is not asked', viaProxy.status === 404 && viaFwd.status === 404 && sigProxy.status === 404 && nodeCalls.length === wBefore)
+  const ws = await watchCall('/scan', { body: { wallet: W.watch, chain: 'base' } })
+  const wj = await ws.json()
+  said.push(JSON.stringify(wj))
+  check('watch scan from this host: the scan answer, with the original and the look-alike it holds', ws.status === 200 && ws.headers.get('cache-control') === 'no-store' && wj.wallet_verdict === 'lookalike' && wj.holdings.some((h) => h.state === 'original' && h.token_address === REAL.TSLA) && wj.holdings.some((h) => h.state === 'lookalike' && h.token_address === FAKE && h.ticker === 'NVDAc'), JSON.stringify(wj).slice(0, 300))
+  check('...and it read the node: the watch\'s node calls are real scans', nodeCalls.length > wBefore)
+  check('watch scan: a GET is 405, a bad address 400 without repeating it', (await watchCall('/scan', { method: 'GET' })).status === 405 && await (async () => { const r = await watchCall('/scan', { body: { wallet: '0x77' } }); return r.status === 400 && !(await r.text()).includes('0x77') })())
+  const wsig = await watchCall('/signals?types=halt_changed,issuer_delisted&limit=5', { method: 'GET' })
+  const wsj = await wsig.json()
+  check('watch signals from this host: the live feed (no delay), its cursor and its page', wsig.status === 200 && wsj.tier === 'watch' && wsj.delayed_s === 0 && Array.isArray(wsj.signals) && 'cursor' in wsj && JSON.stringify(wsj.filter.types) === '["halt_changed","issuer_delisted"]', JSON.stringify(wsj).slice(0, 300))
+  check('watch: any other path under it is a 404', (await watchCall('/other', { method: 'GET' })).status === 404)
   const ab = await api({ wallet: '0x1234' })
   check('API, a bad address: 400 bad_arguments with the reason, not repeated', ab.r.status === 400 && ab.json?.code === 'bad_arguments' && /0x followed by 40 hex/.test(ab.json.error) && !ab.text.includes('0x1234'))
   const callsBefore = nodeCalls.length
@@ -803,7 +890,40 @@ try {
   const stR = await fetch(`http://127.0.0.1:${port}/stocks/api/status`, { headers: { 'user-agent': CURL } })
   const stJ = await stR.json()
   const wsb = stJ.base?.wallet_scan
-  check('/api/status gives each chain\'s scan cost and the budget, and no wallet', Number.isInteger(wsb?.calls_per_scan) && wsb.budget_per_min > 0 && wsb.client_share === Math.floor(wsb.budget_per_min / 4) && Array.isArray(wsb.unread_tokens) && !JSON.stringify(stJ).toLowerCase().includes(W.clean.slice(2)))
+  check('/api/status gives each chain\'s scan cost and the budget, and no wallet', Number.isInteger(wsb?.calls_per_scan) && wsb.budget_per_min > 0 && wsb.client_share === Math.floor(wsb.budget_per_min / 4) && wsb.paid_reserve === 0 && Array.isArray(wsb.unread_tokens) && !JSON.stringify(stJ).toLowerCase().includes(W.clean.slice(2)))
+  // /pricing's scan figures (review of #752, 24.12): each ceiling is a caller's share over a scan's calls, and beside it
+  // what the whole budget serves over the same calls, every caller together, so the calculator can say when scans
+  // from several addresses together are past what the site serves.
+  {
+    const wsr = stJ.robinhood?.wallet_scan
+    const html = await (await fetch(`http://127.0.0.1:${port}/stocks/pricing`, { headers: { 'user-agent': CURL } })).text()
+    const at = (/** @type {string} */ n) => { const m = new RegExp(' ' + n + '="(\\d+)"').exec(html); return m ? Number(m[1]) : null }
+    const of = (/** @type {number} */ budget, /** @type {number[]} */ calls) => Math.max(1, Math.floor(budget / calls.reduce((x, y) => x + y, 0)))
+    const want = wsb && wsr ? { cap: of(wsb.client_share, [wsb.calls_per_scan, wsr.calls_per_scan]), site: of(wsb.budget_per_min, [wsb.calls_per_scan, wsr.calls_per_scan]), capB: of(wsb.client_share, [wsb.calls_per_scan]), siteB: of(wsb.budget_per_min, [wsb.calls_per_scan]), capR: of(wsb.client_share, [wsr.calls_per_scan]), siteR: of(wsb.budget_per_min, [wsr.calls_per_scan]) } : null
+    const got = { cap: at('data-scan-cap'), site: at('data-scan-site'), capB: at('data-scan-cap-base'), siteB: at('data-scan-site-base'), capR: at('data-scan-cap-robinhood'), siteR: at('data-scan-site-robinhood') }
+    check('/pricing: each scan ceiling and what the whole budget serves, both chains and each alone, from the budget and the lists', JSON.stringify(got) === JSON.stringify(want), JSON.stringify({ got, want }))
+  }
+  // What unpaid callers together get (re-review of #752, 24.12): where passes are sold the scans keep a paid reserve, and
+  // once STP_MODE_SCAN_RESERVE is enforce unpaid callers stop at the budget less it, so the page's unpaid figure is the
+  // budget less the reserve; in shadow nothing is refused, so it is the whole budget's. A pass module stands in.
+  for (const mode of ['shadow', 'enforce']) {
+    const sold = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl: lists, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, coIssuers: { enabled: false },
+      x402Module: () => ({ enabled: true, wallet: '0x' + '02'.repeat(20), priceUsd: 0.037, passMinutes: 13, passRate: 777, description: 'a pass', pausedUntil: () => 0, passActive: () => false, passRateOf: () => null, accepts: () => null, purchase: async () => ({ ok: false }) }),
+      simulate: { fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh', STP_MODE_SCAN_RESERVE: mode } } })
+    const sp = (await sold.start(0, '127.0.0.1')).port
+    try {
+      const st = (await (await fetch(`http://127.0.0.1:${sp}/stocks/api/status`, { headers: { 'user-agent': CURL } })).json()).base?.wallet_scan
+      const html = await (await fetch(`http://127.0.0.1:${sp}/stocks/pricing`, { headers: { 'user-agent': CURL } })).text()
+      const at = (/** @type {string} */ n) => { const m = new RegExp(' ' + n + '="(\\d+)"').exec(html); return m ? Number(m[1]) : null }
+      const of = (/** @type {number} */ budget, /** @type {number[]} */ calls) => Math.max(1, Math.floor(budget / calls.reduce((x, y) => x + y, 0)))
+      const cb = wsb.calls_per_scan, cr = stJ.robinhood.wallet_scan.calls_per_scan
+      const unpaid = st.budget_per_min - (mode === 'enforce' ? st.paid_reserve : 0)
+      const want = { site: of(st.budget_per_min, [cb, cr]), free: of(unpaid, [cb, cr]), freeB: of(unpaid, [cb]), freeR: of(unpaid, [cr]) }
+      const got = { site: at('data-scan-site'), free: at('data-scan-site-free'), freeB: at('data-scan-site-free-base'), freeR: at('data-scan-site-free-robinhood') }
+      check(`/pricing with passes sold, reserve in ${mode}: what unpaid callers get is the budget${mode === 'enforce' ? ' less the paid reserve' : ', the reserve not yet refusing'}, and the paid figure the whole budget's`,
+        st.paid_reserve > 0 && JSON.stringify(got) === JSON.stringify(want) && (mode === 'enforce' ? got.free < got.site : got.free === got.site), JSON.stringify({ got, want }))
+    } finally { await sold.stop() }
+  }
   // The client's share, through the real routes: a budget whose quarter is one Base scan. One address's page scan
   // holds its share; its next scan, by the program route or MCP, is busy, while another address still scans. Were a
   // route not to pass the caller, its scan would run.
@@ -824,6 +944,157 @@ try {
     check('one client holds at most a quarter of the scans\' budget, on the page\'s scan and the program\'s', !/"error":"busy"/.test(page) && prog.status === 503, page.slice(0, 200) + ' ' + prog.status)
     check('MCP: scan_wallet holds the same share, keyed as the HTTP routes key the caller; another caller still scans', mcpA.isError === true && !mcpB.isError && mcpB.structuredContent?.wallet_verdict === 'clean', JSON.stringify(mcpA).slice(0, 200))
   } finally { await tight.stop() }
+  // The cached /pricing follows a scan's calls, not the ceilings alone (final check of #752, 24.12): a caller's ceiling is
+  // a quarter of the budget over the calls, coarse, while the site figure is the whole budget over them, finer. A list
+  // grown by one batch makes a Robinhood Chain scan one call dearer where the ceilings stay put and the site figure
+  // moves; the page served after the refresh must carry the new figure. Batches of the smallest size keep the list short.
+  {
+    let rh = rhAssets.slice()
+    const grow = (/** @type {number} */ n) => { rh = rhAssets.concat(Array.from({ length: n }, (_, i) => ({ tokenSymbol: 'T' + i, tokenName: 'Token ' + i + ' Robinhood Token', isin: 'US' + String(i).padStart(9, '0') + '0', currentMultiplier: '1', pendingMultiplier: '', status: 'ASSET_STATUS_ACTIVE', deployments: [{ chainId: 4663, contractAddress: '0x' + 'ab' + (i + 1).toString(16).padStart(38, '0') }] }))) }
+    const growing = async (/** @type {any} */ url) => String(url).startsWith(ROBINHOOD_ASSETS_URL) ? { ok: true, status: 200, json: async () => ({ assets: rh }) } : lists(url)
+    const app = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl: growing, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, coIssuers: { enabled: false }, x402Module: null,
+      simulate: { fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh', STP_SCAN_BATCH: String(SCAN_BATCH_MIN) } } })
+    const gp = (await app.start(0, '127.0.0.1')).port
+    try {
+      const status = async () => (await (await fetch(`http://127.0.0.1:${gp}/stocks/api/status`, { headers: { 'user-agent': CURL } })).json())
+      const served = async () => { const h = await (await fetch(`http://127.0.0.1:${gp}/stocks/pricing`, { headers: { 'user-agent': CURL } })).text(); return (/** @type {string} */ n) => { const m = new RegExp(' ' + n + '="(\\d+)"').exec(h); return m ? Number(m[1]) : null } }
+      const s0 = await status()
+      const cb = s0.base.wallet_scan.calls_per_scan, share = s0.base.wallet_scan.client_share, budget = s0.base.wallet_scan.budget_per_min
+      const extra = s0.robinhood.wallet_scan.targets - rhAssets.length // the targets that are not issuer assets (look-alikes)
+      const fl = (/** @type {number} */ b, /** @type {number} */ c) => Math.max(1, Math.floor(b / c))
+      // The first call count where one more keeps both ceilings and moves the site figure.
+      let cr = 4
+      while (cr < 200 && !(fl(share, cr) === fl(share, cr + 1) && fl(share, cb + cr) === fl(share, cb + cr + 1) && fl(budget, cr) !== fl(budget, cr + 1))) cr++
+      // A scan is 3 calls plus one per batch: (cr - 3) full batches, then one token more for the next.
+      grow((cr - 3) * SCAN_BATCH_MIN - extra - rhAssets.length)
+      await app.refreshAll()
+      const a = await served(), crA = (await status()).robinhood.wallet_scan.calls_per_scan
+      grow((cr - 3) * SCAN_BATCH_MIN - extra - rhAssets.length + 1)
+      await app.refreshAll()
+      const b = await served(), crB = (await status()).robinhood.wallet_scan.calls_per_scan
+      check('/pricing: a list one batch longer, the ceilings the same and the site figure finer, is served with the new site figure, not the cached page',
+        crA === cr && crB === cr + 1 && a('data-scan-cap-robinhood') === b('data-scan-cap-robinhood') && a('data-scan-cap') === b('data-scan-cap') &&
+        a('data-scan-site-robinhood') === fl(budget, cr) && b('data-scan-site-robinhood') === fl(budget, cr + 1),
+        JSON.stringify({ cr, crA, crB, capA: a('data-scan-cap-robinhood'), capB: b('data-scan-cap-robinhood'), siteA: a('data-scan-site-robinhood'), siteB: b('data-scan-site-robinhood') }))
+    } finally { await app.stop() }
+  }
+  // The day's cap of distinct wallets from one address (owner, 22.12; apps/scan-daily-cap.mjs), through the real routes.
+  // Its own clock: 16 s between scans, so no address passes four scans (its free minute) in any 60 s, and the issuer
+  // lists stay fresh.
+  {
+    let dt = Date.parse('2026-12-22T10:00:00Z')
+    const { run: partnerKey } = await import('../scripts/stocks/partner-key.mjs')
+    const kdir = path.join(tmp, 'daily-keys')
+    const PKEY = (partnerKey(['issue', '--name', 'Daily', '--units', '600', '--dir', kdir], { now: dt }).out.match(/pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}/) || [])[0]
+    const lfile = path.join(tmp, 'daily-limits', 'limits.json')
+    const mkDaily = (mode, file = null, x402Module = null) => createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl: lists, now: () => dt, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module, coIssuers: { enabled: false },
+      logos: { dir: path.join(tmp, 'no-logos-here') }, signals: { dir: kdir }, limits: { file },
+      simulate: { fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh', ...(mode ? { STP_MODE_SCAN_DAILY: mode } : {}) } } })
+    const wal = (i) => '0x' + (0xd000 + i).toString(16).padStart(40, '0')
+    const hdr = (ip, extra = {}) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': CURL, 'x-real-ip': ip, ...extra })
+    const daily = mkDaily('enforce')
+    const dp = (await daily.start(0, '127.0.0.1')).port
+    try {
+      const at = async (p, w, ip, extra) => { dt += 16_000; return fetch(`http://127.0.0.1:${dp}/stocks${p}`, { method: 'POST', headers: hdr(ip, extra), body: JSON.stringify({ wallet: w, chain: 'base' }) }) }
+      const mcpAt = async (w, ip) => { dt += 16_000; return (await (await fetch(`http://127.0.0.1:${dp}/stocks/mcp`, { method: 'POST', headers: hdr(ip), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'scan_wallet', arguments: { wallet: w, chain: 'base' } } }) })).json()).result || {} }
+      const ip = '198.51.100.77'
+      const five = []
+      for (let i = 1; i <= 5; i++) five.push((await at(i % 2 ? '/api/scan' : '/api/scan_wallet', wal(i), ip)).status)
+      check('enforced: five distinct wallets from one address are scanned, on the page and the program route alike', five.every((x) => x === 200), JSON.stringify(five))
+      const sixth = await at('/api/scan', wal(6), ip)
+      const sj = await sixth.text().then((t) => { try { return JSON.parse(t) } catch (_) { return { text: t.slice(0, 120) } } })
+      check('...the sixth on the page is a 429 rate_limited, with its words, the reset at 00:00 UTC and Retry-After', sixth.status === 429 && sj.code === 'rate_limited' && sj.error === '5 wallets a day from one address; this one resets at 00:00 UTC. A pass lifts it.' && sj.reset_at === '2026-12-23T00:00:00.000Z' && sj.retry_after_s > 0 && sixth.headers.get('retry-after') === String(sj.retry_after_s), JSON.stringify(sj))
+      const sixthApi = await at('/api/scan_wallet', wal(6), ip)
+      check('...on the program route the same', sixthApi.status === 429 && (await sixthApi.text()).includes('"code":"rate_limited"'), String(sixthApi.status))
+      const sixthMcp = await mcpAt(wal(6), ip)
+      check('...and over MCP an error with the same words, coded rate_limited', sixthMcp.isError === true && /5 wallets a day from one address/.test(JSON.stringify(sixthMcp)) && /rate_limited/.test(JSON.stringify(sixthMcp)), JSON.stringify(sixthMcp).slice(0, 300))
+      check('...with reset_at and retry_after_s beside the code', sixthMcp.structuredContent?.reset_at === '2026-12-23T00:00:00.000Z' && sixthMcp.structuredContent.retry_after_s > 0, JSON.stringify(sixthMcp.structuredContent))
+      check('a wallet of today\'s five is scanned again', (await at('/api/scan_wallet', wal(3), ip)).status === 200)
+      check('a pass or key lifts the cap: the sixth wallet with a partner key is scanned', Boolean(PKEY) && (await at('/api/scan_wallet', wal(6), ip, { 'x-pos-key': PKEY })).status === 200)
+      for (let i = 1; i <= 5; i++) await at('/api/scan_wallet', wal(20 + i), '2001:db8:5:ab00::1')
+      const v6a = (await at('/api/scan_wallet', wal(26), '2001:db8:5:abff::9')).status, v6b = (await at('/api/scan_wallet', wal(26), '2001:db8:5:ac00::1')).status
+      check('two addresses in one IPv6 /56 share the five; the next /56 has its own', v6a === 429 && v6b === 200, JSON.stringify([v6a, v6b]))
+      dt = Date.parse('2026-12-23T00:00:30Z')
+      check('the next UTC day starts the count again', (await at('/api/scan', wal(6), ip)).status === 200)
+    } finally { await daily.stop() }
+    // Shadow, the default: the sixth wallet is scanned as before, and only counted, as counts.
+    dt = Date.parse('2026-12-22T10:00:00Z')
+    const sh = mkDaily(null, lfile)
+    const shp = (await sh.start(0, '127.0.0.1')).port
+    const shIp = '198.51.100.78'
+    const st = []
+    try {
+      for (let i = 1; i <= 6; i++) { dt += 16_000; st.push((await fetch(`http://127.0.0.1:${shp}/stocks/api/scan_wallet`, { method: 'POST', headers: hdr(shIp), body: JSON.stringify({ wallet: wal(40 + i), chain: 'base' }) })).status) }
+    } finally { await sh.stop() }
+    check('shadow (the default): the sixth wallet is scanned as before', st.every((x) => x === 200), JSON.stringify(st))
+    const lim = JSON.parse(fs.readFileSync(lfile, 'utf8'))
+    const would = lim.hours.reduce((n, h) => n + (h.rules?.scan_daily?.would || 0), 0), refusedN = lim.hours.reduce((n, h) => n + (h.rules?.scan_daily?.refused || 0), 0)
+    const lt = JSON.stringify(lim).toLowerCase()
+    check('...and counted once as would-have-refused, never as refused, with no address or wallet in the counts', would === 1 && refusedN === 0 && !lt.includes(shIp) && !lt.includes(wal(46).slice(2)), JSON.stringify(lim.hours.map((h) => h.rules)))
+    // A live x402 pass on the address lifts the cap, as a partner key does: the sixth wallet from it is scanned.
+    {
+      const { clientKey } = await import('./stocks-web.mjs')
+      const PASS_IP = '198.51.100.88', passKey = clientKey(PASS_IP)
+      const fakeX402 = () => ({ enabled: true, wallet: '0x' + '02'.repeat(20), priceUsd: 0.01, passMinutes: 10, passRate: 600, description: 'a pass',
+        pausedUntil: () => 0, passUntil: (k) => (k === passKey ? dt + 600_000 : 0), passActive: (k) => k === passKey, passRateOf: (k) => (k === passKey ? 600 : null), accepts: () => null, purchase: async () => ({ ok: false }) })
+      const px = mkDaily('enforce', null, fakeX402)
+      const pxp = (await px.start(0, '127.0.0.1')).port
+      const pst = []
+      try {
+        for (let i = 1; i <= 6; i++) { dt += 16_000; pst.push((await fetch(`http://127.0.0.1:${pxp}/stocks/api/scan_wallet`, { method: 'POST', headers: hdr(PASS_IP), body: JSON.stringify({ wallet: wal(80 + i), chain: 'base' }) })).status) }
+        dt += 16_000
+        pst.push((await fetch(`http://127.0.0.1:${pxp}/stocks/api/scan`, { method: 'POST', headers: hdr(PASS_IP), body: JSON.stringify({ wallet: wal(87), chain: 'base' }) })).status)
+        for (let i = 1; i <= 6; i++) { dt += 16_000; pst.push((await fetch(`http://127.0.0.1:${pxp}/stocks/api/scan_wallet`, { method: 'POST', headers: hdr('198.51.100.89'), body: JSON.stringify({ wallet: wal(90 + i), chain: 'base' }) })).status) }
+      } finally { await px.stop() }
+      check('a live pass lifts the cap: the sixth and seventh wallets from its address are scanned; an address with no pass is still held', pst.slice(0, 7).every((x) => x === 200) && pst.slice(7, 12).every((x) => x === 200) && pst[12] === 429, JSON.stringify(pst))
+    }
+    const off = mkDaily('off')
+    const op = (await off.start(0, '127.0.0.1')).port
+    const ost = []
+    try {
+      for (let i = 1; i <= 6; i++) { dt += 16_000; ost.push((await fetch(`http://127.0.0.1:${op}/stocks/api/scan_wallet`, { method: 'POST', headers: hdr('198.51.100.79'), body: JSON.stringify({ wallet: wal(60 + i), chain: 'base' }) })).status) }
+    } finally { await off.stop() }
+    check('off: no cap is asked', ost.every((x) => x === 200), JSON.stringify(ost))
+  }
+  // The MCP watch's probe (scripts/stocks/mcp-watch.mjs) scans the docs' example wallet once an hour with its partner key
+  // STP_PROBE_KEY. Its scan is ours by that key (STP_STATS_OWN_KEYS: the key's id), never by the wallet, which outsiders
+  // scan too, and never by the user agent, which anyone can send.
+  {
+    let pt = Date.parse('2026-12-22T12:00:00Z')
+    const { run: partnerKey } = await import('../scripts/stocks/partner-key.mjs')
+    const { SCAN_EXAMPLE_WALLET } = await import('./stocks-mcp-http.mjs')
+    const { PROBE_UA } = await import('../scripts/stocks/simulate-probe.mjs')
+    const pkdir = path.join(tmp, 'probe-keys'), podir = path.join(tmp, 'probe-scans')
+    const issue = (name) => (partnerKey(['issue', '--name', name, '--units', '600', '--dir', pkdir], { now: pt }).out.match(/pos_pk_[0-9a-f]{8}_[A-Za-z0-9_-]{43}/) || [])[0]
+    const PROBE = issue('POS live checks'), OTHER = issue('A partner')
+    const probeId = PROBE.split('_')[2]
+    const ps = createStocksWeb({ listingHold: { enabled: false }, listLocks: false, roots, fetchImpl: lists, now: () => pt, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, coIssuers: { enabled: false },
+      logos: { dir: path.join(tmp, 'no-logos-here') }, signals: { dir: pkdir }, scanLog: { dir: podir, timers: false, ownKeys: [probeId] },
+      simulate: { fetchImpl: node, env: { STP_RPC_BASE: 'https://node.test/base', STP_RPC_ROBINHOOD: 'https://node.test/rh' } } })
+    const pp = (await ps.start(0, '127.0.0.1')).port
+    const hdrs = (ip, extra = {}) => ({ 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'user-agent': CURL, 'x-real-ip': ip, ...extra })
+    const mcpCall = async (ip, extra) => { pt += 16_000; const r = await fetch(`http://127.0.0.1:${pp}/stocks/mcp`, { method: 'POST', headers: hdrs(ip, extra), body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'scan_wallet', arguments: { wallet: SCAN_EXAMPLE_WALLET, chain: 'base' } } }) }); return { status: r.status, json: await r.json().catch(() => null) } }
+    const apiCall = async (ip, extra) => { pt += 16_000; return (await fetch(`http://127.0.0.1:${pp}/stocks/api/scan_wallet`, { method: 'POST', headers: hdrs(ip, extra), body: JSON.stringify({ wallet: SCAN_EXAMPLE_WALLET, chain: 'base' }) })).status }
+    const got = []
+    try {
+      got.push((await mcpCall('198.51.100.120', { 'user-agent': PROBE_UA, 'x-pos-key': PROBE })).status) // 1. the probe, as mcp-watch sends it
+      got.push((await mcpCall('198.51.100.121')).status) // 2. an outsider, the same wallet, no key
+      got.push((await mcpCall('198.51.100.122', { 'user-agent': PROBE_UA })).status) // 3. the probe's user agent, no key
+      got.push((await mcpCall('198.51.100.123', { 'x-pos-key': OTHER })).status) // 4. another partner's key
+      got.push(await apiCall('198.51.100.124', { 'x-pos-key': PROBE })) // 5. the probe key on the program route
+      const forged = await mcpCall('198.51.100.125', { 'x-pos-key': `pos_pk_${probeId}_${'A'.repeat(43)}` }) // 6. its id, a wrong secret
+      got.push(forged.status)
+    } finally { await ps.stop() }
+    check('probe scans: every call answered but the forged key, refused before any scan', got.slice(0, 5).every((x) => x === 200) && got[5] === 401, JSON.stringify(got))
+    const files = fs.existsSync(podir) ? fs.readdirSync(podir) : []
+    const pday = files.length === 1 ? JSON.parse(fs.readFileSync(path.join(podir, files[0]), 'utf8')) : {}
+    const prow = pday.rows || []
+    check('the probe\'s scan with its key is own: counted under own, its row marked own', prow.length === 5 && prow[0].source === 'mcp' && prow[0].own === true && prow[0].tail === SCAN_EXAMPLE_WALLET.slice(-4), JSON.stringify(prow))
+    check('an outsider scanning the same wallet without the key is not own', prow[1]?.source === 'mcp' && prow[1].tail === SCAN_EXAMPLE_WALLET.slice(-4) && !('own' in prow[1]), JSON.stringify(prow[1]))
+    check('...nor is one that sends the probe\'s user agent without the key, nor another partner\'s key', !('own' in (prow[2] || { own: 1 })) && !('own' in (prow[3] || { own: 1 })), JSON.stringify(prow.slice(2, 4)))
+    check('the probe key on the program route is own too', prow[4]?.source === 'api' && prow[4].own === true, JSON.stringify(prow[4]))
+    check('the day: five scans, two own, the outsiders\' wallet counted once as a distinct wallet; the forged key not counted', pday.scans === 5 && pday.own === 2 && pday.wallets === 1, JSON.stringify({ scans: pday.scans, own: pday.own, wallets: pday.wallets }))
+  }
   await new Promise((r) => setTimeout(r, 150))
   const stats = await (await fetch(`http://127.0.0.1:${port}/stocks/stats`, { headers: { 'x-pos-stats': 'gate' } })).text()
   check('/stats: "Wallet scans", each scanned wallet as its last four characters', stats.includes('Wallet scans') && stats.includes('…' + W.mixed.slice(-4)) && stats.includes('…' + W.clean.slice(-4)) && />site</.test(stats) && />API</.test(stats) && />MCP</.test(stats))
@@ -855,6 +1126,7 @@ try {
   const hexes = Object.values(W).map((w) => w.slice(2).toLowerCase())
   const five = hexes.filter((h) => { for (let i = 0; i + 5 <= h.length; i++) if (keptText.includes(h.slice(i, i + 5))) return true; return false })
   check('...and no five hex characters of a scanned wallet in a row there: never the full address', five.length === 0, String(five.length))
+  check('the wallet watch\'s scans are not a visitor\'s: none is kept in the scan log', !day.rows?.some((r) => r.tail === W.watch.slice(-4)), keptText.slice(0, 300))
   fs.rmSync(tmp, { recursive: true, force: true })
 }
 

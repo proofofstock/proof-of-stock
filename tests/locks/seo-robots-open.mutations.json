@@ -1,0 +1,28 @@
+{
+  "_finding": "SEO 23.12 (audit section 2, item 2): an indexable page says max-snippet:-1, max-image-preview:large, max-video-preview:-1 in one robots tag; a page out of the index says only noindex.",
+  "target": "evm/core/stocks/page-meta.mjs",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a page left out says nothing",
+      "find": "robots === undefined ? `<meta name=\"robots\" content=\"${ROBOTS_OPEN}\">` : ",
+      "replace": "",
+      "expect": "FAIL each page in the sitemap carries one robots tag"
+    },
+    {
+      "name": "a page with its own noindex gets a second tag",
+      "find": "const robots = p.robots === undefined && /<meta name=\"robots\"/i.test(String(html)) ? null : p.robots",
+      "replace": "const robots = p.robots",
+      "expect": "FAIL withHead: a page that says its own robots keeps that one tag"
+    },
+    {
+      "name": "a narrower snippet",
+      "find": "export const ROBOTS_OPEN = 'max-snippet:-1, max-image-preview:large, max-video-preview:-1'",
+      "replace": "export const ROBOTS_OPEN = 'max-snippet:160, max-image-preview:standard, max-video-preview:-1'",
+      "expect": "FAIL ...in the words Google reads"
+    }
+  ]
+}

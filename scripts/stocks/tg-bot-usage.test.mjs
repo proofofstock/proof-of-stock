@@ -187,7 +187,7 @@ console.log('the owner sees it on /stats')
   check('...and reads the summary from the bot\'s stats directory, the same path the bot writes', /^Environment=STP_TG_USAGE_SUMMARY=\/var\/lib\/stp-tg-bot-stats\/usage-summary\.json$/m.test(web) && /^Environment=STP_TG_USAGE_SUMMARY=\/var\/lib\/stp-tg-bot-stats\/usage-summary\.json$/m.test(botUnit))
   // The summary's directory is shared with the site's own user by group (deployment/WEB-USER.md): writable by the bot,
   // but not its StateDirectory, which systemd would give back to pos:pos 0700 at every start.
-  check('the bot unit writes both directories, its state and the summary\'s (ProtectSystem=strict leaves it nothing else to write)', /^StateDirectory=stp-tg-bot$/m.test(botUnit) && /^ReadWritePaths=-\/var\/lib\/stp-tg-bot-stats$/m.test(botUnit) && /^ProtectSystem=strict$/m.test(botUnit))
+  check('the bot unit writes its state, the wallet watch\'s store and the summary\'s directory (ProtectSystem=strict leaves it nothing else to write)', /^StateDirectory=stp-tg-bot stp-wallet-watch$/m.test(botUnit) && /^ReadWritePaths=-\/var\/lib\/stp-tg-bot-stats$/m.test(botUnit) && /^ProtectSystem=strict$/m.test(botUnit))
   const webSrc = fs.readFileSync(path.join(HERE, '..', '..', 'apps', 'stocks-web.mjs'), 'utf8')
   check('the /stats route passes the bot summary through readBotUsage', /bot: readBotUsage\(process\.env\.STP_TG_USAGE_SUMMARY/.test(webSrc))
 }

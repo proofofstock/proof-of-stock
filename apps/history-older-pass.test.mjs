@@ -184,7 +184,7 @@ console.log('the documents')
 {
   const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8')
   const legal = read('../docs/legal.md')
-  check('legal keeps "free to read and to quote" and adds the bulk redistribution line', /free to read and to quote with its time and source/.test(legal) && legal.includes('Bulk redistribution of the data, or building a competing list from it, needs our written permission.'))
+  check('legal keeps "free to read and to quote" and adds the bulk mirroring line', /free to read and to quote with its time and source/.test(legal) && legal.replace(/\s+/g, ' ').includes('Bulk mirroring of the data (copying the dataset or the history wholesale), or building a competing list from it, needs our written permission.'))
   const ref = read('../docs/reference/http-api.md'), pay = read('../docs/how-to/pay-per-call.md')
   check('the reference and pay-per-call name the free window and the 30-day key for older events', [ref, pay].every((t) => t.includes('free_window_days') && /older than 14 days/.test(t) && /partner key/.test(t) && !/older than 30 days/.test(t)))
   // The route's own section names the fields the server sends and no recurring plan (audit of #617). The webhooks

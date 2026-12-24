@@ -14,6 +14,7 @@
 // built from counts, hours, names and ids only.
 import fs from 'node:fs'
 import { readLimitsFile, NEAR_SHARE, OTHER } from '../../apps/limit-refusals.mjs'
+import { RULES } from '../../apps/rule-modes.mjs'
 
 /** Minutes of one hour at NEAR_SHARE of a key's units or more that make "near the limit". */
 export const NEAR_MINUTES = 5
@@ -99,8 +100,10 @@ export function limitDigestLines (state, now) {
   const day = new Date(now - 86400e3).toISOString().slice(0, 10)
   const hours = (state.hours || []).filter((h) => h.hour.startsWith(day))
   const partners = new Map()
-  let freeRefused = 0, passRefused = 0
+  let freeRefused = 0, passRefused = 0, ruled = false
+  const would = Object.fromEntries(RULES.map((r) => [r, 0])), refused = Object.fromEntries(RULES.map((r) => [r, 0]))
   for (const h of hours) {
+    if (h.rules) { ruled = true; for (const r of RULES) { would[r] += h.rules[r]?.would || 0; refused[r] += h.rules[r]?.refused || 0 } }
     freeRefused += h.free?.refused || 0
     for (const p of Object.values(h.passes || {})) passRefused += p.refused || 0
     for (const [id, p] of Object.entries(h.partners || {})) {
@@ -114,6 +117,11 @@ export function limitDigestLines (state, now) {
   for (const [id, a] of [...partners].sort((x, y) => y[1].calls - x[1].calls)) lines.push(`- partner ${id === OTHER ? 'other keys' : label(id, a.name)}: ${a.calls} call(s), peak ${a.peak}${a.limit ? '/' + a.limit : ''} units a minute, ${a.refused} refused`)
   if (freeRefused || (d && d.free_distinct)) lines.push(`- free minute: ${freeRefused} refused, ${d ? d.free_distinct + (d.distinct_capped ? '+' : '') : '?'} distinct caller(s) refused`)
   if (passRefused) lines.push(`- passes: ${passRefused} refused past their own rate`)
+  // The new rules (apps/rule-modes.mjs), every day the site counted them, zeros too: the owner switches a rule from
+  // shadow to enforce on these counts.
+  // Counts of calls, never of callers: one address past the daily cap scanning ten more wallets is ten.
+  if (ruled) lines.push(`- would-have-refused (calls, not callers): ${RULES.map((r) => `${r} ${would[r]}`).join(', ')}`)
+  if (RULES.some((r) => refused[r])) lines.push(`- refused by the new rules (calls): ${RULES.map((r) => `${r} ${refused[r]}`).join(', ')}`)
   if (!lines.length) return []
   return [`Rate limits on ${day} (UTC):`, ...lines]
 }

@@ -1,0 +1,16 @@
+{
+  "_finding": "Live audit 24.12, outside review of #759: on MCP a cut-off address (0x1234) is refused -32602 bad_arguments before simulate_buy or check_before_buy runs, and /api/simulate answers it 400 bad_arguments.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/input-first.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "MCP lets a cut-off address through to the tool",
+      "find": "if ((tool.name === 'simulate_buy' || tool.name === 'check_before_buy') && f.args && typeof f.args.token === 'string' && /^0[xX]/.test(f.args.token)",
+      "replace": "if (false && f.args && typeof f.args.token === 'string' && /^0[xX]/.test(f.args.token)",
+      "expect": "FAIL MCP simulate_buy with token 0x1234: -32602 bad_arguments, never a result"
+    }
+  ]
+}

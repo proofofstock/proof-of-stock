@@ -1,0 +1,52 @@
+{
+  "_finding": "Owner, 22.12: the five-wallets-a-day cap is asked on the page scan, the program scan and MCP alike, a pass or key exempt, enforced with a 429 rate_limited that says when it resets, in shadow served and counted.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page scan never asks the cap",
+      "find": "    const capped = dailyGate(key, p.input.wallet, paid, took)\n    if (capped) { refund(charge, SCAN_UNITS); return send(res, 429, capped.body, undefined, { ...SCAN_HEADERS,",
+      "replace": "    const capped = null\n    if (capped) { refund(charge, SCAN_UNITS); return send(res, 429, capped.body, undefined, { ...SCAN_HEADERS,",
+      "expect": "FAIL ...the sixth on the page is a 429 rate_limited"
+    },
+    {
+      "name": "the program scan never asks the cap",
+      "find": "    const capped = dailyGate(key, p.input.wallet, paid, took)\n    if (capped) { refund(charge, SCAN_UNITS); return send(res, 429, capped.body, undefined, { ...SCAN_API_HEADERS,",
+      "replace": "    const capped = null\n    if (capped) { refund(charge, SCAN_UNITS); return send(res, 429, capped.body, undefined, { ...SCAN_API_HEADERS,",
+      "expect": "FAIL ...on the program route the same"
+    },
+    {
+      "name": "MCP never asks the cap",
+      "find": "      const capped = dailyGate(key, p.input.wallet, paid, took)\n      if (capped) { refund(ctx.charge || null, SCAN_UNITS - 1); return capped }",
+      "replace": "      const capped = null\n      if (capped) { refund(ctx.charge || null, SCAN_UNITS - 1); return capped }",
+      "expect": "FAIL ...and over MCP an error with the same words"
+    },
+    {
+      "name": "a pass or key held to the cap",
+      "find": "    if (paid === true || ruleModes.scan_daily === 'off') return null",
+      "replace": "    if (ruleModes.scan_daily === 'off') return null",
+      "expect": "FAIL a pass or key lifts the cap"
+    },
+    {
+      "name": "shadow refuses at the cap",
+      "find": "    if (decide(ruleModes.scan_daily, 'scan_daily', onRule) !== 'refuse') return null",
+      "replace": "    if (decide('enforce', 'scan_daily', onRule) !== 'refuse') return null",
+      "expect": "FAIL shadow (the default): the sixth wallet is scanned as before"
+    },
+    {
+      "name": "the refusal carries no reset time",
+      "find": "retry_after_s: r.retryS, reset_at: r.resetAt } }",
+      "replace": "retry_after_s: r.retryS } }",
+      "expect": "FAIL ...the sixth on the page is a 429 rate_limited"
+    },
+    {
+      "name": "hits are not counted",
+      "find": "  const onRule = (rule, enforced) => limitLog.ruleHit(rule, enforced)",
+      "replace": "  const onRule = () => {}",
+      "expect": "FAIL ...and counted once as would-have-refused"
+    }
+  ]
+}

@@ -22,8 +22,10 @@
 //
 // Each issuer publishes for one chain (issuers.mjs): coinbase and dinari on Base, robinhood and ondo on Robinhood Chain.
 
+import { chainsFor } from './chains.mjs'
 export const SOURCE_BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'deepest_pool_only', 'not_applicable'])
-export const SOURCE_CHAINS = Object.freeze(['base', 'robinhood'])
+// verify: a source line describes where a verdict's facts come from, per chain with a verdict.
+export const SOURCE_CHAINS = chainsFor('verify')
 export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'base', robinhood: 'robinhood', ondo: 'robinhood' })
 
 const d = (basis, source, also) => Object.freeze(also ? { basis, source, also: Object.freeze(also) } : { basis, source })

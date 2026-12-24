@@ -1,0 +1,40 @@
+{
+  "_finding": "22.12 (owner: \"Anyone, under the rules\"): the Terms allow resale to anyone under the three rules with no key needed, and keep only bulk mirroring forbidden, in the words /integrators uses.",
+  "target": "docs/legal.md",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "resale banned again in Not allowed",
+      "find": "- Bulk mirroring: copying the dataset or the history wholesale, or republishing or redistributing it in bulk, raw or\n  repackaged.",
+      "replace": "- Reselling, republishing in bulk or redistributing the data, raw or\n  repackaged.",
+      "expect": "FAIL ...and their Not allowed list keeps bulk mirroring"
+    },
+    {
+      "name": "a key made a condition of resale",
+      "find": "A partner key is\n  recommended, not required. Bulk mirroring is not part of it.",
+      "replace": "A partner key is\n  required. Bulk mirroring is not part of it.",
+      "expect": "FAIL ...and the Terms"
+    },
+    {
+      "name": "Data licensing drops the resale line",
+      "find": "- Reselling our answers, or serving them onward free, is allowed to anyone who keeps the three rules on\n",
+      "replace": "- Reselling our answers needs our written permission; see the three rules on\n",
+      "expect": "FAIL ...and Data licensing too"
+    },
+    {
+      "name": "the receipt rule without when you ask for one",
+      "find": "(attribution, freshness, the signed receipt passed\n  through unchanged when you ask for one)",
+      "replace": "(attribution, freshness, the signed receipt passed\n  through unchanged)",
+      "expect": "FAIL ...and Data licensing too"
+    },
+    {
+      "name": "a public copy of the look-alike list no longer named",
+      "find": "  republishing the file publicly as your own list or feed is bulk mirroring.\n",
+      "replace": "  republishing the file is fine.\n",
+      "expect": "FAIL the look-alike list: own use allowed"
+    }
+  ]
+}

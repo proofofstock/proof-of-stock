@@ -3,26 +3,20 @@
 // Every top-level section (.sec) fades and rises into place once, as it enters view: 14 px, transform and opacity only.
 // A section already on screen when the page opens, or already passed, stands as it is; nothing is ever held unseen for
 // long, or at all for a program, a printed page or a page opened scrolled (once() below).
-// The "$100 of NVDAc on Base" block has a story of its own. The block is
-// whole without this file: apps/stocks-dry-run.mjs ledgerHtml writes every figure into the page as text, and that text
-// is what a screen reader, a crawler and a reader without script get. This only tells the same story in about two
-// seconds, once, when the block scrolls into view:
-//   the hero, left to right: $100 appears; the arrow draws to YOU GET and the tokens count up from 0; the arrow draws to
-//   SELL STRAIGHT BACK and the dollars count up; each step's line on what its figure means comes in once its count
-//   ends, so "You'd lose N¢" comes in last;
-//   the table: the rows come in one after another, the checker's marks with them, then our marks pop in one by one.
+// The "$100 of NVDAc on Base" comparison has a story of its own. The block is whole without this file:
+// apps/stocks-dry-run.mjs ledgerHtml writes every figure into the page as text, and that text is what a screen reader, a
+// crawler and a reader without script get. This only plays the table once, when it scrolls into view: the rows come in
+// one after another, the scanner's marks with them, then our marks pop in one by one. (The pay / get / sell-back row it
+// once played is the hero's card since 23.12, shown once on the page; owner.)
 // And while the page is open it asks for the block again now and then: when the answer's time has changed, the new block
-// takes the old one's place, and each figure that changed ticks from its old value to its new one, lit for a moment.
+// takes the old one's place, and the hero's card from the same answer takes the card's.
 //
-// ⚠ THE FIGURES IN THE PAGE ARE NEVER REWRITTEN BY THE COUNT. A count is aria-hidden digits laid over the real text
-//   (.cmp-roll), which is only made transparent while they run, and taken away after. The digits are worked out from
-//   the real text itself, so the count ends exactly on it.
-// ⚠ A LINE THAT SAYS WHAT A COUNTED FIGURE MEANS IS NEVER SHOWN BESIDE A FIGURE STILL COUNTING. "That's X% above the
-//   real share price" and "You'd lose N¢" (the step's .cmp-cap) are the server's words for the answer's final figures:
-//   while their figure counts they are held unseen (.cmp-settling), and they fade in on the frame the count ends. Their
-//   text is never touched or worked out here. Without motion there is no count, so they stand at once.
+// ⚠ NO FIGURE IS EVER COUNTED UP OR TICKED (outside review, 23.12). Until then the tokens and the dollars back counted up
+//   from 0 in digits laid over the figure, and a reader caught mid-way saw the dollars back well under the final
+//   figure: a loss that was never there. A figure here is always the answer's own text, whole, from the first frame
+//   it is seen; the motion moves the step it stands in, never its digits.
 // ⚠ TRANSFORM AND OPACITY ONLY, AND NOTHING MOVES THE LAYOUT. Every animation is the browser's own (Web Animations) on
-//   transform and opacity; the digits sit in a box taken out of the flow. CLS stays 0.
+//   transform and opacity. CLS stays 0.
 // ⚠ NOTHING MOVES FOR prefers-reduced-motion: the block then stands as written, and a fresh answer is put in at once.
 // ⚠ IT ASKS ONLY OUR OWN SERVER, FOR OUR OWN BLOCK: /live-example, only while the tab is shown, at most every POLL_MS,
 //   and less often each time nothing has changed (up to POLL_MAX_MS).
@@ -33,8 +27,6 @@
   var POLL_MS = 120e3
   /** Each ask that brings nothing new, or fails, doubles the wait, up to this; a new answer brings it back to POLL_MS. */
   var POLL_MAX_MS = 15 * 60e3
-  /** How long a count runs. */
-  var COUNT_MS = 600
   /** The gap between one table row and the next. */
   var ROW_GAP_MS = 60
 
@@ -59,105 +51,7 @@
   function all (root, sel) { return Array.prototype.slice.call(root.querySelectorAll(sel)) }
 
   /**
-   * A figure as written, read back: what comes before the number, the number, and how many decimals it shows.
-   * Null when the text is not a plain figure (a word, a number in exponent form): it is then not counted.
-   * @param {string} text
-   * @returns {{ pre: string, value: number, dp: number } | null}
-   */
-  function parseFigure (text) {
-    var m = /^([^\d\s-]*)(\d[\d,]*)(?:\.(\d+))?$/.exec(text.trim())
-    if (!m) return null
-    var value = Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : ''))
-    return Number.isFinite(value) ? { pre: m[1], value: value, dp: m[3] ? m[3].length : 0 } : null
-  }
-  /**
-   * A value written the way the figure it counts to is written.
-   * @param {{ pre: string, dp: number }} f
-   * @param {number} v
-   */
-  function format (f, v) {
-    return f.pre + v.toLocaleString('en-US', { minimumFractionDigits: f.dp, maximumFractionDigits: f.dp })
-  }
-
-  /**
-   * Counts the figure in `val` from `from` to its own text over COUNT_MS, ease-out, in aria-hidden digits laid over it.
-   * With `flash`, the figure is lit for a moment as it lands.
-   * @param {HTMLElement} val
-   * @param {number} from
-   * @param {number} delay
-   * @param {boolean} flash
-   */
-  function count (val, from, delay, flash) {
-    var f = parseFigure(val.textContent || '')
-    if (!f) return
-    var fig = f
-    var step = val.closest('.cmp-step')
-    var cap = step ? step.querySelector('.cmp-cap') : null
-    if (cap) cap.classList.add('cmp-settling')
-    var roll = document.createElement('span')
-    roll.className = 'cmp-roll'
-    roll.setAttribute('aria-hidden', 'true')
-    roll.textContent = format(fig, from)
-    val.appendChild(roll)
-    val.classList.add('cmp-rolling')
-    if (flash) {
-      var glow = document.createElement('span')
-      glow.className = 'cmp-glow'
-      glow.setAttribute('aria-hidden', 'true')
-      val.appendChild(glow)
-      play(glow, [{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], delay, COUNT_MS + 500, 'ease-out')
-      setTimeout(function () { if (glow.parentNode) glow.parentNode.removeChild(glow) }, delay + COUNT_MS + 600)
-    }
-    var start = -1
-    /** @param {number} t */
-    function frame (t) {
-      if (start < 0) start = t + delay
-      var k = Math.min(1, Math.max(0, (t - start) / COUNT_MS))
-      var e = 1 - Math.pow(1 - k, 3)
-      roll.textContent = format(fig, from + (fig.value - from) * e)
-      if (k < 1) { window.requestAnimationFrame(frame); return }
-      if (roll.parentNode) roll.parentNode.removeChild(roll)
-      val.classList.remove('cmp-rolling')
-      if (cap) {
-        cap.classList.remove('cmp-settling')
-        play(cap, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], 0, 360)
-      }
-    }
-    window.requestAnimationFrame(frame)
-  }
-
-  /** @param {HTMLElement} b @param {string} key @returns {HTMLElement | null} */
-  function rollOf (b, key) { return /** @type {HTMLElement | null} */ (b.querySelector('[data-roll="' + key + '"]')) }
-
-  /** Is the arrow drawn across (a wide screen) or down (a phone)? @param {Element | null} el */
-  function across (el) { if (!el) return true; var r = el.getBoundingClientRect(); return r.width >= r.height }
-
-  /**
-   * The hero, left to right, in about two seconds.
-   * @param {HTMLElement} b
-   */
-  function playHero (b) {
-    var rise = [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }]
-    var arrows = all(b, '.cmp-flow > .cmp-arrow')
-    /** @param {Element | undefined} a @param {number} at */
-    var draw = function (a, at) {
-      if (!a) return
-      var scale = across(a) ? 'scaleX(0)' : 'scaleY(0)'
-      play(a, [{ transform: scale, opacity: 0.4 }, { transform: 'none', opacity: 1 }], at, 320)
-    }
-    play(b.querySelector('.cmp-step-pay'), rise, 0, 320)
-    draw(arrows[0], 280)
-    play(b.querySelector('.cmp-step-get'), rise, 520, 320)
-    var got = rollOf(b, 'get')
-    if (got) count(got, 0, 560, false)
-    draw(arrows[1], 1080)
-    play(b.querySelector('.cmp-step-back'), [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 1320, 320)
-    var back = rollOf(b, 'back')
-    if (back) count(back, 0, 1360, false)
-  }
-
-  /**
-   * The table: the rows one after another, the checker's marks with them; then ours pop in, one by one.
+   * The table: the rows one after another, the scanner's marks with them; then ours pop in, one by one.
    * @param {HTMLElement} b
    */
   function playTable (b) {
@@ -256,9 +150,7 @@
   /** @param {HTMLElement} b */
   function arm (b) {
     if (!mayHold) return
-    var hero = /** @type {HTMLElement | null} */ (b.querySelector('.cmp-hero'))
     var table = /** @type {HTMLElement | null} */ (b.querySelector('.cmp-vs'))
-    if (hero) once(hero, b, 'cmp-wait-hero', [{ rootMargin: '0px 0px -' + SHOWN_PX + 'px 0px' }, { threshold: 0.4 }], true, function () { playHero(b) })
     if (table) once(table, b, 'cmp-wait-table', [{ rootMargin: '0px 0px -' + SHOWN_PX + 'px 0px' }, { threshold: 0.15 }], true, function () { playTable(b) })
   }
 
@@ -267,26 +159,29 @@
   function stamp (b) { var t = b.querySelector('.cmp-when time'); return t ? t.getAttribute('datetime') || '' : '' }
 
   /**
-   * Puts the new block in the old one's place, keeps the proof open if it was, and ticks each figure that changed.
+   * Puts the new block in the old one's place and keeps the proof open if it was.
    * @param {HTMLElement} next
    */
   function swap (next) {
     var old = block
     if (!old || !old.parentNode) return
-    var was = { get: rollOf(old, 'get'), back: rollOf(old, 'back') }
     var open = old.querySelector('details.cmp-more')
     var nextOpen = next.querySelector('details.cmp-more')
     if (open && nextOpen && /** @type {HTMLDetailsElement} */ (open).open) nextOpen.setAttribute('open', '')
     old.parentNode.replaceChild(next, old)
     block = next
-    if (!canMove || still.matches) return
-    ;['get', 'back'].forEach(function (key) {
-      var before = key === 'get' ? was.get : was.back
-      var after = rollOf(next, key)
-      if (!before || !after) return
-      var a = parseFigure(before.textContent || ''), z = parseFigure(after.textContent || '')
-      if (a && z && a.value !== z.value) count(after, a.value, 0, true)
-    })
+  }
+
+  /**
+   * The hero's card past the time the server would stop calling its answer live (its data-stale): no longer "Live
+   * answer", and dimmed, until a fresh answer brings a fresh card. A class only; no text is written. Judged by the
+   * visitor's clock: one set far off marks the card early or late, while the server, on its own clock, still drops an
+   * answer past that age from every page it sends.
+   */
+  function staleCard () {
+    var card = document.getElementById('hero-ev')
+    var until = card ? Date.parse(card.getAttribute('data-stale') || '') : NaN
+    if (card && Number.isFinite(until)) card.classList.toggle('ev-stale', Date.now() >= until)
   }
 
   var asking = false, lastAsk = 0, wait = POLL_MS
@@ -311,11 +206,19 @@
       var got = doc.getElementById('dry-live')
       if (!got || !got.classList.contains('cmp-sim') || got.tagName !== 'DIV') return
       var next = /** @type {HTMLElement} */ (document.importNode(got, true))
-      if (stamp(next) && stamp(next) !== stamp(block)) { fresh = true; swap(next) }
+      if (stamp(next) && stamp(next) !== stamp(block)) {
+        fresh = true; swap(next)
+        // The hero's card from the same answer, if the server sent one: aside#hero-ev.ev, parsed inert like the block.
+        var card = doc.getElementById('hero-ev'), here = document.getElementById('hero-ev')
+        if (card && here && here.parentNode && card.tagName === 'ASIDE' && card.classList.contains('ev')) here.parentNode.replaceChild(document.importNode(card, true), here)
+        staleCard()
+      }
     }).catch(function () {}).then(function () { asking = false; wait = fresh ? POLL_MS : Math.min(wait * 2, POLL_MAX_MS) })
   }
 
   revealSections()
+  staleCard()
+  setInterval(staleCard, 15e3)
   if (!block) return
   arm(block)
   lastAsk = Date.now()

@@ -9,6 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { createFaultLog, faultKindOf, watched, FAULT_ROUTES } from './route-faults.mjs'
+import { tag5xx } from './server-5xx-reasons.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
@@ -24,6 +25,13 @@ check('below 500 is no fault', faultKindOf(200) === null && faultKindOf(400) ===
 check('a 500 is a server error', faultKindOf(500) === 'server_error' && faultKindOf(502, '5') === 'server_error')
 check('a 503 that says when to ask again is the site\'s own answer, counted apart', faultKindOf(503, '60') === 'unavailable' && faultKindOf(503, 2) === 'unavailable')
 check('a 503 without Retry-After is a server error', faultKindOf(503) === 'server_error' && faultKindOf(503, '') === 'server_error')
+// The 5xx tag (apps/server-5xx-reasons.mjs) splits as /stats does: a designed refusal or a dependency's trouble is the
+// site's own answer, an exception is an error, and with no tag (or other) the headers decide as before.
+check('a tagged designed refusal or busy is unavailable, even without Retry-After', faultKindOf(503, null, 'registry_stale') === 'unavailable' && faultKindOf(503, null, 'held:newly_listed') === 'unavailable' && faultKindOf(503, null, 'busy') === 'unavailable' && faultKindOf(503, null, 'upstream') === 'unavailable')
+check('a tagged 500 or 502 always alerts, whatever its reason; only a tagged 503 is the site\'s own answer', faultKindOf(500, null, 'registry_stale') === 'server_error' && faultKindOf(502, '60', 'busy') === 'server_error' && faultKindOf(503, null, 'restarting') === 'unavailable')
+check('a tagged timeout is no designed answer: the headers decide, as before', faultKindOf(503, null, 'timeout') === 'server_error' && faultKindOf(503, '30', 'timeout') === 'unavailable')
+check('a tagged unhandled 5xx is a server error, even with Retry-After', faultKindOf(500, null, 'unhandled') === 'server_error' && faultKindOf(503, '60', 'unhandled') === 'server_error')
+check('other, a word off the list, or no tag: the headers decide', faultKindOf(503, null, 'other') === 'server_error' && faultKindOf(503, '60', 'other') === 'unavailable' && faultKindOf(503, null, 'held:made_up') === 'server_error' && faultKindOf(503, null, null) === 'server_error')
 
 console.log('the counter')
 {
@@ -52,6 +60,10 @@ console.log('a handler, watched')
   check('a 200 is not counted, a 500 is', s.routes.simulate.server_error === 1 && s.routes.simulate.exception === 0, JSON.stringify(s.routes.simulate))
   check('a designed 503 is counted as unavailable', s.routes.simulate.unavailable === 1)
   check('a throw is counted once, as an exception, and rethrown for the site\'s 500', threw && s.routes.check_before_buy.exception === 1 && s.routes.check_before_buy.server_error === 0, JSON.stringify(s.routes.check_before_buy))
+  // The answer's 5xx tag is read at the finish: a tagged designed refusal is unavailable even with no Retry-After.
+  const g = createFaultLog()
+  const e = tag5xx(res(), 'registry_stale'); await watched(g, 'simulate', e, async () => e.finish(503))
+  check('a 503 tagged as a designed refusal is unavailable, read from the response at its finish', g.status().routes.simulate.unavailable === 1 && g.status().routes.simulate.server_error === 0, JSON.stringify(g.status().routes.simulate))
 }
 
 console.log('the site itself')

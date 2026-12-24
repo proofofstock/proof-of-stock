@@ -19,10 +19,12 @@ import {
   parseInput, policyFromQuery, simulateArgsOf, assemble, assembleNoVerdict, unitsOf, DEFAULT_POLICY, POLICY_FIELDS, FIXED_RULES, TICKER_REFUSALS,
   DEFAULT_MAX_PRICE_IMPACT, MAX_PRICE_IMPACT_MAX, REFERENCE_AGE_MIN_S, REFERENCE_AGE_MAX_S, LIQUIDITY_MAX_USD, WALLET_IN_URL, KEY_WARNING,
 } from '../evm/core/stocks/check-before-buy.mjs'
-import { resolveTokenArg, tickerRefusalBody, tickerRefusalSentence } from '../evm/core/stocks/ticker-arg.mjs'
+import { resolveTokenArg, tickerRefusalBody, tickerRefusalSentence, withAlsoListed } from '../evm/core/stocks/ticker-arg.mjs'
 import { looksLikeKey, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, DEFAULT_SLIPPAGE_BPS, MAX_PREMIUM_MAX, SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simulate.mjs'
 import { EXAMPLE_TOKEN } from '../scripts/stocks/passport-mcp.mjs'
 import { signedAskOf, NONCE, NONCE_ERROR, SIGNING_OFF_ERROR } from './signed-verdicts.mjs'
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
+import { tag5xx, carry5xx, caughtReason } from './server-5xx-reasons.mjs'
 
 export const CHECK_PATH = '/api/check_before_buy'
 export { TICKER_REFUSALS }
@@ -51,7 +53,7 @@ export function withResolved (body, input) {
   const at = sum ? sum.search(/\b(ALLOW|DENY|UNKNOWN) for /) : -1
   const cut = at < 0 ? -1 : sum.indexOf('. ', at)
   const summary = sum == null ? null : cut < 0 ? `${sum} ${lead}` : `${sum.slice(0, cut + 1)} ${lead} ${sum.slice(cut + 2)}`
-  return { ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }
+  return withAlsoListed({ ...body, token_address: input.token, resolved_from_ticker: input.ticker, ...(summary != null ? { summary } : {}) }, input.also_listed, input.token)
 }
 const CHAIN_NAME_OF = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export { unitsOf }
@@ -66,14 +68,16 @@ export { unitsOf }
  * @param {function} [o.now]
  * @param {string} [o.origin]    the public site, for the links
  */
-export function createChecker ({ simulate, passport, find = null, now = Date.now, origin = 'https://proofofstock.com' }) {
+// `unreadReason(chain)`: why the issuer's list cannot be searched, for the day's 5xx count (apps/server-5xx-reasons.mjs);
+// without it such a 503 is counted as `other`.
+export function createChecker ({ simulate, passport, find = null, now = Date.now, origin = 'https://proofofstock.com', unreadReason = null }) {
   const linksOf = (i) => ({
     simulate: `${origin}/api/simulate?chain=${i.chain}&token=${i.token}&usd=${i.usd}`,
     passport: `${origin}/api/passport?chain=${i.chain}&address=${i.token}`,
     docs: `${origin}/docs/how-to/check-before-buy.md`,
   })
   /** One answer. `raw` is checked here; the caller has charged unitsOf(raw) already, simulateOf refunds a busy one. */
-  async function run (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false } = {}) {
+  async function run (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false, partnerId = null } = {}) {
     const p = parseInput(raw, { fromText })
     if (p.error) return { status: 400, body: { error: p.error } }
     let input = p.input
@@ -82,18 +86,18 @@ export function createChecker ({ simulate, passport, find = null, now = Date.now
     if (!input.byAddress) {
       if (typeof find !== 'function') return { status: 400, body: { error: TICKER_NOT_TAKEN, code: 'bad_arguments' } }
       let t
-      try { t = resolveTokenArg(find, input.chain, input.token) } catch (e) { return { status: 503, body: { error: e && e.public ? e.message : 'registry unavailable' }, headers: { 'retry-after': '30' } } }
+      try { t = resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' }) } catch (e) { return tag5xx({ status: 503, body: { error: e && e.public ? e.message : 'registry unavailable' }, headers: { 'retry-after': '30' } }, caughtReason(e, () => (typeof unreadReason === 'function' ? unreadReason(input.chain) : 'other'))) }
       if (t.refusal) return { status: 400, body: tickerRefusalBody(t, input.chain) }
-      input = { ...input, token: t.address, ticker: input.token, byAddress: true }
+      input = { ...input, token: t.address, ticker: input.token, byAddress: true, ...(t.also_listed ? { also_listed: t.also_listed } : {}) }
     }
-    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true })
+    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true, partnerId })
     if (sim.busy) return sim
     // Only the two 503s that ARE a fact about the token become a decision: the issuer's list could not be read, or it
     // names the address while the chain does not back it. Any other 503 (a list read again mid-answer, a registry not
     // loaded yet) is passed on as it is, to be asked again (outside review, 01.12).
     const sb = sim.body || {}
     if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable')) { const nb = assembleNoVerdict({ input, body: sb, now: now(), links: linksOf(input) }); return { status: 200, body: withResolved(nb, input) } }
-    if (sim.status !== 200) return { status: sim.status, body: sim.body, ...(sim.headers ? { headers: sim.headers } : {}) }
+    if (sim.status !== 200) return carry5xx(sim, { status: sim.status, body: sim.body, ...(sim.headers ? { headers: sim.headers } : {}) })
     // The passport after the quote, from memory: a list read again in between is caught by the list-proof comparison.
     // With it, the issuer's record from the same read of the list (`current`, currentOf): the halt and the pending
     // multiplier as the list says them now, beside the reading's.
@@ -158,14 +162,14 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
     const charge = {}
     const who = {}
     if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge, who })) return
-    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true })
+    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null })
     if (signedAsk && r.status === 200) r.body = { ...r.body, ...await signed(r.body, nonce) }
-    return send(res, r.status, withNextBody('check_before_buy', r, p.input), undefined, { ...CHECK_HEADERS, ...(r.headers || {}) })
+    return send(carry5xx(r, res), r.status, withNextBody('check_before_buy', r, p.input), undefined, { ...CHECK_HEADERS, ...(r.headers || {}) })
   }
 }
 
 // ── MCP ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
-const CHAINS_ENUM = ['base', 'robinhood']
+const CHAINS_ENUM = [...chainsFor('check_before_buy')]
 const num = (description, o = {}) => ({ type: ['number', 'null'], ...o, description })
 /**
  * The tool, as the MCP server lists it. Like simulate_buy it reaches outside for a quote, so it is not idempotent; it
@@ -177,7 +181,7 @@ export const CHECK_TOOLS = Object.freeze([
     description: `Call once, right before buying a tokenized stock, with the chain, a ticker or contract address and the dollar amount: may I buy it for that amount under my limits? Returns ALLOW, DENY or UNKNOWN for that exact contract and dollar amount, with every rule's value, limit and evidence. Use check_before_buy when you need a decision before a purchase of a tokenized stock; it runs simulate_buy and reads get_stock_passport inside, so call it alone, and use simulate_buy only for the quote and dry run without a decision. The whole check is one call, {chain, token, usd}, for example {"chain": "base", "token": "TSLA", "usd": 100}, where token is the contract address or a ticker that matches exactly one issuer-listed token on that chain (several or none is refused with the candidates, never guessed). With a ticker, token_address and the first sentence name the contract it resolved to: the decision is for that contract alone, never one you already hold at another address. Always checked, never turned off: the contract is on the issuer's own list for the chain and the chain backs it, it is not a look-alike, the issuer reports no halt, and the issuer's on-chain transfer rules do not refuse the buyer (Base: B20; Robinhood Chain: the token's own paused(), and with a wallet the dry run). Limits from the policy, defaults in brackets, each described in the schema: max_premium [0.03], max_reference_age_s [3600], min_liquidity_usd [50000], max_price_impact [0.02], require_dry_run [false], multiplier_not_pending [true], pool_not_drained_24h [true], strict [true on Base, false on Robinhood Chain]; a number set to null turns that rule off. On Base strict is on by default: a rule that holds only because there is nothing to read (Base halts and pending multipliers: basis not_reported) is unknown instead, so a Base answer is never ALLOW today (code buy_unverified, action ask_human: ask your human, do not retry); strict: false, sent explicitly, is the weaker check under which they hold unchecked. A rule that cannot be checked is unknown and makes the decision UNKNOWN, never ALLOW; a failed rule makes it DENY. Nothing is signed or sent; never pass a private key. Costs 10 units of the rate limit, 15 with a wallet. ALLOW holds until valid_until and no longer; before you sign, compare code_fingerprint with eth_getCode on your own node (null: check again right before signing). ALLOW is the policy's word, not advice. A token on a list that publishes no pause state (Ondo's, Dinari's) is never ALLOW: its pause is unknown, simulate_buy refuses it as paused_unknown, and that stays so until the issuer publishes one. Every rule: https://proofofstock.com/docs/how-to/check-before-buy.md`,
     inputSchema: { type: 'object', properties: {
       chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list: base (Coinbase\'s list, USDC) or robinhood (Robinhood Chain, Robinhood\'s list, USDG)' },
-      token: { type: 'string', maxLength: 42, pattern: '^(0x[0-9a-fA-F]{40}|[A-Za-z0-9.\\-]{1,16})$', description: 'the token to be bought: its contract address, or a ticker or ISIN (TSLA, TSLAc) that must match exactly one issuer-listed token on that chain; several or none is refused with the candidates, never guessed' },
+      token: { type: 'string', maxLength: 42, pattern: '^(0x[0-9a-fA-F]{40}|(?!0[xX])[A-Za-z0-9.\\-]{1,16})$', description: 'the token to be bought: its contract address, or a ticker or ISIN (TSLA, TSLAc) that must match exactly one issuer-listed token on that chain; several or none is refused with the candidates, never guessed' },
       usd: { type: 'number', minimum: USD_MIN, maximum: USD_MAX, description: `the amount to spend in the chain's dollar stable, ${USD_MIN} to ${USD_MAX}, at most 2 decimals` },
       slippage_bps: { type: 'integer', minimum: SLIPPAGE_MIN, maximum: SLIPPAGE_MAX, description: `the slippage for the quote's minimum received, ${SLIPPAGE_MIN} to ${SLIPPAGE_MAX}; default ${DEFAULT_SLIPPAGE_BPS}` },
       wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'optional: the buyer\'s PUBLIC wallet address, for the dry run and the issuer\'s transfer rules for that wallet; never a private key. It is sent to KyberSwap\'s swap builder and the chain\'s node for this one answer and kept nowhere; leave it out and no address leaves this server.' },

@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 09.12: the landing's counts are one compact card in the hero, under the agent wire: checks answered over 30 days, the AI agents of GET /api/status/agents (the general count, not only the apps that name themselves, which are its small print), the tokens on the issuers' lists, the look-alikes published now. The label says the real window when the counts do not cover 30 days, a source that cannot be read or is stale gives a dash and 'not counted', never a number, a partial sum of the lists is never shown as a total, and words from outside are escaped.",
+  "_finding": "Owner, 09.12: the landing's counts are one compact card in the hero, under the agent wire: checks answered over 30 days, the AI agents of GET /api/status/agents (the general count, not only the apps that name themselves, which are its small print), the tokens on the issuers' lists, the look-alikes published now. The label says the real window when the counts do not cover 30 days, a source that cannot be read or is stale gives a dash and 'not counted', never a number, a partial sum of the lists is never shown as a total, and words from outside are escaped. Outside review, 23.12: each label says what it counts (the agents that ran a check; how many lists and chains a sum is over), and the titles give each list's and chain's own count.",
   "target": "apps/stocks-trust-strip.mjs",
   "runner": [
     "node",
@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "checks answered leave out the API checks",
-      "find": "n: usage.tool_calls + usage.api_checks, span }",
-      "replace": "n: usage.tool_calls, span }",
+      "find": "n: u.tool_calls + u.api_checks, span }",
+      "replace": "n: u.tool_calls, span }",
       "expect": "FAIL checks answered are MCP tool calls plus API checks"
     },
     {
@@ -20,8 +20,8 @@
     },
     {
       "name": "a stale daily summary still gives a number",
-      "find": "const usageOk = usage && Number.isFinite(ageDays) && ageDays <= STALE_DAYS",
-      "replace": "const usageOk = Boolean(usage)",
+      "find": "const u = usage && Number.isFinite(ageDays) && ageDays <= STALE_DAYS ? usage : null",
+      "replace": "const u = usage || null",
       "expect": "FAIL the newest summary more than 2 days old: no number"
     },
     {
@@ -43,10 +43,10 @@
       "expect": "FAIL one chain's published list refused: look-alikes not published right now"
     },
     {
-      "name": "a dash cell keeps the green dot",
-      "find": "<b class=\"ts-n\">${DASH}</b><span class=\"ts-label\" aria-hidden=\"true\">${esc(name)} · not counted</span>",
-      "replace": "<b class=\"ts-n\">${DASH}</b><span class=\"ts-label\" aria-hidden=\"true\"><span class=\"ts-dot\"></span>${esc(name)} · not counted</span>",
-      "expect": "FAIL a dash tile: no dot, no data-n, \"not counted\" on screen and the reason in its title"
+      "name": "a dash cell leaves the strip its green dot",
+      "find": "const dot = tiles.length > 0 && tiles.every(live) ?",
+      "replace": "const dot = tiles.length > 0 ?",
+      "expect": "FAIL a dash tile (and the strip loses its one dot)"
     },
     {
       "name": "the checks label shows a window again",
@@ -88,7 +88,7 @@
       "name": "a capped day reads as an exact count",
       "find": "atLeast: a.at_least === true,",
       "replace": "atLeast: false,",
-      "expect": "FAIL a capped day makes the count a floor: \"42+\" on screen, \"at least\" in the title, data-n the bare number"
+      "expect": "FAIL a capped day makes the whole count a floor: \"at least\" in the title"
     },
     {
       "name": "the tokens title names the chains, not the lists",
@@ -97,16 +97,58 @@
       "expect": "FAIL ...the tokens' title names every list summed, by chain"
     },
     {
-      "name": "the tile is called AI agents again",
-      "find": "agents: 'AI, bots', tokens",
-      "replace": "agents: 'AI agents', tokens",
-      "expect": "FAIL the labels, no window on screen (owner, 14.12)"
+      "name": "the tile's title and hidden line call it AI, bots again, as if it counted every program",
+      "find": "const TILE_NAME = Object.freeze({ checks: 'checks', agents: 'AI, bots that checked', tokens",
+      "replace": "const TILE_NAME = Object.freeze({ checks: 'checks', agents: 'AI, bots', tokens",
+      "expect": "FAIL no agent counted yet: the agents cell is a dash with the count's own reason"
     },
     {
       "name": "the title says only agents, not every program",
-      "find": ": AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${calledCheckText(t.checked, t.days)}${named}`",
-      "replace": ": AI agents.${calledCheckText(t.checked, t.days)}${named}`",
-      "expect": "FAIL ...the agents' title (owner, 09.12)"
+      "find": "called our API or MCP ${window}: AI agents, catalogs and scanners; the others connected or listed tools",
+      "replace": "called our API or MCP ${window}: AI agents; the others connected or listed tools",
+      "expect": "FAIL ...the agents' title: the programs that ran a check and what a check is"
+    },
+    {
+      "name": "the tokens title no longer names each list",
+      "find": "tokens: `Tokens on the issuers' own lists, every chain: ${listsPhrase(t.lists || [])}, each read within its freshness limit. A stock on two lists is two tokens.`",
+      "replace": "tokens: `Tokens on the issuers' own lists, every chain, each read within its freshness limit. A stock on two lists is two tokens.`",
+      "expect": "FAIL ...and what each sums stays in its title"
+    },
+    {
+      "name": "the labels grow long again and wrap",
+      "find": "const TILE_LABEL = Object.freeze({ checks: 'checks', agents: 'AI & bots', tokens: 'issuer tokens', lookalikes: 'look-alikes' })",
+      "replace": "const TILE_LABEL = Object.freeze({ checks: 'checks', agents: 'AI, bots that checked', tokens: 'issuer tokens', lookalikes: 'open look-alikes' })",
+      "expect": "FAIL the labels, short, one line each"
+    },
+    {
+      "name": "a dot comes back into every cell",
+      "find": "<span class=\"ts-label\" aria-hidden=\"true\">${esc(short)}</span>",
+      "replace": "<span class=\"ts-label\" aria-hidden=\"true\"><span class=\"ts-dot\"></span>${esc(short)}</span>",
+      "expect": "FAIL a number read within its limit has its own value to count up to"
+    },
+    {
+      "name": "the tokens title drops each list's own count",
+      "find": "`${issuerName(l.issuer)}'s${count(l.records) ? ` (${fmt(l.records)})` : ''}`",
+      "replace": "`${issuerName(l.issuer)}'s`",
+      "expect": "FAIL ...the tokens' title names every list summed, by chain, each with its own count"
+    },
+    {
+      "name": "the look-alikes title drops each chain's own count",
+      "find": "${andList((t.per || []).map((p) => `${fmt(p.n)} on ${chainName(p.chain)}`))}",
+      "replace": "${andList((t.per || []).map((p) => chainName(p.chain)))}",
+      "expect": "FAIL ...the look-alikes' title gives each chain's own count"
+    },
+    {
+      "name": "an agents tile with no checked count still counts as live",
+      "find": "const live = (t) => t.n != null && !(t.key === 'agents' && checkedCell(t).n == null)",
+      "replace": "const live = (t) => t.n != null",
+      "expect": "FAIL ...an agents tile with a count but no checked count"
+    },
+    {
+      "name": "the rolling number is read aloud again (outside review of #757)",
+      "find": "<b class=\"ts-n\" aria-hidden=\"true\" data-n=\"${n}\">",
+      "replace": "<b class=\"ts-n\" data-n=\"${n}\">",
+      "expect": "FAIL a screen reader never hears the rolling number"
     }
   ]
 }

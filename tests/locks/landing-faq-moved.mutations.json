@@ -1,0 +1,27 @@
+{
+  "target": "docs/explanation/methodology.md",
+  "runner": [
+    "node",
+    "apps/landing-faq.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an old question is dropped from the docs",
+      "find": "**Where does the data come from?**",
+      "replace": "**Where is the data from?**",
+      "expect": "FAIL ...and the questions it no longer asks are a link away"
+    },
+    {
+      "name": "the stale mark is forgotten",
+      "find": "past 30 minutes it is marked stale",
+      "replace": "later it is old",
+      "expect": "FAIL the cadences and the stale mark"
+    },
+    {
+      "name": "the rewards line goes",
+      "find": "From 8 December 2026 money\nrewards for reports are paused",
+      "replace": "Money\nrewards for reports are paid",
+      "expect": "FAIL ...and says, as SECURITY.md does, that money rewards are paused"
+    }
+  ]
+}

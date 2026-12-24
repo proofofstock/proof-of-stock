@@ -1,0 +1,16 @@
+{
+  "_finding": "Refresh blocking, 23.12: refreshAll records how long each cycle held the event loop before its first await yielded.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the refresh's block not recorded",
+      "find": "    loopBlocked(performance.now() - blockedFrom)\n",
+      "replace": "",
+      "expect": "FAIL each refresh cycle records how long it held the event loop"
+    }
+  ]
+}

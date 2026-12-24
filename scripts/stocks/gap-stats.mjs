@@ -34,7 +34,7 @@ export function parseArgs (argv) {
     if (a === '--root-robinhood') { out.roots.robinhood = String(argv[++i] || ''); continue }
     throw new Error(`unknown argument ${a}`)
   }
-  if (out.chains && !out.chains.every((c) => DEFAULT_ROOTS[c])) throw new Error('--chain takes base or robinhood')
+  if (out.chains && !out.chains.every((c) => DEFAULT_ROOTS[c])) throw new Error(`--chain takes ${Object.keys(DEFAULT_ROOTS).join(' or ')}`)
   if (out.days != null && (!Number.isInteger(out.days) || out.days < 1 || out.days > 3650)) throw new Error('--days takes 1 to 3650')
   return out
 }

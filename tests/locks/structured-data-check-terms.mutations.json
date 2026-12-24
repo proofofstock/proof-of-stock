@@ -1,0 +1,22 @@
+{
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. The validator knows what a glossary needs.",
+  "target": "apps/jsonld-check.mjs",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a word without its sense",
+      "find": "  DefinedTerm: ['name', 'description'],",
+      "replace": "  DefinedTerm: ['name'],",
+      "expect": "FAIL a glossary word with no description"
+    },
+    {
+      "name": "a glossary without words",
+      "find": "  DefinedTermSet: ['name', 'hasDefinedTerm'],",
+      "replace": "  DefinedTermSet: ['name'],",
+      "expect": "FAIL a glossary with no words"
+    }
+  ]
+}

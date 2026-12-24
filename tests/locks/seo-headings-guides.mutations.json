@@ -1,0 +1,16 @@
+{
+  "_finding": "SEO 23.12 (audit section 2, item 3): the guides index lists its guides under an h2.",
+  "target": "apps/stocks-guides.mjs",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the list has no heading",
+      "find": "    <h2 class=\"sr-only\">All guides</h2>\n",
+      "replace": "",
+      "expect": "FAIL the guides index lists its guides under an h2"
+    }
+  ]
+}

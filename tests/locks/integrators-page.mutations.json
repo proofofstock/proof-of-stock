@@ -1,0 +1,46 @@
+{
+  "_finding": "22.12: /integrators: every figure from the code's constants, freshness tied to /verify's own cache lifetime, nothing invented.",
+  "target": "apps/stocks-integrators-page.mjs",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "freshness drifts from /verify's max-age",
+      "find": "export const RESALE_FRESH_S = 60",
+      "replace": "export const RESALE_FRESH_S = 120",
+      "expect": "FAIL RESALE_FRESH_S is the max-age /verify sends"
+    },
+    {
+      "name": "the key's rate written by hand",
+      "find": "<b>${esc(DEFAULT_UNITS_PER_MINUTE)} units a minute</b>",
+      "replace": "<b>500 units a minute</b>",
+      "expect": "FAIL every number on the page is one of the code's constants"
+    },
+    {
+      "name": "the retention written by hand",
+      "find": "Counts are deleted after ${esc(OBO_KEEP_DAYS)} days",
+      "replace": "Counts are deleted after 365 days",
+      "expect": "FAIL every number on the page is one of the code's constants"
+    },
+    {
+      "name": "test stage hidden",
+      "find": "Today the signing key is a <b>test-stage key</b>",
+      "replace": "Today the signing key is a <b>production key</b>",
+      "expect": "FAIL ...and honest about the key: test stage today, receipts on a testnet"
+    },
+    {
+      "name": "the heading back to your own name",
+      "find": "<h1>Serve our answers in your own product, <em>at your own price</em></h1>",
+      "replace": "<h1>Serve our answers, <em>under your own name</em></h1>",
+      "expect": "FAIL the heading: your own product and price"
+    },
+    {
+      "name": "the page silent on the look-alike list",
+      "find": " The look-alike list too: ${RESALE_TERMS.lists}.`),",
+      "replace": "`),",
+      "expect": "FAIL the look-alike list: own use allowed"
+    }
+  ]
+}

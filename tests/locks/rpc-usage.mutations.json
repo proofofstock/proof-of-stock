@@ -38,8 +38,8 @@
     },
     {
       "name": "no line at exit",
-      "find": "    process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() })) } catch (_) {} })",
-      "replace": "",
+      "find": "    process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() }));",
+      "replace": "    if (false) process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() }));",
       "expect": "FAIL one [rpc-usage] line on stderr at exit"
     },
     {
@@ -62,8 +62,8 @@
     },
     {
       "name": "the URL is written into the line",
-      "find": "      for (const m of methods) { add(window, label, m); add(all, label, m) }",
-      "replace": "      for (const m of methods) { add(window, label, String(url)); add(all, label, String(url)) }",
+      "find": "      for (const m of methods) { add(w, label, m); add(a, label, m) }",
+      "replace": "      for (const m of methods) { add(w, label, String(url)); add(a, label, String(url)) }",
       "expect": "FAIL ...stdout stays the run's own, and no URL is written"
     },
     {

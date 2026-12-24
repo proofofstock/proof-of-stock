@@ -10,7 +10,7 @@
       "name": "the landing leaves the trust strip out",
       "find": "landingBoard()), landingStrip()),",
       "replace": "landingBoard()), null),",
-      "expect": "FAIL the agents cell is the same number GET /api/status/agents gives, over the days it has counted"
+      "expect": "FAIL GET /api/status/agents counts both programs; the agents cell, which shows those that ran a check, says that count is counting"
     }
   ]
 }

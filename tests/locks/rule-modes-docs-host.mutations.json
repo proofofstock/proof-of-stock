@@ -1,0 +1,28 @@
+{
+  "_finding": "Re-review of #752 (24.12): the docs test's host check never matched a systemd unit, which sets the switch as Environment=STP_MODE_SCAN_DAILY=enforce (quoted or not). A unit line that switches the daily cap on must turn the test red while the docs still say it is being phased in.",
+  "target": "deployment/systemd/stp-web.service",
+  "runner": [
+    "node",
+    "apps/rule-modes-docs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a unit's Environment= line switches it on",
+      "find": "Environment=STOCKS_WEB_PORT=3005\n",
+      "replace": "Environment=STOCKS_WEB_PORT=3005\nEnvironment=STP_MODE_SCAN_DAILY=enforce\n",
+      "expect": "FAIL STP_MODE_SCAN_DAILY is enforced neither by the default nor by a host file"
+    },
+    {
+      "name": "a unit's quoted Environment= line switches it on",
+      "find": "Environment=STOCKS_WEB_PORT=3005\n",
+      "replace": "Environment=STOCKS_WEB_PORT=3005\nEnvironment=\"STP_MODE_SCAN_DAILY=enforce\"\n",
+      "expect": "FAIL STP_MODE_SCAN_DAILY is enforced neither by the default nor by a host file"
+    },
+    {
+      "name": "a unit's Environment= line with other settings before it switches it on",
+      "find": "Environment=STOCKS_WEB_PORT=3005\n",
+      "replace": "Environment=STOCKS_WEB_PORT=3005\nEnvironment=FOO=1 STP_MODE_SCAN_DAILY=enforce\n",
+      "expect": "FAIL STP_MODE_SCAN_DAILY is enforced neither by the default nor by a host file"
+    }
+  ]
+}

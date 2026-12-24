@@ -26,9 +26,9 @@
     },
     {
       "name": "the AI tiles are not on the panel",
-      "find": "<div class=\"sx-kpis px-kpis\">${aiTiles}</div>",
-      "replace": "",
-      "expect": "FAIL the panel has an AI referrals tile and an AI crawlers tile"
+      "find": "top: `<div class=\"px-kpis\">${aiTiles}</div>`,",
+      "replace": "top: '',",
+      "expect": "FAIL the AI card has an AI referrals tile and an AI crawlers tile"
     }
   ]
 }

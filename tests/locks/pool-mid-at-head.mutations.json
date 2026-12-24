@@ -1,0 +1,46 @@
+{
+  "_finding": "22.12: KyberSwap does not always name the block its route was priced at, and the mid was then never read. It is now read at our own pinned head, only while that head's own time is within MAX_HEAD_MID_LAG_S of the quote either way, and said as read at head. Each mutation reads a head of the wrong moment, or says a head read as the quote's block.",
+  "target": "apps/simulate/pool-mid.mjs",
+  "runner": [
+    "node",
+    "apps/simulate/pool-mid.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a head of any age is taken",
+      "find": "    if (Math.abs(quote.quotedAt / 1000 - head.time) > MAX_HEAD_MID_LAG_S) return null\n",
+      "replace": "",
+      "expect": "FAIL ...a second further, after the quote: no mid"
+    },
+    {
+      "name": "only a head older than the quote is bounded",
+      "find": "if (Math.abs(quote.quotedAt / 1000 - head.time) > MAX_HEAD_MID_LAG_S) return null",
+      "replace": "if (quote.quotedAt / 1000 - head.time > MAX_HEAD_MID_LAG_S) return null",
+      "expect": "FAIL ...a second further, before the quote (our head ahead of it): no mid"
+    },
+    {
+      "name": "a quote with no time of its own passes",
+      "find": "if (!Number.isSafeInteger(head.time) || !Number.isFinite(quote.quotedAt)) return null",
+      "replace": "if (!Number.isSafeInteger(head.time)) return null",
+      "expect": "FAIL ...a quote with no time of its own: no mid"
+    },
+    {
+      "name": "a head read is said as the quote's block",
+      "find": "const at = { read_at: named == null ? 'head' : 'quote_block', quote_block: named,",
+      "replace": "const at = { read_at: 'quote_block', quote_block: named,",
+      "expect": "FAIL a quote naming no block, our head seconds from it"
+    },
+    {
+      "name": "the bound in check_before_buy's evidence is not this module's",
+      "find": "export const MAX_HEAD_MID_LAG_S = 15",
+      "replace": "export const MAX_HEAD_MID_LAG_S = 30",
+      "expect": "FAIL check_before_buy's evidence names the head bound"
+    },
+    {
+      "name": "the head mid read by height, not by hash",
+      "find": "multicall(fetchImpl, url, plan.calls, blockTag || block), old",
+      "replace": "multicall(fetchImpl, url, plan.calls, block), old",
+      "expect": "FAIL ...the slot0 read at that pinned head, by its hash"
+    }
+  ]
+}

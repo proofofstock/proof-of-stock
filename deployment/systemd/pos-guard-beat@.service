@@ -40,6 +40,7 @@ AmbientCapabilities=
 ProtectSystem=strict
 InaccessiblePaths=-/etc/pos -/etc/stp
 InaccessiblePaths=-/var/lib/pos -/var/lib/stp -/var/lib/stp-impostor-buyers -/var/lib/stp-x402 -/var/lib/stp-paid -/var/lib/stp-alerts
+InaccessiblePaths=-/var/lib/stp-wallet-watch
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

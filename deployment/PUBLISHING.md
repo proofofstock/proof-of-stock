@@ -412,3 +412,20 @@ sudo -u pos node /opt/stp/current/scripts/stocks/tg-bot-usage.mjs            # l
 sudo -u pos node /opt/stp/current/scripts/stocks/tg-bot-usage.mjs --days=30 --json
 ```
 The numbers it prints are results: they go to the owner, never into git.
+
+**Wallet watch** (owner, 22.12; `scripts/stocks/wallet-watch.mjs`). Shipped off. To turn it on, on the host, add to
+`/etc/pos/tg-bot-alerts.env` (root, 0600) and restart the bot:
+```bash
+STP_WALLET_WATCH=on
+STP_TG_OWNER_CHAT=<the owner's chat id>      # optional: the daily line, counts only
+# optional caps, defaults shown: WATCH_MAX_WALLETS=200 WATCH_PER_CHAT=3 WATCH_SCANS_PER_HOUR=20
+```
+```bash
+systemctl restart stp-tg-bot && journalctl -u stp-tg-bot -n 5 | grep -F 'wallet watch'   # "wallet watch on"
+```
+The store is `/var/lib/stp-wallet-watch` (the unit's StateDirectory, 0700, in no backup); its keys are in
+`/var/lib/stp-tg-bot`. The bot reaches stp-web's `/internal/watch/*` routes on the loopback; anything through nginx gets
+a 404 there. Its node calls show in stp-web's journal as `[rpc-usage] {"service":"wallet-watch",...}`. To turn it off,
+remove the line and restart: no scan or alert runs, but `/stop` and `/unwatch` still delete and 90 idle days still
+delete, as legal.md promises; `rm -r /var/lib/stp-wallet-watch` deletes it all at once (say so in the channel if anyone
+was watching).

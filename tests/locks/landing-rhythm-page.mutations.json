@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "a section opens without its eyebrow",
-      "find": "      <p class=\"sec-eye\" aria-hidden=\"true\">Market hours</p>\n",
+      "find": "    <p class=\"sec-eye\" aria-hidden=\"true\">Look-alikes</p>\n",
       "replace": "",
       "expect": "FAIL an eyebrow, then the heading, in every section but the footer"
     },
     {
       "name": "an eyebrow written with its number",
-      "find": "<p class=\"sec-eye\" aria-hidden=\"true\">FAQ</p>",
-      "replace": "<p class=\"sec-eye\" aria-hidden=\"true\">10 FAQ</p>",
+      "find": "<p class=\"sec-eye\" aria-hidden=\"true\">Trust</p>",
+      "replace": "<p class=\"sec-eye\" aria-hidden=\"true\">05 Trust</p>",
       "expect": "FAIL the eyebrows are numbered by a counter"
     },
     {
@@ -25,16 +25,28 @@
       "expect": "FAIL nothing in the page is written held unseen"
     },
     {
-      "name": "the dry run promised as a binary again",
-      "find": "and it would fill or it would revert; when a source can’t answer, the answer is unknown.</p>",
-      "replace": "and it would fill or it would revert.</p>",
-      "expect": "FAIL \"would fill or would revert; when a source can't answer, unknown\""
+      "name": "the example promises a dry run it does not do",
+      "find": " No wallet is given here, so it is quotes without the dry run.</p>",
+      "replace": " The very swap is dry-run on chain.</p>",
+      "expect": "FAIL \"read again about every 10 minutes\""
     },
     {
       "name": "the check head promises a lookup the terminal does not take",
       "find": "<p class=\"sec-lead\">A ticker, a company name or a contract address: every answer names its source and time.</p>",
       "replace": "<p class=\"sec-lead\">A ticker, a company name, an ISIN or a CUSIP: every answer names its source and time.</p>",
       "expect": "FAIL \"a ticker, a company name or a contract address\""
+    },
+    {
+      "name": "the trust section loses its lead line",
+      "find": "<h2 id=\"faq-title\">Check us without trusting us</h2>\n    <p class=\"seal-line\"",
+      "replace": "<h2 id=\"faq-title\">Check us without trusting us</h2>\n    <div></div><p class=\"seal-line\"",
+      "expect": "FAIL ...with a lead line after the heading"
+    },
+    {
+      "name": "a section is added out of order",
+      "find": "  <section class=\"board sec\"",
+      "replace": "  <section class=\"why sec\"></section>\n  <section class=\"board sec\"",
+      "expect": "FAIL five sections and the footer take it"
     }
   ]
 }

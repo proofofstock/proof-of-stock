@@ -10,6 +10,7 @@
 //   (impostorsOf), and use_issuer_address names only the issuer's listed contract the answer itself gives
 //   (use_instead / impostor.listed_address, set only while that contract is a listed record now).
 
+import { chainsFor } from './chains.mjs'
 export const NEXT_ACTIONS = Object.freeze([
   'buy_this_address', //            ALLOW: this contract, this amount, before `until`
   'recheck_before_signing', //      call check_before_buy again after `until`, and compare code_fingerprint with eth_getCode
@@ -35,7 +36,8 @@ export const NOTE_OF = Object.freeze({
 })
 export const NEXT_TOOLS = Object.freeze(['check_before_buy', 'simulate_buy', 'find_stock_token', 'get_stock_passport', 'verify_stock_tokens'])
 const HEX40 = /^0x[0-9a-f]{40}$/
-const CHAINS = Object.freeze(['base', 'robinhood'])
+// verify: a next step points at another chain's list (listed_on_other_chain), so the chains that have one.
+const CHAINS = chainsFor('verify')
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 /** How long an agent waits before asking again after an answer without a verdict. */
 export const ASK_AGAIN_S = 60
@@ -125,8 +127,12 @@ export function nextOfCheck (b) {
     // become an allow while strict holds. A rule the policy turned off is not enforced and counts for neither.
     const unread = Array.isArray(b.rules) ? b.rules.filter((x) => x && x.enforced && x.ok !== true && x.ok !== false) : []
     const strictHeld = b.code === 'buy_unverified' || (b.policy && b.policy.strict === true && unread.some((x) => x.reason === 'no_source'))
-    const timeHeld = !strictHeld || unread.some((x) => x.reason !== 'no_source')
+    // transfers_allow_buyer unknown only for want of the buyer (buyer_unknown, no wallet given): asking again without one
+    // changes nothing; the same call with the buyer's public address can (UNKNOWN diagnosis, 22.12).
+    const wantsWallet = b.wallet_checked === false && unread.some((x) => x.rule === 'transfers_allow_buyer' && x.reason === 'buyer_unknown')
+    const timeHeld = unread.some((x) => x.reason !== 'no_source' && !(wantsWallet && x.reason === 'buyer_unknown')) || (!strictHeld && !wantsWallet)
     if (strictHeld) out.push(step('ask_human'))
+    if (wantsWallet) out.push(step('pass_wallet', { tool: 'check_before_buy', args: { chain, token, usd, wallet: '<your public address>' } }))
     if (timeHeld) out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))
   }
   return clean(out, imp)

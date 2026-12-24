@@ -1,0 +1,22 @@
+{
+  "_finding": "simulate_buy resolves a bare ticker as check_before_buy does (prefer the token we fully check), and says the other (22.12).",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "simulate_buy does not prefer",
+      "find": "resolveTokenArg(data.find, chain, input.token, { prefer: 'checked' })",
+      "replace": "resolveTokenArg(data.find, chain, input.token)",
+      "expect": "FAIL a bare ticker on Base beside another issuer's"
+    },
+    {
+      "name": "the other token is not said",
+      "find": "if (r) return r.status === 200 && gate.alsoListed ? { ...r, body: withAlsoListed(r.body, gate.alsoListed, gate.alsoListedFor) } : r",
+      "replace": "if (r) return r",
+      "expect": "FAIL a bare ticker on Base beside another issuer's"
+    }
+  ]
+}

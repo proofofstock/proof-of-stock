@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Under reduced motion the stylesheet itself shows every part at once and lays no digits over a figure; the colours are the theme's.",
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Under reduced motion the stylesheet itself shows every part at once and lights no figure; no digits are laid over one; the colours are the theme's.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -7,28 +7,28 @@
   ],
   "mutations": [
     {
-      "name": "reduced motion still lays digits over a figure",
-      "find": "} .cmp-roll, .cmp-glow { display: none; } .cmp-val.cmp-rolling",
-      "replace": "} .cmp-val.cmp-rolling",
+      "name": "reduced motion still holds a row unseen",
+      "find": "@media (prefers-reduced-motion: reduce) { .cmp-wait-table .cmp-vs tbody tr { opacity: 1; } }\n",
+      "replace": "",
       "expect": "FAIL under reduced motion everything shows at once"
     },
     {
       "name": "a colour of its own",
-      "find": ".cmp-glow { position: absolute; inset: -2px -6px; border-radius: 4px; background: color-mix(in srgb, var(--accent-hi) 22%, transparent);",
-      "replace": ".cmp-glow { position: absolute; inset: -2px -6px; border-radius: 4px; background: #2a3f1a;",
+      "find": ".cmp-wait-table .cmp-vs tbody tr { opacity: 0; }",
+      "replace": ".cmp-wait-table .cmp-vs tbody tr { opacity: 0; color: #2a3f1a; }",
       "expect": "FAIL its colours are the theme's"
     },
     {
-      "name": "a line on a counted figure is no longer held while it counts",
-      "find": "\n.cmp-cap.cmp-settling { opacity: 0; }",
-      "replace": "\n.cmp-cap.cmp-settling { opacity: 0.6; }",
-      "expect": "FAIL a line on what a counted figure means is held unseen while it counts"
+      "name": "digits are laid over a figure again",
+      "find": ".cmp-num { font-family: var(--mono); font-variant-numeric: tabular-nums; }\n",
+      "replace": ".cmp-num { font-family: var(--mono); font-variant-numeric: tabular-nums; }\n.cmp-num.cmp-rolling { color: transparent; }\n",
+      "expect": "FAIL the stylesheet lays no digits over a figure"
     },
     {
-      "name": "under reduced motion a held line stays unseen",
-      "find": " .cmp-cap.cmp-settling { opacity: 1; } }",
-      "replace": " }",
-      "expect": "FAIL under reduced motion everything shows at once"
+      "name": "a rule for the row that moved to the hero card comes back",
+      "find": ".cmp-num { font-family: var(--mono); font-variant-numeric: tabular-nums; }\n",
+      "replace": ".cmp-num { font-family: var(--mono); font-variant-numeric: tabular-nums; }\n.cmp-glow { position: absolute; }\n",
+      "expect": "FAIL no rule is left for the row that moved to the hero card"
     }
   ]
 }

@@ -1,0 +1,22 @@
+{
+  "_finding": "Live audit 24.12: simulate_buy took a cut-off address (0x1234) as a ticker and searched for it, though ticker-arg.mjs refuses anything that starts with 0x (review of #539). simulate.mjs now uses the same form.",
+  "target": "evm/core/stocks/simulate.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "0x prefix searched as a ticker again",
+      "find": "export const TICKER = /^(?!0[xX])[A-Za-z0-9.-]{1,16}$/",
+      "replace": "export const TICKER = /^[A-Za-z0-9.-]{1,16}$/",
+      "expect": "FAIL a cut-off address is refused as a malformed token, never searched as a ticker"
+    },
+    {
+      "name": "the refusal no longer says a ticker never starts with 0x",
+      "find": "dots or dashes; a ticker never starts with 0x)'",
+      "replace": "dots or dashes)'",
+      "expect": "FAIL a cut-off address is refused as a malformed token, never searched as a ticker"
+    }
+  ]
+}

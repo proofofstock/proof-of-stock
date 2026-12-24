@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import { checkReceipt, receiptHash } from '../evm/core/stocks/receipt.mjs'
 import { verifyStatement, keySetShapeOk } from '../evm/core/stocks/statement.mjs'
 import { isEntryPoint } from './lib/invoked-directly.mjs'
+import { chainsFor, chainWords } from '../evm/core/stocks/chains.mjs'
 
 /** What is printed when a receipt carries an EAS attestation: the steps in words, with no file name and no command. */
 export const ATTESTATION_POINTER = 'This receipt also carries a signed EAS attestation. Its signature is checked by a separate script: in the repository, run scripts/attestation-check.mjs on this same file (see docs/how-to/keep-a-receipt.md).'
@@ -44,7 +45,7 @@ export function parseArgs (argv) {
     else if (a === '--keys') out.keys = val()
     else if (a === '--now') { const v = val(); if (!/^[0-9]{1,12}$/.test(v)) throw new Error('--now is unix seconds'); out.now = Number(v) }
     else if (a === '--expect-token') { const v = val(); if (!/^0x[0-9a-fA-F]{40}$/.test(v)) throw new Error('--expect-token is an address'); out.expect.token = v.toLowerCase() }
-    else if (a === '--expect-chain') { const v = val(); if (!Object.prototype.hasOwnProperty.call(CHAIN_IDS, v)) throw new Error('--expect-chain is base or robinhood'); out.expect.chainId = CHAIN_IDS[v] }
+    else if (a === '--expect-chain') { const v = val(); if (!Object.prototype.hasOwnProperty.call(CHAIN_IDS, v)) throw new Error(`--expect-chain is ${chainWords('signed')}`); out.expect.chainId = CHAIN_IDS[v] }
     else if (a === '--expect-nonce') { const v = val(); if (!/^0x[0-9a-fA-F]{64}$/.test(v)) throw new Error('--expect-nonce is 32 bytes of hex'); out.expect.nonce = v.toLowerCase() }
     else if (a.startsWith('--')) throw new Error(`unknown option ${a}`)
     else if (out.file === null) out.file = a
@@ -125,7 +126,7 @@ export function receiptStatus (res) {
 if (isEntryPoint(import.meta.url)) {
   let args
   try { args = parseArgs(process.argv.slice(2)) } catch (e) {
-    console.error(`${e.message}\nusage: node scripts/receipt-check.mjs <file> [--current|--record] [--expect-token 0x…] [--expect-chain base|robinhood] [--expect-nonce 0x…] [--keys <file>] [--offline] [--now <unix>]`)
+    console.error(`${e.message}\nusage: node scripts/receipt-check.mjs <file> [--current|--record] [--expect-token 0x…] [--expect-chain ${chainsFor('signed').join('|')}] [--expect-nonce 0x…] [--keys <file>] [--offline] [--now <unix>]`)
     process.exit(4)
   }
   let doc

@@ -13,7 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { TOOL_ALIASES, EARLIEST_REMOVAL, RENAMED_ON, OLD_NAME_MIN_DAYS, OLD_NAME_QUIET_DAYS, DEPRECATION_META_KEY, canonicalTool, withDeprecation } from '../scripts/lib/mcp-tool-aliases.mjs'
 import { createOldNameCounter, oldNamesReport, OLD_NAMES_FILE } from './stocks-old-tool-names.mjs'
-import { oldNamesCard } from './stocks-stats.mjs'
+import { oldNamesCard, statsPage } from './stocks-stats.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -122,7 +122,7 @@ check('every call by an old name is counted once, by that name, and no call by a
   check('days before the counter started are not quiet days', one(oldNamesReport({ since: '2027-01-20', days: {} }, at('2027-02-10')), 'largest_gaps').quiet_days === 21 && one(oldNamesReport({ since: '2027-01-20', days: {} }, at('2027-02-10')), 'largest_gaps').rule_met === false)
   const html = oldNamesCard(oldNamesReport(st({ '2026-12-09': { recent_signals: 3 } }), at('2026-12-10')))
   check('/stats shows every old name with its count and the rule', Object.keys(RENAMED).every((n) => html.includes(n)) && /3 in all/.test(html) && /both hold/.test(html) && /keep/.test(html))
-  check('...and unknown when there is no counter', /unknown/.test(oldNamesCard(null)))
+  check('...and unknown when there is no counter: no card, and the System section says so', oldNamesCard(null) === '' && /No data: Old MCP tool names \(unknown: the counter is not on this page\)/.test(statsPage({ days: [], runs: {}, exam: null, now: Date.parse('2026-12-10T12:00:00Z'), version: 't', assets: { css: 'a', docsCss: 'b' } })))
 }
 
 console.log('stdio')

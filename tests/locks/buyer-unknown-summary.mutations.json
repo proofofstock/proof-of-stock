@@ -1,0 +1,22 @@
+{
+  "_finding": "The UNKNOWN summary of a check without a wallet says the one call that can clear buyer_unknown (22.12).",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no sentence",
+      "find": "  return buyerUnknownOf(a) ? `${out} ${BUYER_UNKNOWN_HINT}` : out",
+      "replace": "  return out",
+      "expect": "FAIL ...its summary ends with the one fixed sentence"
+    },
+    {
+      "name": "the sentence with a wallet given",
+      "find": "a.decision === 'unknown' && a.wallet_checked === false && Array.isArray(a.rules)",
+      "replace": "a.decision === 'unknown' && Array.isArray(a.rules)",
+      "expect": "FAIL ...a wallet given whose dry run was not judged"
+    }
+  ]
+}

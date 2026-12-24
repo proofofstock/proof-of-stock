@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the block shows the answer's summary as sent",
-      "find": "return `<!--cmp-live--><div class=\"cmp-sim\" id=\"dry-live\">${heroHtml(body, f, at)}",
-      "replace": "return `<!--cmp-live--><div class=\"cmp-sim\" id=\"dry-live\">${body ? esc(body.summary) : ''}${heroHtml(body, f, at)}",
+      "find": "return `<!--cmp-live--><div class=\"cmp-sim\" id=\"dry-live\">${askedHtml(body, at)}",
+      "replace": "return `<!--cmp-live--><div class=\"cmp-sim\" id=\"dry-live\">${body ? esc(body.summary) : ''}${askedHtml(body, at)}",
       "expect": "FAIL the card shows none of it"
     },
     {

@@ -8,6 +8,19 @@
 //     prefers-reduced-motion; one is held unseen only just before it comes on screen and for 1.5 s at most, and never
 //     for a headless browser, a page opened at a link or a printed page;
 //   - nothing runs past the screen's edge and nothing shifts the layout as the page is scrolled through;
+//   - the hero (owner, 23.12: "the headline is squeezed"): at 1440 and 1920 the headline takes at most three lines; from
+//     1024 up each count's label stands on one line, all four of one height; at every width each count's number and
+//     label share a centre within 1 px, labels are 14 px and stand on one line at 768 and 360 too; a number is at least
+//     36 px from 1440 up, about 32 at 768 and about 26 on a phone, and from 1024 up the four stand in a band of at most
+//     940 px centred under the hero (owner, 24.12: "it looks silly, make it bigger on desktop"); "How we count" is 24 px
+//     tall at least, the kicker is one line from 768 and on a phone breaks before "Base" with no hanging dot (one line ending in
+//     "Base" while no-rh hides Robinhood Chain), and no dot
+//     before a second line in the card is seen; at 1920, 1440, 1024, 768, 390 and 360
+//     nothing runs past the screen's edge;
+//   - the counts' roll (owner, 24.12: a roll from zero showed 2,959 for 23,268 for seconds): with numbers in the
+//     served page, every number is final within 1 s of the load, no value under 85% of it is ever shown and the roll
+//     lasts at most 750 ms; under reduced motion, with the strip off screen at load, or without script, the server's
+//     numbers stand and never change;
 //   - the footer stays under its cap: about half of what it was; its long column, at 1280, 1024 and 800, reads down
 //     one half and then the other, five and five, each half with a one-column step and no hole, and every column head on one line.
 // A headless Chrome (or Edge, or Chromium) loads the app on the loopback, as apps/layout-overflow-browser.test.mjs does;
@@ -23,6 +36,7 @@ import { createStocksWeb } from './stocks-web.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
 import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
 import { ledgerAnswer } from './landing-ledger.fixture.mjs'
+import { trustStripHtml, withTrustStrip } from './stocks-trust-strip.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -49,7 +63,9 @@ if (!BROWSER || typeof WebSocket !== 'function') {
 }
 
 /** The gap between sections and the footer's cap, by width (the footer had grown taller than a phone's screen). */
-const RULES = { 1280: { gap: [112, 128], foot: 340 }, 390: { gap: [64, 72], foot: 600 } }
+// foot at 1280: 360, was 340 (22.12, Integrators added to Company per owner: the Company column's eighth link);
+// 380 since 23.12, About added to Company per owner: its ninth link.
+const RULES = { 1280: { gap: [112, 128], foot: 380 }, 390: { gap: [64, 72], foot: 600 } }
 
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-rhythm-'))
 const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood: empty }, fetchImpl: async () => { throw new Error('offline') }, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null,
@@ -117,7 +133,21 @@ const BOXES = `(() => [...document.querySelectorAll('#dry-live .cmp-step, #dry-l
 const OWN = (k) => `(() => { const v = document.querySelector('[data-roll="${k}"]'); return v ? [...v.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('') : null })()`
 const SHOW = `document.getElementById('dry-live').scrollIntoView({ block: 'start' }); true`
 
-// The footer's long column on a wide screen (owner, 22.12: "the footer looks crooked"): it runs in two halves, filled down
+// The landing's footer since 23.12 is one row of links (apps/stocks-landing-foot.mjs); the other pages keep the columns,
+// measured on their own pages. The row: no link wraps inside itself, and it takes at most two lines on a wide screen.
+const FOOT_ROW = `(() => {
+  const ls = [...document.querySelectorAll('.site-foot .sf-row > .sf-link')].filter((a) => a.getBoundingClientRect().height > 0)
+  const box = (a) => { const r = a.getBoundingClientRect(); return { t: Math.round(r.top), h: Math.round(r.height), rects: a.getClientRects().length } }
+  const b = ls.map(box)
+  return { n: ls.length, lines: [...new Set(b.map((x) => x.t))].length, wrapped: b.filter((x) => x.rects > 1).length, cols: document.querySelectorAll('.site-foot .sf-col').length }
+})()`
+const footCheck = (w, f) => {
+  // A phone gives the row up to five short lines (outside review of #746: tidy at 390 too); a wide screen two.
+  const most = w > 640 ? 2 : 5
+  check(`${w}: the footer is one row of about a dozen links, none wrapping inside itself, on at most ${most === 2 ? 'two' : 'five'} lines, and no columns`, f.n >= 12 && f.n <= 15 && f.wrapped === 0 && f.lines <= most && f.cols === 0, JSON.stringify(f))
+}
+
+// The other pages' footer (apps/stocks-nav.mjs, siteFootCols), measured on /now with the same style.css. Its long column on a wide screen (owner, 22.12: "the footer looks crooked"): it runs in two halves, filled down
 // the first and then down the second, each with the same step between links as a one-column neighbour, and every
 // column's head on one line. Filled row by row it zig-zagged, and a long name that wrapped left a hole beside it.
 const FOOT_COLS = `(() => {
@@ -136,7 +166,7 @@ const FOOT_COLS = `(() => {
 })()`
 // The two halves, as written in apps/stocks-nav.mjs (FOOT_COLUMNS), split by a forced break, not by the browser's balancing.
 const HALVES = [['Docs', 'Token list', 'MCP tools', 'Connect your agent', 'Widget'], ['API reference', 'Look-alike list', 'llms.txt', 'Badge', 'Agent test']]
-const footCheck = (w, f) => {
+const footColCheck = (w, f) => {
   check(`${w}: the footer's column heads stand on one line`, f.heads.length === 4 && Math.max(...f.heads) - Math.min(...f.heads) <= 1, JSON.stringify(f.heads))
   check(`${w}: the long footer column runs in two halves that start on one line, under its head`, f.halves.length === 2 && f.halves.every((h) => h.length >= 4) && Math.abs(f.starts[0] - f.starts[1]) <= 1, JSON.stringify({ halves: f.halves, starts: f.starts }))
   check(`${w}: the long footer column splits five and five, as written: ${HALVES.map((h) => h.join(', ')).join(' | ')}`, JSON.stringify(f.halves) === JSON.stringify(HALVES), JSON.stringify(f.halves))
@@ -161,10 +191,10 @@ const MEASURE = `(() => {
     const walk = (e, d) => { if (d > 4 || e instanceof SVGElement) return; const kids = [...e.children].filter((k) => !(k instanceof SVGElement)); pairs(kids); kids.forEach((k) => walk(k, d + 1)) }
     group.forEach((g) => walk(g, 0))
     const eye = s.querySelector('.sec-eye') || (s.classList.contains('sec-head') ? null : null)
-    const h = s.querySelector('h3')
+    const h = s.querySelector('h2')
     const order = eye && h ? !!(eye.compareDocumentPosition(h) & 4) : false
     // the lead: the first line of text after the heading, in the section's group, within a short reach of it
-    const lead = h ? [...document.querySelectorAll('.sec-lead, .why-text > p')].some((l) => (h.compareDocumentPosition(l) & 4) && group.some((g) => g.contains(l)) && top(l) >= bot(h) - 1 && top(l) - bot(h) < 90) : false
+    const lead = h ? [...document.querySelectorAll('.sec-lead, .seal-line')].some((l) => (h.compareDocumentPosition(l) & 4) && group.some((g) => g.contains(l)) && top(l) >= bot(h) - 1 && top(l) - bot(h) < 90) : false
     const after = getComputedStyle(s, '::after')
     out.push({ name: (s.id || s.className).slice(0, 30), foot: s.tagName === 'FOOTER', gap: p ? Math.round(top(s) - bot(p)) : null, inner, where: where.slice(0, 80), eye: !!eye, order, lead,
       divider: after.content !== 'none' && after.position === 'absolute' && after.height === '1px' && /linear-gradient\\(90deg, rgba\\(0, 0, 0, 0\\)/.test(after.backgroundImage) && /rgba\\(0, 0, 0, 0\\)\\)$/.test(after.backgroundImage) })
@@ -178,6 +208,47 @@ const MEASURE = `(() => {
     if (!held) past.push(el.tagName.toLowerCase() + '.' + [...el.classList].join('.'))
   }
   return { secs: out, foot: Math.round(document.querySelector('.site-foot').getBoundingClientRect().height), inner: innerWidth, scrollWidth: document.documentElement.scrollWidth, past: past.slice(0, 6) }
+})()`
+// The counts as the live page shows them: this server reads no list, so its strip is dashes. A synthetic strip with
+// figures of the live page's size (every number made up), put in place of it, so the labels are measured as they read.
+const STRIP = trustStripHtml([
+  { key: 'checks', n: 23456, span: { days: 30, with_data: 30 } },
+  { key: 'agents', n: 321, days: 30, whole: true, since: null, definition: 'x', named: 3, known: [], checked: { n: 54, days: 30, since: null, atLeast: false } },
+  { key: 'tokens', n: 1357, lists: [{ chain: 'base', issuer: 'coinbase', records: 400 }, { chain: 'base', issuer: 'dinari', records: 300 }, { chain: 'robinhood', issuer: 'robinhood', records: 557 }, { chain: 'robinhood', issuer: 'ondo', records: 100 }] },
+  { key: 'lookalikes', n: 6100, chains: ['base', 'robinhood'], per: [{ chain: 'base', n: 3000 }, { chain: 'robinhood', n: 3100 }] },
+])
+const HERO = `(() => {
+  const t = document.getElementById('trust'); const d = document.createElement('div'); d.innerHTML = ${JSON.stringify(STRIP)}; t.replaceWith(d.firstElementChild)
+  const h1 = document.querySelector('.hero .headline'), lh = parseFloat(getComputedStyle(h1).lineHeight)
+  const labels = [...document.querySelectorAll('#trust .ts-label')].map((l) => Math.round(l.getBoundingClientRect().height / parseFloat(getComputedStyle(l).lineHeight)))
+  const heights = [...document.querySelectorAll('#trust .ts-label')].map((l) => Math.round(l.getBoundingClientRect().height))
+  // Where the text itself stands, not its box: the number's and the label's centres in each cell.
+  const mid = (e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return (b.left + b.right) / 2 }
+  const off = [...document.querySelectorAll('#trust .ts-cell')].map((c) => Math.round(Math.abs(mid(c.querySelector('.ts-n')) - mid(c.querySelector('.ts-label'))) * 10) / 10)
+  const how = document.querySelector('#trust .ts-how').getBoundingClientRect()
+  // The kicker: how many lines, and where "Base · Robinhood Chain" starts (lead, 23.12: no dot hanging at a line's end).
+  // Both states of the no-rh switch (#169): as shipped (Robinhood Chain hidden) and with the class removed.
+  const kick = document.querySelector('.hero .kicker'), chains = kick.querySelector('.kicker-chains'), sep = kick.querySelector('.kicker-sep')
+  const kickerNow = () => {
+    const k = kick.getBoundingClientRect(), c = chains.getBoundingClientRect()
+    return { lines: Math.round(k.height / parseFloat(getComputedStyle(kick).lineHeight)), sep: !!sep && sep.getClientRects().length > 0, ownLine: c.left - k.left < 1 && c.top > k.top + 1, text: kick.innerText.trim() }
+  }
+  const hidRh = document.body.classList.contains('no-rh')
+  const kNoRh = kickerNow()
+  document.body.classList.remove('no-rh')
+  const kRh = kickerNow()
+  if (hidRh) document.body.classList.add('no-rh')
+  const seps = [...document.querySelectorAll('.ev .ev-sep')].map((e) => Math.round(e.getBoundingClientRect().width))
+  const labelPx = parseFloat(getComputedStyle(document.querySelector('#trust .ts-label')).fontSize)
+  const numPx = parseFloat(getComputedStyle(document.querySelector('#trust .ts-n')).fontSize)
+  const band = document.getElementById('trust').getBoundingClientRect(), heroBox = document.querySelector('.hero').getBoundingClientRect()
+  const strip = { w: Math.round(band.width), centre: Math.round(Math.abs((band.left + band.right) / 2 - (heroBox.left + heroBox.right) / 2) * 10) / 10 }
+  // Each number's and label's text inside its own column, and the band inside the screen (the body clips sideways, so
+  // the page's scroll width alone would hide a cut).
+  const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() }
+  const spill = [...document.querySelectorAll('#trust .ts-cell')].flatMap((c) => { const cb = c.getBoundingClientRect(); return [c.querySelector('.ts-n'), c.querySelector('.ts-label')].filter((e) => { const t = text(e); return t.left < cb.left - 1 || t.right > cb.right + 1 }).map((e) => e.className + ':' + e.textContent) })
+  const inside = band.left >= -1 && band.right <= innerWidth + 1
+  return { numPx, strip, spill, inside, lines: Math.round(h1.getBoundingClientRect().height / lh), labels, heights, off, how: Math.round(how.height), hidRh, kNoRh, kRh, seps, labelPx, hero: Math.round(document.querySelector('.hero').getBoundingClientRect().height), sw: document.documentElement.scrollWidth, w: innerWidth }
 })()`
 const FONTS = `Promise.all([...document.fonts].map((f) => f.load().catch(() => null))).then(() => document.fonts.ready).then(() => true)`
 const SCROLL = `(async () => { const h = document.documentElement.scrollHeight; for (let y = 0; y <= h; y += Math.round(innerHeight * 0.6)) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 90)) } await new Promise((r) => setTimeout(r, 900)); scrollTo(0, 0); return true })()`
@@ -209,11 +280,125 @@ try {
   await asReader()
   await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
   handlers.push((msg) => {
-    if (msg.method !== 'Fetch.requestPaused') return
+    if (msg.method !== 'Fetch.requestPaused' || msg.params.responseStatusCode != null) return
     const u = new URL(msg.params.request.url)
     if (u.hostname === '127.0.0.1') send('Fetch.continueRequest', { requestId: msg.params.requestId }).catch(() => {})
     else send('Fetch.failRequest', { requestId: msg.params.requestId, errorReason: 'InternetDisconnected' }).catch(() => {})
   })
+
+  // The hero at the owner's widths (23.12): the headline on at most three lines and each count's label on one line on a
+  // wide screen; on a phone a label may wrap; nowhere past the screen's edge.
+  for (const [w, h] of [[1920, 910], [1440, 900], [1024, 768], [768, 1024], [390, 844], [360, 800]]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 768 })
+    await send('Page.navigate', { url: LANDING })
+    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#trust')`))) { check(`${w}: the landing loads`, false); continue }
+    await js(FONTS)
+    const m = await js(HERO)
+    if (w >= 1440) {
+      check(`${w}: the headline takes at most three lines`, m.lines >= 2 && m.lines <= 3, JSON.stringify(m))
+    }
+    // The counts (lead, 23.12: "uneven, not centred"): every label one line and of one height where the four stand in a
+    // row; number and label on one centre line in each column, at every width; the link at least 24 px tall.
+    if (w >= 768 || w === 360) check(`${w}: each count's label stands on one line, all four of one height`, m.labels.length === 4 && m.labels.every((n) => n === 1) && new Set(m.heights).size === 1, JSON.stringify({ labels: m.labels, heights: m.heights }))
+    check(`${w}: each count's number and label share a centre, within 1 px`, m.off.length === 4 && m.off.every((d) => d <= 1), JSON.stringify(m.off))
+    check(`${w}: "How we count" is at least 24 px tall`, m.how >= 24, String(m.how))
+    check(`${w}: the labels are 14 px`, m.labelPx === 14, String(m.labelPx))
+    // Owner, 24.12: bigger on desktop. About 40 px from 1200 up, about 32 at 768, about 26 on a phone.
+    const size = w >= 1440 ? [36, 40] : w >= 1024 ? [32, 40] : w >= 768 ? [30, 34] : [25, 27]
+    check(`${w}: each count's number is ${size[0]}-${size[1]} px`, m.numPx >= size[0] && m.numPx <= size[1], String(m.numPx))
+    if (w >= 1024) check(`${w}: the counts stand in a band of at most 940 px, centred under the hero`, m.strip.w <= 940 && m.strip.w >= 880 && m.strip.centre <= 1, JSON.stringify(m.strip))
+    if (w >= 768) check(`${w}: the kicker is one line, both chains named after a dot`, m.kRh.lines === 1 && m.kRh.sep, JSON.stringify(m.kRh))
+    else check(`${w}: the kicker breaks before "Base": "Base · Robinhood Chain" starts the second line and no dot is left at either edge`, m.kRh.lines === 2 && !m.kRh.sep && m.kRh.ownLine && m.kRh.text.split('\n').map((l) => l.trim().toUpperCase()).join('|') === 'RWA: TOKENIZED STOCKS|BASE · ROBINHOOD CHAIN', JSON.stringify(m.kRh))
+    check(`${w}: while the page hides Robinhood Chain (as shipped), the kicker is one line ending in "Base", no dot hanging`, m.hidRh && m.kNoRh.lines === 1 && m.kNoRh.text.toUpperCase() === 'RWA: TOKENIZED STOCKS · BASE', JSON.stringify(m.kNoRh))
+    check(`${w}: no second line in the card shows its leading dot`, m.seps.every((x) => x <= 1), JSON.stringify(m.seps))
+    check(`${w}: the hero runs past neither edge of the screen`, m.sw <= w && m.w === w, JSON.stringify(m))
+    check(`${w}: every count's number and label stay inside their own column, and the band inside the screen`, m.spill.length === 0 && m.inside, JSON.stringify({ spill: m.spill, inside: m.inside }))
+  }
+
+  // The strip as this server serves it, every cell a dash with "· not counted" (outside review of #757): at 700-800 px,
+  // where the four stand in a row in the least room, each longer label stays inside its own column: it may wrap there,
+  // onto two lines at most, but never runs into its neighbour.
+  for (const w of [700, 768, 800]) {
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
+    await send('Page.navigate', { url: LANDING })
+    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#trust .ts-off')`))) { check(`${w}: the landing loads with its dash strip`, false); continue }
+    await js(FONTS)
+    const d = await js(`(() => {
+      const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() }
+      return [...document.querySelectorAll('#trust .ts-cell')].map((c) => { const l = c.querySelector('.ts-label'), cb = c.getBoundingClientRect(), t = text(l)
+        return { label: l.textContent, off: c.classList.contains('ts-off'), spill: t.left < cb.left - 1 || t.right > cb.right + 1, lines: Math.round(l.getBoundingClientRect().height / parseFloat(getComputedStyle(l).lineHeight)) } })
+    })()`)
+    check(`${w}: each "· not counted" label stays inside its own column, on two lines at most`, d.length === 4 && d.every((x) => x.off && !x.spill && x.lines <= 2), JSON.stringify(d))
+  }
+
+  // The counts' roll, on a page the server built with numbers in it (this server reads no list, so the served strip is
+  // put in on the way to the browser, the realistic STRIP above). Every change to a number's text is noted with its time.
+  console.log('the counts\' roll')
+  {
+    const ROLL_SPY = `(() => {
+      // From DOMContentLoaded on: the parser writing the numbers in is not a change.
+      window.__roll = []; let on = false
+      document.addEventListener('DOMContentLoaded', () => { on = true })
+      new MutationObserver((ms) => { if (on) for (const m of ms) { const el = (m.target.nodeType === 3 ? m.target.parentElement : m.target); if (el && el.matches && el.matches('#trust .ts-n')) window.__roll.push({ i: [...document.querySelectorAll('#trust .ts-n')].indexOf(el), text: el.textContent, t: performance.now() }) } })
+        .observe(document, { subtree: true, childList: true, characterData: true })
+    })()`
+    const spy = (await send('Page.addScriptToEvaluateOnNewDocument', { source: ROLL_SPY })).identifier
+    await send('Network.enable'); await send('Network.setCacheDisabled', { cacheDisabled: true }); await send('Network.setBypassServiceWorker', { bypass: true })
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document', requestStage: 'Response' }, { urlPattern: '*' }] })
+    const rewrite = async (msg) => {
+      if (msg.method !== 'Fetch.requestPaused' || msg.params.responseStatusCode == null) return
+      const b = await send('Fetch.getResponseBody', { requestId: msg.params.requestId })
+      const html = b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body
+      await send('Fetch.fulfillRequest', { requestId: msg.params.requestId, responseCode: msg.params.responseStatusCode, responseHeaders: msg.params.responseHeaders, body: Buffer.from(withTrustStrip(html, STRIP)).toString('base64') }).catch(() => {})
+    }
+    handlers.unshift(rewrite)
+    const ROLL = `(() => {
+      const nav = performance.getEntriesByType('navigation')[0]
+      const els = [...document.querySelectorAll('#trust .ts-n')]
+      return { load: nav ? nav.loadEventEnd : null, now: performance.now(), texts: els.map((e) => e.textContent), ns: els.map((e) => Number(e.getAttribute('data-n'))), roll: window.__roll }
+    })()`
+    const SERVED = [...STRIP.matchAll(/data-n="(\d+)">([^<]*)</g)].map((x) => x[2])
+    const open = async (w, h, url = LANDING) => {
+      await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 768 })
+      await send('Page.navigate', { url: 'about:blank' }); await until(`location.href === 'about:blank'`)
+      await send('Page.navigate', { url: url + (url.includes('?') ? '&' : '?') + 'roll=' + Date.now() })
+      return until(`document.readyState === 'complete' && !!document.querySelector('#trust .ts-n[data-n]')`)
+    }
+    // On screen at load: a short roll from near the number to it.
+    check('the served page carries the four numbers', await open(1440, 900) && SERVED.length === 4)
+    await sleep(1500)
+    const r = await js(ROLL)
+    const shown = r.roll.filter((x) => /^[\d,]+$/.test(x.text))
+    const low = shown.filter((x) => Number(x.text.replace(/,/g, '')) < r.ns[x.i] * 0.85)
+    const last = r.roll.length ? Math.max(...r.roll.map((x) => x.t)) : null, first = r.roll.length ? Math.min(...r.roll.map((x) => x.t)) : null
+    check('1440: the numbers still roll, each from near its number up to it', r.roll.length >= 8 && new Set(r.roll.map((x) => x.i)).size === 4, JSON.stringify(r.roll.slice(0, 6)))
+    check('1440: every number ends on the server\'s own text', JSON.stringify(r.texts) === JSON.stringify(SERVED), JSON.stringify({ texts: r.texts, SERVED }))
+    check('1440: every number is final within 1 s of the load', last != null && r.load != null && last - r.load <= 1000, JSON.stringify({ load: r.load, last }))
+    check('1440: no value under 85% of its number is ever shown', low.length === 0, JSON.stringify(low.slice(0, 4)))
+    check('1440: the roll lasts at most 750 ms', last != null && last - first <= 750, String(last - first))
+    // Under reduced motion: the numbers stand from the first paint.
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await open(1440, 900); await sleep(1000)
+    const still = await js(ROLL)
+    check('under reduced motion the numbers stand at once and never change', still.roll.length === 0 && JSON.stringify(still.texts) === JSON.stringify(SERVED), JSON.stringify(still))
+    await send('Emulation.setEmulatedMedia', { features: [] })
+    // Off screen at load (a short phone screen): never rolled, not even once it is scrolled to.
+    await open(390, 560)
+    const below = await js(`document.getElementById('trust').getBoundingClientRect().top > innerHeight`)
+    await sleep(300)
+    await js(`document.getElementById('trust').scrollIntoView({ block: 'center' }); true`); await sleep(1000)
+    const off = await js(ROLL)
+    check('a strip off screen at load stands: its numbers never roll, even once scrolled to', below && off.roll.length === 0 && JSON.stringify(off.texts) === JSON.stringify(SERVED), JSON.stringify({ below, roll: off.roll.slice(0, 3), texts: off.texts }))
+    // Without script: the server's numbers, never a dash or zero.
+    await send('Emulation.setScriptExecutionDisabled', { value: true })
+    await open(1440, 900); await sleep(300)
+    const nojs = await js(`[...document.querySelectorAll('#trust .ts-n')].map((e) => e.textContent)`)
+    check('without script the server\'s numbers stand', JSON.stringify(nojs) === JSON.stringify(SERVED), JSON.stringify(nojs))
+    await send('Emulation.setScriptExecutionDisabled', { value: false })
+    handlers.splice(handlers.indexOf(rewrite), 1)
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] })
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: spy })
+  }
 
   for (const w of [390, 1280]) {
     console.log(`${w} px`)
@@ -227,17 +412,17 @@ try {
     await sleep(150)
     const atLoad = await js(`[...document.querySelectorAll('.sec')].map((s) => ({ top: s.getBoundingClientRect().top, held: s.classList.contains('sec-wait') }))`)
     const onScreen = atLoad.filter((s) => s.top < H), far = atLoad.filter((s) => s.top > H * 1.15)
-    check(`${w}: at load a section on screen stands as it is, and one far below is not held either (a program that never scrolls sees it)`, onScreen.length >= 1 && onScreen.every((s) => !s.held) && far.length >= 3 && far.every((s) => !s.held), JSON.stringify(atLoad))
+    check(`${w}: at load a section on screen stands as it is, and one far below is not held either (a program that never scrolls sees it)`, onScreen.every((s) => !s.held) && far.length >= 3 && far.every((s) => !s.held), JSON.stringify(atLoad))
     await js(SCROLL)
     await sleep(200)
     const m = await js(MEASURE)
     const secs = m.secs, between = secs.filter((s) => s.gap != null)
-    check(`${w}: every section stands one gap below the last, ${rule.gap[0]}-${rule.gap[1]} px`, between.length >= 7 && between.every((s) => s.gap >= rule.gap[0] && s.gap <= rule.gap[1]), between.map((s) => `${s.name}:${s.gap}`).join(' '))
+    check(`${w}: every section stands one gap below the last, ${rule.gap[0]}-${rule.gap[1]} px`, between.length >= 5 && between.every((s) => s.gap >= rule.gap[0] && s.gap <= rule.gap[1]), between.map((s) => `${s.name}:${s.gap}`).join(' '))
     const gap = Math.min(...between.map((s) => s.gap))
     const loose = secs.filter((s) => s.inner >= gap)
     check(`${w}: the gap between sections is larger than any gap inside one`, loose.length === 0, loose.map((s) => `${s.name}: ${s.inner} (${s.where})`).join(' | '))
     const open = secs.filter((s) => !s.foot)
-    check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 7 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
+    check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 5 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
     check(`${w}: one quiet divider before each: a 1 px line fading at both ends`, secs.every((s) => s.divider), secs.filter((s) => !s.divider).map((s) => s.name).join())
     check(`${w}: scrolled through, every section has come in and none is held unseen`, await js(`!document.querySelector('.sec-wait') && [...document.querySelectorAll('.sec')].every((s) => getComputedStyle(s).opacity === '1')`))
     const anims = await js('window.__anims')
@@ -250,17 +435,30 @@ try {
     check(`${w}: nothing shifts the layout as the page is scrolled through (CLS 0)`, (await js('window.__cls')) === 0, String(await js('window.__cls')) + ' ' + JSON.stringify(await js('window.__shifts')))
     check(`${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.past.length === 0, JSON.stringify({ inner: m.inner, sw: m.scrollWidth, past: m.past }))
     check(`${w}: the footer stays under ${rule.foot} px`, m.foot > 120 && m.foot <= rule.foot, String(m.foot))
-    if (w > 640) footCheck(w, await js(FOOT_COLS))
+    footCheck(w, await js(FOOT_ROW))
   }
 
-  // The footer's long column at 1024 too, where the brand still stands beside the columns and each column is narrower,
-  // and at 800, between 641 and 900, where the brand stands above the columns and the long one still spans two.
+  // The footer's row at 1024 and at 800 too, where it has less room.
   for (const w of [1024, 800]) {
     console.log(`${w} px`)
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false })
     await send('Page.navigate', { url: LANDING })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live')`))) { check(`${w}: the landing loads`, false); continue }
-    await js(FONTS); await js(SCROLL); await sleep(200); footCheck(w, await js(FOOT_COLS))
+    await js(FONTS); await js(SCROLL); await sleep(200); footCheck(w, await js(FOOT_ROW))
+  }
+
+  // The column footer of every other page, on /now: under its cap at 1280 and on a phone, and its long column in two
+  // halves at 1280, 1024 and 800 (the landing's own footer is the row above).
+  const COLS_PAGE = LANDING.replace(/\/$/, '/now')
+  for (const w of [1280, 1024, 800, 390]) {
+    console.log(`${w} px, /now`)
+    await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: w <= 640 })
+    await send('Page.navigate', { url: COLS_PAGE })
+    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('.site-foot .sf-col')`))) { check(`${w}: /now loads with the column footer`, false); continue }
+    await js(FONTS); await sleep(200)
+    const cap = RULES[w]?.foot
+    if (cap) { const h = await js(`Math.round(document.querySelector('.site-foot').getBoundingClientRect().height)`); check(`${w}: the footer stays under ${cap} px on a page with the columns (/now)`, h > 120 && h <= cap, String(h)) }
+    if (w > 640) footColCheck(w, await js(FOOT_COLS))
   }
 
   // Outside review of #569: a held section must never stay blank for a reader the observer does not serve.

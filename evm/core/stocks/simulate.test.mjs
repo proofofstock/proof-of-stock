@@ -11,7 +11,7 @@ import {
   assemble as assembleRaw, premiumCheckOf, blockOf, parseInput, refusalOf, resolveTicker, minReceived, withinLimit, premiumOf, looksLikeKey, unitsOf, leadOf,
   BANNED_WORDS, withoutAllowed, DEFAULT_MAX_PREMIUM, DEFAULT_SLIPPAGE_BPS, KEY_WARNING, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S,
   OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_REASONS, PREMIUM_REFUSALS, WITHIN_REFUSALS, IMPACT_REFUSALS, SIM_RESULTS, SIM_REASONS, REVERT_KINDS, PROBES, OVERRIDES, CONTEXT_NOTES, QUOTE_SOURCES, GAS_BASES, withinExact,
-  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, selectOnly, tokenPauseContext, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
+  UNFIT_REASONS, MAX_POOL_IMPACT, MAX_POOL_IMPACT_BPS, MIN_SELL_BACK_BPS, MAX_DIVERGENCE_BPS, FIT_RULE, IMPACT_BASES, PRICE_IMPACT_BASES, fitOf, selectPrimary, selectOnly, routeRatio, tokenPauseContext, midRatio, impactOver, midNearReference, yardstickReference, MAX_YARDSTICK_BPS,
   bestExit, otherExitMatters, sellBackWords, EXITS_APART,
 } from './simulate.mjs'
 // Base's sequencer, up since long ago: on Base every answer here carries it, as the site's does. Without it the premium
@@ -21,6 +21,8 @@ const assemble = (o) => assembleRaw({ sequencer: o && o.input && o.input.chain =
 import { SLIPPAGE_BPS } from '../../../packages/proofofstock-guard/examples/agent-buy.mjs'
 import { MAX_REFERENCE_SPREAD } from './peg.mjs'
 import { READING_STALE_S } from './passport.mjs'
+import { TICKER as SIM_TICKER } from './simulate.mjs'
+import { TICKER as ARG_TICKER } from './ticker-arg.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -71,6 +73,9 @@ console.log('the arguments')
     check('an unknown argument whose name looks like a key is refused and never repeated (outside audit 05.12, O2)', /unknown argument \(a name that looks like a key/.test(e) && !/abab/.test(e), e)
     check('...an ordinary unknown name is still said', /unknown argument extra/.test(parseInput({ chain: 'base', token: A, usd: 25, extra: 1 }).error || ''))
   }
+  check('a cut-off address is refused as a malformed token, never searched as a ticker', ['0x1234', '0X1234abcd', '0xb200'].every((t) => /a ticker never starts with 0x/.test(parseInput({ chain: 'base', token: t, usd: 25 }).error || '')))
+  check('...while a ticker and a full address still parse', parseInput({ chain: 'base', token: 'TSLA', usd: 25 }).input && parseInput({ chain: 'base', token: A, usd: 25 }).input)
+  check('...the same ticker form as ticker-arg.mjs', SIM_TICKER.source === ARG_TICKER.source && SIM_TICKER.flags === ARG_TICKER.flags)
   check('an unknown argument and a bad chain are refused', parseInput({ chain: 'base', token: A, usd: 25, extra: 1 }).error && parseInput({ chain: 'eth', token: A, usd: 25 }).error)
   check(`the units: ${SIMULATE_UNITS} without a wallet, ${SIMULATE_WALLET_UNITS} with one`, SIMULATE_UNITS === 10 && SIMULATE_WALLET_UNITS === 15 && unitsOf({}) === 10 && unitsOf({ wallet: W }) === 15)
 }
@@ -423,6 +428,20 @@ console.log('Robinhood Chain: the one line\'s mid and the token\'s own paused() 
   check('...a route through that id and another pool: not measured', one({ quote: { ...kq, singlePool: null, routePools: [V4, P2] }, mid: { ...MIDQ, pool: V4 } }).lines.kyberswap.impact_basis === 'not_measured')
   check('a mid with no pool named: not measured', one({ mid: { sqrtPriceX96: MIDQ.sqrtPriceX96, zeroForOne: true } }).lines.kyberswap.impact_basis === 'not_measured')
   check('no mid: judged on the sell-back alone, as before', one({ mid: null }).lines.kyberswap.impact_basis === 'not_measured' && one({ mid: null }).primary === 'kyberswap')
+  // 22.12: a mid read at our head (no block named), and a route across pools against its own route mid.
+  check('the one pool\'s mid read at our head: single_pool_mid_at_head, the same impact', one({ mid: { ...MIDQ, read_at: 'head', quote_block: null } }).lines.kyberswap.impact_basis === 'single_pool_mid_at_head' && Math.abs(one({ mid: { ...MIDQ, read_at: 'head' } }).lines.kyberswap.pool_price_impact - (25 / 24.9 - 1)) < 1e-9)
+  const RM = { route: true, pools: [P1, P2], mid_out: ['25000000', '1'], read_at: 'quote_block', quote_block: 7 }
+  const across = { ...kq, singlePool: null, routePools: [P2, P1] }
+  const rm = one({ quote: across, mid: RM })
+  check('a route across pools against its route mid naming exactly its pools: route_mid, the impact exact', rm.lines.kyberswap.impact_basis === 'route_mid' && Math.abs(rm.lines.kyberswap.pool_price_impact - (25 / 24.9 - 1)) < 1e-9, JSON.stringify(rm.lines.kyberswap))
+  check('...read at our head: route_mid_at_head', one({ quote: across, mid: { ...RM, read_at: 'head', quote_block: null } }).lines.kyberswap.impact_basis === 'route_mid_at_head')
+  check('...a route mid naming fewer pools than the route: not measured', one({ quote: across, mid: { ...RM, pools: [P1] } }).lines.kyberswap.impact_basis === 'not_measured')
+  check('...a route mid naming more pools than the route: not measured', one({ quote: across, mid: { ...RM, pools: [P1, P2, '0x' + 'c3'.repeat(20)] } }).lines.kyberswap.impact_basis === 'not_measured')
+  check('...a route mid that does not say route: true: not measured', one({ quote: across, mid: { ...RM, route: undefined } }).lines.kyberswap.impact_basis === 'not_measured')
+  check('...a route mid handed to a quote that names no route pools: not measured, never its one pool\'s mid', one({ mid: { ...RM, pool: P1, pools: [P1] } }).lines.kyberswap.impact_basis === 'not_measured')
+  const thinR = one({ quote: { ...across, amountOut: '20000000' }, mid: RM })
+  check('...a quote 25% under its route mid: pool_thin, no primary', thinR.primary === null && thinR.lines.kyberswap.unfit.includes('pool_thin'), JSON.stringify(thinR.lines.kyberswap))
+  check('routeRatio: the mid\'s output over the quoted output, exactly; nothing positive is no ratio', JSON.stringify(routeRatio('3', ['10', '2']).map(String)) === '["10","6"]' && routeRatio('0', ['1', '1']) === null && routeRatio('1', ['0', '1']) === null && routeRatio('1', ['1', '0']) === null && routeRatio('x', ['1', '1']) === null)
   const thin = one({ quote: { ...kq, amountOut: '20000000' } })
   check('a quote 25% over the one pool\'s mid: pool_thin, no primary, no_fit_quote', thin.primary === null && thin.reason === 'no_fit_quote' && thin.lines.kyberswap.unfit.includes('pool_thin'), JSON.stringify(thin))
 

@@ -1,7 +1,7 @@
 // apps/stocks-dry-run.mjs: the live example in the landing's "What a real dry run means" section (owner, 08.12): one
-// real simulate_buy answer, asked by this server of itself and written into the page in three layers (prototype v2 of
-// 16.12): what you pay, get and sell straight back; seven plain questions, a typical checker's answer beside ours; and
-// the proof, collapsed.
+// real simulate_buy answer, asked by this server of itself and written into the page (prototype v2 of 16.12): the question
+// and its time; seven plain questions, a typical token scanner's answer beside ours; and the proof, collapsed. What you
+// pay, get and sell straight back is the hero's card (apps/stocks-hero-card.mjs), shown once (owner, 23.12).
 //
 // ⚠ THE VISITOR'S BROWSER CALLS NO ONE, AND A PAGE VIEW NEVER WAITS. The page gets whatever answer is held in memory, or
 //   none. A view only notes that the held one is due; the ask then runs on its own, and its failure is a log line.
@@ -45,7 +45,8 @@ const VENUES = Object.freeze({ aerodrome: 'Aerodrome', kyberswap: 'KyberSwap', u
 const VENUE_ORDER = Object.freeze(['aerodrome', 'uniswap', 'kyberswap'])
 const ISSUERS = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
 const CHAIN_ISSUER = Object.freeze({ base: 'coinbase', robinhood: 'robinhood' })
-const CHAIN_NAMES = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
+/** The chains' names as a reader says them; the hero's card (apps/stocks-hero-card.mjs) reads them too. */
+export const CHAIN_NAMES = Object.freeze(/** @type {Record<string, string>} */ ({ base: 'Base', robinhood: 'Robinhood Chain' }))
 const when = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : null }
 const HASH = /^0x[0-9a-f]{64}$/
 const SHA = /^[0-9a-f]{64}$/
@@ -93,58 +94,17 @@ function facts (body) {
   return { q, sb, v, lp, usd, quoted, sold, sym: symbolOf(v.symbol), who: ISSUERS[issuer], chainName: CHAIN_NAMES[body.chain] || 'Base' }
 }
 
-/** What the round trip leaves you, in plain words, from the dollars in and the dollars back: a loss, a gain or neither. */
-export function roundTripWords (paid, back) {
-  const cents = Math.round((paid - back) * 100)
-  const say = (c) => (c < 100 ? `${c}¢` : money(c / 100))
-  if (cents > 0) return `You'd <b>lose ${say(cents)}</b>`
-  if (cents < 0) return `You'd <b>get ${say(-cents)} more</b> than you paid`
-  if (paid > back) return 'You\'d <b>lose less than 1¢</b>'
-  if (back > paid) return 'You\'d <b>get less than 1¢ more</b> than you paid'
-  return 'You\'d <b>get back what you paid</b>'
+/**
+ * Layer 1: the question the answer is to, with its time. The pay / get / sell-back row it once led stands in the hero's
+ * card now, the one place the live $100 figures are shown (owner, 23.12: the two repeated the same answer).
+ */
+function askedHtml (body, at) {
+  return `<p class="cmp-asked"><span class="cmp-q"><span class="cmp-prompt" aria-hidden="true">›</span> ${esc(dollars(EXAMPLE.usd))} of ${esc(EXAMPLE.token)} on Base</span>${body ? `<span class="cmp-live">Live</span><span class="cmp-when">answered <time datetime="${esc(new Date(Date.parse(body.generated_at)).toISOString())}">${esc(at)}</time></span>` : '<span class="cmp-when">no live answer on the page right now</span>'}</p>`
 }
 
-/** Above or below the issuer's own price, in plain words; a gap that rounds to nothing is said as such. */
-function premiumWords (prem, ref) {
-  const r = `<span class="cmp-sub">which is <span class="cmp-num">${esc(money(ref))}</span></span>`
-  if (Math.abs(prem) < 0.00005) return `That's <b>about the real share price</b>, ${r}`
-  return `That's <b>${esc(pct(Math.abs(prem)))} ${prem > 0 ? 'above' : 'below'}</b> the real share price, ${r}`
-}
-
-const step = (lbl, big, cap = '', cls = '') => `<div class="cmp-step${cls}"><p class="cmp-lbl">${lbl}</p>${big}${cap ? `<p class="cmp-cap">${cap}</p>` : ''}</div>`
-const bigNum = (x, unit = '') => `<p class="cmp-big cmp-num">${esc(x)}${unit ? `<small> ${esc(unit)}</small>` : ''}</p>`
-/** A figure motion.js may count up to: the final value is the text, there from the first paint; the script only
- *  lays aria-hidden digits over it for the count and takes them away again. `key` names it across a fresh answer. */
-const rollNum = (key, x, unit = '') => `<p class="cmp-big cmp-num"><span class="cmp-val" data-roll="${key}">${esc(x)}</span>${unit ? `<small> ${esc(unit)}</small>` : ''}</p>`
-const bigSay = (words) => `<p class="cmp-big cmp-big-say">${words}</p>`
-const ARROW = '<span class="cmp-arrow" aria-hidden="true"></span>'
-
-/** Layer 1: you pay, you get, you sell straight back. Every number is the answer's; a missing one is said in words. */
-function heroHtml (body, f, at) {
-  const asked = `<p class="cmp-asked"><span class="cmp-q"><span class="cmp-prompt" aria-hidden="true">›</span> ${esc(dollars(EXAMPLE.usd))} of ${esc(EXAMPLE.token)} on Base</span>${body ? `<span class="cmp-live">Live</span><span class="cmp-when">answered <time datetime="${esc(new Date(Date.parse(body.generated_at)).toISOString())}">${esc(at)}</time></span>` : '<span class="cmp-when">no live answer on the page right now</span>'}</p>`
-  if (!body) {
-    return `<div class="cmp-hero">${asked}<div class="cmp-flow">${step('You pay', bigNum(dollars(EXAMPLE.usd)), '', ' cmp-step-pay')}${ARROW}${step('You get', bigSay('the tokens, quoted live'), 'and how far that is from the real share price', ' cmp-step-get')}${ARROW}${step('Sell straight back', bigSay('the dollars back'), 'and what the round trip would cost you', ' cmp-step-back')}</div></div>`
-  }
-  const { q, sb, usd, quoted, sold, sym, v, who } = f
-  let get
-  if (quoted) {
-    const p = body.premium || {}
-    const prem = num(p.effective_premium), ref = num(p.reference_usd)
-    get = step('You get', rollNum('get', amount(q.tokens_out), sym), prem != null && ref != null && ref > 0 ? premiumWords(prem, ref) : 'No real share price to compare it with right now', ' cmp-step-get')
-  } else if (body.outcome === 'refused') {
-    get = step('You get', bigSay('no quote'), 'the answer refused this trade; why is in the proof below', ' cmp-step-get')
-  } else if (v.listed === false) {
-    get = step('You get', bigSay(`not on ${esc(who)}&#39;s list`), 'so no quote is given', ' cmp-step-get')
-  } else {
-    get = step('You get', bigSay('no quote for this size'), 'right now', ' cmp-step-get')
-  }
-  const back = sold ? step('Sell straight back', rollNum('back', money(sb.usd_back)), roundTripWords(usd, sb.usd_back), ' cmp-step-back') : step('Sell straight back', bigSay('sell-back not available'), quoted ? 'it could not be read for this answer' : '', ' cmp-step-back')
-  return `<div class="cmp-hero">${asked}<div class="cmp-flow">${step('You pay', bigNum(Number.isInteger(usd) ? dollars(usd) : money(usd)), '', ' cmp-step-pay')}${ARROW}${get}${ARROW}${back}</div></div>`
-}
-
-/** The dash a checker shows where it gives nothing; written as an escape, since the tree holds no dash characters. */
+/** The dash a scanner shows where it gives nothing; written as an escape, since the tree holds no dash characters. */
 const DASH = '\u2014'
-/** Layer 2: seven plain questions, a typical token checker's answer beside ours. */
+/** Layer 2: seven plain questions, a typical token scanner's answer beside ours. */
 const QUESTIONS = Object.freeze([
   { key: 'listed', q: 'Is it listed?', mark: '✓', them: 'yes', idle: 'on the issuer’s own list, or not' },
   { key: 'issuer', q: 'Who issues it?', mark: '✓', them: 'named', idle: 'from the issuer list' },
@@ -184,7 +144,7 @@ function tableHtml (body, f) {
     const us = ours ? ours[r.key] : r.idle == null ? WALLET : said('', esc(r.idle))
     return `<tr><th scope="row">${esc(r.q)}</th><td class="cmp-them">${said(r.mark, esc(r.them))}</td><td class="cmp-us">${us}</td></tr>`
   }).join('')
-  return `<table class="cmp-vs"><caption class="cmp-hide">A typical token checker and Proof of Stock, on the same question</caption><thead><tr><th scope="col" class="cmp-ask">Before you buy</th><th scope="col" class="cmp-them">Typical token checker</th><th scope="col" class="cmp-us">Proof of Stock</th></tr></thead><tbody>${rows}</tbody></table><p class="cmp-take">A checker tells you what the token is. <b>We tell you what your trade will do.</b></p>`
+  return `<table class="cmp-vs"><caption class="cmp-hide">A typical token scanner and Proof of Stock, on the same question</caption><thead><tr><th scope="col" class="cmp-ask">Before you buy</th><th scope="col" class="cmp-them">Typical token scanner</th><th scope="col" class="cmp-us">Proof of Stock</th></tr></thead><tbody>${rows}</tbody></table><p class="cmp-take">A scanner tells you what the token is. <b>We tell you what your trade will do.</b></p>`
 }
 
 /* Layer 3, behind "Show the proof": the instruments, each source and time, each block and hash. */
@@ -267,7 +227,7 @@ function sellSec (body, f) {
 
 function drySec (body) {
   const sim = body.simulation
-  if (!sim) return slot('<b>not in this example</b>: it gives no wallet address. With one, the very swap is run on the chain&#39;s node, unsigned.')
+  if (!sim) return slot('<b>not in this example</b>: it gives no wallet address. With one, the very swap is run on the chain&#39;s node, unsigned: <a href="demo">see one run on /demo</a>.')
   return `<p class="cmp-lead"><span class="${sim.result === 'would_succeed' ? 'cmp-yes' : 'cmp-warn'}">${esc(code(sim.result) || 'unknown')}</span>${code(sim.reason) ? esc(code(sim.reason)) : ''}${Number.isSafeInteger(sim.head_block) ? ` at block <span class="cmp-num">${sim.head_block}</span>` : ''}</p>`
 }
 
@@ -301,8 +261,7 @@ const SECTIONS = Object.freeze([
 ])
 
 /**
- * The landing's side-by-side (prototype v2 of 16.12): three layers. A hero with what you pay, what you get and what
- * selling straight back returns; a table of seven plain questions, a typical token checker's answer beside ours; and,
+ * The landing's side-by-side (prototype v2 of 16.12): the question and its time; a table of seven plain questions, a typical token scanner's answer beside ours; and,
  * collapsed behind "Show the proof", the instruments with every source, time, block and hash. With no answer it names
  * what an answer carries and holds no figure but the question's size; with one, every number is that answer's, and a
  * field it lacks is said, never shown as a zero or a tick. Pure: the same body gives the same block.
@@ -312,8 +271,8 @@ export function ledgerHtml (body) {
   const at = body ? when(body.generated_at) : null
   const f = body ? facts(body) : null
   const secs = { price: () => priceSec(body, f), size: () => sizeSec(body, f), sell: () => sellSec(body, f), dry: () => drySec(body), proof: () => proofSec(body, f, at) }
-  const proof = SECTIONS.map((s) => `<section class="cmp-sec"><h4>${esc(s.h)}</h4><div>${body ? secs[s.key]() : `<p class="cmp-idle-say">${esc(s.idle)}</p>`}</div></section>`).join('')
-  return `<!--cmp-live--><div class="cmp-sim" id="dry-live">${heroHtml(body, f, at)}${tableHtml(body, f)}<details class="cmp-more"><summary>Show the proof</summary>${proof}</details><p class="cmp-fine">Facts with their time and source, not advice.</p></div><!--/cmp-live-->`
+  const proof = SECTIONS.map((s) => `<section class="cmp-sec"><h3>${esc(s.h)}</h3><div>${body ? secs[s.key]() : `<p class="cmp-idle-say">${esc(s.idle)}</p>`}</div></section>`).join('')
+  return `<!--cmp-live--><div class="cmp-sim" id="dry-live">${askedHtml(body, at)}${tableHtml(body, f)}<details class="cmp-more"><summary>Show the proof</summary>${proof}</details><p class="cmp-fine">Facts with their time and source, not advice.</p></div><!--/cmp-live-->`
 }
 
 /**

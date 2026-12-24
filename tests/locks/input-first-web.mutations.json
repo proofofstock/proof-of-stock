@@ -1,0 +1,70 @@
+{
+  "_finding": "23.12: /verify with an unknown chain or a malformed address, /api/passport with an unknown chain, and the other metered routes reached the rate gate before their pure input checks: a key was charged, a pass counted, a 402 shown and a payment taken for a request that could only be a 400.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/input-first.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the /verify check goes back after the gate",
+      "find": "      if (answeredEarly(req, res, sub, url)) return\n",
+      "replace": "",
+      "expect": "FAIL bad chain without a pass past the free minute: 400, not 402"
+    },
+    {
+      "name": "the shared routes' check goes back after the gate",
+      "find": "    if (answeredEarly(req, res, sub, url, sub === '/api/passport' ? PASSPORT_UNITS : 1)) return\n",
+      "replace": "",
+      "expect": "FAIL /api/passport with an unknown chain past the free minute: 400, no pass bought"
+    },
+    {
+      "name": "a partner key is left to the gate on a bad request",
+      "find": "    if (pk && !pk.ok) return false\n",
+      "replace": "    if (pk) return false\n",
+      "expect": "FAIL bad chain and bad address with a key: no units charged"
+    },
+    {
+      "name": "a pass holder's minute is counted on a bad request",
+      "find": "    if (!pk) { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) limited(ip, units) }\n",
+      "replace": "    if (!pk) limited(clientIp(req), units)\n",
+      "expect": "FAIL bad chain and bad address with a pass: no units charged"
+    },
+    {
+      "name": "a bad request no longer uses the free minute",
+      "find": "    if (!pk) { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) limited(ip, units) }\n",
+      "replace": "",
+      "expect": "FAIL a bad chain is counted on the free minute"
+    },
+    {
+      "name": "a refused passport is counted one unit",
+      "find": "    if (answeredEarly(req, res, sub, url, sub === '/api/passport' ? PASSPORT_UNITS : 1)) return\n",
+      "replace": "    if (answeredEarly(req, res, sub, url, 1)) return\n",
+      "expect": "FAIL ...a refused passport counts its passport units, as before"
+    },
+    {
+      "name": "a refused key answers 400 before its 401",
+      "find": "    if (pk && !pk.ok) return false\n",
+      "replace": "    if (pk && !pk.ok && false) return false\n",
+      "expect": "FAIL a key the server does not hold is still its 401 before the 400"
+    },
+    {
+      "name": "a malformed on-behalf-of header with a key is answered early",
+      "find": "    if (obo && !obo.ok && obo.kind === 'form') return false\n",
+      "replace": "",
+      "expect": "FAIL a valid key with a malformed on-behalf-of header and a bad chain"
+    },
+    {
+      "name": "the passport's early 400 loses its next steps",
+      "find": "      : early.decorate === 'passport_next' ? withNextBody(",
+      "replace": "      : early.decorate === 'passport_next_off' ? withNextBody(",
+      "expect": "FAIL an unknown chain on /api/passport: its 400 carries the passport's fix line"
+    },
+    {
+      "name": "the early 400s send no CORS",
+      "find": "    send(res, 400, body, undefined, early.cors ? { 'access-control-allow-origin': '*' } : undefined)\n",
+      "replace": "    send(res, 400, body, undefined, undefined)\n",
+      "expect": "FAIL the history and archive 400s are open to any origin"
+    }
+  ]
+}

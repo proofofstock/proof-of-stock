@@ -41,6 +41,7 @@ ProtectSystem=strict
 ReadWritePaths=/var/lib/stp-signer
 InaccessiblePaths=-/etc/pos -/etc/stp
 InaccessiblePaths=-/var/lib/stp-impostor-buyers
+InaccessiblePaths=-/var/lib/stp-wallet-watch
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

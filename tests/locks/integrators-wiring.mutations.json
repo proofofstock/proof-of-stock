@@ -1,0 +1,28 @@
+{
+  "_finding": "22.12: the server refuses a junk X-POS-On-Behalf-Of on a key before charging it, and counts a good one.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "junk served",
+      "find": "      if (obo && !obo.ok && obo.kind === 'form') { send(res, 400,",
+      "replace": "      if (false) { send(res, 400,",
+      "expect": "FAIL with a key, junk is a 400 in fixed words that does not echo it"
+    },
+    {
+      "name": "never counted",
+      "find": "if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value);",
+      "replace": "if (obo?.ok && countOnBehalf) {}",
+      "expect": "FAIL the key's served calls with a good header"
+    },
+    {
+      "name": "not in llms.txt",
+      "find": "    `- [Integrators & resellers](${origin}/integrators):",
+      "replace": "    `- [Integrators](${origin}/integrators):",
+      "expect": "FAIL llms.txt lists it"
+    }
+  ]
+}

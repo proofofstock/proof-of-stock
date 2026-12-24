@@ -108,6 +108,12 @@ try {
     const returned = await get('/api/find?chain=base&q=nvda', { 'x-real-ip': '198.51.100.21', 'x-payment': 'unknown-return' })
     const rb = await returned.json()
     check('the paid limit route keeps a returned payment uncertainty', returned.status === 402 && rb.code === 'payment_unknown' && rb.action === 'do_not_pay_again' && /^[a-f0-9]{16}$/.test(rb.request_id))
+    // The limit route publishes only a code from the closed list too: an off-list one from the module is 'refused', here
+    // and in an MCP call's error.data (review of #736).
+    const offList = await get('/api/find?chain=base&q=nvda', { 'x-real-ip': '198.51.100.21', 'x-payment': 'off-list-code' })
+    const ob = await offList.json()
+    const om = await (await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.21', 'x-payment': 'off-list-code' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'verify_stock_tokens', arguments: { chain: 'base', addresses: ['0x' + '11'.repeat(20)] } } }) })).json()
+    check('the paid limit route cannot publish an off-list error code either, nor its MCP call', offList.status === 402 && ob.code === 'refused' && ob.action === 'fix_arguments' && om.error?.data?.code === 'refused' && om.error.data.action === 'fix_arguments', `${offList.status} ${JSON.stringify(ob)} ${JSON.stringify(om.error)}`)
     const mr = await fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-real-ip': '198.51.100.21', 'x-payment': 'unknown-return' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'verify_stock_tokens', arguments: { chain: 'base', addresses: ['0x' + '11'.repeat(20)] } } }) })
     const mb = await mr.json()
     check('MCP payment uncertainty is do_not_pay_again in error.data', mr.status === 402 && mb.error?.data?.code === 'payment_unknown' && mb.error.data.action === 'do_not_pay_again' && /^[a-f0-9]{16}$/.test(mb.error.data.request_id))

@@ -20,8 +20,12 @@
 // <meta name="description">, scraped from the origin at registration (evm/core/stocks/page-meta.mjs).
 
 import { SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
+import { ADDRESSES_PER_UNIT } from './stocks-mcp-http.mjs'
+import { OBO_MIN_CHARS, OBO_MAX_CHARS, OBO_NOT_COUNTED, OBO_STATUS_HEADER, OBO_IGNORED, headerName } from './on-behalf-log.mjs'
 import { PAID_VERIFY_BATCH, KEY_SERIES_WINDOW_MIN, KEY_OPENS_PASS } from './key-opens.mjs'
 import { KEY_TERMS_ANY_STATE, KEY_CONTACT, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
+import { SOLD_UNITS_PER_MINUTE, SOLD_KEY_DAYS } from './partner-keys.mjs'
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
 
 /** The one public contact, the address on every page and in security.txt. */
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
@@ -118,7 +122,7 @@ export function seriesBazaar () {
   const query = {
     type: 'object',
     properties: {
-      chain: { type: 'string', enum: ['base', 'robinhood'] },
+      chain: { type: 'string', enum: [...chainsFor('peg')] },
       token: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' },
       from: { type: 'string', format: 'date' },
       to: { type: 'string', format: 'date' },
@@ -152,7 +156,10 @@ export function seriesBazaar () {
   }
 }
 
-const CHAIN_PARAM = Object.freeze({ name: 'chain', in: 'query', required: true, schema: { type: 'string', enum: ['base', 'robinhood'] }, example: 'base' })
+// Each route advertises the chains of its own capability, never a shared list: a chain that can verify but not yet
+// simulate must not be offered on /api/simulate, where the parser and the MCP tool refuse it.
+/** @param {import('../evm/core/stocks/chains.mjs').Capability} cap */
+export const chainParam = (cap) => Object.freeze({ name: 'chain', in: 'query', required: true, schema: { type: 'string', enum: [...chainsFor(cap)] }, example: 'base' })
 const ADDRESS = Object.freeze({ type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' })
 const USD = Object.freeze({ type: 'number', minimum: 1, maximum: 1000000 })
 // The token the examples name: NVDAc on Base, the issuer's own contract.
@@ -175,21 +182,26 @@ const freeGet = ({ operationId, summary, description, parameters, docs }) => ({
  * What Proof of Stock is, for a catalogue: infrastructure for AI agents buying tokenized stocks. Every number comes from
  * the server's own configuration: the price, the pass and the free rate.
  */
-export function infraDescription ({ origin, priceUsd, passMinutes, passRate, freeRate }) {
-  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and with it History: ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth (GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them. ${KEY_OPENS_PASS} The API: ${origin}/docs/reference/http-api.md.`
+/** Where the 30-day key is had: bought at its route while it is on sale, else by writing to us. */
+const keyHowOf = (keySale) => keySale
+  ? `, at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address it is used from: buy it at GET ${keySale.path} over x402 for ${keySale.usd} USDC${keySale.testnet ? ' (Base Sepolia test network, test USDC)' : ''}`
+  : `; it is not on sale yet: write to ${KEY_CONTACT}`
+
+export function infraDescription ({ origin, priceUsd, passMinutes, passRate, freeRate, keySale = null, passLifts = true }) {
+  return `Tokenized stock (RWA) pre-trade infrastructure for AI agents, on Base and Robinhood Chain. Issuer verification: is this contract the issuer's own token (Coinbase, Robinhood) or a look-alike, and how far is its price from the issuer's. simulate_buy: a live quote for a USD size and an unsigned dry run of the swap; nothing is signed or sent. check_before_buy: allow, deny or unknown under your policy, with each rule's evidence. Free at ${freeRate} units a minute; ${passLifts ? `a pass lifts that to ${passRate} units a minute for ${passMinutes} minutes, for ${priceUsd} USDC on Base over x402, and with it History:` : `as much as a pass gives, so for now no pass is sold for its rate; History is sold with a pass, for ${priceUsd} USDC on Base over x402:`} ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth (GET /api/history/series). Impostor case events older than ${PUBLIC_WINDOW_DAYS} days need a 30-day key, a partner key sent in the X-POS-Key header${keyHowOf(keySale)}. The pass does not open them. ${KEY_OPENS_PASS} The API: ${origin}/docs/reference/http-api.md.`
 }
 
 /** The x-guidance line: which route first, and when to pay. */
-function guidanceOf ({ priceUsd, passMinutes, passRate, freeRate }) {
-  return `Before an agent buys a tokenized stock: GET /api/check_before_buy (or /verify for the issuer check alone), then GET /api/simulate for a quote at your size. These are free at ${freeRate} units a minute and answer 402 with an x402 offer once the minute is spent. GET /api/pass buys a ${passMinutes}-minute pass at ${passRate} units a minute for ${priceUsd} USDC on Base; History, GET /api/history/series, is ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth for the same ${priceUsd} USDC, sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key, a partner key sent in the X-POS-Key header; ask for one at ${KEY_CONTACT}. The pass does not open them.`
+function guidanceOf ({ priceUsd, passMinutes, passRate, freeRate, keySale = null, passLifts = true }) {
+  return `Before an agent buys a tokenized stock: GET /api/check_before_buy (or /verify for the issuer check alone), then GET /api/simulate for a quote at your size. ${passLifts ? `These are free at ${freeRate} units a minute and answer 402 with an x402 offer once the minute is spent. GET /api/pass buys a ${passMinutes}-minute pass at ${passRate} units a minute for ${priceUsd} USDC on Base;` : `These are free at ${freeRate} units a minute, as much as a pass gives, so for now no pass is sold for its rate and past the minute they answer 429;`} History, GET /api/history/series, is ${SERIES_CREDITS_PER_PASS} token-days of one token's recorded premium and depth for ${passLifts ? 'the same ' : ''}${priceUsd} USDC, sold with a pass. Impostor case events older than ${PUBLIC_WINDOW_DAYS} days (GET /api/history/cases with an older since, or any until) need a 30-day key, a partner key sent in the X-POS-Key header${keyHowOf(keySale)}. The pass does not open them.`
 }
 
 /** /openapi.json: the paid routes with their price and 402, and the main free routes, for catalogues that read OpenAPI first. */
-export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, version }) {
+export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, version, keySale = null, passLifts = true }) {
   // One price for both paid routes: what a pass costs, the one thing either of them sells. Protocols as objects, the
   // shape x402scan's schema reads (a list of strings fails it and the price is lost with it).
   const paymentInfo = { protocols: [{ x402: {} }], price: { mode: 'fixed', currency: 'USD', amount: String(priceUsd) } }
-  return {
+  const doc = {
     openapi: '3.1.0',
     info: {
       title: 'Proof of Stock',
@@ -198,9 +210,9 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
       contact: { name: 'Proof of Stock', email: CONTACT_EMAIL, url: origin },
       // The terms page (docs/legal.md as a page): catalogues such as x402-list check for one.
       termsOfService: `${origin}/terms`,
-      description: infraDescription({ origin, priceUsd, passMinutes, passRate, freeRate }),
+      description: infraDescription({ origin, priceUsd, passMinutes, passRate, freeRate, keySale, passLifts }),
       // How an agent should use the routes, in a line each (x402scan's spec lists info.x-guidance at the top level).
-      'x-guidance': guidanceOf({ priceUsd, passMinutes, passRate, freeRate }),
+      'x-guidance': guidanceOf({ priceUsd, passMinutes, passRate, freeRate, keySale, passLifts }),
     },
     servers: [{ url: origin }],
     tags: [{ name: 'RWA', description: 'Tokenized real-world assets: stock tokens' }, { name: 'Verification', description: "Is this token the issuer's own, or a look-alike?" }],
@@ -208,9 +220,9 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
       '/verify': freeGet({
         operationId: 'verify',
         summary: "Is this exact contract on the issuer's own list for this chain?",
-        description: 'Free: 1 unit of the rate limit, a batch one unit per ten addresses. listed: false means not on this issuer\'s list, never "fake"; a look-alike carries impostor.',
+        description: 'Free: 1 unit of the rate limit, a batch one unit per ' + ADDRESSES_PER_UNIT + ' addresses. listed: false means not on this issuer\'s list, never "fake"; a look-alike carries impostor.',
         parameters: [
-          CHAIN_PARAM,
+          chainParam('verify'),
           { name: 'address', in: 'query', schema: ADDRESS, example: EXAMPLE_TOKEN, description: 'one address; or addresses' },
           { name: 'addresses', in: 'query', schema: { type: 'string' }, description: `up to 50 comma-separated addresses, free; up to ${PAID_VERIFY_BATCH} with a pass or a key that opens what a pass opens (X-POS-Key)` },
           { name: 'receipt', in: 'query', schema: { type: 'string', enum: ['1'] }, description: 'with address: add a receipt to keep' },
@@ -222,7 +234,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         summary: "One token's passport: the verdict, the issuer's reference price and the premium over it, depth, transfer rules",
         description: 'Free: 3 units of the rate limit.',
         parameters: [
-          CHAIN_PARAM,
+          chainParam('passport'),
           { name: 'address', in: 'query', required: true, schema: ADDRESS, example: EXAMPLE_TOKEN },
           { name: 'hours', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 24 }, description: 'the window of the series, 1 to 24 (default 24)' },
           { name: 'series', in: 'query', schema: { type: 'string', enum: ['1'] }, description: 'include the chart points' },
@@ -234,7 +246,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         summary: 'What a dollar amount of a stock token would get right now: a live quote, the premium, the sell-back. Nothing is signed or sent',
         description: 'Free: 10 units of the rate limit. A token not on the issuer\'s list is refused and never quoted. With a wallet, for a dry run of the swap, POST a JSON body instead: a wallet is never taken in the URL.',
         parameters: [
-          CHAIN_PARAM,
+          chainParam('simulate'),
           { name: 'token', in: 'query', required: true, schema: { type: 'string' }, example: EXAMPLE_TOKEN, description: 'a contract address, or a ticker that matches exactly one listed token' },
           { name: 'usd', in: 'query', required: true, schema: USD, example: 25 },
           { name: 'slippage_bps', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 500 } },
@@ -247,7 +259,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         summary: "Allow, deny or unknown before buying a tokenized stock, under your policy, with each rule's evidence",
         description: 'Free: 10 units of the rate limit. No evidence, no allow: a rule that could not be checked makes the answer unknown. Policy fields go in the query by name; with a wallet, POST a JSON body instead.',
         parameters: [
-          CHAIN_PARAM,
+          chainParam('check_before_buy'),
           { name: 'token', in: 'query', required: true, schema: ADDRESS, example: EXAMPLE_TOKEN },
           { name: 'usd', in: 'query', required: true, schema: USD, example: 500 },
           { name: 'slippage_bps', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 500 } },
@@ -264,7 +276,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
           security: [],
           requestBody: {
             required: true,
-            content: { 'application/json': { schema: { type: 'object', required: ['wallet'], additionalProperties: false, properties: { wallet: ADDRESS, chain: { type: 'string', enum: ['base', 'robinhood', 'both'], default: 'both' } } }, example: { wallet: '0x000000000000000000000000000000000000dead', chain: 'base' } } },
+            content: { 'application/json': { schema: { type: 'object', required: ['wallet'], additionalProperties: false, properties: { wallet: ADDRESS, chain: { type: 'string', enum: [...chainsFor('wallet_scan'), 'both'], default: 'both' } } }, example: { wallet: '0x000000000000000000000000000000000000dead', chain: 'base' } } },
           },
           externalDocs: { url: `${origin}/docs/reference/http-api.md#route-scan-wallet` },
           responses: { 200: answer('The answer'), ...ERRORS },
@@ -277,7 +289,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         summary: 'Impostor case events: tokens flagged as look-alikes of tokenized stocks, newest first, the last 14 days free',
         description: 'Free: 1 unit of the rate limit, the last 7 days by default and back to 14 days with since, at most 50 events. The answer carries free_window_days, free_from and older: "30_day_key". Events older than 14 days (an older since, or until to walk the archive back) need a 30-day key; without one, 403 with the field with_key. ' + KEY_TERMS_ANY_STATE,
         parameters: [
-          { name: 'chain', in: 'query', schema: { type: 'string', enum: ['base', 'robinhood'] } },
+          { name: 'chain', in: 'query', schema: { type: 'string', enum: [...chainsFor('impostors')] } },
           { name: 'event', in: 'query', schema: { type: 'string', enum: ['opened', 'kind_changed', 'listed', 'gone'] } },
           { name: 'since', in: 'query', schema: { type: 'string', format: 'date-time' } },
           { name: 'until', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'needs a partner key (the 30-day key)' },
@@ -298,6 +310,21 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
           },
         },
       },
+      // The 30-day key, only while it is on sale (the server serves this file per sale state): its own price, one payment.
+      ...(keySale ? { [keySale.path]: {
+        get: {
+          operationId: 'buyKey30',
+          summary: `A 30-day key: ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address it is used from, and impostor case events back ${SOLD_KEY_DAYS} days, for ${keySale.usd} USDC once`,
+          tags: ['RWA', 'Verification'],
+          description: `Without a payment this answers 402 with the x402 offer of the key (${keySale.usd} USDC on Base${keySale.testnet ? ' Sepolia, test USDC' : ''}, no renewal). Paid, the answer carries the key once; it works only through a session signed every hour by the wallet that paid (POST ${keySale.path}/session), so a contract wallet cannot use it. ${KEY_TERMS_ANY_STATE}`,
+          externalDocs: { url: `${origin}/docs/reference/http-api.md#route-key30` },
+          'x-payment-info': { protocols: [{ x402: {} }], price: { mode: 'fixed', currency: 'USD', amount: String(keySale.usd) } },
+          responses: {
+            200: { description: 'The key, shown once' },
+            402: { description: 'Payment required: the x402 offer' },
+          },
+        },
+      } } : {}),
       // Paid by the same pass. Its parameters carry examples so a catalogue's probe passes the input checks, which run
       // before the payment, and reaches the 402.
       '/api/history/series': {
@@ -308,7 +335,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
           description: `Without a live pass this answers 402 with the x402 offer of a pass (${priceUsd} USDC on Base), a bare request with no query included, so a catalogue's probe sees the offer. A pass buys ${SERIES_CREDITS_PER_PASS} series credits beside its rate, a day costing 1 by the day or 4 by the hour. A request that carries a payment or holds a pass gets 400 for bad input, and nothing is taken for it. A key in X-POS-Key (a partner key, or a 30-day key's session) needs no pass: it gets ${SERIES_CREDITS_PER_PASS} credits every ${KEY_SERIES_WINDOW_MIN} minutes, and the request is charged to the key's own minute.`,
           externalDocs: { url: `${origin}/docs/reference/http-api.md#route-series` },
           parameters: [
-            CHAIN_PARAM,
+            chainParam('peg'),
             { name: 'token', in: 'query', required: true, schema: ADDRESS, example: EXAMPLE_TOKEN },
             { name: 'from', in: 'query', required: true, schema: { type: 'string', format: 'date' }, example: '2026-11-10' },
             { name: 'to', in: 'query', schema: { type: 'string', format: 'date' }, example: '2026-11-16' },
@@ -323,5 +350,26 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         },
       },
     },
+    // The header an integrator may send with a partner key (/integrators, apps/on-behalf-log.mjs): counted, never stored.
+    components: {
+      parameters: {
+        OnBehalfOf: {
+          name: 'X-POS-On-Behalf-Of', in: 'header', required: false,
+          schema: { type: 'string', pattern: `^[A-Za-z0-9_-]{${OBO_MIN_CHARS},${OBO_MAX_CHARS}}$` },
+          description: `Optional, only with a partner key in X-POS-Key, on any limited route: an opaque id of your own for the end agent a call serves, used only to count how many end agents a key serves a day. ${OBO_MIN_CHARS} to ${OBO_MAX_CHARS} letters, digits, - and _; anything else is a 400 before the key is charged. ${OBO_NOT_COUNTED}: such a call is served as usual, and the answer carries ${headerName(OBO_STATUS_HEADER)}: ${OBO_IGNORED}. We cannot detect a username, so never send one. The value is never stored. Ignored without a key. See ${origin}/integrators`,
+        },
+      },
+    },
   }
+  // Every limited operation takes the header (the pass purchase itself is not a limited route).
+  for (const [route, ops] of Object.entries(doc.paths)) {
+    if (route === ON_BEHALF_NOT_ON) continue
+    for (const op of Object.values(ops)) op.parameters = [...(op.parameters || []), { $ref: ON_BEHALF_REF }]
+  }
+  // While the free minute reaches the pass's rate, /api/pass sells nothing (a plain 429), so it is not listed.
+  if (!passLifts) delete doc.paths['/api/pass']
+  return doc
 }
+/** The route the on-behalf header is not documented on, and the reference the others carry. */
+export const ON_BEHALF_NOT_ON = '/api/pass'
+export const ON_BEHALF_REF = '#/components/parameters/OnBehalfOf'

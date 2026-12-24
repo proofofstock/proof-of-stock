@@ -1,0 +1,52 @@
+{
+  "_finding": "22.12: KyberSwap's route flaps between pools, and one through a stock pool pool life does not track left pool_not_drained_24h and the route mid unknown. stocks-simulate asks once more, restricted (includedSources) to the venues of the route's tracked stock pools, and takes that answer only when every stock pool of its route is tracked. Each mutation skips the retry, takes an untracked retry, retries needlessly, or drops the restriction; the route mid is handed the tracked pools.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the retry is never taken",
+      "find": "        if (left && left.length === 0) kyber = again",
+      "replace": "        if (false) kyber = again",
+      "expect": "FAIL a route through an untracked stock pool: asked once more"
+    },
+    {
+      "name": "a retry through untracked pools is taken",
+      "find": "        if (left && left.length === 0) kyber = again",
+      "replace": "        if (again && again.result === 'ok') kyber = again",
+      "expect": "FAIL ...the retry through another untracked stock pool"
+    },
+    {
+      "name": "a route through tracked pools is asked again",
+      "find": "      const venues = untracked && untracked.length ? trackedSourcesOf(kyber, tracked, address) : []",
+      "replace": "      const venues = untracked ? trackedSourcesOf(kyber, tracked, address) : []",
+      "expect": "FAIL ...a route through tracked pools only: asked once, no retry"
+    },
+    {
+      "name": "the retry is not restricted to the tracked venues",
+      "find": "kyberRetry(stable, address, amountIn, venues)",
+      "replace": "kyberRetry(stable, address, amountIn, [])",
+      "expect": "FAIL ...a split with one tracked stock pool"
+    },
+    {
+      "name": "the route mid is not handed the tracked pools",
+      "find": "tokenOut: address, stock: address, tracked }), null),",
+      "replace": "tokenOut: address, stock: address, tracked: null }), null),",
+      "expect": "FAIL Robinhood Chain, a route split over two tracked pools: measured on route_mid"
+    },
+    {
+      "name": "a route with no tracked venue is asked again, unfiltered",
+      "find": "      if (venues.length) {",
+      "replace": "      if (untracked && untracked.length) {",
+      "expect": "FAIL ...no tracked stock hop to name a venue by"
+    },
+    {
+      "name": "the dry run not pinned to the head mid's block",
+      "find": "&& typeof midOfQuote.block_hash === 'string') quotePin = { number: midOfQuote.block_number, hash: midOfQuote.block_hash }",
+      "replace": "&& typeof midOfQuote.block_hash === 'string') quotePin = quotePin",
+      "expect": "FAIL ...with a wallet: the dry run pinned to the head mid's own block"
+    }
+  ]
+}

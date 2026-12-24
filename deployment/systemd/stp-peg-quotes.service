@@ -33,6 +33,7 @@ StateDirectory=pos/stock-peg-quotes
 StateDirectoryMode=0755
 InaccessiblePaths=-/etc/pos -/etc/stp
 InaccessiblePaths=-/var/lib/stp-impostor-buyers
+InaccessiblePaths=-/var/lib/stp-wallet-watch
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true

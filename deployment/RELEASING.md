@@ -75,6 +75,17 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
    (`git add -A CHANGELOG.md changelog.d`), as "Release 0.11.0" and open the PR.
 2. **Merge and deploy.** On the owner's go, once CI is green: merge, `git fetch`, then
    `STP_HOST=<host> sh scripts/ship.sh <sha>`. The site footer shows the new version.
+   **Gate first, push second** (outside audit, 22.12): squash locally, `sh scripts/ship.sh <sha> --gate-only`, push to
+   `main` only on `gate OK <sha>`, then `sh scripts/ship.sh <sha>`, which takes the gated tree if its archive hashes the
+   same and the gate is under 24 h old. **A gate runs the commit's own deploy.sh, `npm ci` scripts and `npm test` as root
+   on the production host**, before the commit is on main: "never switches" holds only for an audited commit, so gate
+   only commits whose audit is done.
+   **A deploy or a gate stops on unit drift** (23.12): before deploy.sh, ship.sh compares every file of the release's
+   `deployment/systemd/` with `/etc/systemd/system` on the host and prints `unit drift: <unit> differs ...` or
+   `unit drift: <unit> not installed ...` (or `installed but not reloaded`), then `STOPPED before deploy.sh`: nothing
+   switched and no `gate OK`, so nothing is pushed. On `--rollback` the drift is a `WARNING` and the rollback goes on.
+   ship.sh never installs a unit; clear it by hand, [below](#a-deploy-stopped-on-unit-drift). **A PR that changes a
+   unit** has its unit installed by hand before its gate, [below](#a-pr-that-changes-a-unit).
    **A release that touches `deployment/nginx/` needs the install step too**, on the owner's word: the deploy does not
    copy it. Install the release's `proofofstock.xyz.conf` as its header says (`cp`, `nginx -t`, reload). Until then a
    route it adds answers nginx's 403, and stp-health says `nginx config behind the release` (18.12: /scan was refused
@@ -118,6 +129,53 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
     local, out of git, like every result.
 11. **Done** when four places name the release: the site footer, the latest GitHub release, the MCP registry, and npm
    for the guard's version (or the owner has been told it is staged). Until then the release is not finished.
+
+### A deploy stopped on unit drift
+
+`scripts/units-drift.sh`, run by `scripts/ship.sh` before every deploy and gate, compares each file of the release's
+`deployment/systemd/` byte for byte with the unit of the same name in `/etc/systemd/system`. It stops on a unit that
+differs, on one that is not installed unless `deployment/systemd/NOT-INSTALLED.txt` names it with a reason (an
+allowlisted unit that is installed and differs still stops it), and on one whose file matches but which systemd says
+needs a reload (`systemctl show -p NeedDaemonReload --value <unit>` is `yes`: "installed but not reloaded"). On 23.12 the installed `stp-web.service` had fallen
+behind the release's and two Environment lines and a StateDirectory had not taken effect for a day: a deploy ships code
+and never a unit, so a unit change in a PR is live only after this step.
+
+**Drop-ins are not compared.** A `/etc/systemd/system/<unit>.d/*.conf` on the host is outside the check and can
+override any setting of a unit that matches the release byte for byte (`systemctl cat <unit>` shows them all). When a
+PR brings into the unit what a drop-in set by hand, remove the drop-in once the unit is installed, then daemon-reload.
+
+**On `--rollback`** a drift does not stop: a rollback is an emergency, and every commit older than the host's units
+drifts. ship.sh prints the units and `WARNING: rolling back to <sha> with the unit drift above` and goes on. Afterwards
+decide per unit: keep the newer unit (it still matches the code once you roll forward), or install the older one by
+the steps below.
+
+To clear it, on the host, for each unit named, from the gated or uploaded release tree (or `git show <sha>:deployment/systemd/<unit>`):
+
+1. **Review the diff**: `diff -u /etc/systemd/system/<unit> <release>/deployment/systemd/<unit>`. A change you did not
+   expect (a host-only edit, a drop-in's job done in the unit) is a finding: stop and ask, do not overwrite it.
+2. **Install by hand, with a backup**: `cp -a /etc/systemd/system/<unit> /root/<unit>.before.$(date -u +%Y%m%dT%H%M%SZ)`,
+   then `install -m 0644 -o root -g root <release>/deployment/systemd/<unit> /etc/systemd/system/<unit>`. A unit not
+   installed before needs no backup; a new timer also needs `systemctl enable --now <unit>.timer` once it should run.
+3. `systemctl daemon-reload`.
+4. **Restart if needed**: a service whose running process should take the new unit (`systemctl restart <unit>`); a
+   oneshot run by a timer takes it at its next run.
+5. **Ship again**: `sh scripts/ship.sh <sha> --gate-only` (or the deploy), which prints `units OK` before deploy.sh.
+
+#### A PR that changes a unit
+
+The gate runs before the merge, on the squash of main and the PR, and stops on its own unit change. So the order is:
+
+1. Install the PR's unit on the host by hand first, from the PR's tree (`git show <squash sha>:deployment/systemd/<unit>`),
+   with the steps above: review the diff, back up, install, `systemctl daemon-reload`, restart if needed. The running
+   release then runs under the new unit for a while; a unit change that the running code cannot live with is split
+   into two PRs (code first, unit second).
+2. Gate (`sh scripts/ship.sh <sha> --gate-only`, now `units OK`), push to main on `gate OK <sha>`, deploy.
+
+This applies to the PR that added the check itself: it changes `stp-web.service` (`MemoryMax=512M`), so that unit is
+installed by hand before its gate, and the memory drop-in set on the host that day is removed after it.
+
+A unit that should not run on this host at all goes into `NOT-INSTALLED.txt` in a PR, with its reason, never onto the
+host as a copy that would then have to be kept in step.
 
 ## A restart drops nothing
 

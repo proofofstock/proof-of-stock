@@ -34,7 +34,7 @@
       "name": "a young count reads as a month",
       "find": "const daysCounted = Math.round(",
       "replace": "const daysCounted = WINDOW_DAYS + 0 * Math.round(",
-      "expect": "FAIL ...the front page's card shows the same number, the days counted and the definition"
+      "expect": "FAIL the window counted starts the day the store was made"
     },
     {
       "name": "a rotating user agent is a new agent every time",

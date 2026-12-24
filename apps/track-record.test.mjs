@@ -21,6 +21,8 @@ import { LIVE_PAGES } from './stocks-seo.mjs'
 import { tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
+// A sentence that says a test key signs today, as if signing were on (live audit 24.12; outside review of #758).
+const SIGNING_TODAY = /today'?s?[^.]{0,20}test(-stage)? key|test(-stage)? key today/i
 
 let passed = 0, failed = 0
 const failures = []
@@ -141,7 +143,9 @@ console.log('the parts that let a reader check us')
   check('...no fresh result: said so, no figure, and no exam branch linked while the source is not public', ex0.text.startsWith('No exam result from the last 36 hours') && !/\d+ wrong/.test(ex0.text) && ex0.href === 'docs/how-to/check-us.md' && !/github/.test(ex0.text + ex0.href), JSON.stringify(ex0))
   const rc = by('receipts'), rc0 = by('receipts', recordBlocks(base))
   check('...the EAS attesters linked, and said to be on the test network only', rc.text.includes('href=".well-known/pos-eas-attesters.json">the attesters named here</a>, on the Base Sepolia test network only'))
-  check('receipts: the key file linked only while this host signs, the EAS attesters, the anchor how-to, and the gap said plainly', rc.text.includes('href=".well-known/pos-verdict-keys.json"') && !rc0.text.includes('pos-verdict-keys') && rc0.text.includes('Signed verdicts are off on this host right now') && [rc, rc0].every((b) => b.text.includes('href=".well-known/pos-eas-attesters.json"') && b.text.includes('href="docs/how-to/verify-an-anchor.md"') && b.text.includes('test key') && b.text.includes('no outside audit') && b.text.includes('not that it is true')))
+  check('receipts: the key file linked only while this host signs, the EAS attesters, the anchor how-to, and the gap said plainly', rc.text.includes('href=".well-known/pos-verdict-keys.json"') && !rc0.text.includes('pos-verdict-keys') && rc0.text.includes('Signed verdicts are off on this host right now') && [rc, rc0].every((b) => b.text.includes('href=".well-known/pos-eas-attesters.json"') && b.text.includes('href="docs/how-to/verify-an-anchor.md"') && b.text.includes('not that it is true')) && rc.text.includes('The signing key is a test key') && rc.text.includes('no outside audit') && rc0.text.includes('No outside audit') && !/test key/i.test(rc0.text))
+  // Live audit 24.12, outside review of #758: with signing off, the block never says a key signs today.
+  check('...with signing off, no sentence says a test key signs today', ![rc0.text].some((t) => SIGNING_TODAY.test(t)) && !SIGNING_TODAY.test(rc.text), rc0.text.slice(-300))
   const ch = by('changes')
   check('changes: the changelog, the signed verdicts\' known limits and the threat model', ch.href === 'docs/changelog.md' && ['docs/changelog.md', 'docs/reference/signed-verdicts.md#known-limits', 'docs/explanation/threat-model.md'].every((h) => ch.text.includes(`href="${h}"`)))
   const page = recordPage({ blocks: bs, now: Date.parse('2026-12-21T00:00:00Z'), version: '0', assets: { css: 's.css', docsCss: 'd.css' } })

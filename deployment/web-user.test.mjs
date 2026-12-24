@@ -64,6 +64,8 @@ console.log('the unit')
     values(web, 'UMask').join() === '0077' && values(web, 'NoNewPrivileges').join() === 'true' && values(web, 'ProtectSystem').join() === 'strict' &&
     values(web, 'CapabilityBoundingSet').join() === '' && values(web, 'AmbientCapabilities').join() === '' && values(web, 'ProtectProc').join() === 'invisible')
   check('...and it still cannot see the owner\'s files, the bot\'s state or the buyers ledger', ['-/etc/pos', '-/etc/stp', '-/var/lib/stp-tg-bot', '-/var/lib/stp-impostor-buyers', '-/var/lib/stp-raw'].every((p) => words(web, 'InaccessiblePaths').includes(p)))
+  check('...nor the wallet watch\'s store, and verify checks it: the bot\'s user, 0700, never entered by the site, hidden from it', words(web, 'InaccessiblePaths').includes('-/var/lib/stp-wallet-watch') &&
+    script.includes('[ "$(owner "$LIB/stp-wallet-watch")" = "$OLD:$OLD 700" ]') && script.includes('$(can "$WEB" -x "$LIB/stp-wallet-watch")') && script.includes('grep -qx "$LIB/stp-wallet-watch" && ok "stp-web hides') && !/\bOWNED="[^"]*stp-wallet-watch/.test(script))
   check('...and does not hide its own credentials', !words(web, 'InaccessiblePaths').some((p) => /^-?\/run\/credentials(\/stp-web\.service)?\/?$/.test(p)))
   const others = Object.entries(units).filter(([n, t]) => n !== 'stp-web.service' && values(t, 'User').includes('stp-web')).map(([n]) => n)
   check('no other unit runs as stp-web', others.length === 0, others.join())
@@ -87,6 +89,9 @@ console.log('what it writes')
   check('...and only those two take its group', Object.entries(units).filter(([, t]) => words(t, 'SupplementaryGroups').includes('stp-paid')).map(([n]) => n).sort().join() === 'stp-paid-alert.service,stp-web.service')
   const tg = units['stp-tg-bot.service']
   check('the bot\'s summary directory is the bot\'s to write, nobody\'s StateDirectory', words(tg, 'ReadWritePaths').includes('-/var/lib/stp-tg-bot-stats') && Object.values(units).every((t) => !words(t, 'StateDirectory').includes('stp-tg-bot-stats')))
+  // The digest's published issues: the site reads them and never writes them (#735 review).
+  check('the digest folder is set for stp-web, which reads it only: in no unit\'s ReadWritePaths or StateDirectory, nor the script\'s', values(web, 'Environment').includes('STP_IMPOSTOR_DIGEST_DIR=/var/lib/stp-impostor-digest') && Object.values(units).every((t) => !words(t, 'ReadWritePaths').some((d) => lib(d) === 'stp-impostor-digest') && !words(t, 'StateDirectory').includes('stp-impostor-digest')) && !shVar('OWNED').includes('stp-impostor-digest'))
+  check('...and the runbook says who makes it, owned by pos, 0755', /install -d -o pos -g pos -m 0755 \/var\/lib\/stp-impostor-digest/.test(read('deployment', 'WEB-USER.md')))
   check('...and the bot still runs as pos, with no extra group', values(tg, 'User').join() === 'pos' && !values(tg, 'SupplementaryGroups').length)
   check('the site reads the summary there', values(web, 'Environment').includes('STP_TG_USAGE_SUMMARY=/var/lib/stp-tg-bot-stats/usage-summary.json'))
 }

@@ -1,0 +1,10 @@
+# Units of this directory deliberately not installed on the site host, one `<unit>: <reason>` per line.
+# scripts/units-drift.sh (run by scripts/ship.sh before every deploy and gate) stops on any other unit that is not
+# installed in /etc/systemd/system, and on every installed unit that differs from its file here, these included.
+# A line with no reason is refused. Remove a line once its unit is installed.
+stp-signer.service: signing verdicts needs the owner's own word before the signer runs
+watchdog-pos.service: runs on the other host by design, never on the production host (deployment/ALERTS.md)
+watchdog-pos.timer: runs on the other host by design, never on the production host (deployment/ALERTS.md)
+pos-guard-beat@.service: needs the owner's beater keys on the host first (deployment/GUARD-OPS.md)
+pos-guard-beat-1.timer: needs the owner's beater keys on the host first (deployment/GUARD-OPS.md)
+pos-guard-beat-2.timer: needs the owner's beater keys on the host first (deployment/GUARD-OPS.md)

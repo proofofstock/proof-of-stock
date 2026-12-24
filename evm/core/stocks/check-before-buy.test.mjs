@@ -6,7 +6,7 @@
 // Run: node evm/core/stocks/check-before-buy.test.mjs
 import {
   parseInput, parsePolicy, policyFromQuery, simulateArgsOf, unitsOf, rulesOf, decisionOf, assemble, assembleNoVerdict, poolLifeOf, enforcedOf, routePoolsOf, stockPoolsOf, uncheckedShareOf, exitOf, currentOf, answerBound,
-  DEFAULT_POLICY, NAMED_BASES, ROBINHOOD_HEAD_STALE_S, robinhoodHeadOf, CHAIN_DEFAULTS, defaultPolicyOf, answerCodeOf, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL, leadOf,
+  DEFAULT_POLICY, NAMED_BASES, ROBINHOOD_HEAD_STALE_S, robinhoodHeadOf, AT_HEAD_STALE_BELOW, creditImpactOf, MID_DRY_RUN_MAX_BLOCKS, CHAIN_DEFAULTS, defaultPolicyOf, answerCodeOf, RULE_NAMES, FIXED_RULES, BASES, NO_SOURCE_BASES, UNKNOWN_REASONS, FAIL_REASONS, DECISIONS, KEY_WARNING, WALLET_IN_URL, leadOf,
 } from './check-before-buy.mjs'
 import { bestExit, assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, buildPassport } from './passport.mjs'
@@ -63,7 +63,7 @@ const SEQ_UP = { state: 'up', reason: null, status_since: '2026-06-01T00:00:00.0
 // Its pinned head's own time: 4 s before the answer, so the chain is current (Robinhood Chain's head age, 15.12).
 const NOT_PAUSED = { paused: false, block: 7, block_time: Math.round(NOW / 1000) - 4, checked_at: '2026-12-01T15:00:00Z', source: 'paused()', reason: null }
 // With a wallet, the dry run of that wallet's own buy, succeeding.
-const DRY_OK = { result: 'would_succeed', wallet: W, head_block: 5, sell_leg: { result: 'would_succeed', reason: null, venue: 'aerodrome', sell_reverted: false } }
+const DRY_OK = { result: 'would_succeed', wallet: W, head_block: 5, block_basis: 'quote_block', sell_leg: { result: 'would_succeed', reason: null, venue: 'aerodrome', sell_reverted: false } }
 
 /** The check's input and simulate_buy's answer for the same question, and the passport. */
 function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW, tokenPause = NOT_PAUSED, rhMid = null, refusal = null, sequencer = SEQ_UP, baseDefault = false } = {}) {
@@ -81,7 +81,7 @@ function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = fal
   const q = noQuote ? null : okQuote({ ...(chain === 'base' && mid ? { mid } : {}), ...(chain !== 'base' && rhMid ? { singlePool: POOL } : {}), ...quote })
   const amountIn = String(Math.round(simIn.usd * 1e6))
   const selection = chain === 'base' && q ? selectPrimary({ [q.source === 'kyberswap' ? 'kyberswap' : 'aerodrome']: q, sells: { [q.source]: sell }, amountIn })
-    : chain !== 'base' && q && rhMid ? selectOnly({ source: q.source, quote: q, sellBack: sell, amountIn, mid: { pool: POOL, ...rhMid } }) : null
+    : chain !== 'base' && q && rhMid ? selectOnly({ source: q.source, quote: q, sellBack: sell, amountIn, mid: { pool: POOL, block_number: DRY_OK.head_block, ...rhMid } }) : null
   // On Base simulate_buy always reads the other source too: a healthy KyberSwap line that found no route, by default.
   const other = chain === 'base' && q ? (second === null ? { result: 'no_route', source: q.source === 'kyberswap' ? 'aerodrome' : 'kyberswap', quotedAt: NOW } : second) : null
   const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, second: other, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, tokenPause: chain === 'base' ? null : tokenPause, sequencer: chain === 'base' ? sequencer : null, refusal, simulation, selection, now: simNow })
@@ -347,6 +347,94 @@ console.log('rules with nothing to read: basis, and the strict policy (owner, 01
   const rhAll = { chain: 'robinhood', verify: rhVerify, pp: rhRef, quote: { source: 'kyberswap' }, sell: { ...okSell, source: 'kyberswap' }, rhMid: MID, simulation: DRY_OK }
   const rhFull = decide(world({ ...rhAll, args: { wallet: W } }))
   check('Robinhood Chain, default policy, the one pool\'s mid read at the quote and this wallet\'s dry run succeeding: allow, every rule on a read', rhFull.decision === 'allow' && rule(rhFull, 'max_price_impact').ok === true && rule(rhFull, 'max_price_impact').evidence.impact_basis === 'single_pool_mid' && rule(rhFull, 'transfers_allow_buyer').ok === true && rhFull.rules.every((x) => x.basis === 'checked') && !/nothing to read/.test(rhFull.summary), rhFull.summary)
+  // The mid read at our own head when the quote names no block, and a route across pools (22.12): each its own basis,
+  // said in the evidence; ALLOW still needs every enforced rule on a read.
+  const rhAtHead = decide(world({ ...rhAll, rhMid: { ...MID, read_at: 'head', quote_block: null }, args: { wallet: W } }))
+  const hi = rule(rhAtHead, 'max_price_impact')
+  check('the one pool\'s mid read at our head (no block named): allow on single_pool_mid_at_head, the evidence saying "mid read at head, quote block unknown"', rhAtHead.decision === 'allow' && hi.ok === true && hi.evidence.impact_basis === 'single_pool_mid_at_head' && /mid read at head, quote block unknown/.test(hi.evidence.against), JSON.stringify(hi))
+  const OUT = 24900000n
+  const POOL2 = '0x' + 'c9'.repeat(20)
+  const routeMidOf = (o = {}) => ({ route: true, pools: [POOL, POOL2], mid_out: [String(OUT * 1001n), '1000'], read_at: 'quote_block', quote_block: 4990, ...o })
+  const routeQ = { source: 'kyberswap', singlePool: null, routePools: [POOL, POOL2] }
+  const rhRoute = decide(world({ ...rhAll, quote: routeQ, rhMid: routeMidOf(), args: { wallet: W } }))
+  const ri = rule(rhRoute, 'max_price_impact')
+  check('a route across pools with its route mid: allow on route_mid, the impact against the route\'s own mid', rhRoute.decision === 'allow' && ri.ok === true && ri.evidence.impact_basis === 'route_mid' && Math.abs(ri.value - 0.001) < 1e-9 && /every pool that trades the stock tracked by pool life/.test(ri.evidence.against), JSON.stringify(ri))
+  const rhRouteHead = rule(decide(world({ ...rhAll, quote: routeQ, rhMid: routeMidOf({ read_at: 'head', quote_block: null }), args: { wallet: W } })), 'max_price_impact')
+  check('...read at our head: route_mid_at_head, said as such', rhRouteHead.ok === true && rhRouteHead.evidence.impact_basis === 'route_mid_at_head' && /mid read at head, quote block unknown/.test(rhRouteHead.evidence.against), JSON.stringify(rhRouteHead))
+  // 22.12 review: a mid read at our head bounds our head against the quote's arrival, not the age of the pool state
+  // KyberSwap priced on. Within the limit it holds only with this wallet's dry run behind it; clearly under the mid it is
+  // a stale quote, never a zero impact; over the limit it still fails.
+  check('...the evidence says the quote\'s own pool state age is unknown', /the quote's own pool state age is unknown/.test(hi.evidence.against) && /the quote's own pool state age is unknown/.test(rhRouteHead.evidence.against))
+  const unbacked = decide(world({ ...rhAll, simulation: null, rhMid: { ...MID, read_at: 'head', quote_block: null } }))
+  const ub = rule(unbacked, 'max_price_impact')
+  check('a mid read at our head, no wallet dry run behind it: max_price_impact unknown (mid_at_head_unbacked), its value kept as evidence, and no allow', ub.ok === null && ub.reason === 'mid_at_head_unbacked' && Number.isFinite(ub.value) && ub.evidence.impact_basis === 'single_pool_mid_at_head' && unbacked.decision !== 'allow', JSON.stringify([unbacked.decision, ub]))
+  const ubRoute = rule(decide(world({ ...rhAll, quote: routeQ, simulation: null, rhMid: routeMidOf({ read_at: 'head', quote_block: null }) })), 'max_price_impact')
+  check('...the same for a route mid read at our head', ubRoute.ok === null && ubRoute.reason === 'mid_at_head_unbacked', JSON.stringify(ubRoute))
+  const ubQuoteBlock = rule(decide(world({ ...rhAll, quote: routeQ, simulation: null, rhMid: routeMidOf() })), 'max_price_impact')
+  check('...a route mid read at the quote\'s own block needs no dry run: held', ubQuoteBlock.ok === true && ubQuoteBlock.evidence.impact_basis === 'route_mid', JSON.stringify(ubQuoteBlock))
+  const stale = rule(decide(world({ ...rhAll, quote: routeQ, rhMid: routeMidOf({ read_at: 'head', quote_block: null, mid_out: [String(OUT * 99n), '100'] }), args: { wallet: W } })), 'max_price_impact')
+  check('a price 1% under a mid read at our head, even with the dry run behind it: unknown (mid_at_head_stale), never a zero impact', stale.ok === null && stale.reason === 'mid_at_head_stale' && stale.value < 0, JSON.stringify(stale))
+  const edgeStale = rule(decide(world({ ...rhAll, quote: routeQ, rhMid: routeMidOf({ read_at: 'head', quote_block: null, mid_out: [String(OUT * 9995n), '10000'] }), args: { wallet: W } })), 'max_price_impact')
+  check('...a price a hair under it (rounding, within AT_HEAD_STALE_BELOW): held with the dry run', edgeStale.ok === true && AT_HEAD_STALE_BELOW === -0.001, JSON.stringify(edgeStale))
+  const overHead = rule(decide(world({ ...rhAll, quote: routeQ, simulation: null, rhMid: routeMidOf({ read_at: 'head', quote_block: null, mid_out: [String(OUT * 103n), '100'] }) })), 'max_price_impact')
+  check('...a price over the limit against a mid read at our head, no dry run: still fails (over_limit)', overHead.ok === false && overHead.reason === 'over_limit', JSON.stringify(overHead))
+  // 22.12 review: a dry run that would succeed proves only a credit of at least the quoted output less the slippage. On
+  // a head basis the limit is judged on the dry run's own credit, against the same mid.
+  const headAt = (mid_out, simulation, args = { wallet: W }) => rule(decide(world({ ...rhAll, quote: routeQ, simulation, rhMid: routeMidOf({ read_at: 'head', quote_block: null, mid_out }), args })), 'max_price_impact')
+  const near = [String(OUT * 1019n), '1000'] // a quoted impact of 1.9%, under the 2% limit
+  const floor = String(OUT * 9950n / 10000n) // the credit at the minimum out of the default 50 bps
+  const atFloor = headAt(near, { ...DRY_OK, transfers: { stable_debit_base_units: '25000000', token_credit_base_units: floor } })
+  check('a head impact of 1.9% with a dry run crediting exactly the minimum out: judged on that credit (about 2.4%), over the limit, fails', atFloor.ok === false && atFloor.reason === 'over_limit' && atFloor.value > 0.024 && atFloor.value < 0.0242 && atFloor.evidence.judged_on === 'dry_run_credit' && Math.abs(atFloor.evidence.quoted_impact - 0.019) < 1e-9, JSON.stringify(atFloor))
+  const full = headAt(near, { ...DRY_OK, transfers: { stable_debit_base_units: '25000000', token_credit_base_units: String(OUT) } })
+  check('...a dry run crediting the whole quoted output: the quoted impact stands, held on the credit', full.ok === true && Math.abs(full.value - 0.019) < 1e-9 && full.evidence.judged_on === 'dry_run_credit', JSON.stringify(full))
+  const noCredit = headAt(near, DRY_OK)
+  check('...a dry run naming no credit: the quoted impact plus the whole slippage must fit; 1.9% + 0.5% does not: unknown (mid_at_head_unbacked)', noCredit.ok === null && noCredit.reason === 'mid_at_head_unbacked' && noCredit.evidence.judged_on === 'quoted_impact_plus_slippage', JSON.stringify(noCredit))
+  const noCreditLow = headAt([String(OUT * 1010n), '1000'], DRY_OK)
+  check('...1% + 0.5% fits the 2% limit: held, said as judged on the quoted impact plus the slippage', noCreditLow.ok === true && noCreditLow.evidence.judged_on === 'quoted_impact_plus_slippage', JSON.stringify(noCreditLow))
+  const over = headAt([String(OUT * 1001n), '1000'], { ...DRY_OK, transfers: { stable_debit_base_units: '25000000', token_credit_base_units: String(OUT * 102n / 100n) } })
+  check('...a credit well over the mid\'s own output: the delivered price is under the head mid, stale, never zero', over.ok === null && over.reason === 'mid_at_head_stale' && over.value < 0, JSON.stringify(over))
+  // ...and of one moment: the dry run's block and the mid's no more than MID_DRY_RUN_MAX_BLOCKS apart (22.12 review).
+  const credit = { ...DRY_OK, transfers: { stable_debit_base_units: '25000000', token_credit_base_units: String(OUT) } }
+  const lowMid = [String(OUT * 1010n), '1000']
+  const far = headAt(lowMid, { ...credit, head_block: DRY_OK.head_block + MID_DRY_RUN_MAX_BLOCKS.robinhood + 1 })
+  check('a dry run more blocks after the mid than the bound: unknown (mid_dry_run_apart), both blocks in the evidence', far.ok === null && far.reason === 'mid_dry_run_apart' && far.evidence.mid_block === DRY_OK.head_block && far.evidence.dry_run.head_block === DRY_OK.head_block + 3, JSON.stringify(far))
+  const before = headAt(lowMid, { ...credit, head_block: DRY_OK.head_block - 3 })
+  check('...or more blocks before it: unknown too', before.ok === null && before.reason === 'mid_dry_run_apart', JSON.stringify(before))
+  const near2 = headAt(lowMid, { ...credit, head_block: DRY_OK.head_block + MID_DRY_RUN_MAX_BLOCKS.robinhood })
+  check('...at the bound: held, on the credit', near2.ok === true && near2.evidence.judged_on === 'dry_run_credit', JSON.stringify(near2))
+  const fellBack = headAt(lowMid, { ...credit, block_basis: 'head' })
+  check('...a dry run at the same height, read at a fresh head (its pin lost, a reorg possible): unknown (mid_dry_run_apart)', fellBack.ok === null && fellBack.reason === 'mid_dry_run_apart', JSON.stringify(fellBack))
+  const unnamed = headAt(lowMid, { ...credit, head_block: null })
+  check('...a dry run naming no block: unknown (mid_dry_run_apart)', unnamed.ok === null && unnamed.reason === 'mid_dry_run_apart', JSON.stringify(unnamed))
+  const noMidBlock = rule(decide(world({ ...rhAll, quote: routeQ, simulation: credit, rhMid: routeMidOf({ read_at: 'head', quote_block: null, mid_out: lowMid, block_number: undefined }), args: { wallet: W } })), 'max_price_impact')
+  check('...a mid naming no block: unknown (mid_dry_run_apart)', noMidBlock.ok === null && noMidBlock.reason === 'mid_dry_run_apart', JSON.stringify(noMidBlock))
+  check('...on the no-credit path the value is the judged one, the quoted impact plus the slippage', Math.abs(noCreditLow.value - 0.015) < 1e-9 && Math.abs(noCreditLow.evidence.quoted_impact - 0.01) < 1e-9, JSON.stringify(noCreditLow))
+  // 22.12 review: a real mid's output is a product of squared sqrt prices and 2^192 terms, well past 78 digits; the
+  // exact path must take it, both directions of a single pool and a route's product. Exact means it needs no quoted
+  // impact: creditImpactOf with NaN for one is non-null only on that path.
+  const realCredit = (pp) => ({ ...DRY_OK, transfers: { stable_debit_base_units: '25000000', token_credit_base_units: String(BigInt(pp.quote.tokens_out_base_units)) } })
+  const sqrtOf = (usd) => isqrt((BigInt(Math.round(usd * 1000)) * 10n ** 6n * (1n << 192n)) / (1000n * 10n ** 8n))
+  for (const [label, m] of [['stock as token1 (zeroForOne)', MID], ['stock as token0', { sqrtPriceX96: sqrtOf(100.3).toString(), zeroForOne: false }]]) {
+    const w = world({ ...rhAll, rhMid: { ...m, read_at: 'head', quote_block: null }, args: { wallet: W } })
+    const mo = w.sim.premium.price_impact_mid_out
+    const exact = mo ? creditImpactOf(NaN, {}, realCredit(w.sim), mo) : null
+    const got = rule(decide({ ...w, sim: { ...w.sim, simulation: realCredit(w.sim) } }), 'max_price_impact')
+    check(`a real single-pool mid, ${label}: the mid's output named in lowest terms, the exact path taken, the rule judged on it`, mo && /^\d+$/.test(mo.num) && exact != null && Math.abs(exact - w.sim.premium.price_impact) < 1e-9 && got.evidence.judged_on === 'dry_run_credit' && got.value === exact, JSON.stringify([mo, exact, w.sim.premium.price_impact, got.value]))
+  }
+  const Q = 1n << 192n
+  const bigRoute = { num: (OUT * 1001n * Q * Q).toString(), den: (1000n * Q * Q).toString() }
+  // 25 USDC (6 decimals) for a $200 stock of 18 decimals, USDC as token0: price 5e9 stock base units per USDC unit.
+  const s0 = isqrt(5n * 10n ** 9n * Q), out200 = 125n * 10n ** 15n
+  const unreduced = { num: (25_000_000n * s0 * s0 * out200).toString(), den: (Q * out200).toString() }
+  check('...a single-pool mid\'s output as midRatio builds it, not reduced (past 78 digits): the exact path takes it', unreduced.num.length > 78 && Math.abs(creditImpactOf(NaN, {}, { transfers: { token_credit_base_units: String(out200) } }, unreduced)) < 1e-6, unreduced.num.length)
+  check('...a route mid\'s product of two legs (126 digits, not reduced): the exact path takes it', bigRoute.num.length > 78 && Math.abs(creditImpactOf(NaN, {}, { transfers: { token_credit_base_units: String(OUT) } }, bigRoute) - 0.001) < 1e-12, bigRoute.num.length)
+  check('creditImpactOf from the mid\'s own output is exact: mid_out / credit - 1', creditImpactOf(0.5, {}, { transfers: { token_credit_base_units: '1000' } }, { num: '1019', den: '1' }) === 0.019 && creditImpactOf(0.5, {}, { transfers: { token_credit_base_units: '0' } }, { num: '1019', den: '1' }) === null)
+  check('creditImpactOf: (1 + quoted) x quoted / credit - 1; no credit or no output is null', Math.abs(creditImpactOf(0.01, { tokens_out_base_units: '100' }, { transfers: { token_credit_base_units: '50' } }) - 1.02) < 1e-12 && creditImpactOf(0.01, { tokens_out_base_units: '100' }, {}) === null && creditImpactOf(0.01, {}, { transfers: { token_credit_base_units: '50' } }) === null && creditImpactOf(0.01, { tokens_out_base_units: '100' }, { transfers: { token_credit_base_units: '0' } }) === null)
+  check('the three reasons are in the fixed enum', UNKNOWN_REASONS.includes('mid_dry_run_apart') && UNKNOWN_REASONS.includes('mid_at_head_unbacked') && UNKNOWN_REASONS.includes('mid_at_head_stale'))
+  const rhRouteOff = decide(world({ ...rhAll, quote: routeQ, rhMid: routeMidOf({ pools: [POOL] }), args: { wallet: W } }))
+  check('...a route mid that names other pools than the route\'s: no impact (no_mid_at_quote), and no allow', rhRouteOff.decision !== 'allow' && rule(rhRouteOff, 'max_price_impact').reason === 'no_mid_at_quote', JSON.stringify(rule(rhRouteOff, 'max_price_impact')))
+  const rhRouteThin = rule(decide(world({ ...rhAll, quote: routeQ, rhMid: routeMidOf({ mid_out: [String(OUT * 12n), '10'] }), args: { wallet: W } })), 'max_price_impact')
+  check('...a quote 20% under its route mid: the impact over the limit, never held', rhRouteThin.ok !== true, JSON.stringify(rhRouteThin))
   const rhStrict = decide(world({ ...rhAll, args: { wallet: W, policy: { strict: true } } }))
   check('Robinhood Chain, no policy: strict stays off by default, and the allow is unchanged by the Base default', rhFull.policy.strict === false && rhFull.policy_source.strict === 'default' && rhFull.code === 'buy_allowed')
   check('Robinhood Chain, strict: the same allow, every rule the same', rhStrict.decision === 'allow' && JSON.stringify(rhStrict.rules) === JSON.stringify(rhFull.rules))
@@ -472,11 +560,13 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   const tab = (a) => rule(a, 'transfers_allow_buyer')
   const rhDry = decide(world({ chain: 'robinhood', verify: rhV }))
   check('Robinhood Chain, not paused, no wallet: unknown (buyer_unknown), never held on "not paused" alone', tab(rhDry).ok === null && tab(rhDry).reason === 'buyer_unknown' && tab(rhDry).value === 'not_paused' && tab(rhDry).basis === 'checked' && /on Robinhood Chain/.test(rhDry.summary))
+  check('...its summary ends with the one fixed sentence: repeat with the wallet', rhDry.decision === 'unknown' && rhDry.summary.endsWith(' Repeat with wallet, your public address, to check transfers_allow_buyer for that buyer.'), rhDry.summary)
   const rhWet = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: DRY_OK }))
   check('Robinhood Chain, not paused and this wallet\'s dry run would succeed: held, on a read', tab(rhWet).ok === true && tab(rhWet).basis === 'checked' && tab(rhWet).evidence.token_pause.paused === false && tab(rhWet).evidence.token_pause.block === 7 && tab(rhWet).evidence.dry_run === 'would_succeed')
   const rhRev = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: { result: 'would_revert', reason: 'below_min_out', revert: { kind: 'min_out' } } }))
   check('...a dry run that would revert: not held (buyer_unknown), and simulated_buy denies', tab(rhRev).ok === null && tab(rhRev).reason === 'buyer_unknown' && rhRev.decision === 'deny')
   const rhDryUnk = decide(world({ chain: 'robinhood', verify: rhV, args: { wallet: W }, simulation: { result: 'unknown', reason: 'rpc_unavailable' } }))
+  check('...a wallet given whose dry run was not judged: unknown, but no sentence to pass a wallet', rhDryUnk.decision === 'unknown' && !/Repeat with wallet/.test(rhDryUnk.summary), rhDryUnk.summary)
   check('...a dry run that could not be judged: not held (buyer_unknown)', tab(rhDryUnk).ok === null && tab(rhDryUnk).reason === 'buyer_unknown')
   const rhNoWallet = decide(world({ chain: 'robinhood', verify: rhV, simulation: DRY_OK }))
   check('Robinhood Chain, a dry run in an answer for no wallet of this check: not held (buyer_unknown)', tab(rhNoWallet).ok === null && tab(rhNoWallet).reason === 'buyer_unknown')

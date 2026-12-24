@@ -1,24 +1,25 @@
 // apps/landing-ledger-motion.test.mjs: the motion of the landing's "$100 of NVDAc on Base" block (owner, 16.12), outside a
 // browser. apps/stocks-web/motion.js plays the block once and ticks a fresh answer in; what it moves is checked in
 // a real browser by apps/landing-ledger-motion-browser.test.mjs. This holds the rest:
-//   - the figures it counts are in the page as text from the first paint, each the answer's own;
+//   - the figures it shows are in the page as text from the first paint, each the answer's own, and none is counted up
+//     (outside review, 23.12: a count caught mid-way read as a loss that was not there); the pay / get / sell-back row
+//     is the hero's card alone since 23.12 (owner), so the block holds none;
 //   - the script is a file of its own, versioned, kept by the worker, typed (tsc --checkJs, strict), and asks nothing but
 //     our own /live-example; it writes no markup from text and its keyframes name transform and opacity only;
 //   - /live-example serves the same block the landing carries, or 204, never indexed; a minute's public cache and an
 //     ETag (an unchanged block is a 304), a cap per address; the page asks only while shown, less often when nothing changes;
-//   - the stylesheet holds a part unseen only until it plays, shows everything at once under reduced motion, lays the
-//     count's digits out of the flow and uses the theme's colours.
+//   - the stylesheet holds a table row unseen only until it plays, shows everything at once under reduced motion and
+//     uses the theme's colours.
 //
-// The type check needs the devDependency typescript: without it this part says SKIP, unless POS_TYPES_TEST=required (CI).
+// It opts in to the type check, which scripts/typecheck.test.mjs runs (tsconfig.browser.json).
 //
 // Run: node apps/landing-ledger-motion.test.mjs
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import { ledgerHtml } from './stocks-dry-run.mjs'
 import { ledgerAnswer } from './landing-ledger.fixture.mjs'
+import { heroCardHtml } from './stocks-hero-card.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 
 let passed = 0, failed = 0
@@ -29,63 +30,48 @@ const code = js.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
 
 console.log('the figures are in the page before any motion')
 {
+  // Since 23.12 the pay / get / sell-back row is the hero's card alone (owner: shown twice it read as a repeat); the
+  // block's own figures are the table's and the proof's, written as text, and none is counted.
   const a = ledgerAnswer()
   const live = ledgerHtml(a)
-  const roll = (k) => (live.match(new RegExp(`<span class="cmp-val" data-roll="${k}">([^<]*)</span>`)) || [])[1]
-  check('the tokens you get are written as text, the answer\'s own figure', roll('get') === '0.4567', roll('get'))
-  check('the dollars back are written as text, the answer\'s own figure', roll('back') === '$99.42', roll('back'))
-  check('the dollars you pay are written as text', /<div class="cmp-step cmp-step-pay"><p class="cmp-lbl">You pay<\/p><p class="cmp-big cmp-num">\$100<\/p>/.test(live))
-  check('"You\'d lose N¢" is written as text, in the sell-back step', /<div class="cmp-step cmp-step-back">[\s\S]*?<p class="cmp-cap">You&#39;d <b>lose 58¢<\/b>|<div class="cmp-step cmp-step-back">[\s\S]*?<p class="cmp-cap">You'd <b>lose 58¢<\/b>/.test(live), (live.match(/cmp-step-back[\s\S]{0,200}/) || [''])[0])
-  const big = ledgerAnswer({ amount_in: { usd: 1000000, asset: 'USDC' }, quote: { ...a.quote, tokens_out: 12345.6789 }, sell_back: { ...a.sell_back, usd_back: 987654.32 } })
-  const wide = ledgerHtml(big)
-  check('a wide figure is written whole, separators and all', wide.includes('data-roll="get">12,345.6789</span>') && wide.includes('data-roll="back">$987,654.32</span>'))
-  const none = ledgerHtml(ledgerAnswer({ quote: { result: 'unknown', reason: 'aggregator_busy' }, sell_back: null }))
-  check('a figure the answer lacks is never a count: words, no data-roll', !none.includes('data-roll'))
-  check('the page without an answer carries no count either', !ledgerHtml(null).includes('data-roll') && !html.includes('data-roll'))
-  check('every step names its place in the story', ['cmp-step-pay', 'cmp-step-get', 'cmp-step-back'].every((c) => live.includes(`class="cmp-step ${c}"`) && ledgerHtml(null).includes(`class="cmp-step ${c}"`)))
+  check('the price and the dollars back are written as text in the table, the answer\'s own figures', live.includes('<span class="cmp-num">$218.96</span> each') && live.includes('<span class="cmp-num">$99.42</span> back'))
+  check('the block has no pay / get / sell-back row, with or without an answer', !/cmp-step|cmp-flow|cmp-hero|cmp-arrow/.test(live + ledgerHtml(null)) && !/cmp-step|cmp-flow|cmp-hero/.test(html))
+  check('no figure is a count: no data-roll, with or without an answer, nor in the page', !live.includes('data-roll') && !ledgerHtml(null).includes('data-roll') && !html.includes('data-roll'))
 }
 
 console.log('the script')
 check('served as its own file, versioned in the page, kept by the worker, never inline', /'\/motion\.js': \['motion\.js'/.test(server) && server.includes("replace('src=\"motion.js\"'") && html.includes('<script src="motion.js" defer></script>') && worker.includes('|motion\\.js|'))
 check('it is type-checked: // @ts-check on its first line', js.startsWith('// @ts-check\n'))
 check('it asks only our own /live-example: no other address, no storage, no socket', (code.match(/fetch\(/g) || []).length === 1 && /new URL\('live-example', document\.baseURI\)/.test(code) && !/XMLHttpRequest|WebSocket|EventSource|sendBeacon|import\(|localStorage|sessionStorage|cookie|https?:/.test(code))
+check('with a fresh block it takes the hero card from the same answer, aside#hero-ev.ev only, parsed inert, in place of the old one', /var card = doc\.getElementById\('hero-ev'\), here = document\.getElementById\('hero-ev'\)/.test(code) && /card\.tagName === 'ASIDE' && card\.classList\.contains\('ev'\)\) here\.parentNode\.replaceChild\(document\.importNode\(card, true\), here\)/.test(code) && code.indexOf("doc.getElementById('hero-ev')") > code.indexOf('fresh = true; swap(next)'))
+check('past its data-stale time the card is marked stale, by a class alone, at load, every 15 seconds and after each swap', /card\.classList\.toggle\('ev-stale', Date\.now\(\) >= until\)/.test(code) && /staleCard\(\)\n {2}setInterval\(staleCard, 15e3\)/.test(code) && (code.match(/staleCard\(\)/g) || []).length === 2 && /swap\(next\)[\s\S]{0,400}staleCard\(\)/.test(code))
 check('it writes no markup from text: no innerHTML, no eval', !/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|new Function/.test(code))
 check('it takes back only the block it asked for: div#dry-live.cmp-sim, parsed inert', /parseFromString\(html, 'text\/html'\)/.test(code) && /getElementById\('dry-live'\)/.test(code) && /classList\.contains\('cmp-sim'\) \|\| got\.tagName !== 'DIV'/.test(code))
 {
   const frames = [...code.matchAll(/\[\{ (?:opacity|transform)[^\]]*\]/g)].map((m) => m[0])
   const keys = [...new Set(frames.flatMap((f) => [...f.matchAll(/(\w+):/g)].map((m) => m[1])))].sort()
-  check('its keyframes name transform and opacity only', frames.length >= 6 && keys.every((k) => ['offset', 'opacity', 'transform'].includes(k)), keys.join())
+  check('its keyframes name transform and opacity only', frames.length >= 3 && keys.every((k) => ['offset', 'opacity', 'transform'].includes(k)), keys.join())
 }
-check('the count\'s digits are aria-hidden and laid over the figure, never written into it', /roll\.setAttribute\('aria-hidden', 'true'\)/.test(code) && /val\.appendChild\(roll\)/.test(code) && !/val\.textContent =/.test(code) && !/\.nodeValue =/.test(code))
+// Outside review, 23.12: mid-count the dollars back read as a loss that was not there. No figure is counted or ticked: no
+// digits laid over it, no frame loop, no text written into it; a changed figure only gets an aria-hidden glow.
+check('no figure is counted: no digits laid over it, no frame loop, nothing written into it', !/cmp-roll|cmp-rolling|requestAnimationFrame|parseFigure|COUNT_MS/.test(code) && !/val\.textContent =/.test(code) && !/\.nodeValue =/.test(code))
 check('it asks only while the tab is shown, at first every POLL_MS, and doubles the wait each time nothing is new, up to POLL_MAX_MS', /if \(asking \|\| document\.hidden \|\|/.test(code) && /var POLL_MS = 120e3/.test(code) && /var POLL_MAX_MS = 15 \* 60e3/.test(code) && /if \(Date\.now\(\) - lastAsk < wait\) return/.test(code) && /wait = fresh \? POLL_MS : Math\.min\(wait \* 2, POLL_MAX_MS\)/.test(code) && /cache: 'no-cache'/.test(code))
-// Lead, 16.12: a line that says what a counted figure means is never shown beside the figure still counting, and its
-// words are the server's: held unseen from the count's start, faded in on the frame it ends, never written here.
-check('the step\'s line on its figure waits for the count: held from its start, shown on the frame it ends', /var cap = step \? step\.querySelector\('\.cmp-cap'\) : null\n\s*if \(cap\) cap\.classList\.add\('cmp-settling'\)/.test(code) && /val\.classList\.remove\('cmp-rolling'\)\n\s*if \(cap\) \{\n\s*cap\.classList\.remove\('cmp-settling'\)\n\s*play\(cap, /.test(code))
-check('...and its words are never touched here: no text is written into it, none worked out from a figure', !/cap\.(?:textContent|innerText|nodeValue|data)\s*=|cap\.(?:append|prepend|replaceChildren|insertBefore|appendChild)\(/.test(code) && (code.match(/\.textContent = /g) || []).length === 2)
-check('nothing plays for prefers-reduced-motion', /if \(!canMove \|\| still\.matches\) return/.test(code) && (code.match(/still\.matches/g) || []).length >= 2)
+// Lead, 16.12: a line that says what a figure means is the server's words. With no count (23.12) it comes in with its
+// figure, in its step, and is never held apart or written here.
+check('no line on what a figure means is held apart from its figure, in the script or the stylesheet', !/cmp-settling|cmp-cap/.test(code) && !/cmp-settling/.test(css))
+check('...and its words are never touched here: no text is written at all', !/\.(?:textContent|innerText|nodeValue|data)\s*=[^=]/.test(code))
+check('nothing plays for prefers-reduced-motion', /var mayHold = canMove && !still\.matches/.test(code) && /function arm \(b\) \{\n {4}if \(!mayHold\) return/.test(code))
 
-{
-  const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
-  if (!fs.existsSync(tsc)) {
-    if (process.env.POS_TYPES_TEST === 'required') check('typescript is installed for the type check (npm ci)', false)
-    else console.log('  SKIP the type check: typescript is not installed (npm ci installs it; CI sets POS_TYPES_TEST=required)')
-  } else {
-    // tsc turns on Node's compile cache, which would leave a directory in the suite's temp dir: off for this run.
-    const r = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--checkJs', '--strict', '--target', 'es2022', '--lib', 'es2022,dom,dom.iterable', '--skipLibCheck', fileURLToPath(new URL('./stocks-web/motion.js', import.meta.url))], { encoding: 'utf8', env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' } })
-    check('it passes tsc --checkJs --strict', r.status === 0, (r.stdout + r.stderr).slice(0, 800))
-  }
-}
+// Its type check (tsconfig.browser.json) is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
 
 console.log('the stylesheet')
 {
-  const own = css.split('\n').filter((l) => /\.cmp-(?:roll|glow|val|wait-|rolling)|cmp-step-get|cmp-step-back/.test(l)).join('\n')
-  check('a part waits unseen only under .cmp-wait-*, which the script adds and takes away', /\.cmp-wait-hero \.cmp-step, \.cmp-wait-hero \.cmp-arrow, \.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 0; \}/.test(css) && /classList\.add\(cls\)/.test(code) && /classList\.remove\(cls\)/.test(code))
-  check('under reduced motion everything shows at once and no digits are laid over', /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-wait-hero \.cmp-step, \.cmp-wait-hero \.cmp-arrow, \.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 1; \} \.cmp-roll, \.cmp-glow \{ display: none; \} \.cmp-val\.cmp-rolling \{ color: inherit; \} \.cmp-cap\.cmp-settling \{ opacity: 1; \} \}/.test(css))
-  check('a line on what a counted figure means is held unseen while it counts', /\n\.cmp-cap\.cmp-settling \{ opacity: 0; \}/.test(css))
-  check('the digits and the glow sit out of the flow, so nothing shifts', /\.cmp-roll \{ position: absolute;/.test(css) && /\.cmp-glow \{ position: absolute;/.test(css) && /\.cmp-val \{ position: relative; display: inline-block; \}/.test(css))
-  check('the arrows draw from their start: across on a wide screen, down on a phone', /\.cmp-arrow \{ transform-origin: left center; \}/.test(css) && /\.cmp-arrow \{ width: 2px; height: 20px; margin: 10px 0 10px 8px; transform-origin: center top; \}/.test(css))
+  const own = css.split('\n').filter((l) => /\.cmp-(?:wait-|vs|us|them|m)\b/.test(l)).join('\n')
+  check('a row waits unseen only under .cmp-wait-table, which the script adds and takes away', /\n\.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 0; \}/.test(css) && /classList\.add\(cls\)/.test(code) && /classList\.remove\(cls\)/.test(code) && !/cmp-wait-hero/.test(css + code))
+  check('under reduced motion everything shows at once', /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 1; \} \}/.test(css))
+  check('the stylesheet lays no digits over a figure and makes none transparent', !/\.cmp-roll|\.cmp-rolling/.test(css))
+  check('no rule is left for the row that moved to the hero card', !/\.cmp-(?:hero|flow|step|arrow|big|lbl|cap|val|glow)\b/.test(css))
   check('its colours are the theme\'s, never one of its own', own.length > 200 && !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(own) && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test(code))
-  check('it animates nothing in the stylesheet: the script plays it, once', !/animation/.test(own))
 }
 
 console.log('/live-example')
@@ -102,14 +88,16 @@ console.log('/live-example')
     let r1 = null
     for (let i = 0; i < 50; i++) { r1 = await find(b.port); if (r1 && r1.status === 200) break; await new Promise((r) => setTimeout(r, 30)) }
     const body = r1 && r1.status === 200 ? await r1.text() : ''
-    check('with one it serves the very block the landing carries, as HTML, kept a minute with its ETag, not indexed', body === ledgerHtml(ledgerAnswer()) && /^text\/html/.test(r1.headers.get('content-type')) && r1.headers.get('cache-control') === 'public, max-age=60' && /^"le-[0-9a-f]{20}"$/.test(r1.headers.get('etag') || '') && r1.headers.get('x-robots-tag') === 'noindex', String(r1 && r1.status))
+    // The block, then the hero's card from the same answer (outside review of #746: an open page renews both).
+    const card = heroCardHtml(ledgerAnswer())
+    check('with one it serves the very block the landing carries and the hero card made from the same answer, as HTML, kept a minute with its ETag, not indexed', !!card && body === ledgerHtml(ledgerAnswer()) + '\n' + card && /^text\/html/.test(r1.headers.get('content-type')) && r1.headers.get('cache-control') === 'public, max-age=60' && /^"le-[0-9a-f]{20}"$/.test(r1.headers.get('etag') || '') && r1.headers.get('x-robots-tag') === 'noindex', String(r1 && r1.status))
     const path1 = new URL(r1.url).pathname
     const r304 = await fetch(`http://127.0.0.1:${b.port}${path1}`, { headers: { 'if-none-match': r1.headers.get('etag') } })
     check('...and asked again with that ETag, a 304 with no body', r304.status === 304 && (await r304.text()) === '' && r304.headers.get('etag') === r1.headers.get('etag'))
     const other = await fetch(`http://127.0.0.1:${b.port}${path1}`, { headers: { 'if-none-match': '"le-00000000000000000000"' } })
     check('...while an old ETag gets the block', other.status === 200 && (await other.text()) === body)
     const pages = await Promise.all(['/stocks/', '/'].map(async (p) => (await fetch(`http://127.0.0.1:${b.port}${p}`)).text()))
-    check('...the same block as the landing\'s', body !== '' && pages.some((p) => p.includes(body)))
+    check('...the same block and the same card as the landing\'s', body !== '' && body.split('\n').length === 2 && pages.some((p) => body.split('\n').every((part) => p.includes(part))))
   } finally {
     await off.stop(); await on.stop()
     fs.rmSync(empty, { recursive: true, force: true })

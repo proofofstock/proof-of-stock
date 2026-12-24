@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the MCP error drops the line about paying",
-      "find": "  const busyTail = busyTailOf(data.passOffer)\n",
-      "replace": "  const busyTail = busyTailOf(null)\n",
+      "find": "  const busyTail = (b) => busyTailOf(data.passOffer)(b)\n",
+      "replace": "  const busyTail = (b) => busyTailOf(null)(b)\n",
       "expect": "FAIL ...and over MCP the same line rides in the error text"
     }
   ]

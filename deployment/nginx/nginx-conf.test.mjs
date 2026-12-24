@@ -221,7 +221,7 @@ console.log('proofofstock.com is the site; proofofstock.xyz keeps its machine pa
   // Pages and the pages' own files: these move to proofofstock.com with a 301.
   const PAGES = ['/', '/demo', '/agent-test', '/agent-test/', '/docs', '/docs/', '/docs/reference/http-api.md', '/api', '/history', '/status',
     '/stats', '/llms.txt', '/llms-full.txt', '/server.json', '/sitemap.xml', '/robots.txt', '/schemas/v2/simulate.schema.json', '/CHANGELOG.md',
-    '/app.js', '/docs.js', '/api.js', '/demo.js', '/demo.css', '/beacon.js', '/og.png', '/logo.png', '/favicon.ico', '/guard/0123456789ab/index.mjs', '/lab']
+    '/app.js', '/docs.js', '/api.js', '/pricing', '/pricing.js', '/demo.js', '/demo.css', '/beacon.js', '/og.png', '/logo.png', '/favicon.ico', '/guard/0123456789ab/index.mjs', '/lab']
   const proxied = (l) => Boolean(l) && /\n\s+proxy_pass http:\/\/127\.0\.0\.1:3005\/stocks/.test(l.text) && !/\breturn\b/.test(l.text)
   const MOVE = 'return 301 https://proofofstock.com$request_uri;'
   check('the .xyz, .com and www.proofofstock.com blocks exist, one each', Boolean(xyz && com && wwwCom) && conf.split('    server_name proofofstock.xyz;').length === 2 && conf.split('    server_name proofofstock.com;').length === 2)
@@ -281,6 +281,26 @@ console.log('no request is sent to the app twice (zero-drop restarts, 18.12)')
   check('the proxy is never told to send a POST again (no non_idempotent anywhere)', !/non_idempotent/.test(conf))
   check('...and no location widens what it retries on', !/proxy_next_upstream\s/.test(conf))
   check('...every proxied location goes to the one app address, no upstream group to fail over to', !/^\s*upstream\s/m.test(conf) && (conf.match(/proxy_pass http:\/\/(?!127\.0\.0\.1:3005\b)/g) || []).length === 0)
+}
+
+console.log('the client address reaches the app as X-Real-IP from every proxied block')
+{
+  // ⚠ THE APP'S LOOPBACK-ONLY ROUTES REST ON THIS (wallet watch, #726). stp-web answers /internal/watch/* only to a
+  //   loopback peer that sent no X-Real-IP: nginx is a loopback peer too, so a block that proxied without setting the
+  //   header would open those routes to the world. Every block holding a proxy_pass sets it itself, to $remote_addr
+  //   (set in the block, never only inherited: nginx drops every inherited proxy_set_header once a block sets one).
+  const blocks = [], stack = []
+  const text = conf.replace(/#[^\n]*/g, '')
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '{') stack.push(i)
+    else if (text[i] === '}') { const a = stack.pop(); blocks.push(text.slice(a + 1, i)) }
+  }
+  // A block's own text: its inner blocks taken out.
+  const own = (b) => { let out = '', d = 0; for (const ch of b) { if (ch === '{') d++; else if (ch === '}') d--; else if (d === 0) out += ch } return out }
+  const proxied = blocks.map(own).filter((b) => /\bproxy_pass\s/.test(b))
+  const bare = proxied.filter((b) => !/\n\s*proxy_set_header X-Real-IP \$remote_addr;/.test(b))
+  check('every block that proxies sets X-Real-IP to the client address itself', proxied.length >= 10 && bare.length === 0, bare.map((b) => (b.match(/proxy_pass\s+\S+/) || [''])[0]).join(' | '))
+  check('...and no block sets it to anything else', !/proxy_set_header X-Real-IP (?!\$remote_addr;)/.test(text))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

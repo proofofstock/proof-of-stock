@@ -1,0 +1,52 @@
+{
+  "_finding": "23.12 review of #707: the calculator said a wallet scan was always free while POST /api/scan_wallet charges SCAN_UNITS of the minute through limitGate, so the scan after the free minute is a 402. A scan is now priced like any call, held to the node ceiling; the ratio of addresses to a unit and the free rate come from the page; the script is typed.",
+  "target": "apps/stocks-web/pricing.js",
+  "runner": [
+    "node",
+    "apps/pricing-calc.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a scan made free again, whatever is asked",
+      "find": "    var cap = input.scan ? capOf(F, input.chain) : null\n",
+      "replace": "    var cap = input.scan ? capOf(F, input.chain) : null\n    if (input.scan) input = { calls: input.calls, hours: input.hours, units: 0, batch: false, scan: true }\n",
+      "expect": "FAIL a wallet scan is metered at SCAN_UNITS"
+    },
+    {
+      "name": "the scan ceiling no longer held",
+      "find": "    var capped = Boolean(cap && asked > cap)\n",
+      "replace": "    var capped = Boolean(cap && asked > cap + 1000)\n",
+      "expect": "FAIL wallet scans past the per-caller ceiling"
+    },
+    {
+      "name": "the addresses a unit written in",
+      "find": "if (input.batch && F.perUnit) { units = Math.ceil(asked / F.perUnit); batched = true }",
+      "replace": "if (input.batch && F.perUnit) { units = Math.ceil(asked / 10); batched = true }",
+      "expect": "FAIL the addresses a unit are the page's, not 10"
+    },
+    {
+      "name": "the free scans said past a lower ceiling",
+      "find": "      var freeScans = Math.floor(F.free / input.units)\n",
+      "replace": "      var freeScans = Math.floor(F.free / input.units) + 1\n",
+      "expect": "FAIL one wallet scan a minute"
+    },
+    {
+      "name": "a pass said to lift scans past a ceiling lower than the free ones",
+      "find": "    var byPass = cap > free && Boolean(F.passRate) && cap * unitsPerScan <= (F.passRate || 0)\n",
+      "replace": "    var byPass = true\n",
+      "expect": "FAIL 30 wallet scans a minute past a ceiling of one"
+    },
+    {
+      "name": "the script untyped",
+      "find": "// @ts-check\n// apps/stocks-web/pricing.js",
+      "replace": "// apps/stocks-web/pricing.js",
+      "expect": "FAIL the script and the page's new tests open with // @ts-check"
+    },
+    {
+      "name": "a pass said to serve a ceiling past its own rate",
+      "find": " && cap * unitsPerScan <= (F.passRate || 0)",
+      "replace": "",
+      "expect": "FAIL a ceiling whose scans a pass cannot carry is said as node load"
+    }
+  ]
+}

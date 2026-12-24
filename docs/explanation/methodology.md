@@ -18,6 +18,25 @@ an answer without us, and what cannot be repeated: [How to reproduce an answer](
 figures from our own measurements of coverage or accuracy; those are live at [`/api/overview`](../reference/http-api.md#route-overview)
 and [`/api/exam`](../reference/http-api.md#route-exam).
 
+## What we check, in short
+
+The three checks behind every answer, as the home page used to fold them under its live example (`/#checks`);
+the sections below give the detail.
+
+**Is it the issuer's token?** On Base we check Coinbase's and Dinari's stock tokens; on Robinhood Chain, Robinhood's and
+Ondo's. Only an exact contract address from the issuer's own list counts. Beside each list we read the issuer's own
+token factory on the chain, so a check of an address has a second source. For Coinbase's tokens on Base we also read the
+transfer rules (B20) from the chain: open, restricted or paused. A token that copies the name or symbol is marked **not
+the issuer's**, and you get a warning before any link to it opens.
+
+**What does the issuer say it's worth?** The issuer's price for one token (Coinbase NAV or Robinhood token bid/ask),
+always with its age. These prices stop moving while the US market is closed. A price from 40 hours ago is normal on a
+Sunday and odd on a Tuesday afternoon.
+
+**How far has the chain drifted?** Every 15 minutes we compare the deepest on-chain pool with that price and keep the
+history, split into market open, extended hours and closed. In the terminal, under 0.5% stays grey. Green: on-chain
+above the issuer's price. Red: below it. Bold: more than 2%.
+
 ## Sources, per layer
 
 | Layer | Base (chain 8453) | Robinhood Chain (chain 4663) |
@@ -311,7 +330,7 @@ tokens that are not listed, and they only say what the name resembles.
 | `registry_symbol` | The symbol is, character for character, a listed symbol on the same chain, **and** that symbol is distinctive, that is, not just the bare ticker. Coinbase's `NVDAc` qualifies. Robinhood's `GME` does not, because Robinhood names its tokens with the bare ticker. | yes |
 | `issuer_name_suffix` | On Robinhood Chain only: the name ends the way Robinhood names its tokens, `… Robinhood Token`. The target is filled in when a listed Robinhood token has the same ticker or a name that starts the same way; otherwise there is no target. | yes |
 | `registry_name` | The whole name is a listed company's name, compared without case, punctuation and the corporate ending (`NVIDIA`, `McDonald's`, `Marvell Technology` for `Marvell Technology, Inc.`). A name that only contains the company (`McDonald's fan club`) does not count, nor one shorter than three letters. Added 2026-11-12: an eye check of tokens that resembled a listed stock by meaning found that real copies were mostly exactly this, and the two rules above let them through. **Since 2026-11-26, a one-word name counts only when the symbol backs it**: the symbol, Latin letters and digits only, is the ticker or the company name, or contains the ticker (three characters or more) or the name (four or more). A symbol with letters outside the Latin alphabet (`NVDA` spelled with a Cyrillic A, U+0410) counts as backing, so a confusable copy is never let through. A hyphen counts as a break between words (`Coca-Cola` is two). The containment test is a trade-off: a misspelt symbol (`APPL`) does not back `Apple`, and a word that happens to contain one (`PINEAPPLE`) does. `Snap` with the symbol `SNAP` counts; `Snap` with `THANOS`, or `Tron` with `TRX`, does not. One-word company names are also ordinary words and memes, and an outside review found such tokens flagged that were not posing as the share. Names of two words or more need no backing. **Known limit:** the word list that keeps `Coin`/`COIN` a borrowed ticker under `name_and_symbol` does not apply here, so a one-word company name that is also a word, backed by its own ticker (`Snap`/`SNAP`, `Vale`/`VALE`), is still published as `registry_name` (pre-merge audit, 2026-12-09; open). | yes |
-| `name_and_symbol` | **Both** the name and the symbol are the listed stock's own: each, letters and digits only and the corporate ending dropped from the name, is the same listed stock's ticker or company name (`NVDA` named `NVDA`, `NVIDIA` named `nvda`). The name must be three characters or more, as for `registry_name`, so `F` named `F` stays a borrowed ticker. A name that is only the ticker counts only when the ticker is distinctive: four characters or more and not an ordinary word, a name or a crypto ticker (`COMMON_WORD_TICKERS` in `evm/core/stocks/impostor.mjs`, checked against both registries' tickers on 2026-12-09; `node scripts/stocks/ticker-words.mjs` prints the listed tickers it does not hold, for a person to read). So `COIN` named `Coin`, `HOOD` named `Hood`, `META` named `Meta` and `GME` named `GME` stay borrowed tickers: those are words and memes a token calls itself. With such a ticker the name must be the company name. A Cyrillic or Greek letter drawn like a Latin one counts as that letter (`NVDA` written with a Cyrillic A, U+0410, is `NVDA`); a name in another script is not taken for the ticker. Added 2026-12-08: another public checker catalogd such copies that this page left as `ticker`. One field alone is still a borrowed ticker. | yes |
+| `name_and_symbol` | **Both** the name and the symbol are the listed stock's own: each, letters and digits only and the corporate ending dropped from the name, is the same listed stock's ticker or company name (`NVDA` named `NVDA`, `NVIDIA` named `nvda`). The name must be three characters or more, as for `registry_name`, so `F` named `F` stays a borrowed ticker. A name that is only the ticker counts only when the ticker is distinctive: four characters or more and not an ordinary word, a name or a crypto ticker (`COMMON_WORD_TICKERS` in `evm/core/stocks/impostor.mjs`, checked against both registries' tickers on 2026-12-09; `node scripts/stocks/ticker-words.mjs` prints the listed tickers it does not hold, for a person to read). So `COIN` named `Coin`, `HOOD` named `Hood`, `META` named `Meta` and `GME` named `GME` stay borrowed tickers: those are words and memes a token calls itself. With such a ticker the name must be the company name. A Cyrillic or Greek letter drawn like a Latin one counts as that letter (`NVDA` written with a Cyrillic A, U+0410, is `NVDA`); a name in another script is not taken for the ticker. Added 2026-12-08: another public token scanner catalogued such copies that this page left as `ticker`. One field alone is still a borrowed ticker. | yes |
 | `ticker` | The symbol equals a listed ticker, ignoring case (`NVDA`, `nvda`). | **no**: counted, not listed |
 
 Why `ticker` is not an accusation: many memecoins borrow a ticker without pretending to be the share. On Robinhood
@@ -788,6 +807,38 @@ ships; earlier changes are listed as the page itself dated them.
 | 2026-11-26 | A one-word `registry_name` counts only when the symbol backs it |
 | 2026-11-12 | The chain wins over aggregators for a pool both see; `price_evidence`; `registry_name` added |
 | 2026-11-09 | Pools count only against a stablecoin or WETH matched by address; that day's memecoin-priced rows quarantined |
+
+## Questions the home page used to answer
+
+The home page keeps three questions (safe to buy, safe to connect, paid); these are the others it answered until
+23 December 2026.
+
+**A token is not on the list. Is it fake?** Not necessarily. Not listed only means the token is not on the issuer lists
+we read for that chain, and every answer names the lists it read. A token from another issuer is not covered, and an
+unrelated coin that shares a ticker is not covered either. We call it an impostor only when it copies a listed token's
+distinctive symbol or an issuer's naming style. The cases we flag, and how, are on
+[Impostors](https://proofofstock.com/impostors).
+
+**Where does the data come from?** From each issuer's own public list of its tokens and its price, and from public DEX
+pool data. Every answer names its source and time, so you can check it there. Proof of Stock is independent: no issuer
+has reviewed or endorsed this site.
+
+**How old can an answer be, and what if a source is down?** Issuer lists are reread every 5 minutes and pool prices
+recorded every 15; past 30 minutes it is marked stale. The issuer's own price can be hours old while the market is
+closed, and that age is shown too. If a list cannot be read for more than 15 minutes, every answer says it cannot
+verify: never "not listed", and never "listed" from an old copy.
+
+**Has anyone audited it? Why trust it?** No independent audit has been published, and we do not claim one. What there is
+instead: every answer can be checked without trusting us (the issuer's list by its hash, the past in Bitcoin, a price on
+chain at its block), and every day a public exam asks the site about every token whose right answer comes from the
+issuers themselves and publishes each wrong answer in the exam branch of our public repository, with the hash of the
+question set so anyone can rerun it. How to check us is in [Check us](../how-to/check-us.md). From 8 December 2026 money
+rewards for reports are paused while the product changes fast; reports are still welcome, answered, and credited
+publicly with the reporter's consent (terms in SECURITY.md).
+
+**Can I check an answer myself, months later?** Yes, and without trusting us. Every answer names the issuer list it was
+decided against by the hash of its sorted addresses, and that list stays served by its hash after the issuer has changed
+it. Ask for `receipt=1` and keep what comes back: [Keep a receipt](../how-to/keep-a-receipt.md).
 
 ## Known limitations
 

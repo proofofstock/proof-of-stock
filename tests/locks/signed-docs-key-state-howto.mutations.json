@@ -1,0 +1,16 @@
+{
+  "_finding": "Live audit 24.12, outside review of #758: with signing off, no public text says a test key signs today.",
+  "target": "docs/how-to/keep-a-signed-verdict.md",
+  "runner": [
+    "node",
+    "apps/signed-verdicts-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "how-to intro says a test-stage key today again",
+      "find": "(a test-stage key while signing is on, see below)",
+      "replace": "(a test-stage key today, see below)",
+      "expect": "FAIL ...and the how-to too"
+    }
+  ]
+}

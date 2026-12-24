@@ -1,0 +1,22 @@
+{
+  "_finding": "Wallet watch (#726): stp-web's /internal/watch routes trust a loopback peer only when it sent no X-Real-IP; nginx must set it in every block that proxies, or those routes open to the world.",
+  "target": "deployment/nginx/proofofstock.xyz.conf",
+  "runner": [
+    "node",
+    "deployment/nginx/nginx-conf.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a proxied block without X-Real-IP",
+      "find": "        proxy_pass http://127.0.0.1:3005/stocks/agent-test.css;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n",
+      "replace": "        proxy_pass http://127.0.0.1:3005/stocks/agent-test.css;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n",
+      "expect": "FAIL every block that proxies sets X-Real-IP to the client address itself"
+    },
+    {
+      "name": "X-Real-IP set to something else",
+      "find": "        proxy_pass http://127.0.0.1:3005/stocks/agent-test.css;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP $remote_addr;\n",
+      "replace": "        proxy_pass http://127.0.0.1:3005/stocks/agent-test.css;\n        proxy_http_version 1.1;\n        proxy_set_header Host $host;\n        proxy_set_header X-Real-IP \"\";\n",
+      "expect": "FAIL ...and no block sets it to anything else"
+    }
+  ]
+}

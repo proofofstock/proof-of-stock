@@ -1,0 +1,34 @@
+{
+  "_finding": "#735 review: --publish writes only what the page shows: an issue that passes the page's own check (issueOf), on a real day, always with a card the page serves, so a replaced issue never keeps the card of the one before it.",
+  "target": "scripts/outreach/impostor-digest.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-digest-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an issue the page hides published",
+      "find": "  if (!issueOf(d, date)) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL ...never an issue the page would hide (a week over the list)"
+    },
+    {
+      "name": "an impossible day published",
+      "find": "  if (!isIssueDay(date)) throw new Error('--publish: a real day, YYYY-MM-DD')",
+      "replace": "  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) throw new Error('--publish: a real day, YYYY-MM-DD')",
+      "expect": "FAIL ...never a day that is not one"
+    },
+    {
+      "name": "published without a card",
+      "find": "  try { cardBody = fs.readFileSync(card) } catch (_) { throw new Error(`${card} is missing: an issue is published with its card`) }",
+      "replace": "  try { cardBody = fs.readFileSync(card) } catch (_) { cardBody = null }",
+      "expect": "FAIL ...never without its card, so a replaced issue never shows the old card beside new figures"
+    },
+    {
+      "name": "any file published as a card",
+      "find": "  if (!isCardBody(cardBody)) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL ...and never with a card the page would not serve"
+    }
+  ]
+}

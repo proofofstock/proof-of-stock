@@ -30,6 +30,7 @@ import readline from 'node:readline'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { dataRoot } from './data-roots.mjs'
 import { quarantined, ageUnknown } from '../../evm/core/stocks/quarantine.mjs'
+import { chainsFor, chainWords } from '../../evm/core/stocks/chains.mjs'
 
 export const DAILY_FORMAT = 'proofofstock-peg-daily/1'
 export const DAILY_DIR = 'daily'
@@ -200,7 +201,7 @@ export function parseArgs (argv) {
     else if (m[1] === 'day') out.day = m[2]
     else throw new Error(`unknown argument ${a}`)
   }
-  if (!['base', 'robinhood'].includes(out.chain)) throw new Error('--chain takes base or robinhood')
+  if (!chainsFor('peg').includes(out.chain)) throw new Error(`--chain takes ${chainWords('peg')}`)
   if (!Number.isInteger(out.maxDays) || out.maxDays < 0 || out.maxDays > 60) throw new Error('--max-days takes 0 to 60')
   if (out.day != null && !DAY_RE.test(out.day)) throw new Error('--day takes YYYY-MM-DD')
   return out

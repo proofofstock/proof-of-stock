@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 24.12: the counts' roll from zero showed 2,959 / 7 / 165 / 775 for 23,268 / 54 / 1,294 / 6,093 for seconds, so a quick look or a screenshot read wrong numbers. The owner chose a fast roll: at most about 700 ms, from 85-90% of the number; final at once under reduced motion, with the strip off screen at load, and without script.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/trust-strip.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the roll is slow again",
+      "find": "Object.assign({ ms: 650, from: 0.88 }, opts)",
+      "replace": "Object.assign({ ms: 900, from: 0.88 }, opts)",
+      "expect": "FAIL the count-up lasts at most 700 ms"
+    },
+    {
+      "name": "the roll starts from zero again",
+      "find": "Object.assign({ ms: 650, from: 0.88 }, opts)",
+      "replace": "Object.assign({ ms: 650, from: 0 }, opts)",
+      "expect": "FAIL the count-up lasts at most 700 ms"
+    },
+    {
+      "name": "a number off screen at load rolls when it is reached",
+      "find": "io.unobserve(e.target); if (e.isIntersecting) run(e.target)",
+      "replace": "if (e.isIntersecting) { io.unobserve(e.target); run(e.target) }",
+      "expect": "FAIL ...and a number not on screen at load stands"
+    },
+    {
+      "name": "a number can roll twice (outside review of #757)",
+      "find": "      if (done.has(el)) return\n",
+      "replace": "",
+      "expect": "FAIL ...and each number rolls at most once"
+    }
+  ]
+}

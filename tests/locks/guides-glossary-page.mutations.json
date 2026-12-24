@@ -1,0 +1,16 @@
+{
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. The glossary's words on the page, at their anchors.",
+  "target": "apps/stocks-guides.mjs",
+  "runner": [
+    "node",
+    "apps/structured-data.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no anchors",
+      "find": "<dt id=\"${esc(guideTermId(t.term))}\">",
+      "replace": "<dt>",
+      "expect": "FAIL ...each term at an anchor the page has, in the set"
+    }
+  ]
+}

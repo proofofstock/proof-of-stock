@@ -9,6 +9,7 @@
 //
 //   node scripts/og/token-assets.mjs            (CHROME=/path/to/chrome to choose the browser)
 
+import { NO_OS_PASSWORD_PROBE } from '../../apps/demo-browser-launch.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -78,7 +79,7 @@ function main () {
     fs.writeFileSync(file, tokenHtml())
     const out = path.join(ASSET_DIR, 'token.png'), shot = path.join(tmp, 'token.png')
     // A profile of its own under tmp, so the call never hands the URL to a browser already open, and a time limit.
-    execFileSync(chromePath(), ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--virtual-time-budget=8000', `--user-data-dir=${path.join(tmp, 'profile')}`, `--window-size=${W},${H}`, `--screenshot=${shot}`, pathToFileURL(file).href], { stdio: 'ignore', timeout: 60e3 })
+    execFileSync(chromePath(), ['--headless=new', NO_OS_PASSWORD_PROBE, '--disable-gpu', '--hide-scrollbars', '--force-device-scale-factor=1', '--virtual-time-budget=8000', `--user-data-dir=${path.join(tmp, 'profile')}`, `--window-size=${W},${H}`, `--screenshot=${shot}`, pathToFileURL(file).href], { stdio: 'ignore', timeout: 60e3 })
     // "Wrote" only once the file is there and new: a browser can exit 0 without a screenshot (outside audit, 17.12).
     // Photographed into tmp, checked, then moved over the asset: a partial picture never replaces a good one.
     const st = fs.existsSync(shot) ? fs.statSync(shot) : null

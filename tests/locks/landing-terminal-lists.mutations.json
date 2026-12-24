@@ -1,0 +1,52 @@
+{
+  "_finding": "23.12 (outside review): the terminal's greeting and status bar named only Coinbase's and Robinhood's lists, so their numbers fell short of the front card's issuer tokens. Every list is named and summed, and a list that is not fresh makes the sum \"?\", never a partial one.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/landing-terminal-lists.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the co-issuer lists are dropped from a chain's lists",
+      "find": ".concat((v && Array.isArray(v.co_lists) ? v.co_lists : []).filter(Boolean)",
+      "replace": ".concat([].filter(Boolean)",
+      "expect": "FAIL the wide greeting names all four lists"
+    },
+    {
+      "name": "a stale co-issuer list is counted anyway",
+      "find": "n: l.fresh && Number.isInteger(l.count) ? l.count : null",
+      "replace": "n: Number.isInteger(l.count) ? l.count : null",
+      "expect": "FAIL a co-issuer list that is not fresh makes the chain's sum \"?\""
+    },
+    {
+      "name": "the sum skips the lists it could not read",
+      "find": "(ls.every((l) => l.n != null) ? ls.reduce((a, l) => a + l.n, 0)",
+      "replace": "(ls.some((l) => l.n != null) ? ls.reduce((a, l) => a + (l.n ?? 0), 0)",
+      "expect": "FAIL a co-issuer list that is not fresh makes the chain's sum \"?\""
+    },
+    {
+      "name": "the tokens with prices go back after the first list",
+      "find": "join(' and ') + ' on ' + CHAIN_LABEL[c] +\n    (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} with prices)` : '')",
+      "replace": "join(' and ').replace(/^(\\S+ \\S+)/, (x) => x + (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} with prices)` : '')) + ' on ' + CHAIN_LABEL[c]",
+      "expect": "FAIL the wide greeting names all four lists"
+    },
+    {
+      "name": "the status bar lists only the chain's own issuer",
+      "find": "lists: ${listsOn(c, v).map(",
+      "replace": "lists: ${listsOn(c, v).slice(0, 1).map(",
+      "expect": "FAIL the status bar names every list on the chain and their sum"
+    },
+    {
+      "name": "the status bar writes its own sentence again",
+      "find": "full: listsStatus(c, v, v.newest_reading_age_s == null ? none : age(v.newest_reading_age_s)),",
+      "replace": "full: `${c}: ${n} listed`,",
+      "expect": "FAIL the status bar uses the block's sentence"
+    },
+    {
+      "name": "the narrow greeting counts the own list only",
+      "find": "const listsCounted = (v) => listsSum(listsOn(null, v))",
+      "replace": "const listsCounted = (v) => listsSum(listsOn(null, v).slice(0, 1))",
+      "expect": "FAIL the narrow greeting's two sums add up to the card's issuer tokens"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the front page reads hero, how it works, terminal, what a dry run means; the terminal stays on the front page. 16.12 (home cuts): hero, terminal, the $100 block, look-alikes, agents, where the gaps open, questions; how it works on a page of its own. The drawing of how it works came back the same day under the hero (owner); the cards under it did not.",
+  "_finding": "08.12: the front page reads hero, how it works, terminal, what a dry run means; the terminal stays on the front page. 16.12 (home cuts): hero, terminal, the $100 block, look-alikes, agents, where the gaps open, questions; how it works on a page of its own. The drawing of how it works came back the same day under the hero (owner); the cards under it did not. 23.12 (hero C): hero with the evidence card, the $100 example, the terminal, connecting an agent as tabs, the look-alikes, trust and three questions; how it works, what we check and the gaps are a link each.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -10,31 +10,37 @@
       "name": "the terminal can no longer take the focus",
       "find": "<main class=\"term idle\" id=\"terminal\" tabindex=\"-1\"",
       "replace": "<main class=\"term idle\" id=\"terminal\"",
-      "expect": "FAIL nothing stands between the hero and how it works"
+      "expect": "FAIL nothing stands between the example and the terminal"
     },
     {
-      "name": "something is put between the hero and how it works",
-      "find": "  </header>\n\n  <section class=\"flow sec\" id=\"how\"",
-      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <section class=\"flow sec\" id=\"how\"",
-      "expect": "FAIL nothing stands between the hero and how it works"
+      "name": "something is put between the hero and the $100 example",
+      "find": "  </header>\n\n  <section class=\"dry sec\" id=\"dry-run\"",
+      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <section class=\"dry sec\" id=\"dry-run\"",
+      "expect": "FAIL the $100 example stands right under the hero"
     },
     {
-      "name": "the dry-run section moves above the terminal",
-      "find": "  <main class=\"term idle\" id=\"terminal\"",
-      "replace": "  <section class=\"dry sec\" id=\"dry-run\"></section>\n  <main class=\"term idle\" id=\"terminal\"",
-      "expect": "FAIL hero with the positioning line, how it works, the ticker, the terminal"
+      "name": "the look-alikes move above the connect section",
+      "find": "  <section class=\"agents sec\" id=\"mcp\"",
+      "replace": "  <section class=\"board sec\" id=\"findings\"></section>\n  <section class=\"agents sec\" id=\"mcp\"",
+      "expect": "FAIL hero with its line, the evidence card"
     },
     {
-      "name": "the look-alikes move above the $100 block",
+      "name": "the hero loses its evidence card",
+      "find": "      <!--hero-ev-->",
+      "replace": "      <!--x-->",
+      "expect": "FAIL hero with its line, the evidence card"
+    },
+    {
+      "name": "the drawing of how it works comes back",
       "find": "  <section class=\"dry sec\" id=\"dry-run\"",
-      "replace": "  <section class=\"board sec\" id=\"findings\"></section>\n  <section class=\"dry sec\" id=\"dry-run\"",
-      "expect": "FAIL hero with the positioning line, how it works, the ticker, the terminal"
+      "replace": "  <section class=\"flow sec\" id=\"how\"></section>\n  <section class=\"dry sec\" id=\"dry-run\"",
+      "expect": "FAIL no drawing of how it works"
     },
     {
-      "name": "how it works loses its mark in the order",
-      "find": "  <section class=\"flow sec\" id=\"how\"",
-      "replace": "  <section class=\"flow sec\" id=\"how-x\"",
-      "expect": "FAIL hero with the positioning line, how it works, the ticker, the terminal"
+      "name": "the gaps line loses its link to what we check",
+      "find": " · <a class=\"inline-link\" href=\"docs/explanation/methodology.md\">What we check</a></p>",
+      "replace": "</p>",
+      "expect": "FAIL the gaps line is one line under the chips"
     }
   ]
 }

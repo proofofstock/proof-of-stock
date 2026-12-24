@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #748: the factory mirror is read at most once a minute and was not among the page inputs, so a new mirror (a creation recorded, a revocation) could be served from a page built before it. Each chain's mirror stamp is in the page generation now.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/list-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the mirror stamp left out of the page generation",
+      "find": ".${mirrorsStamp()}.",
+      "replace": ".",
+      "expect": "FAIL ...and once the new mirror is read, /token is rebuilt, in the same minute and the same refresh"
+    },
+    {
+      "name": "the mirror stamp a constant",
+      "find": "Object.keys(CHAINS).map((c) => { const m = mirrorOf(c); return m ?",
+      "replace": "Object.keys(CHAINS).map((c) => { const m = null; return m ?",
+      "expect": "FAIL ...and once the new mirror is read, /token is rebuilt, in the same minute and the same refresh"
+    }
+  ]
+}

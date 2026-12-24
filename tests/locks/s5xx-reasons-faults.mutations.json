@@ -1,0 +1,40 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/route-faults.mjs",
+  "runner": [
+    "node",
+    "apps/route-faults.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unhandled 5xx with Retry-After is unavailable",
+      "find": "  if (reason === 'unhandled') return 'server_error'\n",
+      "replace": "",
+      "expect": "FAIL a tagged unhandled 5xx is a server error, even with Retry-After"
+    },
+    {
+      "name": "a tagged 500 read as the site's own answer",
+      "find": "if (status === 503 && typeof reason === 'string'",
+      "replace": "if (typeof reason === 'string'",
+      "expect": "FAIL a tagged 500 or 502 always alerts, whatever its reason; only a tagged 503 is the site's own answer"
+    },
+    {
+      "name": "any tag read as a designed answer",
+      "find": " && CALM.includes(baseOf(reason))) return",
+      "replace": ") return",
+      "expect": "FAIL other, a word off the list, or no tag: the headers decide"
+    },
+    {
+      "name": "a word off the list read as a designed answer",
+      "find": " && isReason(reason) && CALM.includes(baseOf(reason))) return",
+      "replace": " && CALM.includes(baseOf(/** @type {any} */ (reason)))) return",
+      "expect": "FAIL other, a word off the list, or no tag: the headers decide"
+    },
+    {
+      "name": "the tag not read at the finish",
+      "find": ", taggedReason(res)); if (k)",
+      "replace": "); if (k)",
+      "expect": "FAIL a 503 tagged as a designed refusal is unavailable, read from the response at its finish"
+    }
+  ]
+}

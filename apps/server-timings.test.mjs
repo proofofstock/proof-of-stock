@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import dc from 'node:diagnostics_channel'
-import { createServerTimings, routeGroup, upstreamLabel, bucketOf, bucketMs, percentile, serverPanel, readCgroupCpu, statusClass, KEEP_DAYS, SLOW_MS } from './stocks-server-timings.mjs'
+import { createServerTimings, routeGroup, upstreamLabel, bucketOf, bucketMs, percentile, serverPanel, readCgroupCpu, statusClass, blockLine, KEEP_DAYS, SLOW_MS, BLOCK_OVER_MS } from './stocks-server-timings.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 
 let passed = 0, failed = 0
@@ -107,7 +107,8 @@ console.log('the day, kept in memory and in a file')
   const evil = createServerTimings({ now: () => clock, cgroup: () => null })
   evil.cache('<img src=x onerror=alert(1)>', true)
   check('...every name escaped', !/<img src=x/.test(serverPanel(evil.days(1))) && /&lt;img/.test(serverPanel(evil.days(1))))
-  check('a page with nothing recorded says so', /no timings recorded yet/.test(serverPanel([{ day: '2026-12-09', data: null }])))
+  // Nothing recorded draws no card; the page's "No data" line for the Server section says why (owner's spec, 23.12).
+  check('a page with nothing recorded draws no Server card', serverPanel([{ day: '2026-12-09', data: null }]) === '')
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
@@ -211,11 +212,46 @@ console.log('served')
     check('every request is counted under its group', ['home', 'api/status', 'static', 'api/passport', '4xx'].every((g) => app.timings.current().requests[g]?.n >= 1), Object.keys(app.timings.current().requests).join())
     check('...and nothing of a path past its first word, of a query or of an address is kept', !kept.includes(ADDR.slice(2, 12)) && !kept.includes('?') && !kept.includes('chain=') && !kept.includes('nothing') && !kept.includes('anything'))
     const stats = await (await fetch(`${o}/stocks/stats`, { headers: { 'x-pos-stats': 'gate' } })).text()
-    check('/stats has a Server tab with the request table', /id="sx-t-server"/.test(stats) && /<label for="sx-t-server">Server<\/label>/.test(stats) && /sx-p-server/.test(stats) && /Requests today/.test(stats) && /api\/status/.test(stats))
+    check('/stats has a Server section under System with the request table', /id="sx-t-server"/.test(stats) && /<label for="sx-t-server">Server<\/label>/.test(stats) && /class="sx-blk w-full t-server"/.test(stats) && /Requests today/.test(stats) && /api\/status/.test(stats))
     check('the refresh\'s parts are timed by name', ['registry base', 'readings base', 'history robinhood', 'pools base'].every((j) => app.timings.current().jobs[j]?.n >= 1), Object.keys(app.timings.current().jobs).join())
     const css2 = fs.readFileSync(new URL('./stocks-web/docs.css', import.meta.url), 'utf8')
-    check('the tab shows its panel and marks its label (the CSS for it is there)', /#sx-t-server:checked ~ \.sx-panels \.sx-p-server \{ display: grid; \}/.test(css2) && /#sx-t-server:checked ~ \.sx-tabs \[for="sx-t-server"\]/.test(css2))
+    check('the System section shows its blocks and marks its label and the System tab (the CSS for it is there)', /#sx-t-server:checked ~ \.sx-panels \.t-server[,{ ]/.test(css2) && /#sx-t-server:checked ~ \.sx-panels \.sx-sysnav \[for="sx-t-server"\]/.test(css2) && /#sx-t-server:checked ~ \.sx-tabs \[for="sx-t-system"\]/.test(css2))
   } finally { await app.stop(); fs.rmSync(root, { recursive: true, force: true }) }
+}
+
+console.log('the loop blocked by the five-minute refresh')
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'server-timings-block-'))
+  try {
+    const clock = Date.parse('2026-12-08T10:00:00Z')
+    const t = createServerTimings({ dir, now: () => clock, cgroup: () => null })
+    check('a day with no cycle says so on the panel', /Loop blocked by the 5-minute refresh: no cycle recorded yet today/.test(serverPanel(t.days(1), { now: clock })))
+    for (const v of [20, 30, 40, 250, 900]) t.loopBlocked(v)
+    t.loopBlocked(-1); t.loopBlocked(NaN) // never a cycle
+    const b = t.current().refresh_block
+    check('each cycle\'s synchronous section: count, histogram, slowest, the ones over 200 ms', b.n === 5 && b.max === 900 && b.over === 2 && BLOCK_OVER_MS === 200 && Object.values(b.hist).reduce((x, y) => x + y, 0) === 5, JSON.stringify(b))
+    const p99 = percentile(b.hist, 0.99), p50 = percentile(b.hist, 0.5)
+    check('...whose median and p99 come from the histogram', p50 >= 40 && p50 <= 48 && p99 >= 900 && p99 <= 1080, `${p50} ${p99}`)
+    const line = blockLine(b)
+    check('the Server panel line: median, max, cycles over 200 ms', /^Loop blocked by the 5-minute refresh: median 4\d ms, max 900 ms, 2 cycles over 200 ms$/.test(line), line)
+    check('...on the panel, under the background jobs', serverPanel(t.days(1), { now: clock }).includes(line) && blockLine({ hist: { 1: 1 }, n: 1, max: 0.2, over: 1 }).endsWith('1 cycle over 200 ms'))
+    const one = blockLine({ hist: { [bucketOf(28.3)]: 1 }, n: 1, max: 28.3, over: 0 })
+    check('...a median never shown above the slowest cycle (a bucket\'s upper bound is)', one === 'Loop blocked by the 5-minute refresh: median 28 ms, max 28 ms, 0 cycles over 200 ms' && bucketMs(bucketOf(28.3)) >= 28.5, one)
+    t.flush()
+    const again = createServerTimings({ dir, now: () => clock, cgroup: () => null })
+    again.loopBlocked(10)
+    check('a restart the same day carries the cycles on from the file', again.current().refresh_block.n === 6 && again.current().refresh_block.max === 900 && again.current().refresh_block.over === 2)
+    // A day file from before the field: read as it was, the block starting empty; a torn one too.
+    const old = '2026-12-07'
+    fs.writeFileSync(path.join(dir, `server-${old}.json`), JSON.stringify({ day: old, requests: { home: { n: 1, hist: { 1: 1 }, max: 1 } }, jobs: {}, caches: {}, lag: { hist: {}, max: 0 }, process: {} }))
+    const o = createServerTimings({ dir, now: () => Date.parse(old + 'T12:00:00Z'), cgroup: () => null })
+    check('a day file written before the field reads as before, its block empty', o.current().requests.home.n === 1 && o.current().refresh_block.n === 0 && /no cycle recorded yet today/.test(serverPanel(o.days(1), { now: Date.parse(old + 'T12:00:00Z') })))
+    o.loopBlocked(5)
+    check('...and counts from there', o.current().refresh_block.n === 1)
+    fs.writeFileSync(path.join(dir, `server-${old}.json`), JSON.stringify({ day: old, refresh_block: { hist: 'x', n: 'many' } }))
+    const torn = createServerTimings({ dir, now: () => Date.parse(old + 'T12:00:00Z'), cgroup: () => null })
+    check('...a malformed block starts empty and nothing throws', torn.current().refresh_block.n === 0 && blockLine(null).includes('no cycle') && blockLine(torn.days(1)[0].data?.refresh_block).includes('no cycle'))
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

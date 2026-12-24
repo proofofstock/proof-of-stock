@@ -32,8 +32,8 @@
     },
     {
       "name": "the mid is read at our head, not the quote's block",
-      "find": "multicall(fetchImpl, url, plan.calls, block)",
-      "replace": "multicall(fetchImpl, url, plan.calls, top)",
+      "find": "multicall(fetchImpl, url, plan.calls, blockTag || block)",
+      "replace": "multicall(fetchImpl, url, plan.calls, blockTag || top)",
       "expect": "FAIL read at the quote's own block, never the head"
     },
     {

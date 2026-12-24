@@ -30,7 +30,9 @@
   const bringIn = (e) => { const top = docTop(e) - window.scrollY, bottom = top + e.offsetHeight; if (top < 0 || bottom > window.innerHeight) e.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }) }
   // Why a scan was refused, in words: a route of ours that answers 403, 404 or 405 is not served right now (18.12: the
   // live nginx was behind the release and refused POST /api/scan), not a connection that failed.
-  const refusedWords = (status, error) => status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.'
+  // A 429 with a reset time is the day's cap of wallets from one address: its own words, which say when it resets.
+  const refusedWords = (status, error, daily) => status === 429 && daily && error ? error
+    : status === 429 ? 'A few scans a minute are free, and this one is past them: wait a minute and scan again.'
     : status === 400 && error ? error.replace(/^./, (c) => c.toUpperCase()) + '.'
       : status === 403 || status === 404 || status === 405 ? 'The scan is not available right now; try again later.'
         : status === 0 ? 'The scan could not reach the server. Check the connection and try again.'
@@ -348,7 +350,7 @@
         const r = await fetch('api/scan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ wallet, chain }), credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctl.signal })
         if (!r.ok) {
           let j = {}; try { j = await r.json() } catch (_) {}
-          push({ t: 'refused', status: r.status, error: j.error || '' })
+          push({ t: 'refused', status: r.status, error: typeof j.error === 'string' ? j.error : '', daily: typeof j.reset_at === 'string' })
           return
         }
         const rd = r.body.getReader(), dec = new TextDecoder()
@@ -370,7 +372,7 @@
       if (!o) break
       if (o.t === 'refused') {
         stage.hidden = true; root.classList.remove('is-scanning')
-        showErr(refusedWords(o.status, o.error))
+        showErr(refusedWords(o.status, o.error, o.daily))
         act('error')
         refused = true
         break

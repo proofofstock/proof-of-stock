@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #748: the Impostor Report's model was kept 30 s on its own clock, so a page built under a new generation could be built from the model read before a refresh and kept for the whole cycle. The single-entry caches are of the page generation now.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/impostors-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a single-entry cache outlives its generation",
+      "find": " && c.gen === pageInputs()",
+      "replace": "",
+      "expect": "FAIL a refresh within 30 s of the last build: the page shows the new list, not the model read before it"
+    },
+    {
+      "name": "the report model on its own clock again",
+      "find": "if (stillStands(reportModel)) return reportModel",
+      "replace": "if (reportModel && now() - reportModel.at < PAGE_CACHE_MS) return reportModel",
+      "expect": "FAIL a refresh within 30 s of the last build: the page shows the new list, not the model read before it"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 // apps/key-terms-surfaces.test.mjs: every answer that names the 30-day key's terms says them as the sale stands
 // (#703 review). With the key on sale, no surface says "planned at" or "until it is on sale" while /pricing says "on
 // sale"; with it not on sale, none says the key "is 50 USDC" as if sold. The surfaces, each read from the real server:
-//   /pricing (the #key card), /api/impostors (older), /denylist.json (history), the 403 of /api/history/cases (with_key),
+//   /pricing (the #key card and its fold), /api/impostors (older), /denylist.json (history), the 403 of /api/history/cases (with_key),
 //   /api/history/cases (older_note), MCP list_recent_impostors (no terms of its own, swept), /impostors, /llms.txt,
 //   /llms-full.txt (the docs, in one file, less the changelog page: see currentDocsOf), and /openapi.json, whose text is
 //   written once at start and so says the terms in a way true in either state (KEY_TERMS_ANY_STATE).
@@ -13,6 +13,9 @@ import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 import { KEY_TERMS, KEY_TERMS_ANY_STATE, KEY_PRICE_USDC, keyTermsOf, keyOnlyOf } from './stocks-impostors-public.mjs'
 import { olderPassNoteOf } from './stocks-history.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
+import { openApiOf } from './x402-discovery.mjs'
+import { SOLD_UNITS_PER_MINUTE } from './partner-keys.mjs'
+import { BULK_WINDOW_DAYS, CASES_FREE_DAYS } from './stocks-history.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
@@ -64,12 +67,13 @@ const x402Of = () => () => ({
 const CHANGELOG_PAGE = /<!-- [^\n]*\/docs\/changelog\.md -->[\s\S]*?(?=\n---\n\n<!-- |$)/
 const currentDocsOf = (full) => full.replace(CHANGELOG_PAGE, '')
 
+// Synthetic: the changelog between two pages, as it would sit were it not served last; page B says pre-sale words.
+const synthPage = (k, t) => `<!-- https://x.test/stocks/docs/${k} -->\n\n${t}\n`
+const SYNTH_FULL = [synthPage('a.md', '# A\nfirst'), synthPage('changelog.md', '# Changelog\n\n---\n\nsaid planned at 50 USDC'), synthPage('b.md', '# B\nuntil it is on sale')].join('\n---\n\n')
+
 console.log('the changelog page cut from /llms-full.txt, and nothing else')
 {
-  // Synthetic: the changelog between two pages, as it would sit were it not served last.
-  const page = (k, t) => `<!-- https://x.test/stocks/docs/${k} -->\n\n${t}\n`
-  const full = [page('a.md', '# A\nfirst'), page('changelog.md', '# Changelog\n\n---\n\nsaid planned at 50 USDC'), page('b.md', '# B\nuntil it is on sale')].join('\n---\n\n')
-  const cut = currentDocsOf(full)
+  const cut = currentDocsOf(SYNTH_FULL)
   check('a page after the changelog is still swept, and the one before', /# A\nfirst/.test(cut) && /# B\nuntil it is on sale/.test(cut) && !/changelog\.md|planned at/.test(cut), JSON.stringify(cut))
 }
 
@@ -88,7 +92,8 @@ async function surfaces (onSale) {
     const out = {}
     const pricing = await (await get('/pricing', { accept: 'text/html' })).text()
     out.pricingHeading = textOf((/<section[^>]*id="key"[\s\S]*?<\/section>/.exec(pricing) || [''])[0])
-    out['/pricing #key'] = out.pricingHeading
+    // The key's card and its fold under the row, where its terms sit since 23.12 (the row half as tall).
+    out['/pricing #key'] = out.pricingHeading + ' ' + textOf((/<details[^>]*id="key-how"[\s\S]*?<\/details>/.exec(pricing) || [''])[0])
     out['/api/impostors older'] = (await (await get('/api/impostors')).json()).chains?.base?.older
     out['/denylist.json history'] = (await (await get('/denylist.json')).json()).history
     out['/api/history/cases 403 with_key'] = (await (await get('/api/history/cases?chain=base&since=2026-09-01T00:00:00Z')).json()).with_key
@@ -106,31 +111,36 @@ async function surfaces (onSale) {
   } finally { await app.stop() }
 }
 
-const SALE = { usd: KEY_PRICE_USDC }
-const ON_TERMS = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, and is 50 USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.'
+const SALE = { usd: KEY_PRICE_USDC, path: '/api/key30' }
+const ON_TERMS = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, at 600 units a minute shared by every address it is used from, and is 50 USDC as one x402 payment with no renewal: buy it at /api/key30 (or see /pricing); a pass does not open older records. A partner key you already hold works the same.'
 // Every way a text has said the key is not sold yet: "planned at", "planned, 50 USDC", "planned and not on sale",
 // "not on sale yet", "until it is on sale". ("planned as a separate paid call" is another product, and stays.)
 const PRE = /planned at|planned, \d|planned and not on sale|not on sale yet|until it is on sale|planned: \d/i
 const SOLD = `is ${KEY_PRICE_USDC} USDC as one x402 payment`
+// The cut never hides a current page's pre-sale words: page B's are still found by the sweep's own pattern (#724 review).
+check('the sweep still finds pre-sale words on a page after the changelog', PRE.test(currentDocsOf(SYNTH_FULL)))
 const ANSWERS = ['/api/impostors older', '/denylist.json history', '/api/history/cases 403 with_key', '/api/history/cases older_note']
 
 console.log('the sentences')
 // Written out here, never built by the function under test (outside review of #703): a clause dropped from either branch,
 // or from the sale-neutral text, is red against these.
-const EXPECT_ON = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, and is 50 USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. A partner key you already hold works the same.'
-const EXPECT_OFF = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, planned at 50 USDC as one x402 payment with no renewal; the 0.01 USDC per-call pass does not open older records. Until it is on sale, write to hello@proofofstock.com; a partner key you already hold works the same.'
-const EXPECT_ANY = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, for 50 USDC as one x402 payment with no renewal; /pricing says whether it is on sale now, and while it is not, write to hello@proofofstock.com. The 0.01 USDC per-call pass does not open older records; a partner key you already hold works the same.'
-check('the on-sale terms, word for word', keyTermsOf({ usd: 50 }) === EXPECT_ON, keyTermsOf({ usd: 50 }))
+const EXPECT_ON = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, at 600 units a minute shared by every address it is used from, and is 50 USDC as one x402 payment with no renewal: buy it at /api/key30 (or see /pricing); a pass does not open older records. A partner key you already hold works the same.'
+const EXPECT_TESTNET = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, at 600 units a minute shared by every address it is used from, and is 10 USDC as one x402 payment with no renewal (Base Sepolia test network, test USDC): buy it at /api/key30 (or see /pricing); a pass does not open older records. A partner key you already hold works the same.'
+const EXPECT_OFF = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, at 600 units a minute shared by every address it is used from, planned at 50 USDC as one x402 payment with no renewal; a pass does not open older records. Until it is on sale, write to hello@proofofstock.com; a partner key you already hold works the same.'
+const EXPECT_ANY = 'A 30-day key is a partner key sent in the X-POS-Key header, valid for 30 days and reaching back 30 days, at 600 units a minute shared by every address it is used from, for 50 USDC as one x402 payment with no renewal; /pricing says whether it is on sale now, and while it is not, write to hello@proofofstock.com. A pass does not open older records; a partner key you already hold works the same.'
+check('the on-sale terms, word for word, with where to buy it', keyTermsOf({ usd: 50, path: '/api/key30' }) === EXPECT_ON, keyTermsOf({ usd: 50, path: '/api/key30' }))
+check('...on the test network, marked as such at its test price', keyTermsOf({ usd: 10, path: '/api/key30', testnet: true }) === EXPECT_TESTNET, keyTermsOf({ usd: 10, path: '/api/key30', testnet: true }))
 check('the not-on-sale terms, word for word', keyTermsOf(null) === EXPECT_OFF && KEY_TERMS === EXPECT_OFF, keyTermsOf(null))
 check('the sale-neutral terms, word for word', KEY_TERMS_ANY_STATE === EXPECT_ANY, KEY_TERMS_ANY_STATE)
 check('on sale, the terms name the price it is sold at and nothing planned; KEY_TERMS is the not-on-sale sentence', ON_TERMS.includes(SOLD) && !PRE.test(ON_TERMS) && KEY_TERMS === keyTermsOf(null) && PRE.test(KEY_TERMS) && !KEY_TERMS.includes(SOLD))
 check('the sale-neutral terms say neither "planned" nor that the key is sold today', !PRE.test(KEY_TERMS_ANY_STATE) && !KEY_TERMS_ANY_STATE.includes(SOLD) && /\/pricing says whether it is on sale now/.test(KEY_TERMS_ANY_STATE))
+check('the key\'s rate in the terms is the sold key\'s constant, in both states, never a figure written in', keyTermsOf.toString().includes('${SOLD_UNITS_PER_MINUTE} units a minute') && !/\b600 units/.test(keyTermsOf.toString()) && keyTermsOf(SALE).includes(`at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address`) && keyTermsOf(null).includes(`at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address`))
 check('keyOnlyOf and olderPassNoteOf carry keyTermsOf of the same sale', keyOnlyOf(SALE).includes(ON_TERMS) && olderPassNoteOf(SALE).includes(ON_TERMS) && keyOnlyOf(null).includes(KEY_TERMS) && olderPassNoteOf(null).includes(KEY_TERMS))
 
 console.log('on sale: every surface')
 {
   const s = await surfaces(true)
-  check('/pricing says "on sale" in its heading (the state every other surface must match)', /30-day key: on sale/.test(s.pricingHeading), s.pricingHeading.slice(0, 120))
+  check('/pricing says the key is sold, one payment, in its heading (the state every other surface must match)', /^ ?30-day key one payment /.test(s.pricingHeading) && !/not on sale/.test(s.pricingHeading), s.pricingHeading.slice(0, 120))
   const missing = ['/pricing #key', ...ANSWERS].filter((k) => typeof s[k] !== 'string' || !s[k].includes(ON_TERMS))
   check('every answer that names the key carries the on-sale terms, word for word: /pricing, /api/impostors, /denylist.json, the 403, the history note', missing.length === 0, missing.join(', '))
   check('MCP list_recent_impostors answered (it names no key terms; the sweep below reads it too)', typeof s['MCP list_recent_impostors'] === 'string' && /window_days/.test(s['MCP list_recent_impostors']))
@@ -141,17 +151,24 @@ console.log('on sale: every surface')
   check('.../llms-full.txt is swept less its changelog page only: the page was there, and every other page is still read', /\/docs\/changelog\.md -->/.test(s.llmsFullRaw) && !/\/docs\/changelog\.md -->/.test(s['/llms-full.txt']) && pages(s['/llms-full.txt']) === pages(s.llmsFullRaw) - 1 && pages(s['/llms-full.txt']) > 10, `${pages(s['/llms-full.txt'])} of ${pages(s.llmsFullRaw)}`)
   check('/llms.txt says the key is on sale, at its price, in both places it names it', (s['/llms.txt'].match(/on sale: 50 USDC/g) || []).length === 2, (s['/llms.txt'].match(/.{40}30-day key.{60}/g) || []).join(' | '))
   check('/openapi.json is served, with the sale-neutral terms', typeof s['/openapi.json'] === 'string' && JSON.parse(s['/openapi.json']) && s['/openapi.json'].includes(KEY_TERMS_ANY_STATE.replace(/"/g, '\\"')))
+  const api = JSON.parse(s['/openapi.json']), k30 = api.paths?.['/api/key30']?.get
+  check('/openapi.json sells the key while it is on sale: /api/key30 in its paths at the key\'s own price, a 402 and a 200', Boolean(k30) && k30['x-payment-info']?.price?.amount === String(KEY_PRICE_USDC) && Boolean(k30.responses?.[402]) && Boolean(k30.responses?.[200]) && k30.summary.includes(`${SOLD_UNITS_PER_MINUTE} units a minute shared by every address`), JSON.stringify(k30 || null).slice(0, 300))
+  check('...and its description and guidance say where to buy it, at the sold key\'s rate, and never "ask for one"', [api.info.description, api.info['x-guidance']].every((x) => x.includes(`at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address it is used from: buy it at GET /api/key30 over x402 for ${KEY_PRICE_USDC} USDC`) && !/ask for one/.test(x)), api.info.description.slice(-400))
+  check('/llms.txt keeps the two free windows apart: the MCP list\'s 7 days, the case events\' 14', s['/llms.txt'].includes(`\`list_recent_impostors\` is a ${BULK_WINDOW_DAYS}-day window`) && s['/llms.txt'].includes(`\`/api/history/cases\` gives the last ${BULK_WINDOW_DAYS} days by default and back to ${CASES_FREE_DAYS} free`) && !/and `\/api\/history\/cases` are a \d+-day window/.test(s['/llms.txt']))
 }
 
 console.log('not on sale: every surface')
 {
   const s = await surfaces(false)
-  check('/pricing says "not on sale yet" in its heading', /30-day key: planned, not on sale yet/.test(s.pricingHeading), s.pricingHeading.slice(0, 120))
+  check('/pricing says "not on sale yet" in its heading', /^ ?30-day key not on sale yet /.test(s.pricingHeading), s.pricingHeading.slice(0, 120))
   const missing = ['/pricing #key', ...ANSWERS].filter((k) => typeof s[k] !== 'string' || !s[k].includes(EXPECT_OFF))
   check('every answer that names the key carries the not-on-sale terms, word for word: /pricing and the rest', missing.length === 0, missing.join(', '))
   check('/llms.txt says the key is planned and not on sale yet', /30-day key, planned and not on sale yet/.test(s['/llms.txt']) && /planned, 50 USDC, one x402 payment, not on sale yet/.test(s['/llms.txt']) && !/on sale: 50 USDC/.test(s['/llms.txt']))
   const sold = Object.entries(s).filter(([k, v]) => k !== 'llmsFullRaw' && typeof v === 'string' && v.includes(SOLD)).map(([k]) => k)
   check('no surface says the key is sold at a price while it is not on sale', sold.length === 0, sold.join(', '))
+  // This server sells no pass either, so it serves no /openapi.json: the builder, as a server with passes and no key sale has it.
+  const api = openApiOf({ origin: 'https://x', priceUsd: 0.01, passMinutes: 10, passRate: 600, freeRate: 60, version: '0', keySale: null })
+  check('/openapi.json sells no key while none is on sale: no /api/key30, and its text says it is not on sale yet and where to write', !api.paths['/api/key30'] && [api.info.description, api.info['x-guidance']].every((x) => x.includes('; it is not on sale yet: write to hello@proofofstock.com. The pass does not open them.')))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

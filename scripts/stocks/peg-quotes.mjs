@@ -40,8 +40,10 @@ import { ONCHAIN, V2_FACTORIES, MULTICALL3, SEL, encodeAggregate3, decodeAggrega
 import { POS_DATA_ROOT, DATA_ROOT_ENV } from './data-roots.mjs'
 import { UNISWAP, V4_KEYS, v4KeyOf, v4PoolId, encodeQuoteV3 as encodeUniV3, encodeQuoteV4 } from '../../apps/simulate/quote-uniswap.mjs'
 import { SLIPSTREAM, encodeQuote as encodeSlipQuote, encodeQuoteV3 as encodeMetaQuote } from '../../apps/simulate/quote-aerodrome.mjs'
+import { chainsFor } from '../../evm/core/stocks/chains.mjs'
 
-export const CHAINS = Object.freeze(['base', 'robinhood'])
+// peg: quotes are read for the price recorder.
+export const CHAINS = chainsFor('peg')
 export const DAILY_CALL_CAP = 500
 export const SIZES_USD = Object.freeze([100, 1000])
 export const SUBCALLS_PER_CHUNK = 150

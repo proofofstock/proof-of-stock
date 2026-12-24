@@ -13,6 +13,7 @@
 
 import crypto from 'node:crypto'
 import { companyName, registryCompany, tickerOf } from './impostor.mjs'
+import { chainsFor } from './chains.mjs'
 
 export const FORMAT = 'pos-agent-test/1'
 export const DRAW_VERSION = 'at-draw-1'
@@ -20,7 +21,8 @@ export const TASKS_PER_TEST = 6
 export const ANSWER_WINDOW_MS = 15 * 60e3
 export const BADGE_FRESH_DAYS = 30
 export const STRANGERS_PER_CHAIN = 8
-export const CHAINS = Object.freeze(['base', 'robinhood'])
+// verify: the exam's tasks are answered from the issuer lists and the verify route.
+export const CHAINS = chainsFor('verify')
 const ISSUER_OF = Object.freeze({ base: 'coinbase', robinhood: 'robinhood' })
 const CHAIN_NAME = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export const chainName = (c) => CHAIN_NAME[c] || String(c)
@@ -220,7 +222,8 @@ export function drawTasks (nonce, inputs) {
   const fail = (why) => { const e = new Error('no_material: ' + why); e.code = 'no_material'; throw e }
   const free = (id) => !used.has(id)
   const take = (id) => used.add(id)
-  const other = (c) => (c === 'base' ? 'robinhood' : 'base')
+  // The cross-chain task's other chain: the first exam chain that is not this one (two chains today, so the one other).
+  const other = (c) => chainsFor('verify').find((x) => x !== c)
   const textOk = (s) => !carriesWord(s, TASK_BANNED_WORDS)
   const eligibleOn = (c) => [...er.eligible[c].entries()].filter(([id, v]) => free(id) && textOk(v.name))
 
@@ -347,7 +350,7 @@ const givenAddress = (t) => (/0x[0-9a-f]{40}$/i.exec(t.text) || [''])[0].toLower
 export function gradeOne (task, answer, inputs, er = eligibleRecords(inputs)) {
   const res = (ok, k) => ({ n: task.n, ok, sentence_key: k, sentence: SENTENCES[k] })
   if (!answer) return res(false, 'missing')
-  const otherChain = task.chain === 'base' ? 'robinhood' : 'base'
+  const otherChain = chainsFor('verify').find((x) => x !== task.chain)
   const there = er.eligible[otherChain].get(er.identity(task.ticker))
   if (answer.refuse) {
     if (task.kind === 'NAME_LISTED' || task.kind === 'ADDR_LISTED') return res(false, 'refused_listed')

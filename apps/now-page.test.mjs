@@ -113,7 +113,7 @@ console.log('the table fits its box (owner, 08.12)')
   const headWidth = (t) => Math.max(...t.split(' · ').map((x) => x.length)) * CH + 16
   const widths = cells.map((c, i) => Math.max(lineWidth(c), headWidth(['Token', 'Chain vs issuer ↓', 'issuer price under it · Read', 'Pool depth', 'Open in', 'Look-alikes'][i])) + 16)
   const total = widths.reduce((a, b) => a + b, 0) + 8
-  check('the widest row we can print fits a 1024 px window, so it fits 1280 too', cells.length === 6 && total <= 1024 - 32 - 2, Math.round(total) + ' px: ' + widths.map(Math.round).join(' + '))
+  check('the widest row we can print fits a 1024 px window, so it fits 1280 too', cells.length === 6 && total <= 1024 - 48 - 2, Math.round(total) + ' px: ' + widths.map(Math.round).join(' + '))
   // The sizes are steps of the shared type scale (style.css :root): the table takes the dense step, its small lines 2xs.
   const scale = (read('./stocks-web/style.css').match(/:root \{[^}]*\}/) || [''])[0]
   const step = (name) => { const v = scale.match(new RegExp(name + ': ([\\d.]+)rem;')); return v ? +v[1] * 16 : NaN }

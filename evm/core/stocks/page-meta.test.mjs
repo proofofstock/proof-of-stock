@@ -44,7 +44,8 @@ console.log('head tags')
 {
   const t = headTags({ title: 'T & "x"', description: 'D', url: 'https://x/?a=1&b=2', image: 'https://x/og.png?v=1', robots: 'noindex', type: 'article', logo: 'https://x/logo.png', jsonLd: { a: '</script><script>alert(1)</script>&' } })
   check('a canonical link, escaped', t.includes('<link rel="canonical" href="https://x/?a=1&amp;b=2">'))
-  check('robots only when asked', t.includes('<meta name="robots" content="noindex">') && !headTags({ title: 'a', description: 'b', url: 'u' }).includes('name="robots"'))
+  // SEO, 23.12: a page not asked to stay out of the index says what a result may show of it (ROBOTS_OPEN); null says nothing.
+  check('robots: noindex when asked, and only that; open to snippets when left out; none for null', t.includes('<meta name="robots" content="noindex">') && t.split('name="robots"').length === 2 && headTags({ title: 'a', description: 'b', url: 'u' }).includes('<meta name="robots" content="max-snippet:-1, max-image-preview:large, max-video-preview:-1">') && !headTags({ title: 'a', description: 'b', url: 'u', robots: null }).includes('name="robots"'))
   check('with an image: the large card, og:image with its size and alt, twitter:image', /twitter:card" content="summary_large_image"/.test(t) && /og:image" content="https:\/\/x\/og\.png\?v=1"/.test(t) && /og:image:width" content="1200"/.test(t) && /og:image:height" content="630"/.test(t) && /og:image:alt" content="Proof of Stock/.test(t) && /twitter:image" content="https:\/\/x\/og\.png\?v=1"/.test(t))
   check('without one: the summary card and no image tags', /twitter:card" content="summary"/.test(headTags({ title: 'a', description: 'b', url: 'u' })) && !/og:image/.test(headTags({ title: 'a', description: 'b', url: 'u' })))
   check('og:type and the site name', /og:type" content="article"/.test(t) && new RegExp(`og:site_name" content="${SITE_NAME}"`).test(t))

@@ -1,0 +1,40 @@
+{
+  "_finding": "Every chain enum, scan list and alternation is derived from evm/core/stocks/chains.mjs. A misspelt capability must throw rather than answer no chains (a silent empty enum would refuse every request), and the table must answer exactly the chains and order the hard-coded lists said.",
+  "target": "evm/core/stocks/chains.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/chains.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unknown capability is an empty list",
+      "find": "  if (!out) throw new Error(`unknown chain capability ${capability}`)\n  return out",
+      "replace": "  if (!out) return []\n  return out",
+      "expect": "FAIL chainsFor of an unknown capability throws"
+    },
+    {
+      "name": "inherited names are chains",
+      "find": "export const isChain = (chain) => typeof chain === 'string' && Object.prototype.hasOwnProperty.call(CHAIN_TABLE, chain)",
+      "replace": "export const isChain = (chain) => typeof chain === 'string' && chain in Object.assign({}, CHAIN_TABLE)",
+      "expect": "FAIL inherited names are not chains"
+    },
+    {
+      "name": "the order is lost",
+      "find": "const byCap = new Map(CAPABILITIES.map((c) => [c, Object.freeze(CHAIN_IDS.filter(",
+      "replace": "const byCap = new Map(CAPABILITIES.map((c) => [c, Object.freeze([...CHAIN_IDS].reverse().filter(",
+      "expect": "FAIL verify: both chains, in order"
+    },
+    {
+      "name": "Base no longer waits on its sequencer",
+      "find": "base: Object.freeze({ address_kind: 'evm', sequencer: true, capabilities: ALL }),",
+      "replace": "base: Object.freeze({ address_kind: 'evm', sequencer: false, capabilities: ALL }),",
+      "expect": "FAIL the table says the same"
+    },
+    {
+      "name": "the sequencer field is read loosely",
+      "find": "CHAIN_TABLE[chain].sequencer === true",
+      "replace": "!!CHAIN_TABLE[chain]",
+      "expect": "FAIL the table says the same"
+    }
+  ]
+}

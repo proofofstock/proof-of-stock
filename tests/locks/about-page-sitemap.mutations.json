@@ -1,0 +1,34 @@
+{
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. In the sitemap, the footer and the slashless pages. All four pages in the sitemap with a lastmod, in llms.txt, never noindex.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/about-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "out of the sitemap",
+      "find": "'/security', '/integrators', '/about'])",
+      "replace": "'/security', '/integrators'])",
+      "expect": "FAIL the sitemap lists /about"
+    },
+    {
+      "name": "an AboutPage about nothing",
+      "find": "        publisher: org, about: org, mainEntity: org, breadcrumb:",
+      "replace": "        publisher: org, mainEntity: org, breadcrumb:",
+      "expect": "FAIL ...with one JSON-LD block: an AboutPage about the Organization"
+    },
+    {
+      "name": "release pages without a lastmod",
+      "find": "...RELEASE_PAGES.filter((p) => p !== '/security' || have.has('security.md')).map((p) => ({ loc: site + p, lastmod: released })),",
+      "replace": "...RELEASE_PAGES.filter((p) => p !== '/security' || have.has('security.md')).map((p) => ({ loc: site + p, lastmod: null })),",
+      "expect": "FAIL each of the four has its lastmod in the sitemap"
+    },
+    {
+      "name": "guides without a lastmod",
+      "find": "...guides.map((g) => ({ loc: site + g.path, lastmod: g.lastmod || null })),",
+      "replace": "...guides.map((g) => ({ loc: site + g.path, lastmod: null })),",
+      "expect": "FAIL each of the four has its lastmod in the sitemap"
+    }
+  ]
+}

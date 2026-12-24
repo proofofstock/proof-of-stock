@@ -1,0 +1,40 @@
+{
+  "_finding": "22.12, the owner's layout of /pricing: three tier cards, Free first and loudest, its limit the limiter's constant; the pass card from the x402 configuration; the units table and the calculator's choices from the limiter.",
+  "target": "apps/stocks-pricing-page.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the FREE card's limit written in",
+      "find": "<b data-free-limit>${esc(L.freePerMinute)} units</b>",
+      "replace": "<b data-free-limit>60 units</b>",
+      "expect": "FAIL the FREE card shows the free limit from the constant"
+    },
+    {
+      "name": "the FREE card after the pass",
+      "find": "      ${freeCard}\n      ${passCard}\n",
+      "replace": "      ${passCard}\n      ${freeCard}\n",
+      "expect": "FAIL ...and it is the first card of the three"
+    },
+    {
+      "name": "the pass card's price written in",
+      "find": "<span class=\"pr-tag\">busy agents</span></div>\n        <div class=\"pr-figure\"><p class=\"pr-price\"><b>${esc(price)}</b> <span>USDC</span></p>",
+      "replace": "<span class=\"pr-tag\">busy agents</span></div>\n        <div class=\"pr-figure\"><p class=\"pr-price\"><b>0.01</b> <span>USDC</span></p>",
+      "expect": "FAIL the pass card"
+    },
+    {
+      "name": "a call's units from another constant",
+      "find": "units: L.passportUnits, shown: `${L.passportUnits} units`",
+      "replace": "units: L.simulateUnits, shown: `${L.passportUnits} units`",
+      "expect": "FAIL the units table"
+    },
+    {
+      "name": "the calculator's free limit not from the limiter",
+      "find": "data-free=\"${esc(L.freePerMinute)}\"",
+      "replace": "data-free=\"60\"",
+      "expect": "FAIL the calculator reads the limiter"
+    }
+  ]
+}

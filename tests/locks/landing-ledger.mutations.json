@@ -7,58 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "a missing sell-back is shown as $0 in the hero",
-      "find": "step('Sell straight back', bigSay('sell-back not available'), quoted ? 'it could not be read for this answer' : '', ' cmp-step-back')",
-      "replace": "step('Sell straight back', bigNum(money(0)), roundTripWords(usd, 0), ' cmp-step-back')",
-      "expect": "FAIL no sell-back: the hero says \"sell-back not available\""
-    },
-    {
       "name": "a missing sell-back gets a tick",
       "find": "said(DASH, 'not available'),",
       "replace": "said('✓', 'not available'),",
-      "expect": "FAIL no sell-back: the hero says"
+      "expect": "FAIL no sell-back: no tick in the table"
     },
     {
       "name": "no wallet gets a tick for the exact trade",
       "find": "dry: !sim ? WALLET :",
       "replace": "dry: !sim ? said('✓', 'with a wallet') :",
       "expect": "FAIL ours: a tick with a short answer"
-    },
-    {
-      "name": "a gain is called a loss",
-      "find": "if (cents < 0) return `You'd <b>get ${say(-cents)} more</b> than you paid`",
-      "replace": "if (cents < 0) return `You'd <b>lose ${say(-cents)}</b>`",
-      "expect": "FAIL what the round trip leaves is said honestly"
-    },
-    {
-      "name": "a loss under a cent is rounded to nothing",
-      "find": "  if (paid > back) return 'You\\'d <b>lose less than 1¢</b>'\n",
-      "replace": "",
-      "expect": "FAIL what the round trip leaves is said honestly"
-    },
-    {
-      "name": "the loss is the round trip's percent, not the dollars",
-      "find": "const cents = Math.round((paid - back) * 100)",
-      "replace": "const cents = Math.round(paid - back)",
-      "expect": "FAIL the hero: you pay, you get"
-    },
-    {
-      "name": "below the real price is said as above",
-      "find": "${prem > 0 ? 'above' : 'below'}",
-      "replace": "above",
-      "expect": "FAIL another answer gives its own hero"
-    },
-    {
-      "name": "a gap that rounds to nothing is shown as 0.00%",
-      "find": "  if (Math.abs(prem) < 0.00005) return `That's <b>about the real share price</b>, ${r}`\n",
-      "replace": "",
-      "expect": "FAIL ...and a gap that rounds to nothing"
-    },
-    {
-      "name": "no premium is shown as no gap",
-      "find": ": 'No real share price to compare it with right now', ' cmp-step-get')",
-      "replace": ": premiumWords(0, 0), ' cmp-step-get')",
-      "expect": "FAIL no premium: the hero says there is no real price to compare with"
     },
     {
       "name": "the issuer list's hash is shown again in the table",
@@ -128,9 +86,15 @@
     },
     {
       "name": "the block without an answer gains a figure",
-      "find": "bigSay('the dollars back')",
-      "replace": "bigSay('$99 back')",
+      "find": "idle: 'the dollars you’d get back'",
+      "replace": "idle: '$99 back'",
       "expect": "FAIL the page carries the block the renderer gives without an answer"
+    },
+    {
+      "name": "the block gains the pay / get / sell-back row again",
+      "find": "${askedHtml(body, at)}${tableHtml(body, f)}",
+      "replace": "${askedHtml(body, at)}<div class=\"cmp-hero\"><div class=\"cmp-step\">You pay</div></div>${tableHtml(body, f)}",
+      "expect": "FAIL the block opens with the question and its time"
     }
   ]
 }

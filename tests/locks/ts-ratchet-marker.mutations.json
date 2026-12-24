@@ -1,0 +1,28 @@
+{
+  "_finding": "22.12 (owner): a typed module stays typed. Dropping // @ts-check from one fails the ratchet; a type error in it fails the type check. A // @ts-nocheck in its opening comments counts as no marker: tsc would skip the file (outside review of #729, 22.12).",
+  "target": "evm/core/stocks/signed-enums.mjs",
+  "runner": [
+    "node",
+    "scripts/typecheck.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a typed module loses // @ts-check",
+      "find": "// @ts-check\n// evm/core/stocks/signed-enums.mjs",
+      "replace": "// evm/core/stocks/signed-enums.mjs",
+      "expect": "FAIL every module outside the baseline carries // @ts-check"
+    },
+    {
+      "name": "a type error in a typed module",
+      "find": "export const SIGNED_ACTION_NUM = ",
+      "replace": "/** @type {number} */\nexport const SIGNED_ACTION_NUM = ",
+      "expect": "FAIL the node files pass tsc --strict"
+    },
+    {
+      "name": "a typed module says // @ts-nocheck under its // @ts-check, and a type error hides behind it",
+      "find": "// @ts-check\n// evm/core/stocks/signed-enums.mjs",
+      "replace": "// @ts-check\n// @ts-nocheck\n// evm/core/stocks/signed-enums.mjs",
+      "expect": "FAIL every module outside the baseline carries // @ts-check"
+    }
+  ]
+}

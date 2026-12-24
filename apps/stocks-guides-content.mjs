@@ -5,8 +5,8 @@
 // ⚠ No live number (no count, price or gap), no advice, never "checker". Markup: [label](href) and `code` only.
 
 const COINBASE_API = 'https://api.coinbase.com/v1/tokenized-stocks'
-const BASE_LIST_DOC = 'https://docs.base.org/build-on-base/integrate-defi/list-tokenized-stocks'
-const BASE_B20_DOC = 'https://docs.base.org/specifications/b20/tokenized-stocks-on-base'
+const BASE_LIST_DOC = 'https://docs.base.org/build-on-base/integrate-defi/integrate-tokenized-stocks'
+const BASE_B20_DOC = 'https://docs.base.org/specifications/b20/tokenized-stocks'
 const RH_CONTRACTS = 'https://docs.robinhood.com/chain/contracts'
 const RH_STOCK_TOKENS = 'https://docs.robinhood.com/chain/stock-tokens'
 const ONDO_ADDRESSES = 'https://docs.ondo.finance/addresses'
@@ -17,6 +17,8 @@ const DINARI_RELEASE = 'https://github.com/dinaricrypto/sbt-contracts/blob/main/
 const SEC_PEIRCE = 'https://www.sec.gov/newsroom/speeches-statements/peirce-statement-tokenized-securities-070925'
 
 const DAY = '2026-12-17'
+/** The three guides the owner approved on 23.12 (the glossary, why an agent checks, who needs a check), checked that day. */
+const DAY_PRETRADE = '2026-12-23'
 
 export const GUIDES = Object.freeze([
   {
@@ -311,5 +313,100 @@ export const GUIDES = Object.freeze([
       { q: 'Can a stock token on Base be paused?', a: 'Yes. Base\'s documentation describes B20 tokens whose issuer can pause or restrict transfers. check_before_buy reads those rules for the buyer before a purchase.' },
     ],
     related: [{ label: 'Issuers compared', href: '/guides/stock-token-issuers-compared' }, { label: 'Check before you buy', href: '/docs/how-to/check-before-buy.md' }],
+  },
+  {
+    slug: 'tokenized-stocks-glossary',
+    type: 'Article',
+    checked: DAY_PRETRADE,
+    title: 'Tokenized stocks glossary: the words an agent needs before it buys · Proof of Stock',
+    h1: 'Tokenized stocks glossary',
+    description: 'Plain definitions of tokenized stock, issuer list, look-alike, pre-trade check, dry run, guard, x402 and the other words used across Proof of Stock.',
+    answer: 'Each word below is used on this site in one sense only. Where a page explains it in full, the definition links it.',
+    // A glossary: each word a DefinedTerm in the JSON-LD (apps/stocks-seo.mjs guideJsonLd), at its own anchor on the page.
+    terms: [
+      { term: 'Tokenized stock', text: 'A token on a blockchain that gives economic exposure to a share of a real company, on the terms its issuer publishes. It is not necessarily the share itself, and one token need not equal one share. It is the issuer\'s only when the issuer lists that exact contract.' },
+      { term: 'Real-world asset (RWA)', text: 'Anything that exists off the chain, such as a share, a bond or a fund, represented by a token on it. Tokenized stocks are one kind.' },
+      { term: 'Issuer', text: 'The company that creates a tokenized stock and publishes which contracts are its own, such as Coinbase on Base or Robinhood on Robinhood Chain.' },
+      { term: 'Issuer list (registry)', text: 'The issuer\'s own published list of its contracts. It is the only source that can say a token is the issuer\'s: a name or a symbol cannot. [Which tokenized stocks are authorized by the issuer](/guides/tokenized-stocks-authorized-by-issuer).' },
+      { term: 'Contract address', text: 'The exact address of a token on its chain. Two tokens may share a name; they never share an address. [Finding a stock token\'s contract address](/guides/stock-token-contract-address).' },
+      { term: 'Look-alike (impostor)', text: 'A token whose symbol or name copies a listed one but whose contract the issuer does not list. [What is a look-alike token](/guides/what-is-a-look-alike-token).' },
+      { term: 'Listed, not listed, held', text: 'Our three answers about a contract: on the issuer\'s list; not on it; or on it but not yet backed by the chain or still in its waiting time, so neither listed nor not listed for now.' },
+      { term: 'Reference price', text: 'The price the chain\'s price is held against, with its time, as each issuer\'s own API gives it. On Base, the net asset value per token in Coinbase\'s list, which is the last Chainlink value, not a live bid or ask; a token without one has no reference. On Robinhood Chain, the midpoint of the bid and the ask for the token in Robinhood\'s own price list.' },
+      { term: 'Premium', text: 'How far the token\'s price on the chain sits above or below its reference price.' },
+      { term: 'Liquidity and sell-back', text: 'Whether the pools can take a buy of your size, and what selling the token straight back would pay.' },
+      { term: 'Dry run', text: 'The very swap your agent would send, simulated against the chain\'s current state, unsigned and never sent, to see if it would fill or would revert.' },
+      { term: 'Pre-trade check', text: 'Everything above, done before a buy is signed. Its answer is allow, deny or unknown.' },
+      { term: 'Allow, deny, unknown', text: 'Allow: the issuer\'s token and every rule you set held. Deny: a look-alike, or a rule failed. Unknown: a source is stale or cannot say; a rule that could not be checked is never an allow.' },
+      { term: 'Guard', text: 'Our package, `@proofofstock/guard`, that holds an agent to its limits in the agent\'s own code and refuses a token the issuer did not list. [Pre-trade guard](/docs/how-to/check-before-listing.md).' },
+      { term: 'Transfer rules (B20)', text: 'On Base, the rules an issuer\'s token carries on the chain: open, restricted or paused.' },
+      { term: 'MCP server', text: 'A server that speaks the Model Context Protocol, so an AI agent can call its tools directly. Ours is public and read-only. [Connect an agent](/docs/tutorials/connect-an-agent.md).' },
+      { term: 'x402', text: 'A way to pay for one call over HTTP, here in USDC on Base, with no account. [Pricing](/pricing).' },
+      { term: 'Anchor', text: 'A daily timestamp of our records in Bitcoin, so what we said cannot be changed later. [Verify an anchor](/docs/how-to/verify-an-anchor.md).' },
+    ],
+    sections: [],
+    sources: [
+      { label: 'Robinhood Chain: stock tokens', url: RH_STOCK_TOKENS },
+      { label: 'Base: list tokenized stocks', url: BASE_LIST_DOC },
+      { label: 'Base: tokenized stocks on Base (B20)', url: BASE_B20_DOC },
+      { label: 'Coinbase tokenized stocks API', url: COINBASE_API },
+    ],
+    faq: [
+      { q: 'Is a token with the right name the real one?', a: 'No. Only the issuer\'s own list, by contract address, says which token is the issuer\'s.' },
+      { q: 'Does an allow mean the stock is a good buy?', a: 'No. It means the token is the issuer\'s and your rules held. It is not investment advice.' },
+    ],
+    related: [{ label: 'Why an agent checks before a trade', href: '/guides/why-an-agent-checks-before-a-trade' }, { label: 'Who needs a pre-trade check', href: '/guides/who-needs-a-pre-trade-check' }],
+  },
+  {
+    slug: 'why-an-agent-checks-before-a-trade',
+    type: 'Article',
+    checked: DAY_PRETRADE,
+    title: 'Why an AI agent should check a tokenized stock before it buys · Proof of Stock',
+    h1: 'Why an agent checks before a trade',
+    description: 'A name proves nothing on chain, prices drift, pools can be thin and a swap can revert. What a pre-trade check catches before your agent signs.',
+    answer: 'An AI agent that buys a tokenized stock signs a transaction it cannot take back. A person might notice that something looks off; a program sees only what it is given. A pre-trade check gives it what it needs to know before it signs.',
+    sections: [
+      { h2: 'A name proves nothing', blocks: [{ p: 'Anyone can deploy a token called after a company, with the same symbol. A search, a token list or a chat message can hand the agent such a token. Only the issuer\'s own list, by contract address, says which one is real. A check reads that list, not the name.' }] },
+      { h2: 'The price on the chain is not the issuer\'s', blocks: [{ p: 'A token\'s price in a pool can drift from the reference price its issuer publishes (on Base, Coinbase\'s net asset value, a Chainlink value; on Robinhood Chain, Robinhood\'s own bid and ask), most of all when the stock market is closed. An agent that sees only the pool\'s price can overpay without knowing it. A check puts the two side by side, each with its time and source.' }] },
+      { h2: 'Your size is not the quote\'s size', blocks: [{ p: 'A quote for a small buy says little about a large one in a thin pool. A check quotes the buy at the size the agent means to make, and what selling straight back would pay.' }] },
+      { h2: 'A swap can fail after it is signed', blocks: [{ p: 'A token can be paused, or refuse a wallet. A signed swap that reverts still costs gas and time. A dry run simulates the very swap against the chain\'s current state, unsigned and never sent, and shows whether it would fill or revert.' }] },
+      { h2: 'Limits belong in the agent\'s code', blocks: [{ p: 'An agent should not be able to talk itself past the limits you set. The guard holds them in the agent\'s own code: a token the issuer did not list is refused, and a check that cannot be made fails closed.' }] },
+      { h2: 'What a check does not do', blocks: [{ p: 'It does not pick stocks, does not say a price is fair and does not trade. It answers whether this token and this buy are what the agent thinks they are. Not investment advice.' }] },
+    ],
+    sources: [
+      { label: 'Robinhood Chain: stock tokens', url: RH_STOCK_TOKENS },
+      { label: 'Base: list tokenized stocks', url: BASE_LIST_DOC },
+      { label: 'Base: tokenized stocks on Base (B20)', url: BASE_B20_DOC },
+    ],
+    faq: [
+      { q: 'Can an agent check on its own, without a service?', a: 'It can read the issuer\'s list itself; the guard does exactly that beside our answer. A check adds the price, the size, the dry run and the look-alikes in one answer.' },
+      { q: 'What happens when a source is down?', a: 'The answer is unknown, with the reason, and an unknown is never an allow.' },
+    ],
+    related: [{ label: 'Tokenized stocks glossary', href: '/guides/tokenized-stocks-glossary' }, { label: 'Check before a buy', href: '/docs/how-to/check-before-buy.md' }],
+  },
+  {
+    slug: 'who-needs-a-pre-trade-check',
+    type: 'Article',
+    checked: DAY_PRETRADE,
+    title: 'Who uses a pre-trade check for tokenized stocks · Proof of Stock',
+    h1: 'Who needs a pre-trade check',
+    description: 'Agent builders, wallets, screeners, token lists and issuers: what each one asks Proof of Stock before a tokenized stock changes hands, and where to start.',
+    answer: 'Anyone whose program, or whose users, may buy a tokenized stock without a person looking at the contract: people who build AI agents, wallets, screeners and token lists, trading bots, issuers, integrators and resellers.',
+    sections: [
+      { h2: 'People who build AI agents', blocks: [{ p: 'An agent that buys asks before it signs: is this the issuer\'s token, what does my size get, would the swap go through, and does it fit my limits. Start with [Connect an agent](/docs/tutorials/connect-an-agent.md) and the tool `check_before_buy`, then add the [guard](/docs/how-to/check-before-listing.md) so the limits live in the agent\'s own code.' }] },
+      { h2: 'Wallets', blocks: [{ p: 'A wallet can warn before its user signs a swap into a look-alike. The [look-alike list](/denylist.json) and the [widget](/docs/how-to/embed-the-widget.md) show the issuer\'s verdict beside the token.' }] },
+      { h2: 'Screeners and token lists', blocks: [{ p: 'A screener or a list that shows tokenized stocks can leave out tokens the issuers do not list. The [token list](/tokenlist.json) holds only issuer-listed tokens that trade in a pool; the impostor list is a blocklist to import.' }] },
+      { h2: 'Trading bots', blocks: [{ p: 'A bot that routes a swap can dry-run it first and refuse a token whose transfers are paused. [Check before a buy](/docs/how-to/check-before-buy.md).' }] },
+      { h2: 'Issuers', blocks: [{ p: 'An issuer can point its users to one page per share that shows its real contracts beside the look-alikes, such as [/token/NVDA](/token/NVDA), and to the [Impostor Report](/impostors).' }] },
+      { h2: 'Integrators and resellers', blocks: [{ p: 'Serving our answers to other agents or users is welcome. [Integrators and resellers](/integrators) has the three rules and how to ask for a partner key at hello@proofofstock.com.' }] },
+    ],
+    sources: [
+      { label: 'Coinbase tokenized stocks API', url: COINBASE_API },
+      { label: 'Robinhood Chain: contracts', url: RH_CONTRACTS },
+    ],
+    faq: [
+      { q: 'Do I need an account?', a: 'No. The MCP server and the HTTP API need no key and no account. Past the free limit, a call can be paid with x402; see /pricing.' },
+      { q: 'Does Proof of Stock buy for my users?', a: 'No. It never trades or signs; your users buy in their own wallets.' },
+    ],
+    related: [{ label: 'Why an agent checks before a trade', href: '/guides/why-an-agent-checks-before-a-trade' }, { label: 'Integrators and resellers', href: '/integrators' }],
   },
 ])

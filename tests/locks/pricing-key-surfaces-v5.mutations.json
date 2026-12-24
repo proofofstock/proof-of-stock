@@ -1,0 +1,34 @@
+{
+  "_finding": "22.12, second pricing review: the 30-day key's rate on every surface is the sold key's constant; /openapi.json sells the key at /api/key30 while it is on sale and says where to write while it is not; /llms.txt keeps the MCP list's window and the case events' window apart.",
+  "target": "apps/x402-discovery.mjs",
+  "runner": [
+    "node",
+    "apps/key-terms-surfaces.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the key's route left out of /openapi.json",
+      "find": "      ...(keySale ? { [keySale.path]: {",
+      "replace": "      ...(false ? { [keySale.path]: {",
+      "expect": "FAIL /openapi.json sells the key while it is on sale"
+    },
+    {
+      "name": "the key priced as a pass in /openapi.json",
+      "find": "price: { mode: 'fixed', currency: 'USD', amount: String(keySale.usd) } },",
+      "replace": "price: { mode: 'fixed', currency: 'USD', amount: String(priceUsd) } },",
+      "expect": "FAIL /openapi.json sells the key while it is on sale"
+    },
+    {
+      "name": "\"ask for one\" kept while the key is on sale",
+      "find": "  ? `, at ${SOLD_UNITS_PER_MINUTE} units a minute shared by every address it is used from: buy it at GET ${keySale.path} over x402 for ${keySale.usd} USDC${keySale.testnet ? ' (Base Sepolia test network, test USDC)' : ''}`",
+      "replace": "  ? `; ask for one at ${KEY_CONTACT}`",
+      "expect": "FAIL ...and its description and guidance say where to buy it"
+    },
+    {
+      "name": "the off-sale text says nothing of the sale",
+      "find": "  : `; it is not on sale yet: write to ${KEY_CONTACT}`",
+      "replace": "  : `; ask for one at ${KEY_CONTACT}`",
+      "expect": "FAIL /openapi.json sells no key while none is on sale"
+    }
+  ]
+}

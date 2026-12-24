@@ -104,8 +104,8 @@
     },
     {
       "name": "the site never hands the module its payment hook",
-      "find": "    ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log, onPaid })",
-      "replace": "    ? x402Module({ ...x402Opts, fetchImpl, now, log: x402Log })",
+      "find": "    ? x402Module({ purchaseCooldownMs: PASS_COOLDOWN_MIN * 60e3, ...x402Opts, fetchImpl, now, log: x402Log, onPaid })",
+      "replace": "    ? x402Module({ purchaseCooldownMs: PASS_COOLDOWN_MIN * 60e3, ...x402Opts, fetchImpl, now, log: x402Log })",
       "expect": "FAIL the site hands the module an onPaid hook"
     },
     {

@@ -1,0 +1,16 @@
+{
+  "_finding": "Coordinator's audit of #720: the node answers' share is keyed by shareKey (a partner key's id from any address), apart from the limiter's key the aggregator's share uses; keyed by the address again, one key spread over a few addresses takes the whole reserve.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the node share keyed by the address again",
+      "find": "    const np = nodePermit(paid, shareKey)\n",
+      "replace": "    const np = nodePermit(paid, client)\n",
+      "expect": "FAIL ...one key is one caller from any address"
+    }
+  ]
+}

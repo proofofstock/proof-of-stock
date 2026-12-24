@@ -1,0 +1,22 @@
+{
+  "_finding": "16.12 (owner): new code is typed. The site's motion.js carries // @ts-check and passes tsc --strict with tsconfig.browser.json; since 22.12 scripts/typecheck.test.mjs runs that check for every opted-in file.",
+  "target": "apps/stocks-web/motion.js",
+  "runner": [
+    "node",
+    "scripts/typecheck.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a type error in a browser script",
+      "find": "  var POLL_MS = 120e3\n",
+      "replace": "  var POLL_MS = '120e3'\n",
+      "expect": "FAIL the browser scripts pass tsc --strict"
+    },
+    {
+      "name": "a browser script loses // @ts-check",
+      "find": "// @ts-check\n// apps/stocks-web/motion.js",
+      "replace": "// apps/stocks-web/motion.js",
+      "expect": "FAIL every module outside the baseline carries // @ts-check"
+    }
+  ]
+}

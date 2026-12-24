@@ -73,7 +73,9 @@ const chain = createB20Chain({
   kinds: { 9: { type: 'allow', members: [] } },
 })
 const node = b20Node(chain, { now: () => NOW })
-const app = createStocksWeb({ listingHold: { enabled: false }, roots: { base, robinhood: rh }, fetchImpl, now: () => NOW, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, b20: { fetchImpl: node.fetchImpl, env: {} } })
+// The site's clock, held at NOW; one check steps it forward to see the uptime count from the start.
+let siteClock = NOW
+const app = createStocksWeb({ listingHold: { enabled: false }, roots: { base, robinhood: rh }, fetchImpl, now: () => siteClock, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, b20: { fetchImpl: node.fetchImpl, env: {} } })
 const { port } = await app.start(0, '127.0.0.1')
 await app.b20Refresh()
 const get = async (p) => { const res = await fetch(`http://127.0.0.1:${port}/stocks${p}`); return { status: res.status, json: await res.json().catch(() => null) } }
@@ -138,6 +140,10 @@ console.log('the status path for health-check')
   const evs = await get('/api/status/b20/events?after=0')
   check('/api/status/b20/events gives the outbox after a cursor, with the oldest and last sequence', evs.status === 200 && evs.json.events.some((e) => e.token === PAU && e.kind === 'paused' && /^b20-\d+-[0-9a-f]{12}$/.test(e.id)) && evs.json.last >= 1 && (await get('/api/status/b20/events?after=' + evs.json.last)).json.events.length === 0)
   check('/api/status says when the reader last read both RPCs, and its outbox is in memory here', typeof st0.json.base.b20.last_ok_at === 'string' && st0.json.base.b20.durable === false)
+  // The clock stepped 90 s past the start: a hard-coded 0, or a start taken at the request, would not say 90.
+  siteClock = NOW + 90e3
+  const stUp = await get('/api/status').finally(() => { siteClock = NOW })
+  check('/api/status says how long the site has been up, for stp-health\'s start grace: 0 at the start, 90 s later 90', st0.json.base.b20.uptime_s === 0 && stUp.json.base.b20.uptime_s === 90, String(stUp.json?.base?.b20?.uptime_s))
   const raw = JSON.stringify(st2.json)
   check('the public status never carries the probe wallet\'s address', !raw.includes(ORDINARY_WALLET.slice(2)))
   chain.tokens[PAU].paused = true
@@ -210,6 +216,21 @@ console.log('the token page, rendered')
   check('rendered an hour later: no pause note at all, and the line says unknown', (later === null || !/paused transfers/.test(later.textContent)) && /^transfers.*unknown/.test(page.transfersField(p.transfers, 0).textContent))
   for (const f of timers) f()
   check('the page left open an hour: the line turns unknown, stale, and the pause note is taken off', /unknown/.test(line.textContent) && /too old/.test(line.textContent) && !/paused transfers/.test(root.textContent))
+}
+
+console.log('/status follows a B20 cycle at once')
+{
+  // Pages are kept until their inputs change (23.12): a B20 cycle that settles moves the page generation, and the
+  // transfer counts /status shows are of the generation too, so a cycle a few seconds after the last build is shown.
+  const html = async () => (await fetch(`http://127.0.0.1:${port}/stocks/status`)).text()
+  const split = (h) => (/\d+ read: \d+ open · \d+ restricted · \d+ paused/.exec(h) || [''])[0]
+  const before = split(await html())
+  chain.tokens[PAU].paused = false
+  await app.b20Refresh()
+  const after = split(await html())
+  chain.tokens[PAU].paused = true
+  await app.b20Refresh()
+  check('a B20 cycle with no other change: /status shows its transfer counts, not the ones from before it', /· 2 paused/.test(before) && /0 open · 1 restricted · 2 paused/.test(before) && /1 open · 1 restricted · 1 paused/.test(after), `${before} → ${after}`)
 }
 
 await app.stop()

@@ -1,0 +1,17 @@
+{
+  "//": "Type check of the server-side JavaScript: no build, no emit. A TypeScript module is always checked; a JavaScript file opts in with // @ts-check on its first line (after a shebang); checkJs stays off so a file without it is read for its types but never reported. scripts/typecheck.mjs finds the opted-in files and runs tsc on exactly those. The browser scripts in apps/stocks-web/ have their own config: tsconfig.browser.json.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "noEmit": true,
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "skipLibCheck": true,
+    "typeRoots": ["./node_modules/@types"],
+    "types": ["node"]
+  },
+  "include": ["apps/**/*.mjs", "evm/**/*.mjs", "scripts/**/*.mjs", "packages/**/*.mjs", "apps/**/*.ts", "evm/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "**/node_modules"]
+}

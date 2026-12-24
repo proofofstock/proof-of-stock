@@ -88,6 +88,24 @@ console.log('the daily lines')
   const hb = heartbeatText([{ key: 'a', bad: false }], [], lines)
   check('the lines go under the daily heartbeat', hb.includes('\nRate limits on 2026-12-09 (UTC):\n- partner'), hb)
 }
+
+console.log('the new rules, phased in: a would-have-refused line of counts')
+{
+  const day = '2026-12-09'
+  const rules = (o) => ({ node_share: { would: 0, refused: 0 }, scan_reserve: { would: 0, refused: 0 }, scan_daily: { would: 0, refused: 0 }, ...o })
+  const s = stateOf([
+    hour(day + 'T10', { rules: rules({ node_share: { would: 4, refused: 0 }, scan_daily: { would: 2, refused: 0 } }) }),
+    hour(day + 'T11', { rules: rules({ node_share: { would: 3, refused: 0 }, scan_daily: { would: 0, refused: 5 } }) }),
+    hour('2026-12-10T09', { rules: rules({ node_share: { would: 900, refused: 0 } }) }),
+  ])
+  const lines = limitDigestLines(s, NOW)
+  check('one line, each rule\'s would-have-refused over the day before, in the rules\' order', lines.includes('- would-have-refused (calls, not callers): node_share 7, scan_reserve 0, scan_daily 2'), JSON.stringify(lines))
+  check('...and a line of the refusals of a rule switched on', lines.includes('- refused by the new rules (calls): node_share 0, scan_reserve 0, scan_daily 5'), JSON.stringify(lines))
+  const zero = limitDigestLines(stateOf([hour(day + 'T10', { rules: rules({}) })]), NOW)
+  check('a day the site counted with no hit says zeros, not silence; no refusals line', zero.includes('- would-have-refused (calls, not callers): node_share 0, scan_reserve 0, scan_daily 0') && !zero.some((l) => l.startsWith('- refused by')), JSON.stringify(zero))
+  check('an hour from before the rules came gives no line', !limitDigestLines(stateOf([hour(day + 'T10', { free: { refused: 1, units: 0, limit: 60 } })]), NOW).some((l) => l.includes('would-have-refused')))
+  check('the line holds rule names and counts only: no address, no key, no wallet', lines.filter((l) => l.includes('refused')).every((l) => /^- (would-have-refused \(calls, not callers\)|refused by the new rules \(calls\)): (node_share|scan_reserve|scan_daily) \d+, (node_share|scan_reserve|scan_daily) \d+, (node_share|scan_reserve|scan_daily) \d+$/.test(l) || /^- (free minute|passes|partner)/.test(l)))
+}
 console.log('nothing secret in any text')
 {
   // A name the owner pasted a key into, and addresses where none belong: the texts carry neither.

@@ -13,7 +13,7 @@
 /** The pages a person reads that have no trailing slash. Each also answers with one (/scan/), by a 301 here. */
 export const SLASHLESS_PAGES = Object.freeze([
   '/scan', '/impostors', '/now', '/demo', '/history', '/status', '/record',
-  '/pricing', '/terms', '/privacy', '/security', '/agent-test', '/widget',
+  '/pricing', '/terms', '/privacy', '/security', '/agent-test', '/widget', '/integrators', '/about',
 ])
 
 /** The folders, whose address ends in a slash. */

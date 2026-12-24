@@ -9,8 +9,10 @@
 //   a new one that is not added here reads as the fixed sentence, which is safe, only less precise, and
 //   apps/mcp-errors.test.mjs fails until it is listed here or named HTTP-only there: a changed word is never silent.
 import { isErrorCode, errorCodeOf, paymentUnknownSentence, PASS_NO_CREDITS } from '../evm/core/stocks/answer-codes.mjs'
+import { chainAlternation, chainsFor } from '../evm/core/stocks/chains.mjs'
 
-export const CH = '(?:base|robinhood)'
+// verify: every message here names a chain whose issuer list is read; no other capability adds a chain to them.
+export const CH = chainAlternation('verify')
 export const OWN_ERRORS = [
   `the ${CH}( and ${CH})? registry is not loaded yet(; try again in a minute)?`,
   'no issuer registry is loaded yet; try again in a minute',
@@ -50,7 +52,9 @@ export const OWN_ERRORS = [
   'symbols\\[\\d{1,4}\\] must be a ticker or ISIN: 1 to 16 letters, digits, dots or dashes',
   'the symbols filter is not available on this server; pass tokens \\(addresses\\)',
   'the arguments must be an object',
-  'chain must be one of base, robinhood',
+  // Each refusal of a chain names its own capability's chains (verify, simulate_buy, check_before_buy): the exact
+  // sentence of each, built from the table, never a pattern that would pass a list nobody sends.
+  ...new Set(['verify', 'simulate', 'check_before_buy'].map((c) => `chain must be one of ${chainsFor(c).join(', ')}`)),
   'token must be a contract address \\(0x and 40 hex digits\\) or a ticker \\(1 to 16 letters, digits, dots or dashes\\)',
   'usd is required',
   'usd must be a number from [0-9.]{1,12} to [0-9.]{1,12}',

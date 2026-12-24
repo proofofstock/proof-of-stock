@@ -188,8 +188,8 @@
     },
     {
       "name": "the stock defaults to the token sold",
-      "find": "amountIn, stock = tokenOut, now = Date.now })",
-      "replace": "amountIn, stock = tokenIn, now = Date.now })",
+      "find": "amountIn, stock = tokenOut, now = Date.now, includedSources = null })",
+      "replace": "amountIn, stock = tokenIn, now = Date.now, includedSources = null })",
       "expect": "FAIL ...and with no stock named, the token bought (tokenOut) is taken for it, as on a buy"
     },
     {

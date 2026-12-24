@@ -7,7 +7,7 @@
    nothing else. Footnote markers link the column heads to the numbered notes. On a phone every table row is a card. */
 
 .ir { --ir-red: var(--bad); --ir-green: var(--ok); --ir-rule: color-mix(in srgb, var(--text) 70%, transparent);
-  max-width: var(--w-wide); margin: 0 auto; padding: 40px 20px 24px; }
+  max-width: var(--w-wide); margin: 0 auto; padding: 40px var(--gutter) 24px; }
 /* The home page's background, quieter: a report is read, not watched. */
 .ir-page .bg-glow.a { opacity: .1; }
 .ir-page .bg-glow.b { opacity: .07; }
@@ -182,7 +182,7 @@
 }
 
 @media (max-width: 860px) {
-  .ir { padding: 28px 14px 20px; }
+  .ir { padding-top: 28px; padding-bottom: 20px; }
   .ir-mast-row { grid-template-columns: 1fr; gap: 12px; }
   .ir-date { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 2px; justify-self: start; white-space: normal; }
   .ir-date .ir-age { flex-basis: 100%; }
@@ -217,6 +217,8 @@
   .ir-kind { display: none; }
   .ir-side dl > div { grid-template-columns: 7em minmax(0, 1fr); }
 }
+/* A phone keeps its narrow gutter; from 761px the column has the wide pages' one (outside layout review, 24.12). */
+@media (max-width: 760px) { .ir { padding-left: 14px; padding-right: 14px; } }
 /* The 30-day key's Buy button (apps/stocks-web/buy-key.js) */
 .ir-order { grid-area: order; }
 .ir-order-summary {

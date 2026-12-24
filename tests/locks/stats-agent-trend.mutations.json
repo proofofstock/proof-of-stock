@@ -1,0 +1,112 @@
+{
+  "_finding": "Owner, 23.12, and the outside review of #753: /stats charts agents that ran a check and returning ones by day. An agent is a bucket of the 30-day agent store, counted only from the day's 'ran a check' set (connecting, listing the tools and catalog pings are not use); returning is a day's agent that also ran a check on one of the 7 days before, never 'any earlier day'; a day with no record or an unreadable file is unknown, never zero, and so is every returning number whose lookback holds one; a chance bucket match is corrected for; today is left out of the change and the average; a file is read up to its cap.",
+  "target": "apps/stats-agent-trend.mjs",
+  "runner": [
+    "node",
+    "apps/stats-agent-trend.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "returning looks back to any earlier day, not 7",
+      "find": "store.days.slice(i - LOOKBACK_DAYS, i)",
+      "replace": "store.days.slice(0, i)",
+      "expect": "FAIL an agent last seen 8 days before is not counted as returning"
+    },
+    {
+      "name": "the day itself is in its own lookback",
+      "find": "store.days.slice(i - LOOKBACK_DAYS, i)",
+      "replace": "store.days.slice(i - LOOKBACK_DAYS, i + 1)",
+      "expect": "FAIL returning: the day's agents that also ran a check on one of the 7 days before, the regulars only"
+    },
+    {
+      "name": "a day with an incomplete lookback is drawn as zero",
+      "find": "    let back = null\n    const lookback",
+      "replace": "    let back = 0\n    const lookback",
+      "expect": "FAIL a day whose 7 days before are not all held has no returning number"
+    },
+    {
+      "name": "an unknown day inside the lookback counts as held",
+      "find": "lookback && lookback.every((x) => x.keys)",
+      "replace": "lookback && lookback.some((x) => x.keys)",
+      "expect": "FAIL ...and every day whose 7 days before hold it has no returning number"
+    },
+    {
+      "name": "a day with no file at all reads as zero",
+      "find": "    let keys = null\n    try {",
+      "replace": "    let keys = new Set()\n    try {",
+      "expect": "FAIL a day in the store with no file at all is unknown, not zero"
+    },
+    {
+      "name": "agents that only connected or listed are counted",
+      "find": "        const ofDay = readKeys(path.join(dir, a))\n        keys = new Set(c ? [...readKeys(path.join(dir, c))].filter((k) => ofDay.has(k)) : [])",
+      "replace": "        keys = readKeys(path.join(dir, a))",
+      "expect": "FAIL agents that ran a check: the day's checked buckets, 15 a full day; those that only connected or listed are not counted"
+    },
+    {
+      "name": "a checked bucket outside the day's agents is counted",
+      "find": "[...readKeys(path.join(dir, c))].filter((k) => ofDay.has(k))",
+      "replace": "[...readKeys(path.join(dir, c))]",
+      "expect": "FAIL a checked bucket that is not among the day's agents is not counted"
+    },
+    {
+      "name": "one unreadable file turns off both charts",
+      "find": "    } catch { keys = null }",
+      "replace": "    } catch (e) { throw e }",
+      "expect": "FAIL one file that cannot be read makes only its own day unknown"
+    },
+    {
+      "name": "a file is read whole, past the cap",
+      "find": "export const MAX_FILE_BYTES = (KEYS_PER_DAY + 100) * 7",
+      "replace": "export const MAX_FILE_BYTES = (KEYS_PER_DAY + 100) * 7000",
+      "expect": "FAIL a file past the read cap is read up to it, never whole"
+    },
+    {
+      "name": "chance bucket matches are taken for regulars",
+      "find": "  const r = Math.round((matched - n * p) / (1 - p))",
+      "replace": "  const r = matched",
+      "expect": "FAIL half the buckets filled, 100 new agents, 50 chance matches"
+    },
+    {
+      "name": "returning can go below zero",
+      "find": "  return Math.max(0, r)",
+      "replace": "  return r",
+      "expect": "FAIL never below zero, never above the day"
+    },
+    {
+      "name": "today is compared as a full day",
+      "find": "  const full = days.filter((d) => !d.partial)",
+      "replace": "  const full = days",
+      "expect": "FAIL the last full day against 7 days before it, today left out"
+    },
+    {
+      "name": "today is in the 7-day average",
+      "find": "    if (w.some((x) => x.partial || x[f] == null)) return null",
+      "replace": "    if (w.some((x) => x[f] == null)) return null",
+      "expect": "FAIL the 7-day average starts on the 7th full day and leaves today out"
+    },
+    {
+      "name": "today is not marked",
+      "find": "    const partial = d.day === store.today",
+      "replace": "    const partial = false",
+      "expect": "FAIL today is marked partial, and only today"
+    },
+    {
+      "name": "the set's first day is ignored",
+      "find": "  const start = since > from ? (since > today ? today : since) : from",
+      "replace": "  const start = from",
+      "expect": "FAIL the store starts on its first day and runs to today"
+    },
+    {
+      "name": "any hex line counts as an agent",
+      "find": "const KEY = /^[0-9a-f]{5}$/",
+      "replace": "const KEY = /^[0-9a-f]+$/",
+      "expect": "FAIL CRLF lines are read; a torn line or a 16-hex key is not an agent"
+    },
+    {
+      "name": "the returning chart carries the cap's '+'",
+      "find": "`${fullNum(d[f])}${f === 'all' && d.at_least ? '+' : ''}`",
+      "replace": "`${fullNum(d[f])}${d.at_least ? '+' : ''}`",
+      "expect": "FAIL ...and the returning chart carries no \"+\" and no note"
+    }
+  ]
+}

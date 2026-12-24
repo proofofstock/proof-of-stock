@@ -8,20 +8,20 @@
   "mutations": [
     {
       "name": "no reserve: anonymous callers take the whole cap",
-      "find": "    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false\n",
+      "find": "    if (nodeAnswers.length >= (isPaid ? perMin : anonMin)) return false\n",
       "replace": "    if (nodeAnswers.length >= perMin) return false\n",
       "expect": "FAIL anonymous traffic is refused once it used cap − reserve"
     },
     {
       "name": "paid callers held to the anonymous share",
-      "find": "    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false\n",
+      "find": "    if (nodeAnswers.length >= (isPaid ? perMin : anonMin)) return false\n",
       "replace": "    if (nodeAnswers.length >= anonMin) return false\n",
       "expect": "FAIL a verified paid call still passes while anonymous traffic is exhausted"
     },
     {
       "name": "any truthy claim counted as paid",
-      "find": "    if (nodeAnswers.length >= (paid === true ? perMin : anonMin)) return false\n",
-      "replace": "    if (nodeAnswers.length >= (paid ? perMin : anonMin)) return false\n",
+      "find": "    const isPaid = paid === true\n",
+      "replace": "    const isPaid = Boolean(paid)\n",
       "expect": "FAIL ...a \"paid\" that is not the server's own true"
     },
     {
@@ -44,9 +44,15 @@
     },
     {
       "name": "the busy answer says nothing of paying",
-      "find": ", ...(paid !== true && skipQueue ? { skip_queue: skipQueue } : {})",
+      "find": ", ...(paid !== true && skipQueueNow() ? { skip_queue: skipQueueNow() } : {})",
       "replace": "",
       "expect": "FAIL ...and its busy answer says, in one line, that paying skips the queue"
+    },
+    {
+      "name": "the pass offered during a raise",
+      "find": "(typeof paidPass?.offered !== 'function' || paidPass.offered())",
+      "replace": "true",
+      "expect": "FAIL during a raise to the pass's rate, the busy answer offers no pass"
     }
   ]
 }

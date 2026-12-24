@@ -14,14 +14,14 @@
     },
     {
       "name": "the panel shows nothing under the callers",
-      "find": "{ limit: 7, cls: 'mcp', under: underCaller(ts, when === 'today' && callers && callers.day === today ? callers.callers : null, when === 'today' && callers && callers.day === today ? num(callers.dropped) : 0) }",
-      "replace": "{ limit: 7, cls: 'mcp' }",
+      "find": "const under = ts ? underCaller(ts, p === 'today' && held ? held.callers : null, p === 'today' && held ? num(held.dropped) : 0) : null",
+      "replace": "const under = null",
       "expect": "FAIL ...\"Who called a tool\" shows each caller's networks under it, \"(no name)\" included, escaped; none for a name without"
     },
     {
       "name": "today's addresses are shown on a past day's view",
-      "find": "under: underCaller(ts, when === 'today' && callers && callers.day === today ? callers.callers : null, when === 'today' && callers && callers.day === today ? num(callers.dropped) : 0)",
-      "replace": "under: underCaller(ts, callers ? callers.callers : null, callers ? num(callers.dropped) : 0)",
+      "find": "underCaller(ts, p === 'today' && held ? held.callers : null, p === 'today' && held ? num(held.dropped) : 0)",
+      "replace": "underCaller(ts, callers ? callers.callers : null, callers ? num(callers.dropped) : 0)",
       "expect": "FAIL ...but not on a past day's view, nor from memory of another day"
     },
     {

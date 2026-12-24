@@ -199,6 +199,31 @@ console.log('a restart, a stale mirror, no mirror')
   } finally { await s4.app.stop() }
 }
 
+console.log('a new factory mirror rebuilds the pages it changes')
+{
+  // Pages are kept until their inputs change (23.12); the mirror's stamp (updated_at, last_ok.at, counts) is one of them.
+  // The clock starts half a minute in, so the page is built and the mirror re-read inside one minute: only the stamp can
+  // tell the two builds apart.
+  let t = NOW + 30e3
+  const r = roots('mirror-moves')
+  const s = await serve(r, () => t)
+  try {
+    t = NOW + 65e3
+    const before = await s.get('/token/OLD')
+    const file = path.join(r.base, 'stock-peg', 'mirror.json')
+    const m = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...m, tokens: [...m.tokens, tok(OLD, { second_at: iso(NOW - 3600e3) })], updated_at: iso(NOW + 60e3) }))
+    t = NOW + 70e3
+    const cached = await s.get('/token/OLD')
+    t = NOW + 95e3
+    const after = await s.get('/token/OLD')
+    const v = await s.get(`/verify?chain=base&address=${OLD}`)
+    check('the mirror now records OLD\'s creation: /verify says listed', v.json?.listed === true, JSON.stringify(v.json).slice(0, 200))
+    check('...the page built before the mirror moved stands while the mirror is the same', before.status === 200 && cached.text === before.text)
+    check('...and once the new mirror is read, /token is rebuilt, in the same minute and the same refresh', after.status === 200 && !before.text.includes('OLDc by Coinbase on Base') && after.text.includes('OLDc by Coinbase on Base'))
+  } finally { await s.app.stop() }
+}
+
 console.log('the production entry point')
 {
   const src = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')

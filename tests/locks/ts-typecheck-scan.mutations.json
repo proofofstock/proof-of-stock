@@ -1,0 +1,40 @@
+{
+  "_finding": "22.12 (owner): the files the type check and the ratchet count as typed are the ones tsc really checks. A // @ts-nocheck in the opening comments undoes the marker, in any letter case and past any whitespace tsc skips (outside review of #729); the service worker has no config of its own, so a marker there is refused rather than left unchecked.",
+  "target": "scripts/typecheck.mjs",
+  "runner": [
+    "node",
+    "scripts/typecheck.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a // @ts-nocheck under the marker is not read",
+      "find": " && !/@ts-nocheck/i.test(openingComments(body))",
+      "replace": "",
+      "expect": "FAIL a // @ts-nocheck in the opening comments undoes it"
+    },
+    {
+      "name": "a // @TS-NOCHECK in capitals is not read",
+      "find": "!/@ts-nocheck/i.test(openingComments(body))",
+      "replace": "!/@ts-nocheck/.test(openingComments(body))",
+      "expect": "FAIL ...in any letter case, as tsc reads it"
+    },
+    {
+      "name": "whitespace tsc skips ends the opening comments here",
+      "find": "[\\s\\u0085\\u200B]+",
+      "replace": "\\s+",
+      "expect": "FAIL ...in any letter case, as tsc reads it"
+    },
+    {
+      "name": "the service worker's marker is let through unchecked",
+      "find": "  const unchecked = js.filter((p) => p === SERVICE_WORKER)\n",
+      "replace": "  const unchecked = js.filter((p) => p === SERVICE_WORKER && false)\n",
+      "expect": "FAIL the typed files are found anywhere but tests/fixtures"
+    },
+    {
+      "name": "TypeScript modules are not checked",
+      "find": "...tsFiles(root)].sort()",
+      "replace": "].sort()",
+      "expect": "FAIL the typed files are found anywhere but tests/fixtures"
+    }
+  ]
+}

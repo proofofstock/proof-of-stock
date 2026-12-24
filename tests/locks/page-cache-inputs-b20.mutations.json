@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #748: the transfer counts /status shows came from a 30-second clock outside the page generation, so /status rebuilt just after a B20 cycle could still show the counts from before it. They are of the generation now.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/b20-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the transfer counts back on their own 30-second clock",
+      "find": "    if (stillStands(b20SplitCache)) return b20SplitCache.v\n",
+      "replace": "    if (now() - b20SplitCache.at < 30e3) return b20SplitCache.v\n",
+      "expect": "FAIL a B20 cycle with no other change: /status shows its transfer counts, not the ones from before it"
+    },
+    {
+      "name": "the test hook's B20 cycle does not move the generation",
+      "find": "    b20Refresh: () => refreshB20().finally(bumpPages),\n",
+      "replace": "    b20Refresh: () => refreshB20(),\n",
+      "expect": "FAIL a B20 cycle with no other change: /status shows its transfer counts, not the ones from before it"
+    }
+  ]
+}

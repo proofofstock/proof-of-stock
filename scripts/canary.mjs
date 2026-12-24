@@ -22,6 +22,7 @@ import { isEntryPoint } from './lib/invoked-directly.mjs'
 import { alert } from './lib/alert.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 import { readCoinbase } from '../evm/core/stocks/registries.mjs'
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
 
 // Known answers. A known token that changes for a real reason (delisted, the copy removed) shows here first: the
 // message says which, so the fixture can be updated.
@@ -178,7 +179,7 @@ export async function runCanary ({ site = 'https://proofofstock.com', oldHost = 
     }
     for (const p of MACHINE_PATHS) await ask(p)
     // The frozen lists, as the old host itself names them, on the old host.
-    for (const c of ['base', 'robinhood']) {
+    for (const c of chainsFor('verify')) {
       if (!frozen[c]) { bad.push(`no ${c} frozen list named by ${new URL(O).host}/verify`); continue }
       await ask({ path: frozen[c], want: [200] })
     }

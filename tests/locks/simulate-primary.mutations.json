@@ -98,8 +98,8 @@
     },
     {
       "name": "the new basis is not taken as an impact",
-      "find": "export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid'])",
-      "replace": "export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid'])",
+      "find": "export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid', 'single_pool_mid_at_head', 'route_mid', 'route_mid_at_head'])",
+      "replace": "export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'single_pool_mid_at_head', 'route_mid', 'route_mid_at_head'])",
       "expect": "FAIL KyberSwap primary across pools, Aerodrome's pool sound"
     },
     {

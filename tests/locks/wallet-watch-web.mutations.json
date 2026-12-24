@@ -1,0 +1,28 @@
+{
+  "_finding": "Wallet watch (owner, 22.12): stp-web's two watch routes answer a process on this host only, its scans are not kept as visitors' scans, and its feed is live.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a request through the proxy served",
+      "find": "req.headers['x-real-ip'] == null && req.headers['x-forwarded-for'] == null",
+      "replace": "true",
+      "expect": "FAIL watch routes: a request that came through the proxy"
+    },
+    {
+      "name": "the watch's scans kept in the scan log",
+      "find": "{ client: WATCH_SERVICE, keep: false }",
+      "replace": "{ client: WATCH_SERVICE }",
+      "expect": "FAIL the wallet watch's scans are not a visitor's"
+    },
+    {
+      "name": "the watch's feed delayed as the free one",
+      "find": "limit: q.get('limit') }, 'watch')",
+      "replace": "limit: q.get('limit') }, 'free')",
+      "expect": "FAIL watch signals from this host"
+    }
+  ]
+}

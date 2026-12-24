@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #748: a share card's inputs are kept within one page generation, so a refresh that takes a ticker off the list is seen by the next card request.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/token-card.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the card inputs back on a clock alone",
+      "find": "    if (stillStands(hit)) return hit.input\n",
+      "replace": "    if (hit && now() - hit.at < PAGE_CACHE_MS) return hit.input\n",
+      "expect": "FAIL a refresh that takes the ticker off the list: its card is a 404 at once, not the inputs read before it"
+    }
+  ]
+}

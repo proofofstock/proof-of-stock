@@ -8,6 +8,8 @@
 //   - a restart counts again and says "at most"; a capped set says "at least";
 //   - day 360 is kept, day 361 is gone, whatever its suffix (a .tmp a crash left) or, undated, by its mtime: at start,
 //     on the hourly tick with no scan and no visit, after a new day's first scan, and when /stats reads;
+//   - a scan on one of our own partner keys (the MCP watch's probe, STP_STATS_OWN_KEYS) is own, whatever the wallet;
+//     the same wallet without that key is anyone's;
 //   - a day keeps its newest rows; /stats (scansCard) shows the counts and `…2b07`, never more; no log line carries an
 //     address.
 //
@@ -15,8 +17,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createScanLog, tailOf, outcomeOf, cutoffOf, normalDay, SCANS_KEEP_DAYS, TAIL_CHARS, PRUNE_MS, WRITE_DEADLINE_MS } from './wallet-scan-log.mjs'
-import { scansCard } from './stocks-stats.mjs'
+import { createScanLog, ownKeysOf, tailOf, outcomeOf, cutoffOf, normalDay, SCANS_KEEP_DAYS, TAIL_CHARS, PRUNE_MS, WRITE_DEADLINE_MS } from './wallet-scan-log.mjs'
+import { scansCard, statsPage } from './stocks-stats.mjs'
 
 let passed = 0, failed = 0
 function check (label, cond, detail = '') {
@@ -250,7 +252,24 @@ console.log('bounded, quiet, off')
   check('a day keeps its newest rows, the oldest counted as dropped', j.scans === 5 && j.rows.length === 2 && j.rows_dropped === 3 && j.rows[0].tail === '9e1f' && j.rows[1].tail === '00a1', JSON.stringify(j.rows))
   check('the distinct set stops at its cap and says so; /stats calls it "at least"', j.wallets === 1 && j.distinct_capped === true && /at least/.test(scansCard(sl.read())))
   check('no log line in any of it', logs.length === 0, logs.join(' | '))
-  check('no directory: nothing counted, nothing read, and the card says so', createScanLog({ dir: null }).record({ wallet: A, chains: ['base'], source: 'site', sum: clean }) === false && createScanLog({ dir: null }).read() === null && /no scans counted/.test(scansCard(null)))
+  check('no directory: nothing counted, nothing read, and the card says so', createScanLog({ dir: null }).record({ wallet: A, chains: ['base'], source: 'site', sum: clean }) === false && createScanLog({ dir: null }).read() === null && scansCard(null) === '' && /No data: [^<]*Wallet scans \(no scans counted on this server\)/.test(statsPage({ days: [], runs: {}, exam: null, now: Date.parse('2026-12-10T12:00:00Z'), version: 't', assets: { css: 'a', docsCss: 'b' } })))
+}
+
+console.log('our own probe, by its partner key')
+{
+  check('our keys from configuration: 8 hex ids, separated by commas, spaces or lines, # comments; anything else dropped', ownKeysOf('ab12cd34, 0011AAFF # the probe\nnot-a-key 123 pos_pk_ab12cd34_x').join() === 'ab12cd34,0011aaff' && ownKeysOf(undefined).length === 0)
+  const d4 = path.join(tmp, 'probe')
+  t = Date.parse('2026-12-21T10:00:00Z')
+  const PROBE_ID = 'ab12cd34'
+  const sl = createScanLog(opts(d4, { ownKeys: [PROBE_ID] }))
+  sl.record({ wallet: A, chains: ['base'], source: 'mcp', sum: clean, verdict: 'clean', keyId: PROBE_ID })
+  sl.record({ wallet: A, chains: ['base'], source: 'mcp', sum: clean, verdict: 'clean' })
+  sl.record({ wallet: A, chains: ['base'], source: 'mcp', sum: clean, verdict: 'clean', keyId: '99999999' })
+  await sl.flush()
+  const j = JSON.parse(fs.readFileSync(path.join(d4, 'scans-2026-12-21.json'), 'utf8'))
+  check('a scan by the probe with its key is own: counted under own, its row marked own', j.own === 1 && j.rows[0].own === true, JSON.stringify(j))
+  check('an outsider scanning the same wallet without the key is not own, nor one on another partner key', !('own' in j.rows[1]) && !('own' in j.rows[2]) && j.scans === 3 && j.wallets === 1, JSON.stringify(j.rows))
+  check('the wallet itself is not made ours by the probe: a later scan of it with no key is anyone\'s', (() => { sl.record({ wallet: A, chains: ['base'], source: 'api', sum: clean }); const r = sl.read(); return r && !('own' in r.rows[0]) && r.rows[0].source === 'api' })())
 }
 
 fs.rmSync(tmp, { recursive: true, force: true })

@@ -1,0 +1,70 @@
+{
+  "_finding": "The weekly digest on the site, its wiring: the day in an address is a published issue or a 404, the page follows its file, an empty archive is noindex, the sitemap, llms.txt and /impostors point to it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-digest-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the issues kept for good",
+      "find": "    if (digestCache && now() - digestCache.at < 60e3) return digestCache.issues",
+      "replace": "    if (digestCache) return digestCache.issues",
+      "expect": "FAIL the page follows its file, nothing else"
+    },
+    {
+      "name": "an empty archive indexed",
+      "find": "...(issues.length ? {} : { robots: 'noindex' }),",
+      "replace": "",
+      "expect": "FAIL ...and not for search engines while empty"
+    },
+    {
+      "name": "no issue in the sitemap",
+      "find": ", digest: digestIssues().map((i) => i.date) }))",
+      "replace": " }))",
+      "expect": "FAIL the sitemap names the digest and each issue"
+    },
+    {
+      "name": "no digest in llms.txt",
+      "find": "    digest ? `- [Impostor Report, weekly](${origin}/impostors/digest):",
+      "replace": "    digest ? `- [Impostor Report](${origin}/impostors/x):",
+      "expect": "FAIL llms.txt names the digest and its feed"
+    },
+    {
+      "name": "a card served without one published",
+      "find": "        const png = issue.card ? cards.get(day) : null",
+      "replace": "        const png = Buffer.from('x')",
+      "expect": "FAIL an issue without a card has no PNG"
+    },
+    {
+      "name": "llms.txt names the digest with none published",
+      "find": "llmsOf(keySale(), digestIssues().length > 0)",
+      "replace": "llmsOf(keySale(), true)",
+      "expect": "FAIL llms.txt names no digest while none is published"
+    },
+    {
+      "name": "llms.txt never names the digest",
+      "find": "llmsOf(keySale(), digestIssues().length > 0)",
+      "replace": "llmsOf(keySale(), false)",
+      "expect": "FAIL llms.txt names the digest and its feed"
+    },
+    {
+      "name": "one llms.txt for both",
+      "find": "${free}${digest ? '+digest' : ''}`",
+      "replace": "${free}`",
+      "expect": "FAIL ...and names it once the first issue is published"
+    },
+    {
+      "name": "the index card without its alt",
+      "find": "image: `${url0}/${issues[0].date}.png`, imageAlt: issueTitle(issues[0]),",
+      "replace": "image: `${url0}/${issues[0].date}.png`,",
+      "expect": "FAIL ...at the card's own size, 1200 × 675, with what it shows"
+    },
+    {
+      "name": "an issue's card at the site's size",
+      "find": "image: `${url1}.png`, imageAlt: issueTitle(issue), imageWidth: CARD_WIDTH, imageHeight: CARD_HEIGHT",
+      "replace": "image: `${url1}.png`, imageAlt: issueTitle(issue)",
+      "expect": "FAIL an issue page says its card is 1200 × 675"
+    }
+  ]
+}

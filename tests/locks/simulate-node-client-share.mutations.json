@@ -1,0 +1,76 @@
+{
+  "_finding": "Red-team review, 22.12, and its economics: the node answers of a minute had no per-caller share, so a few addresses took every anonymous answer and one pass (0.01 USDC) took every answer, the paid reserve included. On a contended minute (seven tenths of the cap used) each caller now takes at most a quarter of the answers open to it: 12 of 48 free, 15 of 60 paid, 3 of the reserve; past its share it is the same node_busy 503, timed to its oldest answer, with no offer to pay. A lone caller on an idle minute is not held. The rule is behind STP_MODE_NODE_SHARE (shadow by default: served and counted).",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no share of the cap per caller",
+      "find": "(mine >= own || (fromReserve",
+      "replace": "((fromReserve",
+      "expect": "FAIL enforced, on a contended minute a free caller gets 12 and the 13th is busy"
+    },
+    {
+      "name": "no share of the reserve per paid caller",
+      "find": " || (fromReserve && mineReserve >= reservePerClient)) && decide(",
+      "replace": ") && decide(",
+      "expect": "FAIL one pass holder takes a quarter of the reserve and no more"
+    },
+    {
+      "name": "a free caller held to a quarter of the whole cap, not of the free part",
+      "find": "const own = isPaid ? paidPerClient : freePerClient",
+      "replace": "const own = paidPerClient",
+      "expect": "FAIL enforced, on a contended minute a free caller gets 12 and the 13th is busy"
+    },
+    {
+      "name": "the share asked on an idle minute too",
+      "find": "nodeAnswers.length >= contendedAt) {",
+      "replace": "true) {",
+      "expect": "FAIL an idle minute: one caller is answered as before"
+    },
+    {
+      "name": "the share's switch ignored: always enforced",
+      "find": "&& decide(nodeShareMode, 'node_share', onRule) === 'refuse') {",
+      "replace": "&& decide('enforce', 'node_share', onRule) === 'refuse') {",
+      "expect": "FAIL shadow: past its share the caller is served as before"
+    },
+    {
+      "name": "the caller is not passed to the permit",
+      "find": "    const np = nodePermit(paid, shareKey)\n",
+      "replace": "    const np = nodePermit(paid)\n",
+      "expect": "FAIL enforced, on a contended minute a free caller gets 12 and the 13th is busy"
+    },
+    {
+      "name": "the share's busy answer offers to pay and keeps the fixed wait",
+      "find": "cause: 'node_busy', retry_after_s: np.retryS }",
+      "replace": "cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S, ...(skipQueueNow() ? { skip_queue: skipQueueNow() } : {}) }",
+      "expect": "FAIL ...the same node_busy answer, no new code"
+    },
+    {
+      "name": "the share is a half, not a quarter",
+      "find": "export const NODE_CLIENT_SHARE = 0.25\n",
+      "replace": "export const NODE_CLIENT_SHARE = 0.5\n",
+      "expect": "FAIL the pools: 12 of 48 a free caller"
+    },
+    {
+      "name": "contention reached at half the cap",
+      "find": "export const NODE_CONTENDED = 0.7\n",
+      "replace": "export const NODE_CONTENDED = 0.5\n",
+      "expect": "FAIL the pools: 12 of 48 a free caller"
+    },
+    {
+      "name": "the switch read without its default",
+      "find": "nodeShareMode = modeOf('node_share', env)",
+      "replace": "nodeShareMode = 'enforce'",
+      "expect": "FAIL the switch defaults to shadow"
+    },
+    {
+      "name": "a background read is held by a share",
+      "find": "nodePermit: () => nodePermit(false) === true }",
+      "replace": "nodePermit: () => nodePermit(false, 'reader') === true }",
+      "expect": "FAIL the code reader is held by the cap only"
+    }
+  ]
+}

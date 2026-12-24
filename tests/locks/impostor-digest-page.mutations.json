@@ -1,0 +1,130 @@
+{
+  "_finding": "The weekly digest on the site (owner, 22.12): an issue renders from its file only, every field checked; no folder is an empty archive; the day in an address is a real day; the feed is well-formed Atom; each figure links to its rows; the method line is said.",
+  "target": "apps/stocks-impostor-digest.mjs",
+  "runner": [
+    "node",
+    "apps/impostor-digest-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any name that looks like a day",
+      "find": "  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s",
+      "replace": "  return true",
+      "expect": "FAIL a real day only"
+    },
+    {
+      "name": "a week larger than the list shown",
+      "find": "if (!whole(j.listed) || !whole(j.week) || j.week > j.listed) return null",
+      "replace": "if (!whole(j.listed) || !whole(j.week)) return null",
+      "expect": "FAIL a week larger than the list: not shown"
+    },
+    {
+      "name": "a forced issue shown",
+      "find": "j.date !== day || j.forced === true) return null",
+      "replace": "j.date !== day) return null",
+      "expect": "FAIL an issue forced under another day: not shown"
+    },
+    {
+      "name": "a file dated otherwise than its name shown",
+      "find": "j.date !== day || j.forced === true",
+      "replace": "j.forced === true",
+      "expect": "FAIL a file whose date is not its name"
+    },
+    {
+      "name": "an unknown chain shown",
+      "find": "new Set(read).size !== read.length || !read.every((/** @type {unknown} */ c) => typeof c === 'string' && CHAINS.includes(c))) return null",
+      "replace": "new Set(read).size !== read.length) return null",
+      "expect": "FAIL a chain the digest does not know"
+    },
+    {
+      "name": "more likely real than buyers shown",
+      "find": "  if (buyers != null && realBuyers != null && realBuyers > buyers) return null\n",
+      "replace": "",
+      "expect": "FAIL more likely real buyers than buyers"
+    },
+    {
+      "name": "a missing folder is an error",
+      "find": "catch (e) { const code = /** @type {NodeJS.ErrnoException} */ (e).code; if (code !== 'ENOENT') log(`[digest] the folder cannot be read: ${code || 'error'}`); return { issues: [] } }",
+      "replace": "catch (e) { throw e }",
+      "expect": "FAIL no folder set, or no folder there"
+    },
+    {
+      "name": "a broken file stops the archive",
+      "find": "    } catch (e) { log(`[digest] ${name} cannot be read: not shown`) }",
+      "replace": "    } catch (e) { throw e }",
+      "expect": "FAIL newest first, a broken or contradictory file left out"
+    },
+    {
+      "name": "any file is a card",
+      "find": "    return got && isCardBody(got.body) ? got.body : null",
+      "replace": "    return got ? got.body : null",
+      "expect": "FAIL ...and the card route serves only a PNG"
+    },
+    {
+      "name": "the figures link nowhere",
+      "find": "[{ text: `${count(issue.listed)} look-alike stock tokens`, href: rows }",
+      "replace": "[`${count(issue.listed)} look-alike stock tokens`",
+      "expect": "FAIL each figure links to its rows on /impostors"
+    },
+    {
+      "name": "one chain's issue links every chain's rows",
+      "find": "  const rows = issue.read.length === 1 ? `impostors?chain=${encodeURIComponent(issue.read[0])}` : 'impostors'",
+      "replace": "  const rows = 'impostors'",
+      "expect": "FAIL an issue of one chain links that chain's rows"
+    },
+    {
+      "name": "the method line dropped",
+      "find": "    <p class=\"nw-never\">${esc(METHOD_LINE)}</p>",
+      "replace": "",
+      "expect": "FAIL the method line under every page"
+    },
+    {
+      "name": "the feed unescaped",
+      "find": "const xml = (/** @type {unknown} */ s) => String(s).replace(/[&<>\"']/g,",
+      "replace": "const xml = (/** @type {unknown} */ s) => String(s).replace(/[\"']/g,",
+      "expect": "FAIL every text in it is escaped"
+    },
+    {
+      "name": "the feed's time made up when empty",
+      "find": "const updated = issues.length ? timeOf(issues[0]) : isoOf(Date.parse(since + 'T00:00:00Z'))",
+      "replace": "const updated = issues.length ? timeOf(issues[0]) : ''",
+      "expect": "FAIL no issue: still a valid feed"
+    },
+    {
+      "name": "a folder read as a file",
+      "find": "const plain = (/** @type {fs.Stats} */ st) => st.isFile()",
+      "replace": "const plain = (/** @type {fs.Stats} */ st) => true",
+      "expect": "FAIL a folder is never read as a file"
+    },
+    {
+      "name": "past the cap read",
+      "find": "    if (n > cap) return null\n",
+      "replace": "",
+      "expect": "FAIL a plain file's bytes, at most the cap"
+    },
+    {
+      "name": "a head reads the whole file",
+      "find": "return { body: buf.subarray(0, Math.min(n, head)), size: st.size }",
+      "replace": "return { body: buf.subarray(0, n), size: st.size }",
+      "expect": "FAIL ...a head reads only that many bytes"
+    },
+    {
+      "name": "every file read, however many",
+      "find": "days.slice(0, MAX_ISSUE_FILES)",
+      "replace": "days",
+      "expect": "FAIL the archive reads only the newest files, up to its cap, and says so"
+    },
+    {
+      "name": "the oldest read first",
+      "find": ".filter((d) => d && isIssueDay(d)).sort().reverse()",
+      "replace": ".filter((d) => d && isIssueDay(d)).sort()",
+      "expect": "FAIL the archive reads only the newest files, up to its cap, and says so"
+    },
+    {
+      "name": "the card's size said as the site's",
+      "find": "export const CARD_HEIGHT = 675",
+      "replace": "export const CARD_HEIGHT = 630",
+      "expect": "FAIL ...at the card's own size, 1200 × 675, with what it shows"
+    }
+  ]
+}

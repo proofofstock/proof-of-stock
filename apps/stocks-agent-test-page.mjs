@@ -197,7 +197,7 @@ export function explainerPage ({ assets, origin, exampleId = null, root = './' }
 
     <section class="ap-sec" id="check" aria-labelledby="check-title">
       <div class="ap-sec-head"><h2 id="check-title">Check a result without trusting us</h2></div>
-      <p class="ap-sec-lede">The checker in our <a href="https://github.com/proofofstock/proof-of-stock">open source</a> fetches the record from us again and compares the bytes, then replays the draw and grades the answers again. Exit 0 means the receipt is ours and consistent; <code>--require-pass</code> also asks that it passed.</p>
+      <p class="ap-sec-lede">The verify script in our <a href="https://github.com/proofofstock/proof-of-stock">open source</a> fetches the record from us again and compares the bytes, then replays the draw and grades the answers again. Exit 0 means the receipt is ours and consistent; <code>--require-pass</code> also asks that it passed.</p>
       ${ex('at-check', check)}
     </section>
 

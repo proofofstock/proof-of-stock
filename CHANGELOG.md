@@ -366,6 +366,42 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   be read at all, so Robinhood buys from a page go through the server's `check_before_buy`. Carried from 0.6.9, still
   true: the listing hold is decided by proofofstock.com; the guard refuses its hold reasons but does not time a new
   listing itself, so with `crossCheck` off an answer that calls a new listing listed is believed.
+- **The weekly Impostor Report on the site: `/impostors/digest`** (owner, 22.12).
+  - The newest issue is shown in full, then every earlier one, each at its own address,
+    `/impostors/digest/YYYY-MM-DD`.
+  - An issue is the file the digest published for that week. Its figures are never worked out again, and no node
+    is called.
+  - Each figure links to its rows on `/impostors`. A method line says what a look-alike is, what "flagged this
+    week" counts, and that the figures come from our archive.
+  - An Atom feed at `/impostors/digest.xml`.
+  - The issue's card is its link preview.
+  - It is linked from `/impostors`, the sitemap and llms.txt. The sitemap and llms.txt name it only once an issue
+    is published.
+  - The folder is read as plain files only: a link, a pipe or a device in it is never opened or waited on, no
+    file is read past its size cap, and only the newest ten years of issues are read.
+- **`impostor-digest.mjs --publish YYYY-MM-DD`** copies an approved issue and its card to the site's digest folder
+  (`STP_IMPOSTOR_DIGEST_DIR`, read only for the site). It never publishes an issue built with `--force`, and never
+  publishes the same day twice without `--replace`. It publishes only an issue the page itself would show, on a
+  real day, and always with its card, so a replaced issue never keeps the card of the one before it.
+- The digest's wording of figures (two-figure lower bounds, dollars, the "as of" time) now lives in one module that
+  the script and the page share.
+- **`/api/impostors` gives `published` per chain**: the look-alikes the answer and the `/impostors` page show, after the
+  issuer gate. `listed` stays the list file's own count, which may still hold a token its issuer has listed since.
+- **`/integrators`: Integrators & resellers** (22.12). For anyone who serves our answers to other agents or users:
+  reselling is welcome at any price; a free partner key (its own rate, no shared limits, asked for by mail) is the
+  better path than a pass shared behind a proxy; three rules for everyone (attribution with the verdict's
+  `checked_at` and a link, no cached verdict served as current past `/verify`'s own shared cache lifetime and never an
+  answer we mark `no-store`, the signed receipt passed through unchanged); breaking them revokes the key. It says
+  plainly what proves what: only a signed verdict (or a receipt's EAS attestation, on a testnet today) proves where an
+  answer came from, against a key the agent trusts; a plain receipt proves the list it was decided against. Linked
+  from the footer's Company column, the sitemap, llms.txt and the docs index. Every figure on it comes from the code's
+  own constants.
+- **`X-POS-On-Behalf-Of`**, optional, with a partner key: an opaque id for the end agent a call serves, 8 to 42
+  letters, digits, `-` and `_`; anything else is a 400 before the key is charged. Obvious wallets (EVM, Bitcoin, Solana),
+  hashes and phones are not counted, nor UUIDs, digits-only ids and our own keys: the call is served as usual, not counted, and the answer carries `X-POS-On-Behalf-Of-Status: ignored_personal_looking`; we cannot detect a username, so never send one. Only counts are kept: per key and UTC day,
+  the calls and the distinct ids through a day's salt held in memory, in `STP_ON_BEHALF_DIR`, deleted at 360 days and
+  not in the backup; the id itself is never stored or logged. Without a key the header is ignored. Documented in the
+  HTTP reference and `/openapi.json`.
 - **The 30-day key on sale: x402 and a Buy button** (owner, 18.12). `GET /api/key30` sells a partner key valid 30 days
   for one x402 payment of exactly 50 USDC on Base, no renewal, no account. The key is written only after the settlement
   is confirmed, under the keys lock, one per payment, and shown once in the paid answer; the host keeps its hash and the
@@ -544,6 +580,19 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - **Check what we signed**: keeping a receipt, the verdict key file (linked only while the host signs), the EAS
     attesters and verifying an anchor, with the gap said plainly: a test key, on a test network, no outside audit.
   - **What changed, and what we do not hold**: the changelog, the signed verdicts' known limits and the threat model.
+- **Robinhood Chain: price impact measured when KyberSwap names no block, and on routes across pools** (22.12). When
+  KyberSwap's hops name no block, the pool's mid is read at our own pinned head, but only while that head's own time is
+  within 15 s of the quote. Such a quote gets its own basis, `single_pool_mid_at_head`, and check_before_buy's
+  evidence says "mid read at head, quote block unknown". A route across pools is measured against the route's own mid
+  (`route_mid`, or `route_mid_at_head`): the sum over its splits of each split's input times the product of its legs'
+  pool mids. Every leg's pool must be confirmed by a known factory, or be a hookless v4 key, and every pool that trades
+  the stock must be one that pool life tracks; one leg short of that, and the impact stays unknown (`no_mid_at_quote`).
+  - `impact_basis` and `premium.price_impact_basis` gain `single_pool_mid_at_head`, `route_mid` and `route_mid_at_head`.
+  - Against a mid read at our head, the age of the pool state the quote was priced on is unknown. So in check_before_buy
+    a price within the limit holds only with this wallet's dry run succeeding, judged on the tokens that dry run actually
+    credits against the same mid (else `unknown`, `mid_at_head_unbacked`); the dry run runs at the mid's own block, and
+    one more than two blocks from it is `unknown`, `mid_dry_run_apart`;
+    and a price more than 0.1% under that mid is a stale quote, never a zero impact (`unknown`, `mid_at_head_stale`).
 - **Node calls counted by service and method** (node budget, 14.12: the provider bills one key for every service).
   Every service that asks a chain node counts its JSON-RPC calls where they leave the process
   (`scripts/lib/rpc-usage.mjs`), one per batch item, by method, under `paid` (a node the host names in its environment)
@@ -594,10 +643,21 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   /.well-known/security.txt names it as its Policy. New sections say what the authorized penetration tests covered and
   found in words, what no one outside has audited (the service, the method, the guard package, the signed verdicts),
   how answers treat a token's or a registry's text (data, never instructions) and where a wallet you send goes.
+- `/about`: what Proof of Stock is, who it is for, what it never does, how it decides, how to check it, what it keeps
+  about you, what it costs (linked to /pricing) and how to reach it. It says who may buy tokenized stocks, and where, is
+  in each issuer's own terms, linking the issuers' pages. An AboutPage in its JSON-LD; in the sitemap and in the
+  footer's Company column; `/about/` moves to `/about`.
+- Three guides: a tokenized stocks glossary (each word a DefinedTerm at its own anchor, in a DefinedTermSet), why an
+  agent checks before a trade, and who needs a pre-trade check. Each is in the guides index, the sitemap and llms.txt.
 - **Docs pages say when they changed and where they sit** (SEO work, 22.12). Each docs page shows a trail above its
   title (Proof of Stock, Docs, its catalog, the page) and the day of the release it came with, as a `<time>`. Its
   JSON-LD carries the same trail as a BreadcrumbList and that day as `dateModified`, the same day as its sitemap
   lastmod; there is no publication date, since none is kept. The catalogs on the docs home have their own anchors.
+- **The changelog as an Atom feed, at `/changelog.atom`** (SEO, 23.12). One entry per dated release, newest first, at
+  most 20, each dated by the changelog and linking its own heading on `/docs/changelog.md`; the unreleased section and a
+  release dated after today are not entries, and with none to show the route answers 404 rather than an empty feed. The
+  author is the organisation. Every page that takes the site's head tags names it with
+  `<link rel="alternate" type="application/atom+xml">`, and llms.txt lists it. Tests: `apps/changelog-feed.test.mjs`.
 - **Numbered closed enums for signed statements** (owner, 12.12 trust rigor; first step of the paid Stamp, 17.12).
   `evm/core/stocks/signed-enums.mjs` gives every verdict, action, coverage, session, issuer and answer code a number
   that never changes. It also says which codes may be signed, and with which verdict and action: `allow` only with
@@ -793,6 +853,34 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     contract's answer. The page gives up after 45 s and says the scan stopped, never leaves it running, and says so
     when the answer ends without its last line.
   - `POST /api/scan` is documented.
+- **Wallet watch in @ProofofStockBot** (owner, 22.12), shipped off: `STP_WALLET_WATCH=on` in the bot's environment
+  turns it on; until then `/watch`, `/unwatch`, `/list` and `/stop` answer "Wallet watch is coming soon."
+  - In a private chat, `/watch 0x… [base|robinhood|both]` (both by default) scans the wallet once and answers with a
+    short summary ("Watching 0x…1234 on Base: 3 originals, 1 look-alike."). From then on the bot writes, unasked, one
+    short line and a link when something about the wallet's tokenized stocks matters: a look-alike found (by the
+    daily scan), or, for an issuer's token it holds, a trading halt, a pause on the issuer's list or by the token's
+    contract (each with a line when it ends; a mint or burn entry on the list said as that, never as a paused token), a
+    multiplier change announced or made (a split or another corporate action, one alert per action), the token no
+    longer on the issuer's list, or an alertable crossing of the signal feed's premium line. Facts only, never advice; the
+    texts are closed templates that name only the issuer's ticker, never a token's own text. An alert Telegram does
+    not take for now (a 429, a 5xx, a timeout) is not lost: sends wait out its `retry_after` (an hour at most) and the
+    same facts are read again; one Telegram refuses for good (a 400, or a 403 that is not a
+    blocked chat) is skipped and logged, while a 401, 404, 408 or 409 holds the sends like a 429; sends are paced to
+    Telegram's limits.
+  - The events come from the signal feed and its thresholds as they are; they are matched against the holdings kept
+    from the last scan, with no node call. Scans: one on `/watch`, then one a day per wallet, spread over the day.
+    Caps: `WATCH_MAX_WALLETS` (200), `WATCH_PER_CHAT` (3), `WATCH_SCANS_PER_HOUR` (20); past one, "The watch list is
+    full, try later."
+  - stp-web serves the bot two routes on the loopback only, refused as a plain 404 to anything that came through
+    nginx: the scan (not metered, not kept in the scan log) and the live signal feed. The watch's node calls are counted
+    under their own `[rpc-usage]` service name, `wallet-watch`, in stp-web's journal (`asService` in
+    `scripts/lib/rpc-usage.mjs`).
+  - Kept in `/var/lib/stp-wallet-watch` (the bot's StateDirectory, 0700: readable by the bot's service account and
+    the server's administrator; every other unit runs blind to it; in no backup): the full address, chains, holdings and sent alerts per watch; per chat a keyed hash and the chat id
+    encrypted (AES-256-GCM, keys in the bot's own state directory). `/unwatch` and `/stop` delete at once; 90 days
+    without a command deletes, with a warning 7 days before; a chat that blocks the bot is deleted. No address or chat
+    id in any log line. The owner's daily Telegram line (`STP_TG_OWNER_CHAT`) is counts only. legal.md and /privacy
+    have a "Wallet watch" section: the one exception to "the full address is never kept", for this opt-in only.
 - **A watchdog on the other host, and a timer that stops firing is an alert** (owner, 09.12: shout in Telegram as soon
   as something breaks). Every alert ran on the production host, so a host that was down or frozen said nothing.
   - `watchdog-pos` on the second server asks the site from outside every 5 minutes: the home page and
@@ -935,6 +1023,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   runs on your machine) and "Buy what you didn't ask for" (only the stock you name; in limit mode, up to the limit you
   sign, revocable).
   The README and the legal page now say the site and its tools only read, and the Buy skill runs locally.
+- **One table of chains and what each can do** (`evm/core/stocks/chains.mjs`, 22.12). The MCP and OpenAPI chain enums,
+  the wallet scan, receipts, the agent exam, the digests, the canaries and the ops scripts used to keep their own list
+  of chains; each now asks the table for the chains with the capability it needs (verify, passport, impostors, peg,
+  simulate, check_before_buy, signed, wallet_scan, tokenlist). Answers on Base and Robinhood Chain are unchanged.
+  - Every address that `/verify` compares goes through one canonical form per chain (`evm/core/stocks/address.mjs`):
+    lowercase hex on an EVM chain, exactly as before.
+  - The copies that cannot import the table (the site's browser scripts, the guard and Bankr packages, the JSON
+    schemas, the signed formats' chain ids) are held equal to it by a test.
 - **The public changelog is current after every deploy, not only after the weekly release** (owner, 20.12). Each
   export to the public repository merges every waiting `changelog.d/` entry into `CHANGELOG.md`'s `[Unreleased]`, by
   the release's own section order and rules (`node scripts/release.mjs --fold-unreleased`), and leaves the fragment
@@ -1107,6 +1203,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   Deploy note: after this deploys, root adds `STP_DINARI_RPC_BASE` to `/etc/pos/rpc.env`, set to the host's paid Base
   node, without printing the value or the file, and then restarts `stp-web`. It is only the last reserve: until it is
   set, the free nodes alone carry the change checks and the full reads.
+- **The docs name our Glama connector page again** (owner, 22.12), one line under the MCP registry line in the quick
+  start of `/docs/`, so a list that asks for a link to it from our own site can find one. The footer stays as it was.
 - **/stats counts external payers, and shows our own as first-party, labelled** (owner, 17.12: real usage, no wash
   trading). The paying-wallets tile is now "External payers": payments from our own wallets were already left out of
   it and are still never added to it. What changed is that they are no longer only a count of transfers left out:
@@ -1168,6 +1266,55 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   hour. The series' openapi description states the order of #585: a bare request without a payment gets the offer
   first, and a payer or pass holder with bad input gets 400, with nothing taken.
 - **The impostor case archive: the last 30 days free, older with a pass** (owner, 09.12). `/api/history/cases` answers `since` back to 30 days without a pass (before, every list was cut to 7 days whatever was asked); events older than that, and the new `until` (walk the archive back 50 events at a time), are served only under a live x402 pass, the same pass that buys the series. Without a pass such a request answers the 402 offer, never a shorter answer; where passes are off, a 404 that says so. Free answers carry `free_window_days`, `free_from` and `older: "pass"`; paid ones `pass: true` and are never cached. The default answer, one address's whole case (`/verify`, the passport), the case pages, `/history`, `/api/history`, every registry snapshot (`/api/history/registry`, any date), `/api/impostors` and `/api/denylist` are unchanged and free. `docs/legal.md`: bulk redistribution, or building a competing list from the data, needs our written permission. Mutation locks: `tests/locks/history-older-pass`, `history-older-floor`.
+- **The home page, shorter, with the live answer beside the headline** (owner, 23.12: hero variant C, "live evidence").
+  Under the headline one line says what it does: verify the token, price your size and dry-run the swap before
+  anything is signed; the two buttons connect your agent or check a token in Telegram. Beside it a small card shows
+  the live $100 of NVDAc on Base the page already holds: the issuer list with the start of its hash, what you get,
+  your fill against the issuer's price, the sell-back, how far the size fits and the block it was read at. It asks
+  nobody for it, gives no wallet and says so; with no answer held it keeps a short line with no figure. An open page
+  renews it with the $100 block; past the age at which the server would drop the answer, it is no longer called live
+  and dims.
+  - The page now reads: the live $100 example with the comparison, the terminal, connecting an agent (one tab each for
+    Claude, ChatGPT, Cursor and code, CSS only), this week's look-alikes, trust in one line with three questions (is it
+    safe to buy what you verify, is it safe to connect my agent, is it paid), and a footer row of fourteen links
+    (Guides, Proofs, Integrators and Pricing among them; security.txt is linked from /security).
+  - Moved off the page: how it works and the dry run's own words to docs/explanation/how-it-works.md ("The dry run");
+    what we check, step by step, to the methodology ("What we check, in short"); the five other questions to the
+    methodology ("Questions the home page used to answer"); where the gaps open to /now, linked from one line under
+    the terminal. Old links to /#how, /#checks and /#pay still land.
+  - The animated "How it works" drawing, back on the page since 16.12, leaves it again with this change, and `flow.js`
+    with it; its words stay on docs/explanation/how-it-works.md. (The two entries of 16 and 17.12 that brought it back
+    and tested its dots are dropped from this release's notes, since the drawing is not on the page they describe.)
+- **The home page's top, wider and evener** (owner, 23.12: the headline was squeezed into four short lines, the counts
+  sat in a cramped box, and the card named Base alone). The hero now takes the site's wide column, so on a wide screen
+  the headline reads in two or three lines; the shield is smaller and the card a little narrower, with nothing taken
+  out of it.
+  - The line above the headline names Robinhood Chain beside Base wherever the page shows that chain (it follows the
+    page's Robinhood switch, off for now); on a phone it breaks before the chains, never after a dot.
+  - Under the card's checklist one line says Robinhood's list on Robinhood Chain is read too, with that list's token
+    count, taken from the list the server already holds; with no fresh copy of that list, or while the page hides
+    Robinhood Chain, the line is left out. There is no second live example on Robinhood Chain.
+  - A second line under a value in the card (the list's hash, the fill against the issuer's price, the sell-back's
+    loss) no longer starts with a dot you can see; a screen reader and copied text keep it.
+  - The four counts under the hero stand in four equal columns across its width, each number and its label on one
+    centre line, a thin line between two, and every label one or two words on one line, in 13 px: checks, AI & bots, issuer
+    tokens, look-alikes. What each counts, over which days, which lists and which chains stays in its tooltip, in the
+    line a screen reader hears and on /status. One green dot beside "How we count", on its own centred line, says every
+    number was read within its freshness limit; with any count not read, there is no dot. On a phone, two by two.
+  - The section under the hero no longer repeats the card's figures: the big "You pay / You get / Sell straight back"
+    row is gone, since the card shows the same answer. The section keeps the question with its time, the comparison
+    with a typical token scanner and the proof, and is now headed "What the card above checks, and what a scanner
+    misses". The card's "The whole answer" link still lands on it. The side-by-side picture at /compare-card loses the
+    row too.
+- **The home page's counts, bigger and with a short roll** (owner, 24.12: the strip under the hero looked lost, small
+  numbers spread across a wide row, and the roll showed a fraction of each number for seconds). The four numbers are
+  now about 40 px on a wide screen, about 32 px on a tablet and 26 px on a phone, their labels 14 px, and the four
+  stand in a band of at most 940 px centred under the hero. Labels stay on one line wherever the four sit in a row; on
+  a phone the counts stay two by two.
+  - The roll now starts near each number and lands on it within about two thirds of a second, so a quick look or a
+    screenshot never shows a figure far below the real one. Under reduced motion, without script, and when the counts
+    are below the screen as the page loads, the numbers the server wrote stand as they are and never roll.
+  - The wording, the figures, the tooltips, the line a screen reader hears and /status are unchanged.
 - **Who bought a look-alike: two counts, the dollars for the second only** (look-alike measurement, 11.12). The counter
   counted every wallet a pool paid out to, so round trips (the same wallet buying and selling within the hour), bots and
   the creator's own wallets made the "bought this fake for $X" figure read like victims and losses. Now each look-alike
@@ -1232,6 +1379,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The report says how fresh it is.** "List rebuilt N ago", the time of the last purchase read, a notice when the list
   is more than 3 hours old or the purchase reader has not moved for 6, and a lower-bound note while the history of
   some look-alikes is still being read back. Nothing is deleted: only what is published shrank.
+- **Terms, "Use of our data"**: reselling our answers, or serving them onward free, is allowed to anyone who keeps the
+  three rules on `/integrators`; a partner key is recommended, not required. Bulk mirroring (copying the dataset or the
+  history wholesale) stays forbidden. The Terms and `/privacy` also say what the new end-agent counts keep.
 - **A key opens what a pass opens** (owner, 22.12). A 30-day key's session (signed by the wallet that paid for it), or
   a partner key the owner issued with `--opens-pass`, gets the batch check of 51 to 150 addresses and History
   (`/api/history/series`) with no pass and no payment, charged to the key's own minute, never the address's. History
@@ -1294,21 +1444,6 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   apart from the owner's defaults; and an id on no keys file is "unknown" only once both files are read. No key was sold
   before the sold-keys directory, so nothing moves from the owner's directory: the session route serves sold keys only
   from the new one.
-- **How it works: the test checks where each sample is drawn** (17.12, outside review). The flow test now runs
-  `flow.js` on both drawings as marked up (the wide one and the phone's upright one), with their real wires. It reads
-  each sample back from the picture alone and checks it against the stream: it leaves from the asker it names, keeps
-  to the wires along the rail, and arrives at the answer it names. Each check lights on its own circle, which stands
-  on the rail: held before the check that decided, that one in the answer's colour, the rest passed over. The two
-  wires not taken each show a moment, the asker blinks, the answer pulses on its own box and names the sample's reason.
-  Every keyframe of a dot lies on its wires (within a pixel of the path), so a trail that cuts a bend on a
-  straight chord fails. Locks gain thirteen script mutations and two markup mutations; each one is caught.
-- **How it works is back on the landing** (16.12, owner). The animated drawing (who asks, the four checks, allow, deny
-  or unknown), labelled "Sample flow · not live data", stands again in its old place: under the hero, above the
-  ticker and the terminal. It is restored from before the home cuts, not redrawn, and `#how` is its id again. The
-  three cards that stood under it (Passport, Guard, Buy) did not come back: their words stay on
-  `docs/explanation/how-it-works.md`, and the line under the $100 block still links there. The drawing is static
-  markup and whole on its own. `flow.js` only adds the moving dots, never under reduced motion, in a hidden tab or
-  off screen. The section fades in once, under the same rules as the rest.
 - **A shorter home page, nothing lost** (owner, 16.12). The page now runs: the headline, the terminal, the $100 block,
   the look-alikes, agents, where the gaps open, questions. Every block that left moved somewhere, and every old link
   still lands:
@@ -1336,6 +1471,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   or worked out in the browser. Without motion (reduced motion, a program, a printed page) nothing counts, so both
   lines stand at once. A browser test samples every frame of the count, on first view and when a new answer ticks
   in: each line is unseen while its figure counts, and its words stay the answer's.
+- **The home page's counts say what they count** (outside review of the live page, 23.12).
+  - The agents card shows the programs that ran a check, labelled "AI, bots that checked". It used to show every
+    program that called our API or MCP, most of them catalogs and scanners that only connected or listed the tools;
+    that count is now in the card's title, beside the check count, and still leads /status.
+  - "issuer tokens" says how many lists it sums ("issuer tokens, 4 lists"), and its title gives each list's own count.
+  - "look-alikes now" is "open look-alikes", with the chains it counts, and its title gives each chain's own count.
+  - The terminal's greeting names every issuer list with its count (Coinbase's and Dinari's on Base, Robinhood's and
+    Ondo's on Robinhood Chain), says that a ticker search lists Coinbase's and Robinhood's tokens while a pasted address
+    is checked against every list, and its status bar counts every list on a chain.
 - **A quote is fit for its size only when the round trip costs at most 10%** (owner's review of the landing, 09.12).
   `fit_rule.min_sell_back_share` is now 0.9 (was 0.5): the best exit for the bought tokens must return at least 90%
   of the input. A line under it is unfit (`sell_back_low`): on Base the other source's line is the price when it
@@ -1391,6 +1535,13 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The 30-day agent line under "Ask it from your agent" moved into the card** (owner, 09.12): the page shows the
   agent count once, in the hero. The apps sentence beside it became the agents number's small print, over 30 days
   instead of 7.
+- **One page edge from 761px: the landing, /now, /impostors, /demo and /pricing line up** (outside layout review, 24.12).
+  Each is the wide column with the same side gutter, so their left and right edges match from page to page. On the
+  landing every block under the hero now runs on the hero's edge (the counts strip keeps its narrower centred band);
+  /demo moves from the text column to the wide one; /now and /impostors take the shared gutter, and /now opens as its
+  sibling tabs do: their top space, their page headline size and a sans lead. The site bar's brand and call stand on the
+  content's edges instead of the window's on a wide screen; on the docs, on the edges of their own grid. A phone (760px
+  and under) keeps its layout, and no text changed.
 - **A failed chain check says which node said what.** The log line of a check that is not confirmed names each node's
   answer as `operator: code` (our own codes and operator domains only, never a URL or a node's text), and
   `/api/status` `listing_hold.chain_check` counts failures by `failed_why` and by `node_errors`, so a rate limit can be
@@ -1526,6 +1677,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   sent through is one of the witness operators) is said in the journal and fails the unit, as no day there can be
   confirmed. A witness is named by its operator, and two URLs of one operator that agree are one witness.
 - **Dinari:** the confirming node reads its own dShare slots and compares them one by one, as it does the wrapped set.
+- **/integrators and /api say the free minute the server runs now.** Both pages were built once and kept, so a
+  temporary raise of the free rate never reached them; each now rebuilds when the rate changes, as /pricing does.
+- /api takes every figure from the code: the batch price (one unit per so many addresses), the pass's rate against the
+  free one ("10 times the free rate", or nothing while a raise reaches the pass's rate) and the widget's own limit.
 - **The price recorder reads its tokens from the chain in batches** (node budget, 15.12: one `eth_call` a token was most
   of a run's node calls). Up to 20 tokens (`BATCH_TOKENS`) are read in one Multicall3 `aggregate3` at the run's pinned
   block, a batch cut so its calls fit one aggregate3 and no token's calls straddle two. Every call may fail alone
@@ -1599,6 +1754,60 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - The mutant harness runs each test unmutated first and counts a kill only for a named failing test, the expected one
   where a mutant names it; a compile error is not a kill. Testnet only.
 - **The pre-trade layer for AI agents** (owner, 09.12). Proof of Stock no longer presents itself as a check of whether a token is real. The landing's h1 is now "The pre-trade layer for AI agents buying tokenized stocks.", with the line under it "We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed." and a main button, "Connect your agent". Under the line, one short sentence instead of two paragraphs: "Proof in every answer: the issuer's own list by its hash, the pool's quote at a pinned block, a buy simulated unsigned." The eyebrow is one short line, "RWA: tokenized stocks · Base", with " · Robinhood Chain" shown only where the page shows that chain. The old headline, "Is this stock token the real one?", is now the question the agent asks in the hero's MCP card. Each verb names one thing the code does: the issuer's list, by its hash, as read at a time; Aerodrome's quoter at a named block, with KyberSwap beside it; the very swap with a wallet address, never signed or sent; and the guard package's spending policy. The same words are in the page's title, description, link preview (a new og.png), JSON-LD, the web app manifest, llms.txt, the docs home, the MCP server's instructions and its registry description (server.json), the README and the Bankr skill. Tool names and routes are unchanged. The guard's own README and package description are not changed here: they ship with the package, so they wait for its next version.
+- **/pricing calculator, from an outside test of about 35 cases.** Token checks are counted one by one unless "in
+  batches" is ticked, so the price never drops as the count grows. Wallet scans name their chains: each chain alone has
+  its own, higher node ceiling, and past a ceiling the meter says "talk to us" with the words. At 24 busy hours there is
+  no "rest of the day free". Several addresses get a count (2, 3, 5 or 10): the passes for all of them, the fewest
+  wallets that can buy them (one wallet keeps two addresses paid with 10-minute passes bought every 5 minutes), and the
+  30-day key compared where it is sold. Beside the result: the scans' daily cap in one line (coming, or enforced), and the node's
+  share of simulated buys only once it is enforced. Scans from several addresses also meet what the whole site serves
+  (every caller together share the scans' node budget): past it, the answer is "talk to us", never a pass. Where passes are sold and the scans' paid reserve is enforced, free addresses together meet what is left for unpaid callers. "u = units" is said once, the meter's zones no longer share a figure, and a line says the
+  estimate takes busy minutes as runs and that History is priced apart.
+- **Shorter words.** The several-addresses note reads as a line of figures, with the 30-day key in a sentence of its
+  own; the foot says the runs and History in two short sentences; slider 2 says tokens while batches are on; the result
+  box has no empty space at its foot.
+- **The hero says "One token check a second, free."**: a passport or a simulated buy costs more units.
+- **The many-addresses answer states the real wallet rule**: a pass is the paying address's, and one wallet keeps
+  passMinutes / cooldown addresses paid, not one each.
+- **/pricing: the tier row is about half as tall** (23.12). The 30-day key card keeps its title, its rate, its price,
+  three lines and two buttons side by side. What else the key opens, the two ways to buy it and its terms move to a
+  "How to buy the 30-day key" fold right under the row. The pass card keeps three lines: the room kept for live quotes
+  when the node is busy is now a question further down. No figure and no payment path changed.
+- **/pricing calculator, simpler** (23.12). Four choices: "with a wallet" is a toggle on the simulated buy. One
+  checkbox for several addresses or serverless (the same arithmetic as before), which points to the 30-day key where it
+  is sold. One sentence under the verdict. A slimmer meter. The question says the calls are each address's. The money
+  is always in cents. The result boxes stay put while the sliders move.
+- **Pricing in the site bar**, after Docs, on every page; the footer keeps it under Company. On narrow phones the tabs
+  sit closer and the scan keeps its radar alone, so the bar still fits on one row from 320 px.
+- **/pricing has a new layout.** A hero ("One check a second, free."), then three cards: Free first and loudest; the
+  10-minute pass, for the address that paid, with its paid batch, History and room kept for live quotes when the node
+  is busy; and the 30-day key: 600 units a minute shared wherever your agent runs, look-alike cases 15 to 30 days old,
+  live signals and webhooks, and, said on the card, the paid batch and History it opens with no pass bought. The key's two ways to buy are either one:
+  an agent's own wallet at `GET /api/key30`, or a browser on the Impostor Report. Under the cards is a cost
+  calculator: what your agent mostly calls, how many calls a minute when busy, for how many hours a day, and from how
+  many addresses. It gives about a day and about a month in USDC. Token checks past the free minute are counted as
+  batches. A wallet scan costs its 15 units like any call, so a few a minute are free and a pass covers more, up to
+  the ceiling node load sets for each caller, paid or not. From several addresses, in the pass zone, it says each
+  needs its own pass paid from its own wallet, since one wallet buys a pass at most every 5 minutes, and names the
+  30-day key as one shared limit where it is sold. The units table is folded under the calculator. Then
+  come the three x402 steps and the questions, including how much an agent can spend without you (a pass bought
+  while one is live adds its minutes to it, which on History can happen within 10 minutes), MCP, and several
+  workers on one key. The list of paid calls has left the page; `/openapi.json` and the Pay per call guide are linked
+  from its foot. Every figure comes from the rate limiter's constants, the sold key's terms, the x402 configuration or
+  the scan budget, and the page reads in full without JavaScript.
+- /pricing states the daily cap on wallet scans from one address, from the figure the server runs, while it is
+  being phased in (for now a scan past it is still served) and once it is enforced. A pass or a 30-day key is never
+  held to it; while the rule is off the page does not mention it.
+- The page has a glass look: soft colour glows behind it, translucent cards tinted their own colour, and a units meter
+  under the calculator. With reduced transparency it uses solid fills.
+- A browser test opens /pricing at 1440, 768 and 375 px, in the dark and light schemes and with reduced transparency.
+  On a wide screen the cards share one row; on a tablet or phone they stack. Nothing overlaps or spills, the meter's
+  labels fit, and there is no sideways scroll. Every text on a tint reads at 4.5:1 or more, and the calculator runs
+  under the site's CSP.
+- The 30-day key's terms say its rate (600 units a minute, shared by every address it is used from) on every surface,
+  and, on sale, where to buy it, marking a test-network price as such. `/openapi.json` lists `/api/key30` at its own
+  price while the key is on sale, says to write to us while it is not, and is cached for five minutes, as `/llms.txt`
+  now is. `/llms.txt` keeps two windows apart: the MCP look-alike list's 7 days and the case events' 14 free days.
 - **The wallet promises of simulate_buy and check_before_buy are now tested as behaviour, not only as words.** Against
   the real server and a fake KyberSwap, on both chains, over HTTP and MCP: without a wallet nothing sent out names an
   address but the token, the stable and the contracts the code names; with one, the full address is in no line the
@@ -1613,6 +1822,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **`/.well-known/pos-eas-attesters.json` and `/.well-known/pos-verdict-keys.json` reach the site.** /record linked the
   attesters file, which the server refused as a dot-path; both are now served, and /record says the attesters are on
   the Base Sepolia test network only.
+- On Robinhood Chain, a KyberSwap route through a stock pool that pool life does not track is asked once more. The
+  retry is restricted to the venues of the route's tracked stock pools (`includedSources`; KyberSwap's routes API has
+  no filter by pool), and its answer is taken only when every stock pool of its route is tracked. Otherwise the first
+  answer stands, as before. A route with no tracked stock hop names no venue to restrict to, and is not asked again.
 - **robots.txt now refuses the crawlers that collect pages to train models** (owner, 21.12). They are named in one
   group with `Disallow: /`: `GPTBot`, `ClaudeBot`, `anthropic-ai`, `CCBot`, `Google-Extended`, `GoogleOther`,
   `Applebot-Extended`, `meta-externalagent`, `FacebookBot`, `Amazonbot`, `Bytespider`, `cohere-ai`,
@@ -1677,6 +1890,19 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   checked; only /now, /history and /status carry the build day, and no date is ever after it. It now also lists
   /agent-test, every public how-to and explanation, and the guides, and becomes an index of `/sitemap-<n>.xml` parts
   past 1000 URLs. It is built at most every 10 minutes.
+- The structured-data test expects AboutPage, DefinedTermSet and DefinedTerm, and the JSON-LD validator knows what
+  each requires.
+- **Search results may show a page in full** (SEO, 23.12). Every indexable page says
+  `max-snippet:-1, max-image-preview:large, max-video-preview:-1` in its robots tag; a page out of the index still says
+  only `noindex`, and a page that already says its own robots keeps that one tag.
+- **Headings in order** (SEO, 23.12). The home's sections are `h2` under its one `h1` (they were `h3`), the dry run's
+  proof sections `h3`, and the guides index lists its guides under an `h2` that only screen readers and crawlers see.
+  Same look: only the levels moved.
+- **The Organization says its slogan and what it knows about** (SEO, 23.12): the site's headline, and the subjects its
+  pages already cover, in the JSON-LD of every page that names it. No person is named.
+- **Structured data checked in a test** (SEO, 23.12). `apps/jsonld-check.mjs` holds the validators' rules for the types
+  we write (required properties, references that resolve, absolute https URLs, ISO dates, breadcrumb positions, FAQ
+  answers, headline length); `apps/structured-data.test.mjs` runs it over every page in the sitemap.
 - **A browser at an address with no page gets a page** (SEO work, 22.12). It used to get the API's JSON error. It now
   gets "Page not found" with links to Now, Impostors, Scan, Docs, Guides and the API reference, and a contact line;
   still a 404, noindex and never cached. Programs (no Accept, `*/*` or JSON first) get the same JSON as before, and
@@ -1693,6 +1919,23 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   link (`/?base=NVDAc`) is a view of the home, and its share's `/token` page is the page of its own. The changelog, the
   legal page and the narrower how-tos stay linked from the docs, out of the sitemap.
 - The site's JSON-LD `WebSite` is also known as `proofofstock`.
+- **Every 5xx answer is counted with its reason, and /stats says why** (owner, 23.12: the status line said how many 5xx
+  answers there were today, and nobody could tell why). Each 5xx is tagged where it is made with a word from one
+  closed list (apps/server-5xx-reasons.mjs): `registry_not_loaded`, `registry_stale`, `held:<the hold's reason>`,
+  `restarting`, `upstream`, `busy`, `timeout`, `unhandled`, `other`. A 5xx nobody tagged is `other`, and nothing a caller sends ever becomes a
+  word. The server timings' day file keeps the counts as `s5xx_by` per route group; an older file still reads, and
+  its 5xx count as `other`.
+  - The status line names each route and its reasons, and the Server panel's 5xx cell shows them on hover.
+  - The designed refusals (a list not loaded or not fresh, a held record, a payment refused during a restart) no
+    longer light the red dot on their own: only when they pass 1% of that route's requests and number at least five.
+    A crash or a bug's throw (`unhandled`), simulate_buy's hard deadline (`timeout`) or an unexplained 5xx (`other`)
+    is always a problem; `upstream` and `busy` follow the share rule, in amber. A hold for the factory mirror's failed
+    chain read counts as `upstream`.
+  - The faults stp-health reads (apps/route-faults.mjs) follow the same split: a tagged designed refusal, upstream or
+    busy 503 is "unavailable", an `unhandled` one is a server error, and a tagged 500 or 502 always alerts; with no tag
+    the headers decide, as before.
+- **stp-web's memory cap is 512M** (owner, 23.12): its RSS sat at the old 384M cap. `MemoryMax=512M` in
+  `deployment/systemd/stp-web.service`.
 - **`simulate_buy` and `/api/simulate` answer sooner, and say when they cannot** (latency audit, 18.12).
   - The quotes of one answer are read at one block, pinned once and shared by every quote of the answer (the buy, the
     sell-backs, the sizes) and by the answers that start within a second; each quote used to read the head again
@@ -1761,9 +2004,33 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   last hour of runs per chain, with a warning and the count for a stopped run or a burst of 429s. "Came from" is kept
   per day for page loads too (host only) and shown over the days of the page. The server's by-day table says which days
   were before collection began, from the files.
+- **/stats laid out again, by the owner's spec of 23.12** (stages 1 to 3). One period switch (Today, Yesterday, 7 days,
+  14 days); a status line that is green or lists each problem as a link to its System section (recorder, exam, 5xx,
+  the payers' chain read, the own-address list); six tiles (People, Agents with calls, and the four of the week); five
+  tabs (Overview, Audience, Agents, Product, System). Every block is drawn once, on the tabs the spec's move table
+  names, so nothing is shown twice. Today is no longer set against a whole yesterday ("day not finished"), averages
+  leave today out, sums over 7 and 14 days say person-days, and summed day tops say they are approximate. Lists and
+  tables scroll inside their own box (a list shows every row and its count; a table keeps its head), replacing the
+  no-scroll rule of 11.12; an empty block is not drawn and each tab says in one line what it left out and why. Values
+  under bars are short (1.2k) with the exact one on hover. Still no script and the same CSP. The two-handle day range
+  (stage 4) is not built yet.
+  Over 7 and 14 days the People and Agents tiles say they take in today so far, and the small line draws today as an
+  open dot.
 - **"Up to date" means within one and a half times a part's schedule** on /status and in `get_data_freshness`: the impostor list, rebuilt every hour, is "Running late" past 90 minutes, no longer only past two hours. The alert thresholds are unchanged.
 - US spelling: "recognize" throughout.
 - **Telegram bot: a ticker shows every chain it is listed on.** Base first, then Robinhood Chain (owner, 20.12); before, Robinhood Chain showed only when Base had none.
+- **A bare ticker on Base decides Coinbase's token** (22.12). For `check_before_buy` and `simulate_buy`, a ticker such as
+  `NVDA` that names both Coinbase's `NVDAc` and another issuer's `NVDA` now takes Coinbase's, whose list publishes its
+  pause state, instead of the other issuer's, which is refused as `paused_unknown` every time. The other token is named
+  in `also_listed` (address and issuer) and in one sentence after the summary that names the address taken. Only for
+  that shape: Coinbase's symbol less its "c", the others by their literal symbol, the same share when both ISINs are
+  known. Two lists with the same literal symbol, or two of Coinbase's own tokens, are still refused as
+  `ticker_ambiguous`. Never on a list not read fresh, for an ISIN, or when any row the ticker names is in its listing
+  hold; the passport, search and signals resolve as before.
+- **`check_before_buy` without a wallet says how to clear `buyer_unknown`.** When `transfers_allow_buyer` is unknown only
+  because no buyer was given (Robinhood Chain's not-paused token, or Base's restricted B20 token), `next` offers
+  `pass_wallet` (the same call with `wallet`) instead of asking again as it is, and the summary ends with one fixed
+  sentence saying so.
 - **The share card and page say how far back the look-alike count goes** (outside audit, 17.12).
   - The count covers look-alikes first seen in the last 14 days (the public window). The card, its alt text, the page
     and its FAQ answer now say "in the last 14 days" instead of a bare "No look-alike flagged" or "right now".
@@ -1777,6 +2044,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   reader's browser enlarges every page; a test fails on a size written anywhere else.
   - Two page widths instead of six: 980px for text pages (the landing, /status, /history, /demo), 1120px for pages
     built round a table or cards (/now, /token, /impostors, /api, /agent-test, /lab).
+- **New modules are typed, and CI holds it** (owner, 22.12). One type check runs `tsc --strict` over every file that
+  carries `// @ts-check` (`npm run typecheck`; `tsconfig.json` for the Node code, `tsconfig.browser.json` for the
+  site's scripts), found by scanning the tree. A ratchet fails CI on a new module under `apps/`, `evm/` or `scripts/`
+  without the line, or a typed one that loses it; the list of older modules without it, `scripts/ts-unchecked.txt`,
+  only shrinks. No build step: the code that runs is the code in the repository. The rule is in
+  `docs/CONTRIBUTING.md`.
+- **The legs and sizes of simulate_buy are type-checked** (owner, 22.12). `evm/core/stocks/simulate-legs.mjs` and
+  `apps/simulate/sizes.mjs` carry `// @ts-check` with JSDoc types for the quote, sell-back, dry run, leg, probe and
+  sizes blocks they read and write, and come off the list of untyped modules. The answers are unchanged.
 
 ### Removed
 - The drawing's and the seal demo's scripts (`flow.js`, `seal.js`) and their styles, now that neither block is on the
@@ -1889,6 +2165,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - Docs: any failure of a request that carried a payment (a CDN's 520/524, a dropped connection, a timeout too)
     means do not pay again: resend the same header.
   - The nginx change needs installing on the host after deploy (`nginx -t && systemctl reload nginx`).
+- **No false B20 "blind" alert right after a restart** (23.12). The health check called the B20 reader blind when it
+  had not finished a cycle since the site started, even seconds after a deploy restart. A reader with no cycle yet now
+  waits until the site has been up for the blind limit (20 minutes); a reader whose last cycle is old is told as before.
+  `/api/status` gives `base.b20.uptime_s`, the seconds since the site started.
 - **A new Coinbase listing no longer pages "never created by its factory"** (coordinator, 19.12). Coinbase can list a
   token before the block that created it is finalized; the factory mirror then cannot have seen it yet. The
   `mirror-list` alert now waits an hour for a new listing (its verdict is withheld meanwhile, as before), says "not seen
@@ -1910,6 +2190,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     and no longer than the server's time.
   - `deployment/CLOUDFLARE.md` says why the badge is private and how to check it. The badge table in the HTTP
     reference and the embed how-to now give the header the server sends.
+- **Browser suites no longer lock a Windows account.** A headless Chrome or Edge on a fresh profile tried an empty
+  Windows password, and Windows counted it as a wrong one. Every launch now turns the two features behind it off.
 - Browser tests wait for a quiet interval after removing Chrome's profile, retrying cleanup when a helper recreates it after the parent exits.
 - **The Buy chain on top of guard 0.5.0** (rebase, 09.12).
   - `agent-buy.mjs` holds a built swap to name the wallet it pays (`onBehalfOf` in limit mode), not the agent that
@@ -2209,6 +2491,30 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **`/record` and `/history` never link a list that does not answer.** While the impostor list has no entry it can
   serve they say "Impostor token list: filling" and link `/denylist.json`; `/tokenlist.json` is linked only while it is
   served. A test fetches every link in `/record`'s content and requires a 200.
+- **`new_last_7_days` no longer counts a look-alike dated ahead of the answer.**
+- **The weekly Impostor Report digest fails closed** (outside review, 22.12):
+  - "N+ likely real buyers" is said only when every chain read says its likely real buyers are distinct
+    wallets. While a look-alike is read again, the site sums them per look-alike, so the issue says neither that
+    count nor the dollars beside it.
+  - A missing distinct flag means "not distinct", never yes.
+  - The count is `published`, the number the page shows, and the build stops when the page and the API disagree.
+  - `--date` names only today's UTC day. Another day needs `--force`, the issue is marked forced, and it is never the
+    base of the next "since". A day that is no day (Feb 30) is refused.
+  - No "since" line while a purchase history is still being read back, in either issue, or from a later issue.
+  - The buyers' counts are judged by their own time. A list or count over six hours old is not used, where it was
+    two days. A count with no time is said as such.
+  - The post and the card say the time of the oldest data ("as of").
+  - A count that is not a whole number from 0, a week larger than the list, negative dollars or more likely real
+    buyers than buyers refuse the build. So does a post still over 280 characters with nothing left to drop.
+  - The week is "flagged this week", as the page says: `new_last_7_days` from every chain read, or no issue. The old
+    7-day window is no longer read.
+  - Lower bounds ("8,700+", "$3.4M+") keep two significant figures, rounded down, so they still hold when a few buyers are
+    reclassified that day. Billions are written as B. The dollars kept in the summary are a floor too.
+  - Only the chains the digest knows are counted. The most copied are listed once each. The card names the chains
+    and draws no "n/a" tile. The summary records the origin and the build time.
+- **The contract test covers every field the digest reads**: the `bought` figures and flags, the "fewer than 3" shape,
+  a chain's error, and the page's share text. A new test runs the command against a local server: errors, cut or HTML
+  answers, a time-out, a chain not read and `--date`.
 - **The Robinhood look-alike list is written inside its step again (hotfix 10.12).** The step ran past its 23-minute
   timeout run after run, and the list on the site went stale for hours. The time was spent matching the tokens against
   the registry: every token re-derived every registry record's comparable forms (company name, ticker letters), a
@@ -2243,6 +2549,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - The test now checks that the page is measured in its own fonts.
 - **A peg-quotes test no longer fails between 00:00 and 00:05 UTC.** It read the wall clock, and a run stamped five
   minutes earlier fell on the day before. It now uses a fixed clock.
+- **A request its query alone refuses is answered before the rate limit, and is never priced** (23.12). No address,
+  an unknown chain or a malformed address on `/verify`; an unknown chain, a malformed ticker, or both address and
+  ticker on `/api/passport` (a malformed address there is still metered, after the issuer list's own state); an unknown
+  chain on `/api/find`, `/api/overview`, `/api/impostors`, `/api/history/cases` and `/api/history/registry`; an unknown
+  chain or a malformed `token` on `/api/history/pools`; an unknown chain or a malformed address on `/api/archive/at`:
+  each used to reach the limit first. A partner key was charged for it, a pass counted it, and a client past its free minute was shown the 402 and could buy a pass with the
+  payment it sent, all for an answer that could only be a 400. Now it is the same 400, in the same words, first.
+  Without a key or a pass it still uses its units of the free minute, as before.
 - **A key sent and refused is never sold a pass** (review of the change above, 22.12). A 30-day key without its
   session, an expired session, or a revoked, expired, frozen or unknown key gets its own 401 or 403 with the reason and
   `key_status` on the big batch, on History and on `/api/pass`, before any 402: no pass is offered, and no payment taken, for a key
@@ -2264,6 +2578,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   it part-way in sees it stand as written. One the reader jumps past stands at once. Every other rule is unchanged:
   nothing is held for reduced motion, a program, a printed page, or a page opened scrolled or at a link. A browser
   test scrolls a 375 px phone past it at two reading paces and checks that it plays at both.
+- **The $100 example no longer counts its figures up** (outside review, 23.12). A reader who caught the count mid-way
+  saw the dollars back well under the answer's figure, a loss that was never there. Each figure is now the answer's
+  own text from the first frame it is seen; the steps still come in, and a figure a fresh answer changes is lit for a
+  moment, never ticked through values the answer did not give.
+- **The $100 example's dry run slot links to /demo**, where a dry run of the same kind is shown; the example itself
+  still asks without a wallet.
+- **"checker" is gone from public copy** (owner rule): the comparison column is "Typical token scanner", and the agent
+  count's definition, the agent-test page and two docs pages say scanner or verify script.
 - **The connect box no longer cuts lines or scrolls sideways**, from 320 px to 1920 px: every line wraps, each URL
   stands on its own line, mcp.json is spread over lines, and the copy buttons still copy the full text (one line for the
   Claude Code command, the URL alone for Claude and ChatGPT, valid JSON).
@@ -2328,7 +2650,23 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   or in an HTTP 200 error answer, go into the error as text with every URL in them redacted (a keyed URL carries its
   key).
 - **The hero agent card no longer overflows** (owner, 09.12, a screenshot of prod at 1600px). The call line ran past the card's right border. The shown address is shorter ("0xb2…108c"), every line of the card is held to 34 characters by a test, and a longer one is cut with an ellipsis inside the card rather than drawn outside it.
+- The docs (HTTP reference and the MCP tools page) say the five-wallets-a-day cap is being phased in before they say
+  what it refuses.
+- The rule-modes switch now says what to change in the docs when the daily cap is switched on, and a test fails if the
+  default or a host file enforces it while the docs still say it is being phased in, a systemd unit's Environment= line included.
+- **The calculator priced wallet scans past the node's ceiling as if a pass served them all** (an outside test). The
+  demand is now shown whole, and the answer says how many of the scans a minute can run and offers no price.
+- On /scan the phone bar kept an empty column for the scan entry, so the tabs could scroll; they now take the whole row.
+- The calculator's "with a wallet" toggle is grouped with the simulated buy and always shown beside it, live only when
+  that choice is picked, so it never reads as the wallet scan's option. The one-chain scan ceiling reads "up to". The
+  FAQ calls the 30-day key one shared limit only while the key is sold.
 - **/pricing says the 30-day key is on sale when it is.** It said "planned, not on sale yet" after the sale opened; it now follows the sale's state and links where to buy.
+- **A pass is never sold where it buys nothing.** While a time-limited raise of the free minute reaches the pass's
+  rate, the limit and `GET /api/pass` answer a plain 429 with no pass offer and take no payment, and a live pass is
+  never held below the free minute. Meanwhile /pricing says no pass is sold for its rate while History and batch checks
+  over the free size still come with one, a busy answer offers no pass, `/openapi.json` lists no `/api/pass` and
+  promises no 402, and `/llms.txt` names no pass to buy. `/llms.txt` and `/openapi.json` say the free minute as the limiter runs it, and the MCP batch tool and
+  `/openapi.json` take the addresses a unit from the same constant as the server.
 - **The privacy test of a partner key's record checks the whole secret.** It cut the key at its last underscore, and a secret can hold one, so a short tail sometimes matched the record by chance and the test failed at random.
 - **/privacy names the AI-traffic labels, and /terms links BACKUP.md where it exists** (review of #628 and #636,
   19.12). /privacy's "What we count" now says what #628 added: a link's `utm_source` is kept as a label from a fixed
@@ -2488,6 +2826,13 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   a payment that would start once the stop is over is refused with a 503 ("not taken: send it again"), never started
   under a process that is exiting. A held payment the route refuses before taking it (415, 400, 413) does not hold the
   stop. Outside audit of the settlement fix.
+- **A deploy stops when the host's systemd units are behind the release's** (23.12). `scripts/ship.sh` deploys code and
+  never a unit, so an installed `stp-web.service` behind the release's left two Environment lines and a StateDirectory
+  without effect for a day. Before deploy.sh, for a deploy and a gate alike, `scripts/units-drift.sh` now compares every
+  file of the release's `deployment/systemd/` with `/etc/systemd/system` and stops on a unit that differs or is not
+  installed, or installed but not reloaded, naming each (on `--rollback` it warns and goes on); units deliberately absent from the site host are listed with their reason in
+  `deployment/systemd/NOT-INSTALLED.txt`. It reports only: installing a unit stays a step by hand
+  (`deployment/RELEASING.md`, "A deploy stopped on unit drift").
 - **/demo's short list counts the rows it drew** (outside review of the short list). The five rows kept and the
   "+N more" count used to come from the verdicts, while rows were hidden by address. A row with no verdict, or a row
   judged twice, could be hidden without being counted. Both now come from the rows in the list, and a row with no
@@ -2561,6 +2906,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   list, whether or not the page shows the chain: before, the card summed Base's own list and Base's look-alikes alone,
   because the landing hides Robinhood Chain. Each title names the lists or chains it sums. A co-issuer list counts only
   while fresh, and one not read makes the tile a dash, as any other list does.
+- **The type check and the ratchet leave out host files the `.gitignore` names.** A module that lives beside a deploy
+  tree but is never tracked (the paid-pass module, `evm/core/stocks/x402.mjs`) was counted as an untyped module on the
+  host and failed the deploy gate, though CI, which never has it, passed. The scan now skips the plain paths the root
+  `.gitignore` names, read from the file itself, since a deploy tree has no `.git`.
+- **`/verify?signed=1&receipt=1` carries the receipt's attestation** (23.12). With both signed verdicts and EAS
+  attestations on, a signed answer asked with a receipt built the receipt on its own: it had no `attestation` and no
+  `attestation_status`, and a negative verdict's receipt had no `lists_read`. The receipt is now built once, the way
+  `?receipt=1` builds it, for a signed answer and a plain one alike. Test in `apps/eas-attestation-web.test.mjs`, lock
+  `verify-signed-receipt`.
 - **A restart no longer splits a day's visitors in two** (owner, 09.12). The visit counter's daily pseudonym used a
   salt held in memory only, so every restart of the server (every deploy) made the same caller a new visitor for the
   rest of the day, and the day's counts of visitors, MCP callers and API callers went up with each deploy. The day's
@@ -2569,6 +2923,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   pseudonyms still cannot be recomputed. It is never logged or served; a folder that cannot hold it keeps the old
   behaviour and says so once. The 30-day agent count already kept its salt and its day on disk and was not affected.
   `docs/legal.md` and `deployment/STATS.md` say so.
+- **The MCP watch's hourly scan counts as ours on /stats** (coordinator, 23.12). The watch scans the docs' example
+  wallet once an hour with its own partner key, and "Wallet scans" counted it as a stranger's. A scan served on one of
+  our own partner keys (`STP_STATS_OWN_KEYS`, key ids on the host) now counts under own and its row says own. It is
+  recognised by the key the server verified, never by the wallet (outsiders scan the docs' example too) and never by
+  the user agent. Days already written are left as they were.
 - **Watchmen that cannot go silently green** (outside review of the browser canary). Each of these could have read as a
   pass while the site was broken:
   - The page checks measure only the page itself, once it has come up with what it is for. An error page, a blank
@@ -2716,6 +3075,37 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   line and bounded; a token creator's symbol and name are labels that lose markup and links, the ellipsis counted in
   the cap. Errors are bounded too, a verify status other than ok fails the batch, and a protocol error repeats a
   caller's tool, method or argument name only when it has the form of a name. U+0085 and U+2800 now separate words.
+- **Each caller's share of the minute's node answers, on a busy minute: being phased in** (outside review, 22.12).
+  `simulate_buy`, `/api/simulate` and `check_before_buy` share the server's node answers per minute. Before this, a
+  handful of addresses could use up every answer open to callers without a pass, and one pass could use up the rest,
+  including the share kept for pass holders. Once the rule is switched on, after seven tenths of the minute's answers
+  are used each caller is held to a quarter of the answers open to it: a quarter of the free answers without a pass, a quarter of the cap with
+  one, and a quarter of the share kept for passes. A lone caller on a quiet minute sees no change. A caller is its
+  address (IPv6 by its /56), or its partner key from any address. Until then a call past its share is answered as
+  before and only counted. Once on, past its share a caller gets the same `node_busy` 503, with
+  `retry_after_s` and `Retry-After` the seconds until its oldest answer of the minute expires, and no `skip_queue`.
+- **A wallet scan costs a quarter of the node calls it did, and pass holders keep a share of the scan budget**
+  (outside review, 22.12).
+  - Balances are read 500 tokens to a node call instead of 100; the host may size it (`STP_SCAN_BATCH`, 50 to 1000).
+  - A batch the node does not answer is asked again at half the size, down to 50, before the chain is
+    `node_unavailable` as before; the smaller size is kept for that chain for an hour and shown in `/api/status`
+    (`wallet_scan.batch`).
+  - Each batch goes out as one `eth_call`: the multicall helper no longer splits a scan's batch at its own chunk size,
+    so the calls made are the calls the budget counted.
+  - Being phased in: where passes are sold, a quarter of the scans' node budget will be kept for callers with a pass
+    or a partner key. Those callers still keep to their own quarter. Until the rule is switched on, an unpaid scan that
+    reaches into that quarter is served and only counted.
+  - `/api/status` `wallet_scan.paid_reserve` gives the calls kept.
+- **Five wallets a day from one address: being phased in** (owner, 22.12). Once the rule is switched on, `/scan`,
+  `/api/scan_wallet` and the MCP tool `scan_wallet` together scan at most 5 distinct wallets a UTC day from one address (IPv6 by its /56). A wallet already scanned today
+  may be scanned again, and a live pass or a partner key is not counted. Past it: a 429 `rate_limited` that says when it
+  resets (`reset_at`, 00:00 UTC) and that a pass lifts it; the /scan page shows those words. Until then a sixth wallet
+  is scanned as before and only counted. Only keyed digests are
+  held, in memory, under a salt drawn each day: never the address or the wallet.
+- **New refusals are phased in.** The node-answer share, the scan reserve and the daily wallet cap each have a switch
+  (`STP_MODE_NODE_SHARE`, `STP_MODE_SCAN_RESERVE`, `STP_MODE_SCAN_DAILY`: `off`, `shadow` or `enforce`; `shadow` when
+  unset). In shadow the call is answered as before and only counted, and the daily rate-limit digest adds a
+  `would-have-refused` line of counts of calls per rule, never a caller.
 - **/mcp refuses a malformed request before it takes a payment** (pentest, 14.12). The Content-Type, protocol-version,
   size and JSON-RPC shape checks now run before the rate and payment gate, so a client over its free minute that pays
   with a request that would be refused is told why and nothing is settled. The request is still counted against the

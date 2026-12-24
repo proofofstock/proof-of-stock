@@ -20,8 +20,8 @@
     },
     {
       "name": "a held record gets a passport",
-      "find": "    if (held) return { status: 503,",
-      "replace": "    if (false) return { status: 503,",
+      "find": "    if (held) return tag5xx({ status: 503,",
+      "replace": "    if (false) return tag5xx({ status: 503,",
       "expect": "FAIL the passport: a trusted record is in the registry; a held one gets no passport"
     },
     {

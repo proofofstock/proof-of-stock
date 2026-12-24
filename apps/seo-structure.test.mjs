@@ -72,8 +72,9 @@ try {
   check('robots.txt names the sitemap', (await (await get(SITE + '/robots.txt')).text()).includes(`Sitemap: ${SITE}/sitemap.xml`))
   // T1 (SEO, 22.12): /scan was linked from every page's bar and missing from the sitemap. Every page the home's bar and
   // footer link to is in the sitemap, or named below with the reason it stays out: a new footer page cannot drop out.
+  // Since 23.12 the home's footer is one row of links (nav.sf-row); the other pages keep the columns.
   const home = await (await get(SITE + '/')).text()
-  const navHtml = [...home.matchAll(/<header class="site-bar[\s\S]*?<\/header>|<div class="sf-cols">[\s\S]*?<\/div>/g)].map((m) => m[0]).join('\n')
+  const navHtml = [...home.matchAll(/<header class="site-bar[\s\S]*?<\/header>|<div class="sf-cols">[\s\S]*?<\/div>|<nav class="sf-row"[\s\S]*?<\/nav>/g)].map((m) => m[0]).join('\n')
   const OUT_OF_SITEMAP = new Map([
     // None yet: each entry is a path and why it is not a page for a search result.
   ])

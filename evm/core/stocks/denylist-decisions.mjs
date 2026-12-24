@@ -20,12 +20,14 @@
 // The file is append-only: git keeps every change of it, and the daily anchor snapshots it (scripts/stocks/anchor.mjs
 // REPO_SNAPSHOTS), so a decision cannot be rewritten afterwards without both showing it. Pure.
 import crypto from 'node:crypto'
+import { chainsFor } from './chains.mjs'
+import { normAddress } from './address.mjs'
 
 /** The log, relative to the repository root. */
 export const DECISIONS_FILE = 'denylist/decisions.jsonl'
-const CHAINS = Object.freeze(['base', 'robinhood'])
+// impostors: a decision removes or keeps a look-alike flag, so only chains with a look-alike list take one.
+const CHAINS = chainsFor('impostors')
 export const DECISIONS = Object.freeze(['remove', 'keep'])
-const ADDRESS = /^0x[0-9a-f]{40}$/
 export const REASON_MAX = 300
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
@@ -42,11 +44,12 @@ export function flagKeyOf ({ kind, symbol = null, name = null } = {}) {
 /** One decision line, checked: { chain, address, decision, decided_at, reason, flag? } or null. Pure. */
 export function decisionOf (r) {
   if (!r || typeof r !== 'object' || Array.isArray(r) || !CHAINS.includes(r.chain)) return null
-  const address = String(r.address || '').toLowerCase()
+  // The chain's canonical address form (evm: 0x + 40 lowercase hex), or null for anything else.
+  const address = normAddress(r.chain, String(r.address || ''))
   // An ISO time in UTC only (outside review, 15.12): "Dec 2 2025" parses, and says nothing a reviewer can check.
   const at = ISO.test(String(r.decided_at)) ? Date.parse(r.decided_at) : NaN
   const reason = typeof r.reason === 'string' ? r.reason.trim() : ''
-  if (!ADDRESS.test(address) || !DECISIONS.includes(r.decision) || !Number.isFinite(at) || !reason || reason.length > REASON_MAX) return null
+  if (address == null || !DECISIONS.includes(r.decision) || !Number.isFinite(at) || !reason || reason.length > REASON_MAX) return null
   // A removal names the flag it was decided on; a keep needs none.
   if (r.decision === 'remove' && !FLAG.test(String(r.flag))) return null
   return { chain: r.chain, address, decision: r.decision, decided_at: new Date(at).toISOString(), reason, ...(r.decision === 'remove' ? { flag: r.flag } : {}) }

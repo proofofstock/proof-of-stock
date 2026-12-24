@@ -9,12 +9,11 @@ named token got a named verdict against named issuer lists, under a named policy
 - It is a portable record of an off-chain answer. It never replaces the live read: check the token again before you
   sign a transaction, as [Re-check before you sign](../how-to/re-check-before-signing.md) says.
 
-**Stage: test.** The key that signs today is a test key: the key file at
-[`/.well-known/pos-verdict-keys.json`](https://proofofstock.com/.well-known/pos-verdict-keys.json) says
-`"stage": "test"`. It shows the format working end to end and carries no standing beyond that, so a verifier trusts a
+**Stage: test.** Signing is off unless the server turns it on, and while it is on, the key that signs is a test key:
+the key file at [`/.well-known/pos-verdict-keys.json`](https://proofofstock.com/.well-known/pos-verdict-keys.json)
+then says `"stage": "test"`. It shows the format working end to end and carries no standing beyond that, so a verifier trusts a
 test-stage key file only when told to (`--allow-test-keys`; otherwise exit 3, `test_stage`). A production key will be
-announced in this page and in the key file. Signed answers are off unless the server says otherwise: when the key file
-answers 404, this server does not sign, and a request that asks for a signature is refused with a 400 (MCP: -32602)
+announced in this page and in the key file. When the key file answers 404, this server does not sign, and a request that asks for a signature is refused with a 400 (MCP: -32602)
 whose `signed_verdict_refused` (or message) is `signing_off`, before any payment.
 
 How to ask for one, keep it and check it: [Keep a signed verdict](../how-to/keep-a-signed-verdict.md).
@@ -297,7 +296,7 @@ the policy it sent checks it with `expectPolicyHash`.
    The test key is held by the web process itself; a separate signing process and a key file reachable without our host
    are conditions of a production key.
 6. Not a certification, an audit or advice.
-7. Today's key is a test key.
+7. While signing is on, the key is a test key.
 8. A look-alike is not signed today: its code is not read, so its answer names no block (`no_block`). Its answer
    still says it is not the issuer's token.
 9. The key file lists the current key only. A statement by a replaced test key stops verifying against it; keep the

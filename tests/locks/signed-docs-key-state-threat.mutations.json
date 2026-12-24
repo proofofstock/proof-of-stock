@@ -1,0 +1,16 @@
+{
+  "_finding": "Live audit 24.12, outside review of #758: with signing off, no public text says a test key signs today.",
+  "target": "docs/explanation/threat-model.md",
+  "runner": [
+    "node",
+    "apps/signed-verdicts-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "threat model says today's key again",
+      "find": "- **While signing is on, the key is a test key.** The key file then says `stage: test`,",
+      "replace": "- **Today's key is a test key.** The key file says `stage: test`,",
+      "expect": "FAIL ...and the threat model"
+    }
+  ]
+}

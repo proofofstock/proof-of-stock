@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { chainsFor } from '../../evm/core/stocks/chains.mjs'
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'tests', 'fixtures', 'issuers')
 const read = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), 'utf8'))
@@ -37,7 +38,8 @@ export function registries (addr, at = new Date().toISOString()) {
  */
 export function writeRoots (dir, addr, { now = Date.now(), hours = 72, everyMin = 15 } = {}) {
   const roots = {}
-  for (const chain of ['base', 'robinhood']) {
+// peg: the load test replays the price recorder's reads, so the chains it records.
+  for (const chain of chainsFor('peg')) {
     const root = path.join(dir, chain), peg = path.join(root, 'stock-peg')
     fs.mkdirSync(peg, { recursive: true })
     const byDay = new Map()

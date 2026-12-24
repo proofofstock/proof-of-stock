@@ -1,0 +1,40 @@
+{
+  "_finding": "Refresh blocking, 23.12: the five-minute refresh runs its parts' synchronous sections back to back in one tick (history, series and the run log read files with readFileSync), holding every request meanwhile. Each cycle's synchronous section is recorded per day and shown on the /stats Server panel.",
+  "target": "apps/stocks-server-timings.mjs",
+  "runner": [
+    "node",
+    "apps/server-timings.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the cycles over 200 ms not counted",
+      "find": "    if (ms > BLOCK_OVER_MS) b.over++\n",
+      "replace": "",
+      "expect": "FAIL each cycle's synchronous section: count, histogram, slowest, the ones over 200 ms"
+    },
+    {
+      "name": "a bad reading counted as a cycle",
+      "find": "    if (!Number.isFinite(ms) || ms < 0) return\n",
+      "replace": "",
+      "expect": "FAIL each cycle's synchronous section: count, histogram, slowest, the ones over 200 ms"
+    },
+    {
+      "name": "the block not read back after a restart",
+      "find": "  if (isTable(rb) && isTable(rb.hist)) out.refresh_block = ",
+      "replace": "  if (false) out.refresh_block = ",
+      "expect": "FAIL a restart the same day carries the cycles on from the file"
+    },
+    {
+      "name": "the line not on the panel",
+      "find": "jobs + `<p class=\"sx-more\">${esc(blockLine(t.refresh_block))}</p>`",
+      "replace": "jobs",
+      "expect": "FAIL ...on the panel, under the background jobs"
+    },
+    {
+      "name": "the median shown above the slowest",
+      "find": "const median = p50 == null ? null : max ? Math.min(p50, max) : p50",
+      "replace": "const median = p50",
+      "expect": "FAIL ...a median never shown above the slowest cycle"
+    }
+  ]
+}

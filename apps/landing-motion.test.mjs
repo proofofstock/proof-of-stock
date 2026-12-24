@@ -59,9 +59,8 @@ console.log('style.css')
 check('it runs endless animations, and every one has its keyframes', endless.length >= 4 && endless.every((n) => frames.has(n)), endless.filter((n) => !frames.has(n)).join())
 const offenders = endless.filter((n) => !ALLOWED[n] && [...(frames.get(n) || [])].some((p) => !COMPOSITED.has(p)))
 check('every endless animation changes only transform and opacity (the compositor draws it, the page is not repainted)', offenders.length === 0, offenders.map((n) => `${n}: ${[...frames.get(n)].join(', ')}`).join('; '))
-check('the wire\'s packet is among them (it repainted the page)', endless.includes('wire-packet'))
-check('the packet is carried by a box as wide as its cable, so its translate is the cable\'s length', /\.wire-packet \{[^}]*width: 100%;/.test(css) && /\.wire-packet::before \{[^}]*width: 5px;/.test(css))
-check('under reduced motion the packet stops', /prefers-reduced-motion: reduce\) \{ \.wire-l \{ animation: none; opacity: 1; \} \.wire-packet \{ animation: none; \}/.test(css))
+// 23.12 (hero C): the agent wire and its packet left the hero for the evidence card, which does not move.
+check('the wire and its packet left with the old hero: no rule of theirs is left, and the evidence card runs no animation', !/\.wire-packet|\.wire-l\b|@keyframes wire/.test(css) && !/\.ev[\w-]* \{[^}]*animation/.test(css))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the impact is measured against the recorder's mid again",
-      "find": "  if (basis && Number.isFinite(atQuote.pool_price_impact)) { out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis }",
-      "replace": "  if (latest && latest.dex_price_usd > 0) { out.price_impact = effectivePrice / latest.dex_price_usd - 1; out.price_impact_basis = 'own_pool_mid' }",
+      "find": "  if (basis && Number.isFinite(atQuote.pool_price_impact)) {\n    out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis\n",
+      "replace": "  if (latest && latest.dex_price_usd > 0) {\n    out.price_impact = effectivePrice / latest.dex_price_usd - 1; out.price_impact_basis = 'own_pool_mid'; atQuote = atQuote || {}\n",
       "expect": "FAIL ...whatever the recorder's mid says"
     },
     {
       "name": "the recorder's mid stands in where no pool mid was read with the quote",
-      "find": "  else out.price_impact_refused = 'no_mid_at_quote'",
-      "replace": "  else if (latest && latest.dex_price_usd > 0) out.price_impact = effectivePrice / latest.dex_price_usd - 1\n  else out.price_impact_refused = 'no_mid_at_quote'",
+      "find": "  } else out.price_impact_refused = 'no_mid_at_quote'",
+      "replace": "  } else if (latest && latest.dex_price_usd > 0) out.price_impact = effectivePrice / latest.dex_price_usd - 1\n  else out.price_impact_refused = 'no_mid_at_quote'",
       "expect": "FAIL no pool mid read with the quote: price_impact null"
     },
     {
@@ -26,8 +26,8 @@
     },
     {
       "name": "the basis of the impact is not said",
-      "find": " out.price_impact_basis = basis }",
-      "replace": " }",
+      "find": "    out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis\n",
+      "replace": "    out.price_impact = atQuote.pool_price_impact\n",
       "expect": "FAIL the impact is the quoted pool's own"
     },
     {
@@ -38,8 +38,8 @@
     },
     {
       "name": "the recorder's mid stands in only while its reading looks fresh",
-      "find": "  else out.price_impact_refused = 'no_mid_at_quote'",
-      "replace": "  else if (latest && latest.dex_price_usd > 0 && latest.age_s <= 60) out.price_impact = effectivePrice / latest.dex_price_usd - 1\n  else out.price_impact_refused = 'no_mid_at_quote'",
+      "find": "  } else out.price_impact_refused = 'no_mid_at_quote'",
+      "replace": "  } else if (latest && latest.dex_price_usd > 0 && latest.age_s <= 60) out.price_impact = effectivePrice / latest.dex_price_usd - 1\n  else out.price_impact_refused = 'no_mid_at_quote'",
       "expect": "FAIL a slot0 that could not be read: no impact (no_mid_at_quote), not the recorder's instead"
     },
     {

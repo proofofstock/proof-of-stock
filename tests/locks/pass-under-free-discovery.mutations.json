@@ -1,0 +1,28 @@
+{
+  "_finding": "coordinator re-review of #707 at 91970a26: while the free minute reaches the pass rate, /openapi.json neither lists /api/pass nor promises a 402 or a lift.",
+  "target": "apps/x402-discovery.mjs",
+  "runner": [
+    "node",
+    "apps/pass-under-free.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/api/pass listed though it sells nothing",
+      "find": "  if (!passLifts) delete doc.paths['/api/pass']\n",
+      "replace": "",
+      "expect": "FAIL /openapi.json lists no /api/pass"
+    },
+    {
+      "name": "the guidance promises the 402 anyway",
+      "find": "${passLifts ? `These are free at",
+      "replace": "${true ? `These are free at",
+      "expect": "FAIL /openapi.json lists no /api/pass"
+    },
+    {
+      "name": "the description promises the lift anyway",
+      "find": "Free at ${freeRate} units a minute; ${passLifts ? `a pass lifts",
+      "replace": "Free at ${freeRate} units a minute; ${true ? `a pass lifts",
+      "expect": "FAIL /openapi.json lists no /api/pass"
+    }
+  ]
+}

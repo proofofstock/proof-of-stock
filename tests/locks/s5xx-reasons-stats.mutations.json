@@ -1,0 +1,34 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/stocks-stats.mjs",
+  "runner": [
+    "node",
+    "apps/server-5xx-reasons.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any 5xx lights the dot",
+      "find": "  if (health && num(health.s5xx) && (!judged || health.level)) problems.push(",
+      "replace": "  if (health && num(health.s5xx)) problems.push(",
+      "expect": "FAIL designed refusals of a busy day light no dot: all clear, and the line names them"
+    },
+    {
+      "name": "amber shown red",
+      "find": "cls: judged && health.level === 'warn' ? 'warn' : 'bad'",
+      "replace": "cls: 'bad'",
+      "expect": "FAIL many upstream failures are amber"
+    },
+    {
+      "name": "the reasons left off the problem",
+      "find": "text: judged && health.text ? health.text : ",
+      "replace": "text: ",
+      "expect": "FAIL one unhandled 5xx lights the red dot, with every route's reasons"
+    },
+    {
+      "name": "the all-clear line hides them",
+      "find": "health.calm || `5xx today: ${fullNum(health.s5xx)}`",
+      "replace": "'no 5xx today'",
+      "expect": "FAIL designed refusals of a busy day light no dot: all clear, and the line names them"
+    }
+  ]
+}

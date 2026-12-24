@@ -51,6 +51,8 @@ CapabilityBoundingSet=CAP_DAC_READ_SEARCH
 AmbientCapabilities=CAP_DAC_READ_SEARCH
 # The capability reads past file modes, so the host's TLS and SSH keys are hidden too (outside audit, 08.12).
 InaccessiblePaths=-/etc/pos -/etc/stp -/etc/shadow -/etc/gshadow -/etc/letsencrypt -/etc/ssh
+# The wallet watch's store (the Telegram bot's alone, deployment/systemd/stp-tg-bot.service): not this unit's.
+InaccessiblePaths=-/var/lib/stp-wallet-watch
 # No credential of any unit exists for it, stp-web's payment keys included: it reads past file modes, so stp-web's own
 # user alone does not keep it out (deployment/WEB-USER.md), and it has no credential of its own to keep.
 InaccessiblePaths=-/run/credentials

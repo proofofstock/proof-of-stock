@@ -1,0 +1,28 @@
+{
+  "_finding": "22.12: the retry toward tracked pools restricts KyberSwap's route by venue (includedSources, its routes API having no filter by pool). Only plain DEX ids are sent; a list with anything else sends no filter, so text from a route's own hops never reaches the query string unchecked. untrackedStockPools and trackedSourcesOf decide whether and how to retry.",
+  "target": "apps/simulate/quote-kyberswap.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "includedSources is sent unchecked",
+      "find": "  const only = Array.isArray(includedSources) && includedSources.length && includedSources.every((x) => SOURCE_ID.test(x)) ? includedSources : null",
+      "replace": "  const only = Array.isArray(includedSources) && includedSources.length ? includedSources : null",
+      "expect": "FAIL kyberQuote: includedSources sent as plain ids"
+    },
+    {
+      "name": "every stock pool counts as untracked",
+      "find": "  return ids.map(low).filter((x) => !(tracked instanceof Set) || !tracked.has(x))",
+      "replace": "  return ids.map(low)",
+      "expect": "FAIL untrackedStockPools"
+    },
+    {
+      "name": "untracked hops name the venue too",
+      "find": "(low(h.tokenIn) === token || low(h.tokenOut) === token) && tracked.has(low(h.pool)))",
+      "replace": "(low(h.tokenIn) === token || low(h.tokenOut) === token))",
+      "expect": "FAIL trackedSourcesOf"
+    }
+  ]
+}

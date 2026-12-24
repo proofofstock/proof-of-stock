@@ -13,7 +13,6 @@ import { PEG_REFUSALS } from '../evm/core/stocks/peg.mjs'
 import { PREMIUM_SIGNAL_AT } from '../evm/core/stocks/signals.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { holdingHealth, tokensOf, HEALTH_WHY, REFUSAL_WHY, LAST_MAX_AGE_S } from './scan-health.mjs'
 import { FUTURE_SKEW_S } from '../evm/core/stocks/chainlink.mjs'
@@ -380,16 +379,9 @@ console.log('the page and the reasons')
 
 console.log('typed')
 {
-  const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
-  if (!fs.existsSync(tsc)) {
-    if (process.env.POS_TYPES_TEST === 'required') check('typescript is installed for the type check (npm ci)', false)
-    else console.log('  SKIP the type check: typescript is not installed (npm ci installs it; CI sets POS_TYPES_TEST=required)')
-  } else {
-    const files = ['./scan-health.mjs', './scan-health.test.mjs'].map((f) => fileURLToPath(new URL(f, import.meta.url)))
-    for (const f of files) check(`${path.basename(f)} opts in with // @ts-check`, fs.readFileSync(f, 'utf8').startsWith('// @ts-check\n'))
-    const r = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--strict', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext', '--skipLibCheck', '--types', 'node', ...files], { encoding: 'utf8', env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' } })
-    check('they pass tsc --strict', r.status === 0, (r.stdout + r.stderr).slice(0, 1600))
-  }
+  // The type check itself is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
+  const files = ['./scan-health.mjs', './scan-health.test.mjs'].map((f) => fileURLToPath(new URL(f, import.meta.url)))
+  for (const f of files) check(`${path.basename(f)} opts in with // @ts-check`, fs.readFileSync(f, 'utf8').startsWith('// @ts-check\n'))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

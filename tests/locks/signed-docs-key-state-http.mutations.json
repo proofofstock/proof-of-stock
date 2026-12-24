@@ -1,0 +1,16 @@
+{
+  "_finding": "Live audit 24.12, re-review of #758: SECURITY.md and the HTTP reference's signed row say the test-stage key only while signing is on.",
+  "target": "docs/reference/http-api.md",
+  "runner": [
+    "node",
+    "apps/signed-verdicts-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "HTTP signed row says today again",
+      "find": "(while signing is on, a test-stage key with no standing)",
+      "replace": "(today a test-stage key with no standing)",
+      "expect": "FAIL ...and SECURITY.md and the HTTP reference's signed row"
+    }
+  ]
+}

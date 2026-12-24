@@ -1,0 +1,40 @@
+{
+  "_finding": "coordinator, #707 round after #720: /pricing shows the daily cap on wallet scans only from the cap the server runs (SCAN_DAILY_WALLETS), said as being phased in while its switch is shadow, with the pass and the key exempt.",
+  "target": "apps/stocks-pricing-page.mjs",
+  "runner": [
+    "node",
+    "apps/pricing-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "shadow said as already enforced",
+      "find": "  return d.mode === 'enforce'\n",
+      "replace": "  return true\n",
+      "expect": "FAIL in shadow the cap is said as coming"
+    },
+    {
+      "name": "the exemption left out when enforced",
+      "find": "    ? ` ${cap[0].toUpperCase()}${cap.slice(1)} Passes and keys are exempt.`\n",
+      "replace": "    ? ` ${cap[0].toUpperCase()}${cap.slice(1)}`\n",
+      "expect": "FAIL ...enforced it is said as a cap"
+    },
+    {
+      "name": "the reset left out",
+      "find": " a day per address (resets 00:00 UTC).`",
+      "replace": " a day per address.`",
+      "expect": "FAIL in shadow the cap is said as coming"
+    },
+    {
+      "name": "the page never says it",
+      "find": " paid or not.` : ''}${scanDailyText(scanDaily)} Write to",
+      "replace": " paid or not.` : ''} Write to",
+      "expect": "FAIL the served page says the cap the server runs"
+    },
+    {
+      "name": "shadow said without \"not enforced yet\"",
+      "find": " Coming: ${cap} Not enforced yet; passes and keys are exempt.`",
+      "replace": " ${cap} Passes and keys are exempt.`",
+      "expect": "FAIL in shadow the cap is said as coming"
+    }
+  ]
+}

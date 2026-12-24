@@ -38,8 +38,8 @@
     },
     {
       "name": "a co-issuer's new listing gets a passport",
-      "find": "    const h = coLists.heldOf(chain, addr)\n    if (h) return { status: 503,",
-      "replace": "    const h = null\n    if (h) return { status: 503,",
+      "find": "    const h = coLists.heldOf(chain, addr)\n    if (h) return tag5xx({ status: 503,",
+      "replace": "    const h = null\n    if (h) return tag5xx({ status: 503,",
       "expect": "FAIL ...and its passport too"
     },
     {

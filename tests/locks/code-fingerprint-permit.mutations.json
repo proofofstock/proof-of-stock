@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "the permit is not handed out",
-      "find": ", nodePermit: () => nodePermit(false) }",
+      "find": ", nodePermit: () => nodePermit(false) === true }",
       "replace": " }",
       "expect": "FAIL the refresh cycle reads the code without being asked"
     }

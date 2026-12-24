@@ -13,6 +13,7 @@ import { premiumAt, PUBLIC_WINDOW_H } from './passport.mjs'
 import { readingsOf } from './readings-window.mjs'
 import { mintedOf } from './registries.mjs'
 import { marketBlock } from './market-block.mjs'
+import { chainsFor } from './chains.mjs'
 
 const tickerish = (r) => (r.issuer === 'coinbase' && typeof r.symbol === 'string' ? r.symbol.replace(/c$/, '') : r.symbol)
 
@@ -268,7 +269,7 @@ export function overview (byChain, { limit = 12, minLiquidityUsd = 0, now = null
 }
 
 // The two issuer chains the matrix pairs, and how each issuer's reference is made, in words.
-export const MATRIX_VENUES = Object.freeze(['base', 'robinhood'])
+export const MATRIX_VENUES = chainsFor('peg')
 export const MATRIX_STALE_S = 1800
 const REFERENCE_WORDS = Object.freeze({
   nav_total_return: 'Coinbase NAV per token (total return)',

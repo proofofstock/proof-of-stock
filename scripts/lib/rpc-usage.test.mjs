@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { createRpcUsage, countingFetch, paidNodesOf, methodsOf, usageLine, installRpcUsage, FREE_NODES } from './rpc-usage.mjs'
+import { createRpcUsage, countingFetch, paidNodesOf, methodsOf, usageLine, installRpcUsage, FREE_NODES, asService, serviceNow } from './rpc-usage.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -77,6 +77,28 @@ console.log('stp-web: one line an hour')
   globalThis.fetch = before
   const first = lines.length ? JSON.parse(lines[0].slice(12)) : null
   check('the hour\'s counts are logged, then start again; the totals since start are kept', first && first.window === '1h' && first.paid.eth_getLogs === 1 && lines.slice(1).every((l) => JSON.parse(l.slice(12)).paid.eth_getLogs === undefined) && usage.totals().paid.eth_getLogs === 1, JSON.stringify(lines))
+}
+
+console.log('a service inside a service: the wallet watch\'s scans in stp-web (22.12)')
+{
+  const before = globalThis.fetch
+  globalThis.fetch = async () => { await new Promise((r) => setTimeout(r, 5)); return { ok: true } }
+  const lines = []
+  const usage = installRpcUsage({ service: 'stp-web', script: 'stocks-web', hourly: true, env, write: (l) => lines.push(l), everyMs: 40 })
+  await fetch(KEYED, { method: 'POST', body: body('eth_call') })
+  // Awaited deep inside, and one call started after an await: both are the watch's.
+  await asService('wallet-watch', async () => { await fetch(KEYED, { method: 'POST', body: batch('eth_call', 'eth_call') }); await new Promise((r) => setTimeout(r, 2)); await fetch('https://mainnet.base.org', { method: 'POST', body: body('eth_getBlockByNumber') }) })
+  check('...outside it, no service is set', serviceNow() === null)
+  await new Promise((r) => setTimeout(r, 70))
+  globalThis.fetch = before
+  const parsed = lines.map((l) => JSON.parse(l.slice(12)))
+  const web = parsed.find((x) => x.service === 'stp-web'), watch = parsed.find((x) => x.service === 'wallet-watch')
+  check('the calls made inside asService are counted under its name, apart from the process\'s own', web && web.paid.eth_call === 1 && watch && watch.paid.eth_call === 2 && watch.free.eth_getBlockByNumber === 1 && watch.script === 'stocks-web' && watch.window === '1h', JSON.stringify(parsed))
+  check('...and not counted twice: the process\'s totals hold only its own', usage.totals().paid.eth_call === 1 && usage.serviceTotals()['wallet-watch'].paid.eth_call === 2)
+  check('...a quiet hour of the sub-service writes no line for it', parsed.filter((x) => x.service === 'wallet-watch').length === 1, JSON.stringify(parsed))
+  let threw = false
+  try { asService('Not A Word!', () => 1) } catch (_) { threw = true }
+  check('...and its name is a fixed lower-case word, never a value from a request', threw)
 }
 
 console.log('stp-web: the part of the hour not yet written, when it exits (15.12)')

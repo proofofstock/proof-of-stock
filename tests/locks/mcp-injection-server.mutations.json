@@ -56,8 +56,8 @@
     },
     {
       "name": "the pass offer is never configured",
-      "find": "  const busyTail = busyTailOf(data.passOffer)\n",
-      "replace": "  const busyTail = busyTailOf(null)\n",
+      "find": "  const busyTail = (b) => busyTailOf(data.passOffer)(b)\n",
+      "replace": "  const busyTail = (b) => busyTailOf(null)(b)\n",
       "expect": "FAIL simulate_buy: our busy sentence, a bounded retry time and OUR pass offer go through"
     },
     {
@@ -95,6 +95,12 @@
       "find": "const STALE_WORDS = ' (issuer list read failed; from last good copy)'",
       "replace": "const STALE_WORDS = ''",
       "expect": "FAIL get_stock_passport: ISSUER-LISTED from a last good copy says so"
+    },
+    {
+      "name": "the pass offer read once, at start",
+      "find": "  const busyTail = (b) => busyTailOf(data.passOffer)(b)\n",
+      "replace": "  const busyTail = busyTailOf(data.passOffer)\n",
+      "expect": "FAIL simulate_buy: the pass offer is read at each answer"
     }
   ]
 }

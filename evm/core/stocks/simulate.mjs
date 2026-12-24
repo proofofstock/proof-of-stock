@@ -19,6 +19,7 @@ import { marketBlock, isFrozen, REFERENCE_FROZEN, alertabilityOf, liveOf } from 
 import { MAX_REFERENCE_SPREAD, MAX_PLAUSIBLE_RATIO } from './peg.mjs'
 import { UNTRUSTED_TEXT_NOTE, sentenceSymbol } from './untrusted-text.mjs'
 import { codeFields, simulationCodeOf } from './answer-codes.mjs'
+import { chainsFor, hasSequencer } from './chains.mjs'
 
 /** Rate-limit units of one call: a passport's work plus the outside calls (docs/simulate-buy-tz.md §5.4). */
 export const SIMULATE_UNITS = 10
@@ -59,7 +60,7 @@ export const WITHIN_REFUSALS = Object.freeze(['reference_age_unknown', 'referenc
  */
 export const IMPACT_REFUSALS = Object.freeze(['no_mid_at_quote', 'no_quote', 'mid_stale', 'no_mid'])
 /** What `premium.price_impact` was measured on: the measured bases of a line's pool_price_impact (IMPACT_BASES). */
-export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid'])
+export const PRICE_IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid', 'single_pool_mid_at_head', 'route_mid', 'route_mid_at_head'])
 export const SIM_RESULTS = Object.freeze(['would_succeed', 'would_revert', 'unknown'])
 export const SIM_REASONS = Object.freeze(['no_quote', 'build_failed', 'router_not_allowed', 'rpc_unavailable', 'block_unavailable', 'rpc_gas_cap', 'override_unverified', 'override_suspect', 'revert_empty', 'return_undecodable', 'below_min_out', 'estimate_disagrees', 'build_has_fee', 'revert_unattributed', 'no_probe_pool', 'build_unverified', 'build_mismatch', 'aggregator_busy', 'timed_out', 'debit_unverified', 'transfer_mismatch', 'deadline_passed', 'wallet_not_allowed_by_issuer', 'build_unsupported'])
 export const REVERT_KINDS = Object.freeze(['token_rule', 'stable_blocklist', 'min_out', 'issuer_policy'])
@@ -75,8 +76,15 @@ export const BANNED_WORDS = /\b(buy|buying|sell|selling|safe|unsafe|good|bad|che
 export const withoutAllowed = (s) => String(s).replace(/simulate_buy/g, '').replace(/\ba buy of \$/g, '').replace(/sell-back/g, '')
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
-const TICKER = /^[A-Za-z0-9.-]{1,16}$/
+// The same form as evm/core/stocks/ticker-arg.mjs TICKER (that module imports this one, so it is spelled out here and
+// simulate.test.mjs holds the two equal): nothing that starts with 0x. A cut-off address (0x1234) is a mistyped address,
+// refused as one, never searched as a ticker (review of #539; the live audit of 24.12 found simulate_buy still searched it).
+export const TICKER = /^(?!0[xX])[A-Za-z0-9.-]{1,16}$/
+/** The refusal of a token in neither form: it says a ticker never starts with 0x, so a cut-off address reads as one. */
+export const TOKEN_FORM_ERROR = 'token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes; a ticker never starts with 0x)'
 const KEYLIKE = /^(0x)?[0-9a-fA-F]{64}$/
+// Per-chain words and the chain's own issuer: one entry per simulate chain (apps/chains-consistency.test.mjs holds the
+// keys equal to chainsFor('simulate')). Which chains are accepted is the table's, below, not these keys'.
 const CHAINS = Object.freeze({ base: { name: 'Base', stable: 'USDC' }, robinhood: { name: 'Robinhood Chain', stable: 'USDG' } })
 const ISSUER = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
 const ISSUER_OF_CHAIN = Object.freeze({ base: 'coinbase', robinhood: 'robinhood' })
@@ -104,8 +112,8 @@ export function parseInput (raw, { fromText = false } = {}) {
   const num = (v, re) => (typeof v === 'number' ? v : fromText && typeof v === 'string' && re.test(v.trim()) ? Number(v.trim()) : NaN)
   const { chain, token } = raw
   // Own keys only: a name off the object's prototype (constructor, toString, __proto__) is no chain.
-  if (typeof chain !== 'string' || !Object.hasOwn(CHAINS, chain)) return { error: 'chain must be one of base, robinhood' }
-  if (typeof token !== 'string' || !(ADDRESS.test(token) || TICKER.test(token))) return { error: 'token must be a contract address (0x and 40 hex digits) or a ticker (1 to 16 letters, digits, dots or dashes)' }
+  if (typeof chain !== 'string' || !chainsFor('simulate').includes(chain) || !Object.hasOwn(CHAINS, chain)) return { error: `chain must be one of ${chainsFor('simulate').join(', ')}` }
+  if (typeof token !== 'string' || !(ADDRESS.test(token) || TICKER.test(token))) return { error: TOKEN_FORM_ERROR }
   const usd = num(raw.usd, /^\d{1,7}(\.\d{1,2})?$/)
   if (raw.usd === undefined) return { error: 'usd is required' }
   if (!Number.isFinite(usd) || usd < USD_MIN || usd > USD_MAX) return { error: `usd must be a number from ${USD_MIN} to ${USD_MAX}` }
@@ -238,8 +246,12 @@ export function premiumOf (effectivePrice, passport, now, atQuote = null) {
   // (mid_premium, mid_age_s): that reading is minutes old, and how far the market moved since it was read would be
   // counted as the trade's own impact, either way round: a move up hides a real impact, a move down makes one up.
   const basis = atQuote && PRICE_IMPACT_BASES.includes(atQuote.impact_basis) ? atQuote.impact_basis : null
-  if (basis && Number.isFinite(atQuote.pool_price_impact)) { out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis }
-  else out.price_impact_refused = 'no_mid_at_quote'
+  if (basis && Number.isFinite(atQuote.pool_price_impact)) {
+    out.price_impact = atQuote.pool_price_impact; out.price_impact_basis = basis
+    // The mid's block and output where the line names them (Robinhood Chain): check_before_buy reads both.
+    if (Number.isSafeInteger(atQuote.mid_block)) out.price_impact_mid_block = atQuote.mid_block
+    if (atQuote.mid_out_base_units && typeof atQuote.mid_out_base_units.num === 'string' && typeof atQuote.mid_out_base_units.den === 'string') out.price_impact_mid_out = { ...atQuote.mid_out_base_units }
+  } else out.price_impact_refused = 'no_mid_at_quote'
   return out
 }
 
@@ -252,7 +264,7 @@ export function premiumCheckOf (premium, { limit, limitSource }, notes, exact = 
   // Alertable (Spec C addendum): whether this gap may be an alarm at all, and why not; the comparison is made either way.
   const o = { limit, limit_source: limitSource, within: null, ...alertabilityOf({ market, stale: notes.includes('reading_stale'), live: liveOf(market, premium.reference_age_s) }) }
   if (premium.effective_premium == null) return { ...o, within_refused: 'no_premium' }
-  if ((sequencer || chain === 'base') && !(sequencer && sequencer.state === 'up')) return { ...o, within_refused: 'sequencer_not_up' }
+  if ((sequencer || hasSequencer(chain)) && !(sequencer && sequencer.state === 'up')) return { ...o, within_refused: 'sequencer_not_up' }
   if (notes.includes('reference_held_market_closed') || notes.includes('reference_held_market_open')) return { ...o, within_refused: 'reference_held' }
   if (premium.reference_age_s == null) return { ...o, within_refused: 'reference_age_unknown' }
   // Exact arithmetic only, for any limit: a comparison that cannot be made exactly is not made.
@@ -364,7 +376,7 @@ export const FIT_RULE = Object.freeze({ max_pool_impact: MAX_POOL_IMPACT, min_se
  * against the mid of the Aerodrome pool quoted in the same answer, while that pool passed its own guards
  * (aerodrome_pool_mid); or nothing, when the line is judged by its sell-back and the divergence only.
  */
-export const IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid', 'not_measured'])
+export const IMPACT_BASES = Object.freeze(['own_pool_mid', 'single_pool_mid', 'aerodrome_pool_mid', 'single_pool_mid_at_head', 'route_mid', 'route_mid_at_head', 'not_measured'])
 /** The order a fit line is taken in when more than one is fit: Aerodrome (the buy button opens it), the aggregator, Uniswap. */
 const FIT_SOURCES = Object.freeze(['aerodrome', 'kyberswap', 'uniswap'])
 /** What a line below the largest fit line by more than the divergence is called: by the line it diverges from. */
@@ -511,13 +523,39 @@ export function selectPrimary ({ aerodrome = null, kyberswap = null, uniswap = n
  * (apps/simulate/pool-mid.mjs), as { pool, sqrtPriceX96, zeroForOne }; taken only for that same pool (the route's
  * singlePool, or its only pool by id for a v4 pool), and then the impact is measured (single_pool_mid) and pool_thin
  * guards it. Without one the line is judged on its sell-back alone.
+ * A mid read at our own head because the quote named no block (`read_at: 'head'`) is single_pool_mid_at_head. A route
+ * across pools is measured against its route mid (`route: true`, `mid_out`: what the route's input buys at every leg's
+ * mid, pool-mid.mjs routeMid) only when that mid names exactly the route's own pools: route_mid, or route_mid_at_head.
  * Unfit is `no_fit_quote`: the answer is never `quoted` from a line whose tokens sell back for under the share.
  */
+/** A route mid that names exactly the quote's own route pools (no more, no fewer): the route's yardstick, else null. */
+function routeOfMid (quote, mid) {
+  if (!mid || mid.route !== true || !Array.isArray(mid.pools) || !Array.isArray(mid.mid_out) || mid.mid_out.length !== 2) return false
+  if (!quote || quote.result !== 'ok' || !Array.isArray(quote.routePools) || !quote.routePools.length) return false
+  const a = new Set(quote.routePools.map((x) => String(x).toLowerCase())), b = new Set(mid.pools.map((x) => String(x).toLowerCase()))
+  return a.size === b.size && [...a].every((x) => b.has(x))
+}
+/** The route mid's output over the quoted output, an exact fraction [num, den]; null when either is no positive amount. */
+export function routeRatio (amountOut, midOut) {
+  let n, d, o
+  try { n = BigInt(midOut[0]); d = BigInt(midOut[1]); o = BigInt(amountOut) } catch (_) { return null }
+  return n > 0n && d > 0n && o > 0n ? [n, d * o] : null
+}
+
+const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a }
+/** num/den in lowest terms, as decimal strings. */
+const reduced = (n, d) => { const g = gcd(n, d) || 1n; return { num: (n / g).toString(), den: (d / g).toString() } }
 export function selectOnly ({ source, quote, sellBack = null, amountIn, mid = null, uniswap = null }) {
   const only = quote && quote.result === 'ok' ? (typeof quote.singlePool === 'string' ? quote.singlePool : Array.isArray(quote.routePools) && quote.routePools.length === 1 ? quote.routePools[0] : null) : null
-  const onePool = Boolean(mid) && typeof only === 'string' && only === String(mid.pool || '').toLowerCase()
-  const ratio = onePool ? midRatio({ amountIn, amountOut: quote.amountOut, mid }) : null
-  const line = fitOf({ quote, sellBack, amountIn, ratio, basis: 'single_pool_mid' })
+  const atHead = Boolean(mid) && mid.read_at === 'head'
+  const onePool = Boolean(mid) && !mid.route && typeof only === 'string' && only === String(mid.pool || '').toLowerCase()
+  const route = !onePool && routeOfMid(quote, mid)
+  const ratio = onePool ? midRatio({ amountIn, amountOut: quote.amountOut, mid }) : route ? routeRatio(quote.amountOut, mid.mid_out) : null
+  const basis = route ? (atHead ? 'route_mid_at_head' : 'route_mid') : atHead ? 'single_pool_mid_at_head' : 'single_pool_mid'
+  const line0 = fitOf({ quote, sellBack, amountIn, ratio, basis })
+  // The mid's own block and output, with an impact measured on it (22.12 review): check_before_buy holds a mid read at
+  // our head to the dry run's block, and measures the dry run's credit against the same mid output, exactly.
+  const line = ratio && line0.impact_basis === basis ? { ...line0, mid_block: Number.isSafeInteger(mid.block_number) ? mid.block_number : null, mid_out_base_units: reduced(ratio[0] * BigInt(quote.amountOut), ratio[1]) } : line0
   if (!uniswap) return { primary: line.fit === true ? source : null, reason: line.fit === false ? 'no_fit_quote' : null, lines: { [source]: line } }
   // Robinhood Chain with Uniswap's line beside the aggregator's (since 10.12, `uniswap`: { quote, sellBack }): each on
   // its own guards, then the divergence and the order of rankLines, as on Base.

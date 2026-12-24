@@ -1,0 +1,16 @@
+{
+  "_finding": "Review of #752 (24.12): the docs said the five-wallets-a-day cap was \"being phased in\" with nothing to make them change once it is switched on. The test fails if the default mode or a host file under deployment/ enforces it while the docs still say it, and while it is not enforced every paragraph must say so first.",
+  "target": "apps/rule-modes.mjs",
+  "runner": [
+    "node",
+    "apps/rule-modes-docs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the default made enforce while the docs say phased in",
+      "find": "export const DEFAULT_MODE = 'shadow'",
+      "replace": "export const DEFAULT_MODE = 'enforce'",
+      "expect": "FAIL STP_MODE_SCAN_DAILY is enforced neither by the default nor by a host file"
+    }
+  ]
+}

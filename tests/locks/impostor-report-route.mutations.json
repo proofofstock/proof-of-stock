@@ -32,8 +32,8 @@
     },
     {
       "name": "an unknown token shares the report's cache key",
-      "find": "&${sort}${tokState ? `&${tokState}` : ''}&x=",
-      "replace": "&${sort}&x=",
+      "find": "&${sort}${tokState ? `&${tokState}` : ''}`, build)",
+      "replace": "&${sort}`, build)",
       "expect": "FAIL an address not on the list: the report, said so, not indexed"
     }
   ]

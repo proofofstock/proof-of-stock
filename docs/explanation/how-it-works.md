@@ -34,6 +34,35 @@ the way it does is in [Methodology](methodology.md).
   with the contract filled in. On Robinhood Chain no exchange documents such a link yet, so you copy the address
   instead. You pick the amount and sign in your own wallet; nothing here buys or signs for you.
 
+## The dry run
+
+What the home page's live example and `check_before_buy` mean by a dry run. This used to be the "How it works"
+expander under the home page's live example (`/#dry-run`).
+
+**Your size, both ways.** The buy and the sell-back are each quoted for the dollar amount you name. On Base, Aerodrome's
+own quoter contract is called on chain, pinned to one block, and the answer carries that block's number and hash.
+KyberSwap's router is asked beside it; it names no block, and the answer says so.
+
+**The very swap, run.** Give a wallet address and the exact swap that wallet would sign is built and run on the chain's
+node at the latest block. A revert comes back as a revert, before you sign anything. Where no quote fits your size, or
+the issuer's rules refuse the wallet, no swap is run and the answer says why.
+
+**The token's own rules fire.** The stock token's contract runs exactly as deployed: its pause, its blocklist and its
+transfer rules are what the dry run is for. With a wallet address they execute: a pause or a refused wallet stops the
+dry run. Only the dollars and gas the wallet lacks are put in for the run, and the dollar balance and allowance are read
+back before the swap.
+
+**Never signed, never sent.** There is no key in that path: no transaction is signed, sent or handed back. With a
+wallet, that public address goes to the quote source and the chain's node, for that one answer.
+
+**Proof in every answer.** Every answer names the issuer list it was decided against by the hash of its sorted addresses
+and, where one command can do it, gives the command that computes the same hash from the issuer's own API. A quote read
+on chain carries its block's number and hash, so the read can be repeated at that block.
+
+**Not a formula.** A formula assumes a curve and a fee; it cannot see the token's transfer rules or show a revert. The
+run uses the pool's own code, for your size. What neither can know: the next block; a quote holds for seconds, and the
+answer says how many are left.
+
 ## The record cannot be rewritten
 
 Once a day a manifest of the day's files is timestamped into Bitcoin and its hash is written on chain, so a past

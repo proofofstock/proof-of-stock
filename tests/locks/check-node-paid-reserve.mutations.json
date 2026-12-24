@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the checker drops the partner",
-      "find": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true })",
-      "replace": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt })",
+      "find": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true, partnerId })",
+      "replace": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partnerId })",
       "expect": "FAIL ...a verified partner key still gets its answer"
     },
     {
       "name": "the HTTP route drops the partner",
-      "find": "    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true })",
-      "replace": "    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt })",
+      "find": "    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null })",
+      "replace": "    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partnerId: who.partnerId ?? null })",
       "expect": "FAIL ...a verified partner key still gets its answer"
     }
   ]

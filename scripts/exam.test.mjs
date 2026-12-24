@@ -6,6 +6,8 @@
 import fs from 'node:fs'
 import { runExam, reportMarkdown, strangers, tooFewAsked, freeMinuteOf, createPacer, FREE_MINUTE_DEFAULT } from './exam.mjs'
 import { apiPage } from '../apps/stocks-api-page.mjs'
+import { ADDRESSES_PER_UNIT } from '../apps/stocks-mcp-http.mjs'
+import { WIDGET_PER_MIN } from '../apps/stocks-widget.mjs'
 import { addressesSha256 } from '../evm/core/stocks/list-proof.mjs'
 
 let passed = 0, failed = 0
@@ -250,7 +252,7 @@ function meteredSite (tokens, { held = [], unheld = [], stuck = [], holdLookalik
   try { r = await runExam({ fetchImpl: f, now: s.now, sleep: s.sleep }) } catch (_) { /* below */ }
   check('a list the site cannot read refuses its whole batch, as before: an honest refusal, not a held listing', r && r.metrics.refused >= 30 && r.metrics.refused + r.metrics.asked === Object.values(r.set.counts).reduce((x, y) => x + y, 0) && r.metrics.list_proof.base.ours === null && r.failures_total === 0 && baseAsks === 1, `base asks ${baseAsks}; ` + JSON.stringify(r?.metrics))
 }
-check('the free minute is read from /api\'s own markup', freeMinuteOf(apiPage({ origin: 'https://x', version: '1', assets: {}, tools: [], limits: { perMinute: 60, passportUnits: 3, freeBatch: 50, paidBatch: 500 } })) === 60 && freeMinuteOf(apiPage({ origin: 'https://x', version: '1', assets: {}, tools: [], limits: { perMinute: 240, passportUnits: 3, freeBatch: 50, paidBatch: 500 } })) === 240)
+check('the free minute is read from /api\'s own markup', freeMinuteOf(apiPage({ origin: 'https://x', version: '1', assets: {}, tools: [], limits: { perMinute: 60, passportUnits: 3, freeBatch: 50, paidBatch: 500, addressesPerUnit: ADDRESSES_PER_UNIT, widgetPerMinute: WIDGET_PER_MIN } })) === 60 && freeMinuteOf(apiPage({ origin: 'https://x', version: '1', assets: {}, tools: [], limits: { perMinute: 240, passportUnits: 3, freeBatch: 50, paidBatch: 500, addressesPerUnit: ADDRESSES_PER_UNIT, widgetPerMinute: WIDGET_PER_MIN } })) === 240)
 check('...and a page that does not say it plainly gives no number (the default 60 then)', freeMinuteOf('') === null && freeMinuteOf('<b>9999 units</b>') === null && freeMinuteOf(null) === null && FREE_MINUTE_DEFAULT === 60)
 check('the pacer spends at most its share of the minute, and never spins on a clock that does not move', await (async () => {
   let slept = 0

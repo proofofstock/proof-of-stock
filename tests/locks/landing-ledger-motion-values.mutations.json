@@ -7,16 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "a counted figure is written as a zero, left for the script to fill in",
-      "find": "data-roll=\"${key}\">${esc(x)}</span>",
-      "replace": "data-roll=\"${key}\">0</span>",
-      "expect": "FAIL the tokens you get are written as text"
+      "name": "a figure in the table is written as a zero",
+      "find": "`<span class=\"cmp-num\">${esc(money(sb.usd_back))}</span> back`",
+      "replace": "`<span class=\"cmp-num\">$0.00</span> back`",
+      "expect": "FAIL the price and the dollars back are written as text"
     },
     {
-      "name": "the sell-back step loses its place in the story",
-      "find": "rollNum('back', money(sb.usd_back)), roundTripWords(usd, sb.usd_back), ' cmp-step-back')",
-      "replace": "rollNum('back', money(sb.usd_back)), roundTripWords(usd, sb.usd_back))",
-      "expect": "FAIL \"You'd lose N¢\" is written as text, in the sell-back step"
+      "name": "the pay / get / sell-back row comes back into the block",
+      "find": "${askedHtml(body, at)}${tableHtml(body, f)}",
+      "replace": "${askedHtml(body, at)}<div class=\"cmp-flow\"><div class=\"cmp-step cmp-step-pay\"></div></div>${tableHtml(body, f)}",
+      "expect": "FAIL the block has no pay / get / sell-back row"
     }
   ]
 }

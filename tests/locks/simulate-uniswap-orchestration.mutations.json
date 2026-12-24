@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a busy aggregator is the 503 even with Uniswap read",
-      "find": " && !(uni && uni.result === 'ok')) return { status: 503",
-      "replace": ") return { status: 503",
+      "find": " && !(uni && uni.result === 'ok')) return tag5xx({ status: 503",
+      "replace": ") return tag5xx({ status: 503",
       "expect": "FAIL the aggregator busy for this client, Uniswap read"
     },
     {

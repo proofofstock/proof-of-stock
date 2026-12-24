@@ -16,6 +16,11 @@
 //   and when it exits (a deploy's SIGTERM ends in process.exit) the calls since its last hourly line, as one more line
 //   (`"window":"exit"`), so a day's lines add up to the day's calls across restarts (15.12: each restart lost them).
 //   A count never throws into a call.
+// ⚠ A SERVICE INSIDE A SERVICE. Work one process does for another (stp-web scanning for the bot's wallet watch) runs
+//   inside asService(name, fn): its calls are counted under that name, apart from the process's own, and written as
+//   their own line with "service":name (wallet watch, 22.12: its node calls must show on their own). The name is a
+//   fixed word of ours (SERVICE_NAME), never a value from a request.
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { ONCHAIN } from '../stocks/onchain-pools.mjs'
 import { DINARI_RPCS } from '../../evm/core/stocks/registries.mjs'
 
@@ -30,6 +35,16 @@ const ENV_NODE = /^STP_[A-Z0-9_]*RPC[A-Z0-9_]*$/
 const FREE_ENV = /^STP_CODE_RPC_FREE_/
 const METHOD = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/
 /** One node however it is written: no spaces, no trailing slash. */
+/** A sub-service's name: a fixed word of ours. */
+export const SERVICE_NAME = /^[a-z][a-z0-9-]{1,31}$/
+const serviceStore = new AsyncLocalStorage()
+/** Runs fn with every JSON-RPC call it makes, awaited or not, counted under `service`. Returns what fn returns. */
+export function asService (service, fn) {
+  if (!SERVICE_NAME.test(String(service))) throw new Error('a service name is a fixed lower-case word')
+  return serviceStore.run(service, fn)
+}
+/** The sub-service the current call runs under, or null. */
+export const serviceNow = () => serviceStore.getStore() ?? null
 const sameNode = (u) => String(u ?? '').trim().replace(/\/+$/, '')
 const FREE_SAME = new Set(FREE_NODES.map(sameNode))
 
@@ -61,19 +76,30 @@ export function createRpcUsage ({ env = process.env } = {}) {
   const fresh = () => ({ paid: {}, free: {} })
   let window = fresh()
   const all = fresh()
+  // The sub-services' own counts (asService): name -> { window, all }. Never added to the process's own.
+  const subs = new Map()
   const add = (o, label, m) => { o[label][m] = (o[label][m] || 0) + 1 }
   return {
     /** The label a URL is counted under. */
     labelOf (url) { return paid.has(sameNode(url)) ? 'paid' : 'free' },
-    count (url, init) {
+    count (url, init, service = serviceNow()) {
       const methods = methodsOf(init && init.body)
       if (!methods.length) return 0
       const label = paid.has(sameNode(url)) ? 'paid' : 'free'
-      for (const m of methods) { add(window, label, m); add(all, label, m) }
+      let w = window, a = all
+      if (service != null && SERVICE_NAME.test(String(service))) {
+        if (!subs.has(service)) subs.set(service, { window: fresh(), all: fresh() })
+        const s = subs.get(service); w = s.window; a = s.all
+      }
+      for (const m of methods) { add(w, label, m); add(a, label, m) }
       return methods.length
     },
     take () { const w = window; window = fresh(); return w },
     totals () { return { paid: { ...all.paid }, free: { ...all.free } } },
+    /** Each sub-service's counts since the last take, by name; each starts again. */
+    takeServices () { const out = {}; for (const [k, s] of subs) { out[k] = s.window; s.window = fresh() } return out },
+    /** Each sub-service's counts since start, by name. */
+    serviceTotals () { const out = {}; for (const [k, s] of subs) out[k] = { paid: { ...s.all.paid }, free: { ...s.all.free } }; return out },
   }
 }
 
@@ -100,14 +126,17 @@ export function installRpcUsage ({ service, script = null, env = process.env, ho
   if (typeof globalThis.fetch === 'function') globalThis.fetch = countingFetch(globalThis.fetch.bind(globalThis), usage)
   const chain = ((process.argv || []).find((a) => a.startsWith('--chain=')) || '').slice(8) || null
   if (hourly) {
-    const t = setInterval(() => { try { write(usageLine({ service, script, chain, window: '1h', counts: usage.take() })) } catch (_) {} }, everyMs)
+    // A sub-service's line is written only for an hour it counted something: a quiet one stays out of the journal.
+    const counted = (w) => Object.keys(w.paid).length || Object.keys(w.free).length
+    const subLines = (win) => { for (const [k, w] of Object.entries(usage.takeServices())) if (counted(w)) write(usageLine({ service: k, script, chain, window: win, counts: w })) }
+    const t = setInterval(() => { try { write(usageLine({ service, script, chain, window: '1h', counts: usage.take() })); subLines('1h') } catch (_) {} }, everyMs)
     if (t.unref) t.unref()
     // The part of the hour not yet written, at exit: written only when it counted something.
     process.on('exit', () => {
-      try { const w = usage.take(); if (Object.keys(w.paid).length || Object.keys(w.free).length) write(usageLine({ service, script, chain, window: 'exit', counts: w })) } catch (_) {}
+      try { const w = usage.take(); if (counted(w)) write(usageLine({ service, script, chain, window: 'exit', counts: w })); subLines('exit') } catch (_) {}
     })
   } else {
-    process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() })) } catch (_) {} })
+    process.on('exit', () => { try { write(usageLine({ service, script, chain, counts: usage.totals() })); for (const [k, w] of Object.entries(usage.serviceTotals())) write(usageLine({ service: k, script, chain, counts: w })) } catch (_) {} })
   }
   return usage
 }

@@ -66,6 +66,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { isAnswerCode } from '../evm/core/stocks/answer-codes.mjs'
+import { chainsFor } from '../evm/core/stocks/chains.mjs'
 import { ARG_RULES } from '../scripts/lib/mcp-args.mjs'
 import { ALIAS_NAMES, FORGIVEN_META_KEY } from './mcp-forgiving.mjs'
 
@@ -106,7 +107,8 @@ export const ACTIONS = Object.freeze({
   chip: /^(NVDA|TSLA|AAPL|MSTR|CRCL|now|impostors|help)$/, // the buttons under the headline (data-run)
   command: /^(help|how|clear|now|matrix|impostors|exam|chain|pick|egg|scan|widget|guides)$/, // typed into the terminal; egg: one of the hidden ones, never which; scan: never the wallet
   search: /^(ticker|name|isin):(none|one|many|error)$|^address:(listed|impostor|unlisted|error)$/,
-  tab: /^(base|robinhood|all)$/,
+// verify: the stats tabs are per issuer list, so one per chain that has one.
+  tab: new RegExp(`^(${chainsFor('verify').join('|')}|all)$`),
   copy: /^(mcp-url|mcp-cc|mcp-gpt-url|mcp-json|address)$/,
   faq: /^q[1-9]$/, // which question was opened, by its place
   section: /^(checks|findings|why|agents|faq|foot)$/, // scrolled into view, once per page view
@@ -380,12 +382,12 @@ export function mcpWhyOf (json, toolNames = []) {
   if (m && typeof m === 'object') {
     const f = (Array.isArray(m.renamed) ? m.renamed : []).filter((r) => r && ALIAS_NAMES.includes(r.from) && typeof r.to === 'string' && /^[a-z_]{1,24}$/.test(r.to)).slice(0, 6).map((r) => `${r.from}>${r.to}`)
     if (f.length) out.forgiven = f
-    if (m.chain_inferred === 'base' || m.chain_inferred === 'robinhood') out.chain_inferred = true
+    if (chainsFor('verify').includes(m.chain_inferred)) out.chain_inferred = true
   }
   const rs = j?.result?.structuredContent?.results
   // Only another chain than the one asked: a listed_on_other_chain naming the asked chain is not counted (review of #714).
   const asked = j?.result?.structuredContent?.chain
-  if (Array.isArray(rs)) { const n = rs.slice(0, 500).filter((r) => r && r.listed === false && r.listed_on_other_chain && typeof r.listed_on_other_chain === 'object' && (r.listed_on_other_chain.chain === 'base' || r.listed_on_other_chain.chain === 'robinhood') && r.listed_on_other_chain.chain !== asked).length; if (n) out.other_chain = n }
+  if (Array.isArray(rs)) { const n = rs.slice(0, 500).filter((r) => r && r.listed === false && r.listed_on_other_chain && typeof r.listed_on_other_chain === 'object' && chainsFor('verify').includes(r.listed_on_other_chain.chain) && r.listed_on_other_chain.chain !== asked).length; if (n) out.other_chain = n }
   return out
 }
 /** The classes of an MCP tool's reply: its structured answer, unknown for a tool error, null for a protocol error. */

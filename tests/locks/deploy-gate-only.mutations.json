@@ -1,0 +1,156 @@
+{
+  "_finding": "Outside audit of the coordinator, 22.12: merge-pr.sh pushed to main before the host gate, and a failing gate left main undeployable twice. ship.sh/deploy.sh --gate-only gate a commit first, change nothing, and only then is it pushed.",
+  "target": "scripts/deploy.sh",
+  "runner": [
+    "node",
+    "scripts/deploy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a gate falls through into the deploy",
+      "find": "  echo \"gate OK $FULL\"\n  exit 0\n",
+      "replace": "  echo \"gate OK $FULL\"\n",
+      "expect": "FAIL deploy.sh --gate-only: under the deploy's lock"
+    },
+    {
+      "name": "a gate falls through into the deploy (behaviour)",
+      "find": "  echo \"gate OK $FULL\"\n  exit 0\n",
+      "replace": "  echo \"gate OK $FULL\"\n  REL=\"$BASE/releases/$SHORT\"; mv \"$GATED/$FULL\" \"$REL\"; ln -sfn \"$REL\" \"$BASE/current\"\n  exit 0\n",
+      "expect": "FAIL a gate-only run builds and tests the release",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    },
+    {
+      "name": "a gated tree taken whatever its archive",
+      "find": " && [ \"$(cat \"$GT/.release-archive-sha256\" 2>/dev/null)\" = \"$ARCHIVE_SHA\" ]",
+      "replace": "",
+      "expect": "FAIL ...a deploy takes a gated tree only of the same full sha"
+    },
+    {
+      "name": "a gated tree taken whatever its archive (behaviour)",
+      "find": " && [ \"$(cat \"$GT/.release-archive-sha256\" 2>/dev/null)\" = \"$ARCHIVE_SHA\" ]",
+      "replace": "",
+      "expect": "FAIL ...a deploy whose archive hashes otherwise gates again",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    },
+    {
+      "name": "the gated tree kept among the releases",
+      "find": "GATED=\"$BASE/gated\"\n",
+      "replace": "GATED=\"$BASE/releases\"\n",
+      "expect": "FAIL ...keeps its tree outside releases/"
+    },
+    {
+      "name": "a gate outside the lock",
+      "find": "exec 9>\"$BASE/.deploy.lock\"\nflock -n 9 || { echo \"REFUSED: another deploy is running on this host; re-run when it ends\"; exit 3; }\n",
+      "replace": "",
+      "expect": "FAIL deploy.sh --gate-only: under the deploy's lock"
+    },
+    {
+      "name": "a gate outside the lock (behaviour)",
+      "find": "flock -n 9 || { echo \"REFUSED: another deploy is running on this host; re-run when it ends\"; exit 3; }\n",
+      "replace": "flock -n 9 || [ \"${5:-}\" = --gate-only ] || { echo \"REFUSED: another deploy is running on this host; re-run when it ends\"; exit 3; }\n",
+      "expect": "FAIL a gate-only run while a deploy holds the lock is refused",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    },
+    {
+      "name": "an unknown fifth argument deploys",
+      "find": " *) echo \"REFUSED: unknown option ${5}\"; exit 3 ;; esac",
+      "replace": " *) GATE_ONLY=0 ;; esac",
+      "expect": "FAIL ...an unknown option is refused"
+    },
+    {
+      "name": "a failed gate keeps its tree (behaviour)",
+      "find": "|| { gate_failed \"$BASE/gate-only-$SHORT.log\"; echo \"GATE FAILED $FULL: nothing switched, nothing kept\"; exit 1; }",
+      "replace": "|| { gate_failed \"$BASE/gate-only-$SHORT.log\"; echo \"GATE FAILED $FULL: nothing switched, nothing kept\"; mv \"$G/tree\" \"$GATED/$FULL\"; exit 1; }",
+      "expect": "FAIL a gate-only run that fails",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    },
+    {
+      "name": "a gate of any age is taken",
+      "find": "age=$(( $(date +%s) - t )); [ \"$age\" -ge 0 ] && [ \"$age\" -lt 86400 ]",
+      "replace": "true",
+      "expect": "FAIL ...a gated tree is taken only if its gate passed under 24 h ago"
+    },
+    {
+      "name": "a gate of any age is taken (behaviour)",
+      "find": "  if gate_fresh \"$GT\"; then\n",
+      "replace": "  if true; then\n",
+      "expect": "FAIL ...a gate older than 24 h is not taken",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    },
+    {
+      "name": "a gate writes the deploy's log",
+      "find": "> \"$BASE/gate-only-$SHORT.log\" 2>&1 ||",
+      "replace": "> \"$BASE/gate-$SHORT.log\" 2>&1 ||",
+      "expect": "FAIL ...a gate writes gate-only-<sha7>.log"
+    },
+    {
+      "name": "a refused deploy keeps gated/",
+      "find": "|| { rm -rf \"$GATED\"; echo \"REFUSED: running is",
+      "replace": "|| { echo \"REFUSED: running is",
+      "expect": "FAIL ...a deploy refused after the lock empties gated/ as well"
+    },
+    {
+      "name": "a refused deploy keeps gated/ (behaviour)",
+      "find": "|| { rm -rf \"$GATED\"; echo \"REFUSED: running is",
+      "replace": "|| { echo \"REFUSED: running is",
+      "expect": "FAIL ...a deploy refused after the lock (the running release is not the one expected) empties gated/ too",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    },
+    {
+      "name": "a stray argument is ignored",
+      "find": "[ $# -le 5 ] || { echo \"REFUSED: $# arguments, at most 5\"; exit 3; }\n",
+      "replace": "",
+      "expect": "FAIL ...a stray argument is refused"
+    },
+    {
+      "name": "the root warning is dropped",
+      "find": "# ⚠ A GATE RUNS THE COMMIT'S OWN CODE AS ROOT ON PRODUCTION",
+      "replace": "# A gate runs the commit's code",
+      "expect": "FAIL ...a gate is said to run the commit's own code as root"
+    },
+    {
+      "name": "the gate's build directory stays 0700",
+      "find": "  chmod 0755 \"$GATED\" \"$G\"\n",
+      "replace": "",
+      "expect": "FAIL ...the gate's build directory and gated/ are 0755"
+    },
+    {
+      "name": "the gate's build directory stays 0700 (behaviour)",
+      "find": "  chmod 0755 \"$GATED\" \"$G\"\n",
+      "replace": "  chmod 0700 \"$GATED\" \"$G\"\n",
+      "expect": "FAIL ...its test runs in a tree whose build directory and gated/ are 0755",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    },
+    {
+      "name": "the gate's build directory world-writable (behaviour)",
+      "find": "  chmod 0755 \"$GATED\" \"$G\"\n",
+      "replace": "  chmod 0755 \"$GATED\" \"$G\"; chmod 0777 \"$GATED\"\n",
+      "expect": "FAIL ...and nothing under gated/ is writable by others",
+      "platforms": [
+        "linux"
+      ],
+      "platforms_why": "the fake-host runs need a POSIX sh, tar, sha256sum and symlinks: the host gate and CI"
+    }
+  ]
+}

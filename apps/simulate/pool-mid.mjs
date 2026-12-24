@@ -14,9 +14,17 @@
 //   its slot0 would be no yardstick. The block is never past our own head. Within MAX_QUOTE_LAG_BLOCKS of it, the
 //   block is taken as it is; an older one only when the pool's slot0 (price and tick) at our head is the same as at that
 //   block: a block picked from the past would otherwise pick its own mid. A quiet pool's state is quoted from far back.
-// ⚠ ANY DOUBT IS NO MID. No block, a block out of range, a pool no factory names, a v4 key that does not hold, a slot0
-//   that fails or is no price, a node that cannot serve the block: null, and the impact stays unknown
-//   (no_mid_at_quote), exactly as before. A route across pools, or a market maker's quote (no pool), has no mid here.
+// ⚠ NO BLOCK NAMED: OUR HEAD, AND SAID SO (22.12). KyberSwap does not always name the block its route was priced at.
+//   The mid is then read at our own pinned head, only when that head's own time is within MAX_HEAD_MID_LAG_S of the
+//   quote, and the answer says it (read_at: 'head', quote_block: null): the impact is then measured against the pool
+//   as our node saw it seconds from the quote, never against a block the aggregator picked. A head further off is no mid.
+// ⚠ A ROUTE ACROSS POOLS (22.12): its mid is the sum over its splits of each split's input times the product of its
+//   legs' mids, every leg's pool confirmed as above (a known factory, or a hookless v4 key), at one block, and every leg
+//   that trades the stock through a pool pool life tracks (`tracked`). One leg short of that, and there is no mid.
+// ⚠ ANY DOUBT IS NO MID. A block out of range, a pool no factory names, a v4 key that does not hold, a slot0 that fails
+//   or is no price, a node that cannot serve the block, a head too far from the quote, a route that splits and joins, a
+//   stock leg pool life does not track: null, and the impact stays unknown (no_mid_at_quote). A market maker's quote (no
+//   pool) has no mid here.
 // ⚠ paused() IS READ, NEVER ASSUMED. true refuses the swap; false is only "not paused"; a revert, an answer that is
 //   not a boolean word, or no answer is unknown, never "not paused".
 import { ONCHAIN, SEL, call, args, multicall, pinBlock, PIN_BEHIND } from '../../scripts/stocks/onchain-pools.mjs'
@@ -34,6 +42,12 @@ export const PAUSED_SELECTOR = '5c975abb'
  * on Robinhood Chain is well under a second, so this is a few minutes at most.
  */
 export const MAX_QUOTE_LAG_BLOCKS = 1200
+/**
+ * How far our pinned head's own time may sit from the quote's time when the quote names no block, in seconds. A quote
+ * lives about QUOTE_TTL_S; a head further from it than this is another moment of the pool, and gives no mid.
+ */
+export const MAX_HEAD_MID_LAG_S = 15
+const Q192 = 1n << 192n
 
 // The fields of a v4 hop's key and pair, which every hop through one v4 pool must send alike.
 const V4_KEY = Object.freeze(['tokenIn', 'tokenOut', 'fee', 'tickSpacing', 'hookAddress', 'manager'])
@@ -91,7 +105,7 @@ function planOf (cfg, chain, p, a, b, hop) {
  * null (`by`: the factory that names a v3-style pool, the PoolManager of a v4 one). `hop`: the route's hop in that pool,
  * which a v4 pool's key comes from. `head`: our own pinned head ({ number }), for the range of the block. Never throws.
  */
-export async function singlePoolMid ({ fetchImpl, url, chain, pool, tokenIn, tokenOut, block, head, hop = null }) {
+export async function singlePoolMid ({ fetchImpl, url, chain, pool, tokenIn, tokenOut, block, head, hop = null, blockTag = null }) {
   const cfg = ONCHAIN[chain]
   const p = low(pool), a = low(tokenIn), b = low(tokenOut)
   if (!cfg || !url || !ADDRESS.test(a) || !ADDRESS.test(b) || a === b) return null
@@ -105,7 +119,7 @@ export async function singlePoolMid ({ fetchImpl, url, chain, pool, tokenIn, tok
   if (!plan) return null
   let res, now
   try {
-    ;[res, now] = await Promise.all([multicall(fetchImpl, url, plan.calls, block), old ? multicall(fetchImpl, url, plan.calls.slice(-1), head.number) : null])
+    ;[res, now] = await Promise.all([multicall(fetchImpl, url, plan.calls, blockTag || block), old ? multicall(fetchImpl, url, plan.calls.slice(-1), head.number) : null])
   } catch (_) { return null }
   if (!Array.isArray(res) || res.length !== plan.calls.length) return null
   const ok = plan.verify(res)
@@ -121,17 +135,93 @@ export async function singlePoolMid ({ fetchImpl, url, chain, pool, tokenIn, tok
 }
 
 /**
- * The mid of the one pool KyberSwap's whole route goes through, at the block its hop names, against our own head
- * pinned now: singlePoolMid's answer or null. Never throws.
+ * The paths of a route, each a list of hops from tokenIn to tokenOut, chained token to token, with the input it starts
+ * with (its first hop's swapAmount, decimal base units): [{ amountIn, hops }], or null when the route is anything else
+ * (a path that starts or ends elsewhere, a route that splits and joins again, a hop that names no pool we can read).
  */
-export async function midAtQuote ({ fetchImpl, url, chain, quote, tokenIn, tokenOut }) {
+export function routePathsOf (rs, tokenIn, tokenOut) {
+  const paths = rs && Array.isArray(rs.route) ? rs.route : []
+  const a = low(tokenIn), b = low(tokenOut)
+  if (!paths.length) return null
+  const out = []
+  for (const p of paths) {
+    if (!Array.isArray(p) || !p.length || !p.every((h) => h && typeof h === 'object')) return null
+    if (low(p[0].tokenIn) !== a || low(p[p.length - 1].tokenOut) !== b) return null
+    for (let k = 0; k < p.length; k++) {
+      if (!ADDRESS.test(low(p[k].tokenIn)) || !ADDRESS.test(low(p[k].tokenOut)) || low(p[k].tokenIn) === low(p[k].tokenOut)) return null
+      if (k && low(p[k - 1].tokenOut) !== low(p[k].tokenIn)) return null
+      if (!(ADDRESS.test(low(p[k].pool)) || V4_ID.test(low(p[k].pool)))) return null
+    }
+    if (typeof p[0].swapAmount !== 'string' || !/^\d{1,78}$/.test(p[0].swapAmount) || !(BigInt(p[0].swapAmount) > 0n)) return null
+    out.push({ amountIn: p[0].swapAmount, hops: p })
+  }
+  return out
+}
+
+/** One pool's mid as tokens out per token in, an exact fraction [num, den]. */
+const priceOf = (m) => { const s = BigInt(m.sqrtPriceX96); return m.zeroForOne ? [s * s, Q192] : [Q192, s * s] }
+
+/**
+ * The mid of a whole route across pools at `block`: what the route's input buys at every leg's mid, as an exact
+ * fraction of base units of tokenOut, { mid_out: [num, den], legs, pools, block_number }, or null. Every leg's pool is
+ * confirmed as singlePoolMid confirms one (a known factory for its pair, or a hookless v4 key), and every leg that trades
+ * `stock` goes through a pool in `tracked` (pool life's pools of the token). Never throws.
+ */
+export async function routeMid ({ fetchImpl, url, chain, routeSummary, tokenIn, tokenOut, stock = tokenOut, tracked = null, block, head, blockTag = null }) {
+  const paths = routePathsOf(routeSummary, tokenIn, tokenOut)
+  if (!paths || !(tracked instanceof Set) || !tracked.size) return null
+  const st = low(stock)
+  const hops = paths.flatMap((p) => p.hops)
+  // A stock leg pool life does not track: nothing vouches for that pool's slot0 as the stock's market.
+  if (hops.some((h) => (low(h.tokenIn) === st || low(h.tokenOut) === st) && !tracked.has(low(h.pool)))) return null
+  // One read per pool and direction; a v4 pool's key comes from its own hop.
+  const legs = new Map()
+  for (const h of hops) { const k = [low(h.pool), low(h.tokenIn), low(h.tokenOut)].join(); if (!legs.has(k)) legs.set(k, h) }
+  const mids = new Map()
+  try {
+    await Promise.all([...legs].map(async ([k, h]) => { mids.set(k, await singlePoolMid({ fetchImpl, url, chain, pool: h.pool, hop: h, tokenIn: h.tokenIn, tokenOut: h.tokenOut, block, head, blockTag })) }))
+  } catch (_) { return null }
+  if ([...mids.values()].some((m) => !m)) return null
+  let num = 0n, den = 1n
+  for (const p of paths) {
+    let pn = BigInt(p.amountIn), pd = 1n
+    for (const h of p.hops) { const [n, d] = priceOf(mids.get([low(h.pool), low(h.tokenIn), low(h.tokenOut)].join())); pn *= n; pd *= d }
+    num = num * pd + pn * den; den *= pd
+  }
+  if (!(num > 0n)) return null
+  return { mid_out: [num.toString(), den.toString()], legs: hops.length, pools: [...new Set(hops.map((h) => low(h.pool)))], block_number: block }
+}
+
+/**
+ * The mid KyberSwap's route is measured against, read against our own head pinned now: for a route through one pool,
+ * singlePoolMid's answer; for a route across pools, routeMid's (`tracked`: the token's pools pool life tracks, a Set).
+ * At the block the route's hops name (read_at 'quote_block'); when they name none, at our own head, if its time is
+ * within MAX_HEAD_MID_LAG_S of the quote's (read_at 'head', quote_block null). Null on any doubt. Never throws.
+ */
+export async function midAtQuote ({ fetchImpl, url, chain, quote, tokenIn, tokenOut, stock = tokenOut, tracked = null }) {
   if (!quote || quote.result !== 'ok') return null
   const one = onePoolOf(quote.routeSummary)
-  const block = quoteBlockOf(quote)
-  if (!one || block == null) return null
+  const named = quoteBlockOf(quote)
   let head
   try { head = await pinBlock(fetchImpl, url) } catch (_) { return null }
-  return singlePoolMid({ fetchImpl, url, chain, pool: one.pool, hop: one.hop, tokenIn, tokenOut, block, head })
+  let block = named
+  if (block == null) {
+    // No block named: our head, and only while its own time is the quote's moment.
+    if (!Number.isSafeInteger(head.time) || !Number.isFinite(quote.quotedAt)) return null
+    if (Math.abs(quote.quotedAt / 1000 - head.time) > MAX_HEAD_MID_LAG_S) return null
+    block = head.number
+  }
+  // A mid read at our head names that head's hash too: the wallet's dry run is pinned to the same block (stocks-simulate),
+  // so its credit and this mid are of one moment of the pool.
+  // Read at our head, the mid is read by that head's hash (EIP-1898, canonical): the same block the dry run is pinned to.
+  const blockTag = named == null && /^0x[0-9a-f]{64}$/.test(String(head.hash)) ? { blockHash: head.hash, requireCanonical: true } : null
+  const at = { read_at: named == null ? 'head' : 'quote_block', quote_block: named, ...(named == null ? { block_hash: head.hash } : {}) }
+  if (one) {
+    const m = await singlePoolMid({ fetchImpl, url, chain, pool: one.pool, hop: one.hop, tokenIn, tokenOut, block, head, blockTag })
+    return m ? { ...m, ...at } : null
+  }
+  const m = await routeMid({ fetchImpl, url, chain, routeSummary: quote.routeSummary, tokenIn, tokenOut, stock, tracked, block, head, blockTag })
+  return m ? { ...m, route: true, ...at } : null
 }
 
 /**

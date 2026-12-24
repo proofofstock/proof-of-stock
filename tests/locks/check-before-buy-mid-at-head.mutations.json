@@ -1,0 +1,124 @@
+{
+  "_finding": "22.12: check_before_buy says in max_price_impact's evidence what the impact was measured against; a mid read at our own head (the quote naming no block) says 'mid read at head, quote block unknown', and a route mid says its pools were confirmed and tracked. Each mutation drops what the evidence must say. 22.12 review: the head bound is against the quote's arrival, not the age of the pool state it was priced on, so a head impact within the limit holds only with this wallet's dry run behind it, and one clearly under the mid is stale.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a head read is not said in the evidence",
+      "find": "single_pool_mid_at_head: 'the mid of the one pool the whole route goes through (slot0), mid read at head, quote block unknown: read at our own head, within 15 s of the quote; the quote\\'s own pool state age is unknown, so it holds only with this wallet\\'s dry run behind it'",
+      "replace": "single_pool_mid_at_head: 'the mid of the one pool the whole route goes through (slot0), read with the quote'",
+      "expect": "FAIL the one pool's mid read at our head (no block named)"
+    },
+    {
+      "name": "the route mid's tracked pools are not said",
+      "find": "every pool that trades the stock tracked by pool life', route_mid_at_head",
+      "replace": "every pool of it read', route_mid_at_head",
+      "expect": "FAIL a route across pools with its route mid"
+    },
+    {
+      "name": "a head impact holds with no dry run behind it",
+      "find": "    if (!(s && s.result === 'would_succeed')) return r('max_price_impact', null, { value: p.price_impact, limit, evidence: ev, reason: 'mid_at_head_unbacked' })\n",
+      "replace": "",
+      "expect": "FAIL a mid read at our head, no wallet dry run behind it"
+    },
+    {
+      "name": "a price under a head mid is taken as no impact",
+      "find": "    if (p.price_impact < AT_HEAD_STALE_BELOW) return r('max_price_impact', null, { value: p.price_impact, limit, evidence: ev, reason: 'mid_at_head_stale' })\n",
+      "replace": "",
+      "expect": "FAIL a price 1% under a mid read at our head"
+    },
+    {
+      "name": "the stale bound loosened",
+      "find": "export const AT_HEAD_STALE_BELOW = -0.001",
+      "replace": "export const AT_HEAD_STALE_BELOW = -0.02",
+      "expect": "FAIL a price 1% under a mid read at our head"
+    },
+    {
+      "name": "a head impact over the limit is waited on, not failed",
+      "find": "    if (p.price_impact > limit) return r('max_price_impact', false, { value: p.price_impact, limit, evidence: ev, reason: 'over_limit' })\n",
+      "replace": "",
+      "expect": "FAIL ...a price over the limit against a mid read at our head"
+    },
+    {
+      "name": "the head bases are not known as such",
+      "find": "export const AT_HEAD_BASES = Object.freeze(['single_pool_mid_at_head', 'route_mid_at_head'])",
+      "replace": "export const AT_HEAD_BASES = Object.freeze([])",
+      "expect": "FAIL a mid read at our head, no wallet dry run behind it"
+    },
+    {
+      "name": "the evidence does not say the state's age is unknown",
+      "find": "tracked by pool life; the quote\\'s own pool state age is unknown, so it holds only with this wallet\\'s dry run behind it' })",
+      "replace": "tracked by pool life' })",
+      "expect": "FAIL ...the evidence says the quote's own pool state age is unknown"
+    },
+    {
+      "name": "the dry run's credit is not read",
+      "find": "    const credited = creditImpactOf(p.price_impact, q, s, p.price_impact_mid_out)",
+      "replace": "    const credited = null",
+      "expect": "FAIL a head impact of 1.9% with a dry run crediting exactly the minimum out"
+    },
+    {
+      "name": "with no credit, the slippage is not added",
+      "find": "      const judged = slip == null ? null : Math.round((p.price_impact + slip) * 1e12) / 1e12",
+      "replace": "      const judged = slip == null ? null : p.price_impact",
+      "expect": "FAIL ...a dry run naming no credit"
+    },
+    {
+      "name": "the credit's ratio inverted",
+      "find": "x = (1 + quotedImpact) * (Number((BigInt(o) * SCALE) / credit) / 1e18) - 1",
+      "replace": "x = (1 + quotedImpact) * (Number((credit * SCALE) / BigInt(o)) / 1e18) - 1",
+      "expect": "FAIL creditImpactOf: (1 + quoted) x quoted / credit - 1"
+    },
+    {
+      "name": "the limit judged on the quoted impact after all",
+      "find": "    return credited <= limit ? r('max_price_impact', true",
+      "replace": "    return p.price_impact <= limit ? r('max_price_impact', true",
+      "expect": "FAIL a head impact of 1.9% with a dry run crediting exactly the minimum out"
+    },
+    {
+      "name": "a delivered price under the head mid passes",
+      "find": "    if (credited < AT_HEAD_STALE_BELOW) return r('max_price_impact', null, { value: credited, limit, evidence: ev2, reason: 'mid_at_head_stale' })\n",
+      "replace": "",
+      "expect": "FAIL ...a credit well over the mid's own output"
+    },
+    {
+      "name": "blocks apart not checked",
+      "find": "    if (apart) return r('max_price_impact', null, { value: p.price_impact, limit, evidence: ev2, reason: 'mid_dry_run_apart' })\n",
+      "replace": "",
+      "expect": "FAIL a dry run more blocks after the mid than the bound"
+    },
+    {
+      "name": "only a later dry run counted as apart",
+      "find": "Math.abs(dryBlock - midBlock) > maxBlocksApartOf(sim)",
+      "replace": "dryBlock - midBlock > maxBlocksApartOf(sim)",
+      "expect": "FAIL ...or more blocks before it"
+    },
+    {
+      "name": "the bound loosened",
+      "find": "export const MID_DRY_RUN_MAX_BLOCKS = Object.freeze({ robinhood: 2, base: 2 })",
+      "replace": "export const MID_DRY_RUN_MAX_BLOCKS = Object.freeze({ robinhood: 20, base: 2 })",
+      "expect": "FAIL a dry run more blocks after the mid than the bound"
+    },
+    {
+      "name": "the mid's own output not used",
+      "find": "  if (midOut && typeof midOut.num === 'string'",
+      "replace": "  if (false && midOut && typeof midOut.num === 'string'",
+      "expect": "FAIL creditImpactOf from the mid's own output is exact"
+    },
+    {
+      "name": "a mid's output capped at 78 digits",
+      "find": "const BIG = /^\\d{1,400}$/",
+      "replace": "const BIG = /^\\d{1,78}$/",
+      "expect": "FAIL ...a route mid's product of two legs"
+    },
+    {
+      "name": "a fresh-head fallback counted as the mid's block",
+      "find": " || s.block_basis !== 'quote_block' || ",
+      "replace": " || ",
+      "expect": "FAIL ...a dry run at the same height, read at a fresh head"
+    }
+  ]
+}

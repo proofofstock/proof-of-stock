@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 23.12: the /stats agent charts never count our own traffic. They read the agent store's 'ran a check' set, and the visit counter decides what is ours before the store is asked: our programs by name, loopback, the host, the configured addresses and browsers never reach it. Broken here, the charts' own test must notice.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/stats-agent-trend.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an MCP request from us reaches the charts",
+      "find": "      if (off || ignored(ip, headers['user-agent'])) return\n      let x = null",
+      "replace": "      if (off) return\n      let x = null",
+      "expect": "FAIL our own programs, loopback, the host, the configured addresses and browsers are left out; outside agents are in"
+    },
+    {
+      "name": "an API request from us reaches the charts",
+      "find": "      if (ignored(ip, ua) || uaClass(ua) === 'browser') return",
+      "replace": "      if (uaClass(ua) === 'browser') return",
+      "expect": "FAIL our own programs, loopback, the host, the configured addresses and browsers are left out; outside agents are in"
+    },
+    {
+      "name": "our health check is not named among our own programs",
+      "find": "canary|exam|health|invariants|",
+      "replace": "canary|exam|invariants|",
+      "expect": "FAIL our own programs, loopback, the host, the configured addresses and browsers are left out; outside agents are in"
+    },
+    {
+      "name": "the Telegram bot counts as an agent",
+      "find": "|tg-bot|",
+      "replace": "|",
+      "expect": "FAIL our own programs, loopback, the host, the configured addresses and browsers are left out; outside agents are in"
+    },
+    {
+      "name": "a browser on the API counts as an agent",
+      "find": "      if (ignored(ip, ua) || uaClass(ua) === 'browser') return",
+      "replace": "      if (ignored(ip, ua)) return",
+      "expect": "FAIL our own programs, loopback, the host, the configured addresses and browsers are left out; outside agents are in"
+    },
+    {
+      "name": "a browser on the MCP endpoint counts as an agent",
+      "find": "      if (uaClass(String(headers['user-agent'] || '')) !== 'browser') agent(ip, headers, ",
+      "replace": "      agent(ip, headers, ",
+      "expect": "FAIL our own programs, loopback, the host, the configured addresses and browsers are left out; outside agents are in"
+    }
+  ]
+}

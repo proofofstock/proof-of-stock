@@ -1,5 +1,5 @@
 {
-  "_finding": "18.12: /pricing writes no price of its own. Every paid call and its price come from /openapi.json's x-payment-info, which shares the x402 configuration with the 402 answers; the 30-day key is KEY_TERMS, planned and not on sale.",
+  "_finding": "18.12: /pricing writes no price of its own. Every paid call and its price come from /openapi.json's x-payment-info, which shares the x402 configuration with the 402 answers; the 30-day key is KEY_TERMS, planned and not on sale. 24.12 (an outside test of about 35 cases): token checks are counted one by one unless \"in batches\" is ticked; the scans name their chains and each chain its own ceiling, with the meter in \"talk to us\" past it; no \"rest of the day free\" at 24 hours; several addresses priced together, with the wallets they need (a wallet keeps passMinutes / cooldown addresses paid) and the 30-day key compared; the scans' daily cap and the node's share said beside the result. Review of #752 (24.12): scans from several addresses share the whole scan budget, so past data-scan-site together they are talk to us; the notes, the daily cap, the node share (enforced only) and the foot in shorter words; slider 2 says tokens in batches.",
   "target": "apps/stocks-pricing-page.mjs",
   "runner": [
     "node",
@@ -7,28 +7,142 @@
   ],
   "mutations": [
     {
-      "name": "a price is written in the page",
-      "find": "amount: String(price.amount),",
-      "replace": "amount: '0.01',",
-      "expect": "FAIL every paid call in /openapi.json is a row on /pricing"
+      "name": "the 402 step's price written in",
+      "find": "<span>with a price: ${esc(price)} USDC.</span>",
+      "replace": "<span>with a price: 0.01 USDC.</span>",
+      "expect": "FAIL the pass's price on the page is the one /openapi.json sells it at"
     },
     {
-      "name": "a paid call is left out",
-      "find": "      if (!price) continue",
-      "replace": "      if (!price || p === '/api/pass') continue",
-      "expect": "FAIL every paid call in /openapi.json is a row on /pricing"
+      "name": "/openapi.json not linked from the foot",
+      "find": " \u00b7 <a href=\"openapi.json\">openapi.json</a>",
+      "replace": "",
+      "expect": "FAIL the foot links /openapi.json and the Pay per call guide"
     },
     {
       "name": "the key's terms are dropped",
-      "find": "  p(`For impostor case history older than the free window. ${esc(keyTermsOf(keySale))}`),",
-      "replace": "  p('For impostor case history older than the free window.'),",
+      "find": "<div class=\"pr-terms\"><p class=\"pr-terms-k\">The key's terms</p><p>${esc(keyTermsOf(keySale))}",
+      "replace": "<div class=\"pr-terms\"><p class=\"pr-terms-k\">The key's terms</p><p>",
       "expect": "FAIL the 30-day key: planned, not on sale"
     },
     {
       "name": "the key reads as on sale",
-      "find": "30-day key: planned, not on sale yet",
-      "replace": "30-day key",
+      "find": ": 'not on sale yet'}</span>",
+      "replace": ": 'one payment'}</span>",
       "expect": "FAIL the 30-day key: planned, not on sale"
+    },
+    {
+      "name": "a failed payment said to unlock anyway",
+      "find": "'Nothing moves and nothing is unlocked: a pass or a key is issued only once its payment is confirmed on chain.",
+      "replace": "'Nothing moves: a pass is issued at once and checked later.",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "we said to pay the gas when a facilitator may",
+      "find": "whoever settles it, our own wallet or the x402 facilitator, sends it to the chain and pays the gas.",
+      "replace": "we send it to the chain and pay the gas.",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "the pass said to follow the agent across addresses",
+      "find": "and a pass covers only the address that paid it. One wallet",
+      "replace": "and a pass covers all of them. One wallet",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "the day's spend ceiling computed from a fixed pass length",
+      "find": "${usdc(pass.priceUsd * 24 * 60 / buyEvery)} USDC a day",
+      "replace": "${usdc(pass.priceUsd * 24 * 6)} USDC a day",
+      "expect": "FAIL the questions, in order"
+    },
+    {
+      "name": "the freeze count written in",
+      "find": "and more than ${FREEZE_AFTER} takeovers in an hour freeze the key.",
+      "replace": "and more than 6 takeovers in an hour freeze the key.",
+      "expect": "FAIL the key card and the questions take the rate, the freeze count and the key's History window from their constants"
+    },
+    {
+      "name": "the pass said to cover MCP from any address",
+      "find": "'Buy a pass from the same address with any x402 client at /api/pass. It covers the MCP server too.'",
+      "replace": "'Buy a pass with any x402 client at /api/pass. It covers the MCP server too.'",
+      "expect": "FAIL the questions, in order"
+    },
+    {
+      "name": "the overspend answer says a pass never extends on History",
+      "find": "On History, once a pass's credits are spent, a new pass adds ${pass.passMinutes} minutes to the live one,",
+      "replace": "On History, a pass never adds to a live one,",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "the day's ceiling said for History too",
+      "find": "Except on History, no call charges again while a pass is live: one address buys",
+      "replace": "No call charges again while a pass is live, on History too: one address buys",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "the batch row's addresses a unit written in",
+      "find": "shown: `1 unit per ${L.addressesPerUnit} addresses` }",
+      "replace": "shown: '1 unit per 10 addresses' }",
+      "expect": "FAIL the key card and the questions take the rate"
+    },
+    {
+      "name": "History said to charge no more while a pass is live",
+      "find": "Except on History, no call charges again while a pass is live:",
+      "replace": "While a pass is live no call charges again:",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "History pacing dropped",
+      "find": ", at most one pass every ${pass.cooldownMinutes} minutes from one address or one wallet. History",
+      "replace": ". History",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "the many-addresses answer back to one wallet each",
+      "find": "One wallet buys at most one pass every ${pass.cooldownMinutes} minutes and a pass lasts ${pass.passMinutes}, so one wallet keeps",
+      "replace": "Each address needs its own wallet. One wallet buys at most one pass every ${pass.cooldownMinutes} minutes and a pass lasts ${pass.passMinutes}, so one wallet keeps",
+      "expect": "FAIL the questions, in order, each answered as the code does it"
+    },
+    {
+      "name": "the overspend day counted at the pass length only",
+      "find": "const buyEvery = pass ? Math.max(pass.passMinutes, pass.cooldownMinutes || 0) : 0",
+      "replace": "const buyEvery = pass ? pass.passMinutes : 0",
+      "expect": "FAIL one address buys at most one pass per the longer of the pass and the pacing"
+    },
+    {
+      "name": "the shared key offered in the FAQ while it is not sold",
+      "find": "more need more wallets.${keySale ? ` A 30-day key is one shared",
+      "replace": "more need more wallets.${true ? ` A 30-day key is one shared",
+      "expect": "FAIL ...the FAQ says the 30-day key is one shared limit for many addresses only while it is sold"
+    },
+    {
+      "name": "the hero says any call a second is free again",
+      "find": "perMinute / 60 === 1 ? 'One token check a second'",
+      "replace": "perMinute / 60 === 1 ? 'One check a second'",
+      "expect": "FAIL the hero says one token check a second is free"
+    },
+    {
+      "name": "the estimate said to fit scattered minutes",
+      "find": " Assumes busy minutes come in runs; scattered busy minutes may each need a pass (${esc(price)} USDC).",
+      "replace": "",
+      "expect": "FAIL under the calculator: busy minutes are taken as runs"
+    },
+    {
+      "name": "the node share said while in shadow",
+      "find": "  if (mode !== 'enforce') return ''\n  return `On a busy minute",
+      "replace": "  if (mode === 'off') return ''\n  return `On a busy minute",
+      "expect": "FAIL beside the simulated buys, the node's share"
+    },
+    {
+      "name": "the node share's quarter typed in",
+      "find": "one caller gets at most ${shareOf(NODE_CLIENT_SHARE)} of the node",
+      "replace": "one caller gets at most a third of the node",
+      "expect": "FAIL beside the simulated buys, the node's share"
+    },
+    {
+      "name": "History said to come with the estimate",
+      "find": " History is priced apart: one pass = one token's history,",
+      "replace": " History comes with it: one pass = one token's history,",
+      "expect": "FAIL under the calculator: busy minutes are taken as runs"
     }
   ]
 }

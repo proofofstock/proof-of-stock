@@ -1,0 +1,28 @@
+{
+  "_finding": "Every comparison of an address goes through normAddress (evm/core/stocks/address.mjs). On an EVM chain two spellings of one address must become one string, a string that is not an address must never pass, and a chain that is not served must have no addresses at all: otherwise a base58 key would be lowercased into another key when Solana arrives.",
+  "target": "evm/core/stocks/address.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/address.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "EVM addresses keep their case",
+      "find": "  if (kind === 'evm') { const a = s.toLowerCase(); return EVM_ADDRESS.test(a) ? a : null }",
+      "replace": "  if (kind === 'evm') { const a = s; return /^0x[0-9a-fA-F]{40}$/.test(a) ? a : null }",
+      "expect": "FAIL base: a mixed-case address becomes lowercase"
+    },
+    {
+      "name": "any 0x string is an address",
+      "find": "export const EVM_ADDRESS = /^0x[0-9a-f]{40}$/",
+      "replace": "export const EVM_ADDRESS = /^0x[0-9a-f]{39,41}$/",
+      "expect": "FAIL base: 39 hex characters are no address"
+    },
+    {
+      "name": "an unknown chain falls back to the EVM rule",
+      "find": "  if (kind === 'evm') { const a",
+      "replace": "  if (kind === 'evm' || kind === null) { const a",
+      "expect": "FAIL an unknown chain has no addresses"
+    }
+  ]
+}

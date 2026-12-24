@@ -1,7 +1,10 @@
 {
   "_finding": "The site counts a partner key refused for its rate and the free minute's refusals at the limiter (owner, 09.12); the public totals carry no partner.",
   "target": "apps/stocks-web.mjs",
-  "runner": ["node", "apps/limit-refusals.test.mjs"],
+  "runner": [
+    "node",
+    "apps/limit-refusals.test.mjs"
+  ],
   "mutations": [
     {
       "name": "a partner refused for its rate is not counted",
@@ -11,8 +14,8 @@
     },
     {
       "name": "a partner's served calls are not counted",
-      "find": "{ limitLog.partnerServed(pk.key, units); if (who) who.partner = true; return false }",
-      "replace": "{ if (who) who.partner = true; return false }",
+      "find": "{ limitLog.partnerServed(pk.key, units); if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value); if (who) { who.partner = true; who.partnerId = pk.key.id }; return false }",
+      "replace": "{ if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value); if (who) { who.partner = true; who.partnerId = pk.key.id }; return false }",
       "expect": "FAIL the file stp-health reads names the key by id and name"
     },
     {

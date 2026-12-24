@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. The count's digits sit out of the flow, so nothing shifts; under reduced motion everything shows at once.",
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. The glow on a changed figure sits out of the flow, a held part keeps its room, so nothing shifts; under reduced motion everything shows at once.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -7,10 +7,10 @@
   ],
   "mutations": [
     {
-      "name": "the count's digits take up room in the line",
-      "find": ".cmp-roll { position: absolute; left: 0; top: 0;",
-      "replace": ".cmp-roll { position: relative; left: 0; top: 0;",
-      "expect": "FAIL 390: no layout shift at all (CLS 0)"
+      "name": "a held part takes no room until it plays",
+      "find": ".cmp-wait-table .cmp-vs tbody tr { opacity: 0; }",
+      "replace": ".cmp-wait-table .cmp-vs tbody tr { display: none; }",
+      "expect": "FAIL 390: every box of the block ends where it started"
     }
   ]
 }

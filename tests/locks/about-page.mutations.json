@@ -1,0 +1,52 @@
+{
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. The page itself.",
+  "target": "apps/stocks-about-page.mjs",
+  "runner": [
+    "node",
+    "apps/about-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the eligibility line dropped",
+      "find": "  p(`These tokens are not offered everywhere: who may buy them, and where, is in each issuer's own terms (${issuers}).`),\n",
+      "replace": "",
+      "expect": "FAIL \"What it is\" says who may buy, and where, is in each issuer's own terms"
+    },
+    {
+      "name": "an issuer's page left out",
+      "find": "  Object.freeze({ label: 'B20 tokenized stocks on Base', url: 'https://docs.base.org/specifications/b20/tokenized-stocks' }),\n",
+      "replace": "",
+      "expect": "FAIL ...and links each issuer's own page, cited in the draft"
+    },
+    {
+      "name": "a country named",
+      "find": "is in each issuer's own terms (${issuers}).`)",
+      "replace": "is in each issuer's own terms (${issuers}), outside the United States.`)",
+      "expect": "FAIL no country is named"
+    },
+    {
+      "name": "the internal note published",
+      "find": "exact contract the issuer\\'s token, and would this buy go through as expected?",
+      "replace": "exact contract the issuer\\'s token, and would this buy go through as expected? Source (internal): docs/legal.md:35-41.",
+      "expect": "FAIL ...and nothing else of them"
+    },
+    {
+      "name": "the word we never use",
+      "find": "<p class=\"ap-kicker\">About</p>",
+      "replace": "<p class=\"ap-kicker\">About the checker</p>",
+      "expect": "FAIL no person named, never \"checker\", no advice"
+    },
+    {
+      "name": "a price written",
+      "find": "Free up to a limit per minute for every caller;",
+      "replace": "Free up to 60 units a minute for every caller;",
+      "expect": "FAIL no price or limit is written"
+    },
+    {
+      "name": "the version not shown",
+      "find": "<p class=\"st-note\">v${esc(version)} · ",
+      "replace": "<p class=\"st-note\">",
+      "expect": "FAIL the version it is handed is at the foot of the page"
+    }
+  ]
+}

@@ -57,6 +57,7 @@ import { ONCHAIN, V2_FACTORIES, rpcUrlOf } from './onchain-pools.mjs'
 import { logsSpanFor, redactUrls } from './rpc-operators.mjs'
 import { resemblances, RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
+import { chainsFor } from '../../evm/core/stocks/chains.mjs'
 
 export const POOL_FILE = 'pool-tokens.json'
 /** keccak256 of each creation event's signature (pool-sweep.test.mjs recomputes them). */
@@ -106,7 +107,8 @@ export const POOL_MAX_TOKENS = 50_000
  * ended, and the next run carries on. */
 export const POOL_SWEEP_UNIT_MS = 8 * 60_000
 /** The chains the unit runs, in its order (deployment/systemd/stp-impostors.service). */
-export const UNIT_CHAINS = Object.freeze(['base', 'robinhood'])
+// impostors, not peg: the sweep's unit walks pools to find look-alikes; pricing them is the recorder's job.
+export const UNIT_CHAINS = chainsFor('impostors')
 /** One chain's hourly deadline: the unit's share divided among the chains where the sweep is on. */
 export const runDeadlineMs = (env = process.env) => Math.floor(POOL_SWEEP_UNIT_MS / Math.max(1, UNIT_CHAINS.filter((c) => POOL_SWEEP_ON[c] && POOL_SWEEP_ON[c](env)).length))
 /** The deadline when a caller passes none: the whole share (one chain on). */

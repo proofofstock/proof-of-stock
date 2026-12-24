@@ -1,7 +1,7 @@
 // apps/stocks-nav.mjs: the bar at the top of every page the site renders, and the footer at the bottom of every page.
 //
-// The bar (owner, 09.12: nine tabs were too many): the logo, which is the way home, then four tabs (Now, Impostors,
-// Demo Agent, Docs) and one primary button on the right, "Connect your agent", which opens the one-click MCP install on
+// The bar (owner, 09.12: nine tabs were too many): the logo, which is the way home, then five tabs (Now, Impostors,
+// Demo Agent, Docs, Pricing since 23.12) and one primary button on the right, "Connect your agent", which opens the one-click MCP install on
 // the landing (#mcp: Claude, Cursor, VS Code, LM Studio). Methodology, Proofs and the API reference are reached from
 // Docs; Status and History from the footer, whose four columns (Product, Developers, Trust, Company) and bottom line
 // are the same on every page. Every old address still answers: only the links moved.
@@ -29,6 +29,8 @@ export const TABS = Object.freeze([
   Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
   // Docs carries what were tabs until 09.12: How we check (the methodology), Proofs and the API reference.
   Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
+  // What costs what (owner, 23.12: in the bar and the footer). The footer keeps it under Company, as Product keeps Now.
+  Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),
 ])
 
 /** The one primary button: the one-click MCP install on the landing (#402, #446). */
@@ -77,7 +79,8 @@ export function siteScan ({ current, root = './' }) {
  * @param {string} [p.extra]  trusted HTML of our own, placed between the tabs and the call
  */
 export function siteBar ({ current, root = './', extra = '' }) {
-  return `<header class="site-bar${extra ? ' has-extra' : ''}">
+  // On /scan there is no scan entry, so on a phone the tabs take its place too (no-scan).
+  return `<header class="site-bar${extra ? ' has-extra' : ''}${current === SCAN.id ? ' no-scan' : ''}">
     <a class="site-brand" href="${esc(root)}" aria-label="Proof of Stock, home"><span class="site-logo" aria-hidden="true"></span><span class="site-name">Proof of Stock</span></a>
     ${siteTabs({ current, root })}${extra ? `\n    <div class="site-extra">${extra}</div>` : ''}
     ${siteScan({ current, root }) || '<!-- no scan entry: this page is the scan -->'}
@@ -140,6 +143,11 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'privacy', label: 'Privacy', href: 'privacy' }),
     // SECURITY.md as a page (apps/stocks-security-page.mjs): reporting, the tests, what is not audited, wallets.
     Object.freeze({ id: 'security', label: 'Security', href: 'security' }),
+    // For whoever serves our answers onward (owner, 22.12): a free partner key and three rules (/integrators). In Company,
+    // so the Developers column keeps its five and five; after Pricing, Terms and Privacy, which /privacy expects first.
+    Object.freeze({ id: 'integrators', label: 'Integrators', href: 'integrators' }),
+    // What Proof of Stock is, never does, and how to reach it (owner, 23.12: the approved /about text).
+    Object.freeze({ id: 'about', label: 'About', href: 'about' }),
     // The one public address, the same as security.txt, the FAQ and the docs give.
     Object.freeze({ id: 'contact', label: 'Contact', href: 'mailto:hello@proofofstock.com' }),
     Object.freeze({ id: 'x', label: 'X', href: 'https://x.com/proofofstock' }),

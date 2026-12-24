@@ -87,7 +87,7 @@ console.log('when there is nothing honest to show')
   const sb = bad.status()
   check('no counter, no day yet, or a store it cannot open: null with the reason, never a number', off.count === null && /off/.test(off.reason) && empty.count === null && /no day/.test(empty.reason) && sb.count === null && /could not be opened/.test(sb.reason) && logs.length === 1 && !logs[0].includes('not a key'), JSON.stringify([off, empty, sb]))
   const html = trustStripHtml(trustStripOf({ agents: empty, today: '2026-11-10' }))
-  check('...and the page\'s card shows a dash with that reason', html.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots: not counted (no day has been counted yet)."><b class="ts-n">&mdash;</b>'))
+  check('...and the page\'s card shows a dash with that reason', html.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted (no day has been counted yet)."><b class="ts-n">&mdash;</b>'))
   const cellOff = (st) => trustStripHtml(trustStripOf({ agents: st, today: '2026-11-10' })).includes('ts-agents ts-off')
   check('...as does a status that is not a whole number', cellOff({ count: 3.5 }) && cellOff(null) && cellOff({ count: '12' }))
   // A new key makes the old keys unlinkable: they go with it instead of being counted again under the new one.
@@ -99,11 +99,12 @@ console.log('when there is nothing honest to show')
 }
 
 // Since 09.12 the count is the second cell of the card in the hero (apps/stocks-trust-strip.mjs, its own suite pins the
-// wording): the line under "Ask it from your agent" was folded into it, so the page shows the number once.
+// wording): the line under "Ask it from your agent" was folded into it, so the page shows the number once. Since 23.12
+// (outside review) the number on screen is how many of them ran a check; the count of every program is in its title.
 console.log('the count on the front page')
 {
-  const full = trustStripHtml(trustStripOf({ agents: { count: 1234, as_of: '2026-12-08T14:05:00.000Z', window_days: 30, days_counted: 30, since: '2026-11-09', last_day: '2026-12-08', at_least: false, definition: AGENT_DEFINITION }, today: '2026-12-08' }))
-  check('the number on screen, and what is counted in the title: programs, AI agents among them (owner, 09.12)', full.includes('data-n="1234">1,234</b>') && full.includes('AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.') && full.includes('in the last 30 days:') && full.includes('<span class="ts-dot"></span>AI, bots</span>'))
+  const full = trustStripHtml(trustStripOf({ agents: { count: 1234, as_of: '2026-12-08T14:05:00.000Z', window_days: 30, days_counted: 30, since: '2026-11-09', last_day: '2026-12-08', at_least: false, definition: AGENT_DEFINITION, count_called_check: 77, called_check_days: 30, called_check_since: '2026-11-09', called_check_at_least: false }, today: '2026-12-08' }))
+  check('the number on screen is the programs that ran a check; every program, AI agents among them, is in the title', full.includes('data-n="77">77</b>') && !full.includes('data-n="1234"') && full.includes('In all, 1,234 programs called our API or MCP in the last 30 days: AI agents, catalogs and scanners;') && full.includes('counted once per address and user agent; our own monitors left out.') && full.includes('aria-hidden="true">AI &amp; bots</span>'), full)
   let clock = T0
   const status = createAgentCount({ dir: path.join(tmp, 'status-shape'), now: () => clock, log: () => {} })
   status.add('203.0.113.1', 'a/1')
@@ -111,7 +112,7 @@ console.log('the count on the front page')
   const later = status.status()
   check('the status says its newest day with an agent, not today, so the card can tell a stale count', later.count === 1 && later.last_day === new Date(T0).toISOString().slice(0, 10) && later.days_counted === 4, JSON.stringify(later))
   const index = fs.readFileSync(new URL('./stocks-web/index.html', import.meta.url), 'utf8')
-  check('the page has no agents line of its own any more: the card\'s cell, a dash until the server writes it', !/agents-30d/.test(index) && index.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots: not counted on this copy of the page.">'))
+  check('the page has no agents line of its own any more: the card\'s cell, a dash until the server writes it', !/agents-30d/.test(index) && index.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted on this copy of the page.">'))
   const cap = path.join(tmp, 'cap')
   const c = createAgentCount({ dir: cap, now: () => T0, log: () => {} })
   for (let i = 0; i < 2 * KEYS_PER_DAY; i++) c.add(`10.0.${i >> 8 & 255}.${i & 255}`, `u${i >> 16}`)
@@ -303,7 +304,7 @@ console.log('in the site')
   const status = await get('/stocks/api/status')
   const chains = await status.json()
   await app.stop()
-  check('before any agent: the route says null and why, and the front page shows a dash', before.count === null && /no day/.test(before.reason) && landing0.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots: not counted (no day has been counted yet)."><b class="ts-n">&mdash;</b>'), JSON.stringify(before))
+  check('before any agent: the route says null and why, and the front page shows a dash', before.count === null && /no day/.test(before.reason) && landing0.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted (no day has been counted yet)."><b class="ts-n">&mdash;</b>'), JSON.stringify(before))
   const app2 = createStocksWeb({ listLocks: false, roots, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), now: () => T0, log: () => {}, analytics: { dir, interfaces: () => ({}) } })
   const p2 = (await app2.start(0, '127.0.0.1')).port
   const r = await fetch(`http://127.0.0.1:${p2}/stocks/api/status/agents`, { headers: { 'x-real-ip': '198.51.100.1' } })
@@ -312,7 +313,7 @@ console.log('in the site')
   await app2.stop()
   check('an MCP agent is counted, our health check is not, and /api/status/agents says so with its time', after.count === 1 && after.as_of === new Date(T0).toISOString() && r.headers.get('cache-control') === 'no-store', JSON.stringify(after))
   check('...and beside it the check count: a tools/list-only caller ran none, and on its first day it is counting, not a number', after.count_called_check === null && after.called_check_reason === 'counting since 2026-11-10' && typeof after.called_check_definition === 'string', JSON.stringify(after))
-  check('...the front page\'s card shows the same number, the days counted and the definition', /<div class="ts-cell ts-agents" title="Programs called our API or MCP in the 1 day counted so far \(since 2026-11-10\): [^"]*catalogs and scanners[^"]*"><b class="ts-n" data-n="1">1<\/b><span class="ts-label" aria-hidden="true"><span class="ts-dot"><\/span>AI, bots<\/span>/.test(landing), (landing.match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0])
+  check('...and the front page\'s card, which shows the ones that ran a check, says that count is counting: a dash, never the count of every program', landing.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted (which of them ran a check: counting since 2026-11-10)."><b class="ts-n">&mdash;</b>'), (landing.match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0])
   check('...and /api/status stays per chain, nothing beside them', status.status === 200 && Object.keys(chains).every((k) => ['base', 'robinhood'].includes(k)), Object.keys(chains).join())
 }
 

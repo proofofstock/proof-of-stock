@@ -1,0 +1,52 @@
+{
+  "_finding": "22.12: a KyberSwap route across pools on Robinhood Chain had no mid, so check_before_buy's impact rule was unknown for it. routeMid reads every leg's pool mid (each pool confirmed as for a single pool), requires every pool that trades the stock to be one pool life tracks, and sums each split's input times the product of its legs' mids, exactly. Each mutation lets an untracked or unconfirmed leg through, or computes another number.",
+  "target": "apps/simulate/pool-mid.mjs",
+  "runner": [
+    "node",
+    "apps/simulate/pool-mid.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an untracked stock leg is read",
+      "find": "  if (hops.some((h) => (low(h.tokenIn) === st || low(h.tokenOut) === st) && !tracked.has(low(h.pool)))) return null\n",
+      "replace": "",
+      "expect": "FAIL a stock leg through a pool pool life does not track"
+    },
+    {
+      "name": "a leg that cannot be confirmed is taken at one for one",
+      "find": "mids.set(k, await singlePoolMid({ fetchImpl, url, chain, pool: h.pool, hop: h, tokenIn: h.tokenIn, tokenOut: h.tokenOut, block, head, blockTag }))",
+      "replace": "mids.set(k, (await singlePoolMid({ fetchImpl, url, chain, pool: h.pool, hop: h, tokenIn: h.tokenIn, tokenOut: h.tokenOut, block, head, blockTag })) || { sqrtPriceX96: String(1n << 96n), zeroForOne: true })",
+      "expect": "FAIL a leg no known factory names"
+    },
+    {
+      "name": "only the last split counts",
+      "find": "num = num * pd + pn * den; den *= pd",
+      "replace": "num = pn; den = pd",
+      "expect": "FAIL two splits, one of two legs"
+    },
+    {
+      "name": "a leg's direction is ignored",
+      "find": "const priceOf = (m) => { const s = BigInt(m.sqrtPriceX96); return m.zeroForOne ? [s * s, Q192] : [Q192, s * s] }",
+      "replace": "const priceOf = (m) => { const s = BigInt(m.sqrtPriceX96); return [s * s, Q192] }",
+      "expect": "FAIL two splits, one of two legs"
+    },
+    {
+      "name": "hops need not chain token to token",
+      "find": "      if (k && low(p[k - 1].tokenOut) !== low(p[k].tokenIn)) return null\n",
+      "replace": "",
+      "expect": "FAIL routePathsOf: hops that do not chain token to token"
+    },
+    {
+      "name": "a path may end elsewhere",
+      "find": "if (low(p[0].tokenIn) !== a || low(p[p.length - 1].tokenOut) !== b) return null",
+      "replace": "if (low(p[0].tokenIn) !== a) return null",
+      "expect": "FAIL routePathsOf: a path that ends elsewhere"
+    },
+    {
+      "name": "a split with no input amount counts",
+      "find": "    if (typeof p[0].swapAmount !== 'string' || !/^\\d{1,78}$/.test(p[0].swapAmount) || !(BigInt(p[0].swapAmount) > 0n)) return null\n",
+      "replace": "",
+      "expect": "FAIL routePathsOf: a split with no input amount"
+    }
+  ]
+}

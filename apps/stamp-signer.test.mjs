@@ -8,7 +8,6 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { keccak256, addressOfKey, toHex } from '../evm/core/stocks/stamp-eip712.mjs'
 import { verifyStatement, MAX_TTL_S, MAX_SKEW_S } from '../evm/core/stocks/statement.mjs'
@@ -179,16 +178,9 @@ console.log('the client holds the answer to the published keys and to the questi
 
 console.log('typed')
 {
-  const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
+  // The type check itself is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
   const mod = fileURLToPath(new URL('../evm/core/stocks/signer-core.mjs', import.meta.url))
   check('the core opts in with // @ts-check', fs.readFileSync(mod, 'utf8').startsWith('// @ts-check\n'))
-  if (!fs.existsSync(tsc)) {
-    if (process.env.POS_TYPES_TEST === 'required') check('typescript is installed for the type check (npm ci)', false)
-    else console.log('  SKIP the type check: typescript is not installed (npm ci installs it; CI sets POS_TYPES_TEST=required)')
-  } else {
-    const r = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--strict', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext', '--skipLibCheck', mod], { encoding: 'utf8', env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' } })
-    check(`${path.basename(mod)} passes tsc --strict`, r.status === 0, (r.stdout + r.stderr).slice(0, 1200))
-  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

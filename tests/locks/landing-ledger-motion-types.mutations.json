@@ -1,17 +1,11 @@
 {
-  "_finding": "16.12 (owner): new code is typed. motion.js carries // @ts-check and passes tsc --checkJs --strict.",
+  "_finding": "16.12 (owner): new code is typed. motion.js carries // @ts-check; its type error is caught by scripts/typecheck.test.mjs (tests/locks/ts-ratchet-browser.mutations.json).",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
     "apps/landing-ledger-motion.test.mjs"
   ],
   "mutations": [
-    {
-      "name": "a type error",
-      "find": "  var POLL_MS = 120e3\n",
-      "replace": "  var POLL_MS = '120e3'\n",
-      "expect": "FAIL it passes tsc --checkJs --strict"
-    },
     {
       "name": "the check is switched off",
       "find": "// @ts-check\n// apps/stocks-web/motion.js",
@@ -31,16 +25,22 @@
       "expect": "FAIL it asks only while the tab is shown"
     },
     {
-      "name": "the count writes into the line on its figure",
-      "find": "      if (roll.parentNode) roll.parentNode.removeChild(roll)",
-      "replace": "      if (cap) cap.textContent = roll.textContent\n      if (roll.parentNode) roll.parentNode.removeChild(roll)",
+      "name": "a frame loop comes back",
+      "find": "  function playTable (b) {\n",
+      "replace": "  function playTable (b) {\n    window.requestAnimationFrame(function () {})\n",
+      "expect": "FAIL no figure is counted"
+    },
+    {
+      "name": "a figure is written here",
+      "find": "    block = next\n",
+      "replace": "    block = next\n    var v = next.querySelector('.cmp-num'); if (v) v.textContent = v.textContent\n",
       "expect": "FAIL ...and its words are never touched here"
     },
     {
-      "name": "the line is not held from the count's start",
-      "find": "    if (cap) cap.classList.add('cmp-settling')",
-      "replace": "    if (cap && false) cap.classList.add('cmp-settling')",
-      "expect": "FAIL the step's line on its figure waits for the count"
+      "name": "the words beside a figure are written here",
+      "find": "    block = next\n",
+      "replace": "    block = next\n    var cp = next.querySelector('.cmp-take'); if (cp) cp.innerText = cp.innerText\n",
+      "expect": "FAIL ...and its words are never touched here"
     }
   ]
 }

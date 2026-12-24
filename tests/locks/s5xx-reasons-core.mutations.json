@@ -1,0 +1,106 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/server-5xx-reasons.mjs",
+  "runner": [
+    "node",
+    "apps/server-5xx-reasons.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any held: word is a reason",
+      "find": "return v.startsWith('held:') && HELD_REASONS.includes(v.slice(5))",
+      "replace": "return v.startsWith('held:')",
+      "expect": "FAIL anything off the list is other: a word, a held: with a made-up reason, a number"
+    },
+    {
+      "name": "a hold reason off the list kept",
+      "find": "return isReason(r) ? r : 'held'",
+      "replace": "return r || 'held'",
+      "expect": "FAIL a hold's reason is held:<reason> only when it is on the closed list, else held"
+    },
+    {
+      "name": "the tag enumerable",
+      "find": "enumerable: false",
+      "replace": "enumerable: true",
+      "expect": "FAIL a tag is not in the JSON nor in a spread copy"
+    },
+    {
+      "name": "an untagged 5xx not counted",
+      "find": "return taggedReason(res) ?? 'other'",
+      "replace": "return taggedReason(res)",
+      "expect": "FAIL an untagged 5xx is other"
+    },
+    {
+      "name": "one crash is not a problem",
+      "find": "const lv = f > 0 || many(d) ? 'bad'",
+      "replace": "const lv = many(f) || many(d) ? 'bad'",
+      "expect": "FAIL one unhandled 5xx is a problem, red, whatever the traffic"
+    },
+    {
+      "name": "every designed refusal is a problem",
+      "find": "const many = (/** @type {number} */ c) => c >= REFUSAL_MIN && c > REFUSAL_SHARE * r.n",
+      "replace": "const many = (/** @type {number} */ c) => c > 0",
+      "expect": "FAIL designed refusals below 1% of the route's requests are no problem"
+    },
+    {
+      "name": "no floor on a quiet day",
+      "find": "c >= REFUSAL_MIN && ",
+      "replace": "",
+      "expect": "FAIL ...nor fewer than 5 of them on a quiet day"
+    },
+    {
+      "name": "upstream lights red",
+      "find": ": many(e) ? 'warn' : null",
+      "replace": ": many(e) ? 'bad' : null",
+      "expect": "FAIL upstream and busy by the same share are amber, never red"
+    },
+    {
+      "name": "the last route wins, not the worst",
+      "find": "if (lv === 'bad' || (lv === 'warn' && level !== 'bad')) level = lv",
+      "replace": "if (lv) level = lv",
+      "expect": "FAIL the day is its worst route: an amber and a red is red"
+    },
+    {
+      "name": "a hold not a designed refusal",
+      "find": "'registry_stale', 'held', 'restarting'])",
+      "replace": "'registry_stale', 'restarting'])",
+      "expect": "FAIL ...above the share and the count they are many: red"
+    },
+    {
+      "name": "a bug's throw read as the list's reason",
+      "find": "(e).public === true ? asReason(unread()) : 'unhandled'",
+      "replace": "(e) ? asReason(unread()) : 'unhandled'",
+      "expect": "FAIL a caught throw is the list's reason only for our own public error; any other throw is unhandled"
+    },
+    {
+      "name": "tag5xx keeps an existing tag",
+      "find": "  if (target && typeof target === 'object') Object.defineProperty(target, TAG,",
+      "replace": "  if (target && typeof target === 'object' && !(TAG in target)) Object.defineProperty(target, TAG,",
+      "expect": "FAIL a later tag replaces an earlier one: a route that tagged and then threw is unhandled"
+    },
+    {
+      "name": "a failed factory read counted as a hold",
+      "find": "  if (reason === READ_FAILED_HOLD) return 'upstream'\n",
+      "replace": "",
+      "expect": "FAIL a hold for the factory mirror's failed chain read is upstream, never a designed refusal"
+    },
+    {
+      "name": "a timeout not a fault",
+      "find": "(['timeout', 'unhandled', 'other'])",
+      "replace": "(['unhandled', 'other'])",
+      "expect": "FAIL a timeout is a fault at any count: red"
+    },
+    {
+      "name": "a restart not a designed refusal",
+      "find": "(['registry_not_loaded', 'registry_stale', 'held', 'restarting'])",
+      "replace": "(['registry_not_loaded', 'registry_stale', 'held'])",
+      "expect": "FAIL a restart's refusals are designed: few are no problem, many are red"
+    },
+    {
+      "name": "a stop not told as restarting",
+      "find": "  if (r.restarting === true) return 'restarting'\n",
+      "replace": "",
+      "expect": "FAIL a refused payment: a stop is restarting, an unknown outcome upstream, anything else untagged"
+    }
+  ]
+}

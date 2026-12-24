@@ -29,8 +29,8 @@
     },
     {
       "name": "a landing rule writes its own size",
-      "find": ".faq h3 { font: 700 var(--fs-h2)/1.2 var(--sans);",
-      "replace": ".faq h3 { font: 700 26px/1.2 var(--sans);",
+      "find": ".faq h2 { font: 700 var(--fs-h2)/1.2 var(--sans);",
+      "replace": ".faq h2 { font: 700 26px/1.2 var(--sans);",
       "expect": "FAIL every font size in every page stylesheet is a step of the scale"
     },
     {

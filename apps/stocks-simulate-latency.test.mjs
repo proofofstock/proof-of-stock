@@ -13,6 +13,7 @@ import { createHeadReader, HEAD_REUSE_MS } from './simulate/head.mjs'
 import { sizesOf } from './simulate/sizes.mjs'
 import { ERROR_CODES, ACTION_OF } from '../evm/core/stocks/answer-codes.mjs'
 import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
+import { taggedReason } from './server-5xx-reasons.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -134,6 +135,7 @@ console.log('the hard deadline: typed, and nothing half made')
   const t0 = Date.now()
   const r = await sim.run(inputOf({ wallet: W }), { client: 'late', startedAt: t0 })
   const took = Date.now() - t0
+  check('an answer past its deadline is counted timeout among the day\'s 5xx, a fault (apps/server-5xx-reasons.mjs)', taggedReason(r) === 'timeout', taggedReason(r))
   check('past the hard deadline: a 503 coded simulation_timeout, with Retry-After', r.status === 503 && r.body.code === 'simulation_timeout' && r.body.cause === 'simulation_timeout' && !('reason' in r.body) && r.body.error === SIMULATION_TIMEOUT && r.headers['retry-after'] === String(TIMEOUT_RETRY_S) && r.timedOut === true, JSON.stringify(r))
   check('...at the deadline, not after the part that hung', took >= 200 && took < 200 + HARD_GRACE_MS + 500, String(took))
   check('...and nothing half made: no outcome, no quote, no price, no dry run', !('outcome' in r.body) && !('quote' in r.body) && !('simulation' in r.body) && !('premium' in r.body))

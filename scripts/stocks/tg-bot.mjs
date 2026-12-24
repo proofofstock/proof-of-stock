@@ -24,12 +24,16 @@
 // a salted hash of its id, never the id, a name or the text. The hashes stay in the bot's state directory; a summary of
 // counts only goes to STP_TG_USAGE_SUMMARY for the owner's /stats.
 //
+// It also keeps the wallet watch (wallet-watch.mjs, owner 22.12): /watch, /unwatch, /list and /stop, and the alerts that
+// follow, when STP_WALLET_WATCH=on; off, those commands answer that it is coming soon.
+//
 // Run on the host as the stp-tg-bot unit (deployment/systemd/stp-tg-bot.service). `node tg-bot.mjs --once` answers the
 // pending updates and runs one alert pass, then exits.
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createUsage, kindOf } from './tg-bot-usage.mjs'
+import { createWatch, isWatchCommand, WATCH_HELP, WATCH_PATH, watchOn, capsOf } from './wallet-watch.mjs'
 
 export const SITE = 'https://proofofstock.com'
 export const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/
@@ -202,12 +206,34 @@ export function pacer (perMin = CHAT_PER_MIN, now = () => Date.now()) {
   }
 }
 
-/** The bot: a Telegram long-polling loop and the alert pass, with injectable fetch and clock for the tests. */
-export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', alertChat = null, fetchImpl = fetch, now = () => Date.now(), log = (m) => console.log(m), stateFile = null, usageDir = null, usageSummary = null }) {
+/**
+ * The bot: a Telegram long-polling loop and the alert pass, with injectable fetch and clock for the tests.
+ * @param {object} o
+ * @param {string} o.token
+ * @param {string} [o.apiBase]
+ * @param {string | null} [o.alertChat]
+ * @param {(url: string, init?: any) => Promise<any>} [o.fetchImpl]
+ * @param {() => number} [o.now]
+ * @param {(m: string) => void} [o.log]
+ * @param {string | null} [o.stateFile]
+ * @param {string | null} [o.usageDir]
+ * @param {string | null} [o.usageSummary]
+ * @param {import('./wallet-watch.mjs').WatchOptions | null} [o.watch]  the wallet watch's options; null leaves it off
+ */
+export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', alertChat = null, fetchImpl = fetch, now = () => Date.now(), log = (m) => console.log(m), stateFile = null, usageDir = null, usageSummary = null, watch: watchOpts = null }) {
   const tg = async (method, body) => {
     const r = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(method === 'getUpdates' ? 40_000 : 15_000) })
     const j = await r.json().catch(() => null)
-    if (!j || j.ok !== true) throw new Error(`${method}: ${j && j.description ? String(j.description).slice(0, 120) : r.status}`)
+    if (!j || j.ok !== true) {
+      // Telegram's 429 says how long to wait: kept on the error, so the wallet watch can hold its sends that long.
+      const e = new Error(`${method}: ${j && j.description ? String(j.description).slice(0, 120) : r.status}`)
+      const ra = j && j.parameters && Number(j.parameters.retry_after)
+      if (Number.isFinite(ra) && ra > 0) e.retry_after = ra
+      // Telegram's own code (else the HTTP status): the watch holds a 429 or a 5xx, and skips a 4xx that would fail again.
+      const code = Number(j && j.error_code) || Number(r.status) || 0
+      if (code) e.status = code
+      throw e
+    }
     return j.result
   }
   const api = async (p) => {
@@ -216,6 +242,39 @@ export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', al
     // ticker search say a real ticker did not exist, and an alert pass prime itself on nothing (outside review, 24.11).
     if (r.status !== 200) throw new Error(r.status === 429 ? 'busy' : `HTTP ${r.status}`)
     return r.json()
+  }
+  // The wallet watch's two routes on stp-web (apps/stocks-web.mjs routeWatch): this process only, over the loopback.
+  const watchScan = async (wallet, chain) => {
+    const r = await fetchImpl(apiBase + WATCH_PATH + '/scan', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'user-agent': 'proofofstock-tg-bot/1' }, body: JSON.stringify({ wallet, chain }), signal: AbortSignal.timeout(60_000) })
+    return { status: r.status, body: await r.json().catch(() => null) }
+  }
+  const watchSignals = async ({ cursor, types, limit }) => {
+    const q = new URLSearchParams({ ...(cursor ? { cursor } : {}), types, limit: String(limit) })
+    const r = await fetchImpl(apiBase + WATCH_PATH + '/signals?' + q, { headers: { accept: 'application/json', 'user-agent': 'proofofstock-tg-bot/1' }, signal: AbortSignal.timeout(15_000) })
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`)
+    return r.json()
+  }
+  // A chat that blocked the bot, left, or is gone: its watch is deleted (wallet-watch.mjs). Telegram says so in words.
+  // ⚠ ONLY THIS MESSAGE'S FAULT IS PERMANENT (outside review of #726). A 400 (a bad entity, a message too long) or a 403
+  //   the words above miss would fail again: skipped by the watch. Anything else is passed on as it is and the watch
+  //   holds its sends and tries again: a retry_after on any code, a 429, a 5xx, a timeout, and a 401, 404, 408 or 409,
+  //   which say the token, the path or the line is wrong for now (a rotated token), not this alert.
+  const watchSend = async (chat, text) => {
+    try { await tg('sendMessage', { chat_id: chat, text, parse_mode: 'HTML', disable_web_page_preview: true }) } catch (e) {
+      if (/Forbidden|chat not found|user is deactivated/i.test(String(e && e.message))) { const b = new Error('blocked'); b.blocked = true; throw b }
+      const status = Number(e && e.status)
+      if (e && e.retry_after) throw e
+      if (status === 400 || status === 403) { const b = new Error('refused'); b.permanent = true; throw b }
+      throw e
+    }
+  }
+  // A watch that cannot start (no directory, a key it cannot read) leaves the bot answering, the watch off, said once.
+  let watch
+  try { watch = createWatch({ ...(watchOpts || {}), enabled: Boolean(watchOpts && watchOpts.enabled), scan: watchScan, signals: watchSignals, send: watchSend, now, log }) } catch (e) {
+    log('[tg-bot] ALERT wallet watch not started: ' + (e && e.code ? e.code : 'its settings are incomplete'))
+    // ⚠ OFF, NOT FORGOTTEN (outside review of #726). The fallback keeps the store's directory, without the key that
+    //   would not load: idle chats are still deleted after 90 days, as docs/legal.md promises, and nothing else runs.
+    try { watch = createWatch({ enabled: false, dir: (watchOpts && watchOpts.dir) || null, keyDir: null, now, log }) } catch (_) { watch = createWatch({ enabled: false }) }
   }
   const allow = pacer(CHAT_PER_MIN, now)
   let offset = 0
@@ -234,7 +293,13 @@ export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', al
       const allowed = allow(m.chat.id)
       // Counted as a kind and a hashed chat only; the text and the id go no further (tg-bot-usage.mjs).
       if (usage) usage.record(m.chat.id, allowed ? kindOf(m.text, { addressRe: ADDRESS_RE }) : 'paced')
-      const text = allowed ? await replyFor(m.text, { api }) : 'Too many checks from this chat; try again in a minute.'
+      let text
+      if (!allowed) text = 'Too many checks from this chat; try again in a minute.'
+      else if (isWatchCommand(m.text)) text = await watch.command(m.chat.id, m.text, { privateChat: m.chat.type === 'private' })
+      else {
+        text = await replyFor(m.text, { api })
+        if (watch.enabled && text === HELP) text = HELP + '\n\n' + WATCH_HELP
+      }
       try { await tg('sendMessage', { chat_id: m.chat.id, text, parse_mode: 'HTML', disable_web_page_preview: true }) } catch (e) { log(`[tg-bot] send failed: ${e.message}`) }
     }
     if (usage) usage.save()
@@ -252,18 +317,23 @@ export function createBot ({ token, apiBase = 'http://127.0.0.1:3005/stocks', al
     return posts.length
   }
 
-  return { answerOnce, alertOnce, replyFor: (t) => replyFor(t, { api }) }
+  return { answerOnce, alertOnce, watch, watchTick: () => watch.tick(), replyFor: (t) => replyFor(t, { api }) }
 }
 
 async function main () {
   const token = loadToken()
   if (!token) { console.log('[tg-bot] no token file; nothing to do'); return }
-  const bot = createBot({ token, apiBase: process.env.STP_BOT_API || 'http://127.0.0.1:3005/stocks', alertChat: process.env.STP_TG_ALERT_CHAT || null, stateFile: process.env.STP_TG_STATE || null, usageDir: process.env.STP_TG_STATE ? path.dirname(process.env.STP_TG_STATE) : null, usageSummary: process.env.STP_TG_USAGE_SUMMARY || null })
-  if (process.argv.includes('--once')) { await bot.answerOnce(0); await bot.alertOnce(); return }
+  const env = process.env
+  // The wallet watch: its store in STP_WATCH_DIR, its keys in the bot's own state directory, apart from the store.
+  const watch = { enabled: watchOn(env), dir: env.STP_WATCH_DIR || null, keyDir: env.STP_TG_STATE ? path.dirname(env.STP_TG_STATE) : null, caps: capsOf(env), ownerChat: env.STP_TG_OWNER_CHAT || null }
+  const bot = createBot({ token, apiBase: env.STP_BOT_API || 'http://127.0.0.1:3005/stocks', alertChat: env.STP_TG_ALERT_CHAT || null, stateFile: env.STP_TG_STATE || null, usageDir: env.STP_TG_STATE ? path.dirname(env.STP_TG_STATE) : null, usageSummary: env.STP_TG_USAGE_SUMMARY || null, watch })
+  console.log(`[tg-bot] wallet watch ${watch.enabled ? 'on' : 'off'}`)
+  if (process.argv.includes('--once')) { await bot.answerOnce(0); await bot.alertOnce(); await bot.watchTick(); return }
   let nextAlert = 0
   for (;;) {
     try { await bot.answerOnce(25) } catch (e) { console.log(`[tg-bot] poll failed: ${String(e.message).slice(0, 120)}`); await new Promise((r) => setTimeout(r, 5000)) }
     if (Date.now() >= nextAlert) { await bot.alertOnce(); nextAlert = Date.now() + ALERT_EVERY_MS }
+    await bot.watchTick()
   }
 }
 

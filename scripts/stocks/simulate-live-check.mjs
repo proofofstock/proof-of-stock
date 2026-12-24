@@ -21,6 +21,7 @@ import { STABLES, rpcCall, mapKey, allowanceKey } from '../../apps/simulate/sim-
 import { rpcUrlOf, args as abi } from './onchain-pools.mjs'
 import { readCoinbase, readRobinhood } from '../../evm/core/stocks/registries.mjs'
 import { CHAINS } from './stock-peg.mjs'
+import { chainsFor } from '../../evm/core/stocks/chains.mjs'
 
 const EMPTY_WALLET = '0x7e57000000000000000000000000000000c0ffee' // made up; holds nothing
 let bad = 0
@@ -61,7 +62,8 @@ const pick = async (chain) => {
   const r = recs.find((x) => (chain === 'base' ? x.supplied !== false && x.symbol === 'NVDAc' : x.symbol === 'TSLA')) || recs.find((x) => x.supplied !== false)
   return r ? { address: r.address, symbol: r.symbol } : null
 }
-for (const chain of ['base', 'robinhood']) {
+// simulate: the live check calls simulate_buy, so the chains it answers on.
+for (const chain of chainsFor('simulate')) {
   const t = await pick(chain)
   const token = typeof t === 'string' ? { address: t, symbol: 'the token' } : t
   if (!token) { say(false, `${chain}: no listed token to ask about`); continue }

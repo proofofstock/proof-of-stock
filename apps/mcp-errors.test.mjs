@@ -45,11 +45,14 @@ const SAMPLE = {
   MAX_SYMBOLS: '20',
   bad: '2',
   "TYPE_NAMES.join(', ')": 'issuer_listed, b20_rule_changed, pool_gone',
+  "chainsFor('verify').join(', ')": 'base, robinhood',
+  "chainsFor('check_before_buy').join(', ')": 'base, robinhood',
+  "chainsFor('wallet_scan').join(', ')": 'base, robinhood',
 }
 
 // Reached over HTTP only, never as an MCP tool's error (the routes named): each by its literal as written.
 const HTTP_ONLY = new Set([
-  "'paid passes are not enabled'", // /api/pass
+  "'paid passes are not enabled'", '`no pass is sold now: the free minute is ${RATE.perMinute} units, as much as a pass gives (${x402.passRate})`', // /api/pass
   "'the 30-day key is not on sale on this server; write to hello@proofofstock.com'", "'method not allowed: POST the key in X-POS-Key'", "'this key is not a 30-day key bought here: it needs no session'", "'this server holds no 30-day keys'", "'your payment is settled and kept, and nothing more is taken, but the paying wallet could not be read, so no key was written. Ask again later with the same payment header (and the same X-POS-Claim), or write to hello@proofofstock.com with this ref; never pay again'", "'a new key for this payment is signed for by the wallet that paid: sign this message (personal_sign) and ask again with X-POS-Reissue-Nonce and X-POS-Reissue-Signature'", "'the payment module answered in a way this route does not know; no key was written. Write to hello@proofofstock.com'", "'the key could not be noted as received right now; send the same request again in a minute'", "'that is not this payment\\'s key'", "'X-POS-Claim must be 64 hex characters (32 random bytes of your own); nothing was taken'", // /api/key30
   "'no anchor directory on this server'", "'no anchor written yet'", '`no Base transaction in the last ${Math.min(days.length, 4)} anchors`', // /anchors/ routes
   "'too many requests, try again in a minute'", '`too many failed payments from this client; try again in ${waitM} minute${waitM === 1 ? \'\' : \'s\'}`', // the HTTP rate limit
@@ -71,7 +74,8 @@ const HTTP_ONLY = new Set([
   "'date must be YYYY-MM-DD'", // history.registry: the archive tool checks the date first
   '`this key\'s History credits for these ${KEY_SERIES_WINDOW_MIN} minutes are spent; they come again at ${new Date(keyUntil).toISOString()}`', // /api/history/series with a key (no MCP tool sells History)
   // The wallet scan's routes (/api/scan for the page, /api/scan_wallet for programs): the MCP tool scan_wallet says its own.
-  "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body'", "'send the wallet in a JSON body, with nothing in the URL'", "'a scan reads the chain for you, and a few a minute are free; wait a minute and scan again'", "'scan_failed'", "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body; chain may be base, robinhood or both'", "'the scan failed; try again in a minute'",
+  "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body'", "'send the wallet in a JSON body, with nothing in the URL'", "'a scan reads the chain for you, and a few a minute are free; wait a minute and scan again'", "'scan_failed'", "`POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body; chain may be ${chainsFor('wallet_scan').join(', ')} or both`", "'the scan failed; try again in a minute'",
+  "'the scan failed; try again later'", // /internal/watch/scan: the Telegram bot's wallet watch on the loopback, never an MCP tool
 ])
 // None by prefix: the payment of unknown outcome and the pass out of credits are on the MCP list (outside review of #511).
 const HTTP_ONLY_PREFIX = []

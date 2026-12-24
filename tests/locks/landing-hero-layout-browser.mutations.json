@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner, 23.12, at 1920x910: the headline ran to four short lines in the text column. In a real browser at 1440 and 1920 it must take at most three, and each count's label one line.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-rhythm-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hero goes back to the text column",
+      "find": ".hero { position: relative; max-width: var(--w-wide);",
+      "replace": ".hero { position: relative; max-width: var(--w-text);",
+      "expect": "FAIL 1440: the headline takes at most three lines"
+    },
+    {
+      "name": "the counts sit flush left in their columns",
+      "find": ".ts-cell { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 4px 14px; text-align: center;",
+      "replace": ".ts-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; padding: 4px 14px; text-align: left;",
+      "expect": "FAIL 1024: each count's number and label share a centre"
+    },
+    {
+      "name": "the link loses its touch height",
+      "find": "min-height: 24px; font: var(--fs-2xs)/1.4 var(--sans);",
+      "replace": "font: var(--fs-2xs)/1.4 var(--sans);",
+      "expect": "FAIL 390: \"How we count\" is at least 24 px tall"
+    },
+    {
+      "name": "the phone kicker breaks after the dot again",
+      "find": "@media (max-width: 560px) { .kicker-sep { display: none; } .kicker-chains { display: block; } .no-rh .kicker-sep, .no-rh .kicker-chains { display: inline; } }\n",
+      "replace": "",
+      "expect": "FAIL 390: the kicker breaks before \"Base\""
+    },
+    {
+      "name": "the dot before a card's second line shows again",
+      "find": ".ev-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }",
+      "replace": ".ev-sep { white-space: nowrap; }",
+      "expect": "FAIL 1920: no second line in the card shows its leading dot"
+    },
+    {
+      "name": "the labels go back to 11 px",
+      "find": ".ts-label { display: block; font: 500 var(--fs-md)/1.35 var(--sans);",
+      "replace": ".ts-label { display: block; font: 500 var(--fs-2xs)/1.35 var(--sans);",
+      "expect": "FAIL 1440: the labels are 14 px"
+    },
+    {
+      "name": "with Robinhood Chain hidden, \"Base\" still drops to a line of its own",
+      "find": " .no-rh .kicker-sep, .no-rh .kicker-chains { display: inline; } }",
+      "replace": " }",
+      "expect": "FAIL 390: while the page hides Robinhood Chain (as shipped), the kicker is one line"
+    },
+    {
+      "name": "a \"· not counted\" label runs into its neighbour at 700-800 px again (outside review of #757)",
+      "find": "@media (max-width: 899px) { .ts-off .ts-label { white-space: normal; text-wrap: balance; } }\n",
+      "replace": "",
+      "expect": "FAIL 700: each \"· not counted\" label stays inside its own column"
+    }
+  ]
+}

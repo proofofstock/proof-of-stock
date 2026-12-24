@@ -1,0 +1,34 @@
+{
+  "_finding": "stp-health gave a false B20 blind ALERT right after a deploy restart (23.12), before the reader's first cycle: the site now says on /api/status how long it has been up (base.b20.uptime_s), so the check can wait out a start.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/b20-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the B20 block does not say the uptime",
+      "find": "          uptime_s: Math.max(0, Math.round((now() - siteStartedAt) / 1000)), heads:",
+      "replace": "          heads:",
+      "expect": "FAIL /api/status says how long the site has been up"
+    },
+    {
+      "name": "the uptime counts from the request, not the start",
+      "find": "  const siteStartedAt = now()\n",
+      "replace": "  const siteStartedAt = 1\n",
+      "expect": "FAIL /api/status says how long the site has been up"
+    },
+    {
+      "name": "the uptime hard-coded to 0",
+      "find": "          uptime_s: Math.max(0, Math.round((now() - siteStartedAt) / 1000)), heads:",
+      "replace": "          uptime_s: 0, heads:",
+      "expect": "FAIL /api/status says how long the site has been up"
+    },
+    {
+      "name": "the uptime counted from the request",
+      "find": "          uptime_s: Math.max(0, Math.round((now() - siteStartedAt) / 1000)), heads:",
+      "replace": "          uptime_s: Math.max(0, Math.round((now() - now()) / 1000)), heads:",
+      "expect": "FAIL /api/status says how long the site has been up"
+    }
+  ]
+}

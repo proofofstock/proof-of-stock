@@ -6,8 +6,6 @@
 //
 // Run: node apps/signed-enums.test.mjs
 import fs from 'node:fs'
-import path from 'node:path'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { ANSWER_CODES, ACTION_OF } from '../evm/core/stocks/answer-codes.mjs'
 import { SESSIONS } from '../evm/core/stocks/market-session.mjs'
@@ -142,16 +140,9 @@ console.log('published')
 
 console.log('typed')
 {
-  const tsc = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
+  // The type check itself is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
   const mod = fileURLToPath(new URL('../evm/core/stocks/signed-enums.mjs', import.meta.url))
   check('the module opts in with // @ts-check', fs.readFileSync(mod, 'utf8').replace(/\r\n/g, '\n').startsWith('// @ts-check\n'))
-  if (!fs.existsSync(tsc)) {
-    if (process.env.POS_TYPES_TEST === 'required') check('typescript is installed for the type check (npm ci)', false)
-    else console.log('  SKIP the type check: typescript is not installed (npm ci installs it; CI sets POS_TYPES_TEST=required)')
-  } else {
-    const r = spawnSync(process.execPath, [tsc, '--noEmit', '--allowJs', '--strict', '--target', 'es2022', '--module', 'nodenext', '--moduleResolution', 'nodenext', '--skipLibCheck', mod], { encoding: 'utf8', env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: '1' } })
-    check(`${path.basename(mod)} passes tsc --strict`, r.status === 0, (r.stdout + r.stderr).slice(0, 1200))
-  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

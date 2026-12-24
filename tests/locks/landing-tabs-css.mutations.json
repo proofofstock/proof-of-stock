@@ -1,0 +1,27 @@
+{
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-faq.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "every panel shows",
+      "find": ".ctab-p { display: none; margin-top: 12px; }",
+      "replace": ".ctab-p { margin-top: 12px; }",
+      "expect": "FAIL ...the stylesheet hides every panel"
+    },
+    {
+      "name": "a panel is never shown",
+      "find": ", #ct-code:checked ~ .ctab-code { display: block; }",
+      "replace": " { display: block; }",
+      "expect": "FAIL ...the stylesheet hides every panel"
+    },
+    {
+      "name": "the radios leave the keyboard",
+      "find": ".ctab-r { position: absolute; opacity: 0;",
+      "replace": ".ctab-r { display: none; opacity: 0;",
+      "expect": "FAIL ...the radios stay reachable from the keyboard"
+    }
+  ]
+}

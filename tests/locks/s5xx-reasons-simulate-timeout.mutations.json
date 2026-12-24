@@ -1,0 +1,16 @@
+{
+  "_finding": "23.12: every 5xx answer is counted with a reason from a closed list (apps/server-5xx-reasons.mjs), stored as s5xx_by in the server timings day file, said on /stats, and judged by the status line's rule.",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-simulate-latency.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a timeout counted as upstream",
+      "find": "headers: { 'retry-after': String(TIMEOUT_RETRY_S) } }, 'timeout')",
+      "replace": "headers: { 'retry-after': String(TIMEOUT_RETRY_S) } }, 'upstream')",
+      "expect": "FAIL an answer past its deadline is counted timeout among the day's 5xx, a fault (apps/server-5xx-reasons.mjs)"
+    }
+  ]
+}

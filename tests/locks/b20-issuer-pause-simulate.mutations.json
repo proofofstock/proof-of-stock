@@ -14,7 +14,7 @@
     },
     {
       "name": "the sequencer is not handed to the answer",
-      "find": "const seqRead = chain === 'base' && typeof data.sequencer === 'function' ? data.sequencer(chain) : null",
+      "find": "const seqRead = hasSequencer(chain) && typeof data.sequencer === 'function' ? data.sequencer(chain) : null",
       "replace": "const seqRead = null",
       "expect": "FAIL the sequencer down: still quoted, but no comparison with the limit (sequencer_not_up), context.sequencer down"
     }

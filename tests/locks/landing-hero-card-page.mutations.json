@@ -1,0 +1,27 @@
+{
+  "target": "apps/stocks-web/index.html",
+  "runner": [
+    "node",
+    "apps/landing-hero-card.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the old paragraph comes back under the headline",
+      "find": "        <p class=\"hero-go\">",
+      "replace": "        <p class=\"lede\">Proof in every answer.</p>\n        <p class=\"hero-go\">",
+      "expect": "FAIL the headline is unchanged, and the old paragraph under it is gone"
+    },
+    {
+      "name": "the card leaves the grid",
+      "find": "      </div>\n      <!--hero-ev-->",
+      "replace": "      </div>\n    </div>\n    <div>\n      <!--hero-ev-->",
+      "expect": "FAIL ...beside the headline"
+    },
+    {
+      "name": "the Telegram button goes",
+      "find": "aria-label=\"Check a token in Telegram\">",
+      "replace": "aria-label=\"Telegram\">",
+      "expect": "FAIL the two buttons"
+    }
+  ]
+}

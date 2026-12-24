@@ -1,0 +1,28 @@
+{
+  "_finding": "Review 22.12: the buyers' totals the weekly digest reads keep their names (likely_real_distinct, reading_history, as_of).",
+  "target": "apps/stocks-impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/outreach/impostor-digest-contract.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the totals rename likely_real_distinct",
+      "find": "likely_real_distinct: realDistinct,",
+      "replace": "real_distinct: realDistinct,",
+      "expect": "FAIL base: bought gives buyers, both distinct flags"
+    },
+    {
+      "name": "the totals rename reading_history",
+      "find": "left_out: out, reading_history: reading,",
+      "replace": "left_out: out, reading: reading,",
+      "expect": "FAIL base: bought gives buyers, both distinct flags"
+    },
+    {
+      "name": "likely real distinct while a look-alike is read again",
+      "find": "const realDistinct = distinct && !pending && !unknown && ",
+      "replace": "const realDistinct = distinct && ",
+      "expect": "FAIL a look-alike read again: the route says likely_real_distinct false"
+    }
+  ]
+}

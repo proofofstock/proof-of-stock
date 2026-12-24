@@ -59,7 +59,7 @@ export const COUNT_CACHE_MS = 10 * 60e3
 // A not-ready answer is asked again sooner, and a store that could not be opened is tried again after this.
 export const NOT_READY_CACHE_MS = 60e3
 export const SALT_RETRY_MS = 10 * 60e3
-export const AGENT_DEFINITION = 'An agent is a program that called our MCP server or our API (not a browser), counted once per address and user agent; catalogs and checkers included, our own monitors and tests left out.'
+export const AGENT_DEFINITION = 'An agent is a program that called our MCP server or our API (not a browser), counted once per address and user agent; catalogs and scanners included, our own monitors and tests left out.'
 export const CALLED_CHECK_DEFINITION = 'Of those, the programs that ran a check: called a check tool over MCP (verify_stock_tokens, get_stock_passport, check_before_buy, simulate_buy) or a check route of the API (/verify, /api/passport, /api/check_before_buy, /api/simulate). Connecting, listing the tools and the other routes are not a check.'
 const KEY = /^[0-9a-f]{5}$/
 const FILE = /^agents-(\d{4}-\d{2}-\d{2})\.txt$/

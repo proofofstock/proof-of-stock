@@ -17,11 +17,11 @@ outside the checkout, and the report about them stays local.
 
 ## The limits, as on the host
 
-`deployment/systemd/stp-web.service` sets `CPUQuota=50%` and `MemoryMax=384M`. On Linux (or WSL2 with systemd), the
+`deployment/systemd/stp-web.service` sets `CPUQuota=50%` and `MemoryMax=512M`. On Linux (or WSL2 with systemd), the
 same cgroup limits apply to a transient scope:
 
 ```
-systemd-run --user --scope -p CPUQuota=50% -p MemoryMax=384M -p MemorySwapMax=0 \
+systemd-run --user --scope -p CPUQuota=50% -p MemoryMax=512M -p MemorySwapMax=0 \
   node scripts/loadtest/app-under-test.mjs --port 3105 --fake http://127.0.0.1:4900 --dir /tmp/pos-lt --stats /tmp/pos-lt/app-stats.jsonl
 ```
 

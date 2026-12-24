@@ -98,7 +98,7 @@ console.log('the page carries it')
   const page = withBoard(html, boardOf(cases, { now: NOW }))
   const board = (page.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
   check('the page is written with the rows, so a reader without scripts sees them', (board.match(/<tr class="click( closed)?"/g) || []).length === BOARD_SHOWN && !/Loading the case archive/.test(board))
-  check('...and every other case is one link away, on Impostors', board.includes('<p class="board-all"><a class="inline-link" href="impostors">All on Impostors →</a></p>'))
+  check('...and every other case is one link away, on Impostors', /<p class="board-note">[^\n]*<a class="inline-link" href="impostors">All on Impostors, and how we flag them →<\/a><\/p>/.test(board))
   check('...and the counts sentence in place of "Loading"', board.includes('<p class="board-counts" id="board-counts">Open cases: 93 on Base, 7 on Robinhood Chain.'))
   check('...the token cells name contracts, and the script will write the names in', board.includes('<td><code>0x0000…0001</code></td>') && !board.includes('board-name"'))
   check('...the empty-state line stays hidden and blank while there are rows', board.includes('<p class="board-empty" id="board-empty" hidden></p>') && !board.includes(BOARD_EMPTY))
