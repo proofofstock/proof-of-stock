@@ -6,6 +6,7 @@
 //
 // Run: node apps/status-blocks.test.mjs
 import { statusPage, statusOf, judge, LIMITS, SCHEDULE_S, HEALTH_SILENT_S, coListLimits } from './stocks-status.mjs'
+import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 import { SILENT_AFTER_S } from '../scripts/watchdog/watchdog.mjs'
 import { trustStripOf } from './stocks-trust-strip.mjs'
 import { createCoLists, publicReadError } from './stocks-co-issuers.mjs'
@@ -21,7 +22,7 @@ const TX = '0x' + 'ab'.repeat(32)
 const assets = { css: 'a', docsCss: 'b' }
 const base = (o = {}) => ({
   registry_records: 10, registry_age_s: 30, readings_tokens: 5, newest_reading_age_s: 400, impostors_listed: 3, impostors_age_s: 1800,
-  lookalike_feed: { published: true, items: 3, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null },
+  lookalike_feed: { published: true, items: 3, in_window: 2, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null },
   co_lists: [{ issuer: 'dinari', registry_age_s: 300, fresh: true, last_read_failed: false, from_disk: false, uptime_s: 900, count: 7, read_at: '2026-12-09T11:55:00.000Z', confirmed_by: 'publicnode.com', last_error: null, last_error_at: null }],
   factory_check: { state: 'ok', last_ok_at: '2026-12-09T11:58:00.000Z', last_error: null, rpc_sources: 2, operators: ['drpc.org', 'publicnode.com'] },
   b20: { reader: 'on', last_ok_at: '2026-12-09T11:58:00.000Z', last_ok_age_s: 120, last_error: null, heads: { at: '2026-12-09T11:58:00.000Z', age_s: 120, operators: [{ operator: 'drpc.org', role: 'pair', ok: true }, { operator: 'publicnode.com', role: 'pair', ok: true }, { operator: 'base.org', role: 'third', ok: true }] }, transfers: { open: 4, restricted: 1, paused: 0, unknown: 0 } },
@@ -29,7 +30,7 @@ const base = (o = {}) => ({
 })
 const rh = (o = {}) => ({
   registry_records: 20, registry_age_s: 30, readings_tokens: 20, newest_reading_age_s: 400, impostors_listed: 2, impostors_age_s: 1800,
-  lookalike_feed: { published: true, items: 2, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null },
+  lookalike_feed: { published: true, items: 2, in_window: 1, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null },
   co_lists: [{ issuer: 'ondo', registry_age_s: 300, fresh: true, last_read_failed: false, from_disk: false, uptime_s: 900, count: 5, read_at: '2026-12-09T11:55:00.000Z', confirmed_by: null, last_error: null, last_error_at: null }],
   factory_check: { state: 'ok', last_ok_at: '2026-12-09T11:58:00.000Z', last_error: null, rpc_sources: 1, operators: ['robinhood.com'] },
   ...o,
@@ -104,7 +105,20 @@ console.log('node operators, by name only')
 console.log('feeds')
 {
   const d = rowOf(page(), '/denylist.json')
-  check('/denylist.json given: its addresses and the oldest list it carries', d.startsWith('ok') && d.includes('5 addresses, oldest list built 30 min ago'))
+  check('/denylist.json given: the addresses the file holds, of every open flag, and the oldest list it carries', d.startsWith('ok') && d.includes(`3 addresses first seen in the last ${PUBLIC_WINDOW_DAYS} days, of 5 open flags, oldest list built 30 min ago`), d)
+  check('...and its title says the free file is the window, not every flag', d.includes(`The free file names the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days. /verify answers any one address, at any age.`) && !d.includes('Every look-alike flagged now'), d)
+  // Site audit, 24.12: /status named every open flag as the file's size. Synthetic counts.
+  const split = rowOf(page({ base: { lookalike_feed: { published: true, items: 4000, in_window: 300, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null } }, robinhood: { lookalike_feed: { published: true, items: 321, in_window: 21, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null } } }), '/denylist.json')
+  check('items 4321, in_window 321: both numbers, the file\'s first', split.includes(`321 addresses first seen in the last ${PUBLIC_WINDOW_DAYS} days, of 4321 open flags`), split)
+  const noWindow = rowOf(page({ base: { lookalike_feed: { published: true, items: 4000, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null } }, robinhood: { lookalike_feed: { published: true, items: 321, in_window: 21, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null } } }), '/denylist.json')
+  check('...without in_window on a chain, the total is never given as the file\'s size', !/\d+ addresses/.test(noWindow) && noWindow.includes(`the last ${PUBLIC_WINDOW_DAYS} days of 4321 open flags`), noWindow)
+  // Open flags are the published kinds the file counts as listed (lookalike_feed.listed), not every item sent.
+  const kinds = rowOf(page({ base: { lookalike_feed: { published: true, items: 40, listed: 30, in_window: 3, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null } }, robinhood: { lookalike_feed: { published: true, items: 9, listed: 7, in_window: 2, generated_at: '2026-12-09T11:30:00.000Z', age_s: 1800, reason: null } } }), '/denylist.json')
+  check('...the open flags are lookalike_feed.listed when sent, the file\'s own count of published kinds', kinds.includes(`5 addresses first seen in the last ${PUBLIC_WINDOW_DAYS} days, of 37 open flags`), kinds)
+  const priced = rowOf(page({ base: { readings_priced: 3 } }).split('<h2>Base</h2>')[1], 'Price readings')
+  check('Price readings: the usable gaps after the tracked count, from readings_priced', priced.includes('5 tokens tracked, every 15 min; 3 with a usable gap now'), priced)
+  const unpriced = rowOf(page().split('<h2>Base</h2>')[1], 'Price readings')
+  check('...and without readings_priced, the tracked count alone', unpriced.includes('5 tokens tracked, every 15 min') && !unpriced.includes('usable gap'), unpriced)
   const off = rowOf(page({ robinhood: { lookalike_feed: { published: false, items: null, generated_at: null, age_s: null, reason: 'the ondo list on robinhood has not been read lately, so no look-alike list is given' } } }), '/denylist.json')
   check('a chain not published: the denylist is said as 503, with why', off.startsWith('down') && off.includes('\u2014 503 now: Robinhood Chain: the ondo list'))
   const imp = rowOf(page({ robinhood: { lookalike_feed: { published: false, items: null, generated_at: null, age_s: null, reason: 'not checked' } } }).split('<h2>Robinhood Chain</h2>')[1], 'Impostor list')
@@ -142,7 +156,8 @@ console.log('one agent definition')
   const u = { apps: 8, apps_returning: 3, apps_known: ['Cursor'], days: 7, days_with_data: 7, agent_days: 110, tool_calls: 500, api_requests: 900, api_checks: 50, api_client_days: 348, people_days: 20 }
   const html = page({ usage: u })
   const lead = html.indexOf('class="st-lead"'), more = html.indexOf('<details class="st-more"')
-  check('the block leads with the count of every program: AI, bots, N d, and says the front card shows those that ran a check', lead > 0 && /<b>42<\/b><span>AI, bots, 12 d: programs that called our API or MCP, as <a href="api\/status\/agents">\/api\/status\/agents<\/a> gives it; the front page shows those of them that ran a check/.test(html))
+  // The home cut (owner, 24.12) took the front card's cell of those that ran a check: this block no longer points there.
+  check('the block leads with the count of every program: AI, bots, N d, and points to its title for those that ran a check, not to the front page', lead > 0 && /<b>42<\/b><span>AI, bots, 12 d: programs that called our API or MCP, as <a href="api\/status\/agents">\/api\/status\/agents<\/a> gives it; the title says how many of them ran a check<\/span>/.test(html) && !/front page shows/.test(html))
   check('...with what it counts in its title: AI agents, catalogs and scanners, our own monitors left out', html.includes('title="Programs that called our API or MCP in the last 12 days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out."'))
   check('...and the other counts are a labelled breakdown under it, folded', more > lead && /<summary>Breakdown, last 7 days: what each count is<\/summary>/.test(html) && html.indexOf('agents that called an MCP tool (once a day)') > more && html.indexOf('programs that called the API (once a day)') > more)
   check('...which says why its numbers differ from the count above', /not the count above/.test(html))

@@ -131,4 +131,9 @@ never signed. The signer refuses any other combination, and the verifier rejects
 | `buy_unknown` | listed, unknown | no_verdict | no |
 | `buy_unverified` | listed, unknown | no_verdict | no |
 
+The signed action here is about the token's identity: `allow` says the contract is the issuer's. It is not the answer's
+`action` for the agent: `issuer_listed` and `issuer_listed_off_hours` sign `allow` and ask the agent for
+`check_before_buy`, because the issuer's list says nothing about price, size or liquidity. Only `buy_allowed` is
+`buy_ok` ([answer codes](tools.md#answer-codes)).
+
 A signature proves we said it, not that it is true.

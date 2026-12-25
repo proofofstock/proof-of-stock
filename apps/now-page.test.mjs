@@ -14,6 +14,7 @@ import path from 'node:path'
 import { nowPage, lookalikeCounts, HELD_S } from './stocks-now-page.mjs'
 import { COINBASE_NOTE } from './stocks-wallet-links.mjs'
 import { overview } from '../evm/core/stocks/cross-chain.mjs'
+import { REFERENCE_LAG_OPEN_S } from '../evm/core/stocks/passport.mjs'
 import { createStocksWeb, SECURITY_HEADERS } from './stocks-web.mjs'
 
 let passed = 0, failed = 0
@@ -58,6 +59,21 @@ console.log('the rows: issuer tokens, with their own numbers')
   check(`with the market closed, an issuer price older than ${HELD_S} s is said to be held`, /held, 22 h ago/.test(rows[0].html) && !/held/.test(rows[2].html))
   const open = nowPage({ chains, market: { session: 'regular' }, impostors, sources, now: NOW, assets: { css: 'a', docsCss: 'b' } })
   check('with the market open, nothing is called held', !/held, /.test(open))
+  // Site audit, 24.12: with the market open, /now said the issuer's price "moves with it" while the passport (and the
+  // terminal) said the same token's issuer price had not updated. One line for both: passport.mjs REFERENCE_LAG_OPEN_S.
+  const lagRows = [row('LAGc', A1, 0.02, { reference_age_s: REFERENCE_LAG_OPEN_S + 1 }), row('EDGEc', A2, 0.01, { reference_age_s: REFERENCE_LAG_OPEN_S }), row('NEWc', A3, 0.005, { reference_age_s: 60 })]
+  const at = (session) => nowPage({ chains: { base: { ...chains.base, rows: lagRows } }, market: { session }, impostors, sources, now: NOW, assets: { css: 'a', docsCss: 'b' } })
+  const openLag = at('regular'), openRows = rowsOf(openLag)
+  // The issuer price's line, then the mark's own line under it when there is one: "issuer $100.00 · 30 min ago / not updated".
+  const refOf = (r) => { const m = r.html.match(/<span class="nw-sub nw-ref">([^<]*)<\/span>(?:<span class="nw-sub nw-lag"[^>]*>([^<]*)<\/span>)?<\/td>/); return m ? [m[1], m[2]].filter(Boolean).join(' / ') : '' }
+  check(`market open: an issuer price ${REFERENCE_LAG_OPEN_S + 1} s old is marked "not updated"`, refOf(openRows[0]) === 'issuer $100.00 · 30 min ago / not updated', refOf(openRows[0]))
+  check(`...one ${REFERENCE_LAG_OPEN_S} s old is not, nor a fresh one`, !/not updated/.test(openRows[1].html) && !/not updated/.test(openRows[2].html), refOf(openRows[1]))
+  check('...the chain heading counts the marked rows, and no row is hidden or moved', openLag.includes(`. For 1 of 3, the issuer's price is more than ${REFERENCE_LAG_OPEN_S / 60} minutes old: part of the gap may be the market moving since.</p>`) && openRows.map((r) => r.ticker).join() === 'LAGc,EDGEc,NEWc')
+  check('...and the open market is no longer said to move the issuer\'s price', openLag.includes('The US market is open. An issuer updates its price in steps, not trade by trade: check its age in each row.') && !/moves with it/.test(openLag))
+  const shutLag = at('closed'), shutRows = rowsOf(shutLag)
+  check(`market closed: "held" past ${HELD_S} s as before, "not updated" nowhere, and no lag count`, !/not updated/.test(shutLag) && !/minutes old: part of the gap/.test(shutLag) && !/held/.test(shutRows[0].html) && /held, 22 h ago/.test(rows[0].html))
+  const shutOld = rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('OLDc', A1, 0.02, { reference_age_s: HELD_S + 1 })] } }, market: { session: 'closed' }, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0]
+  check('...an issuer price past the held line with the market closed is "held", never "not updated"', refOf(shutOld) === 'issuer $100.00 · held, 60 min ago', refOf(shutOld))
   check('each token links to its own passport by the issuer\'s ticker', /<a href="\.\/\?base=AAAc"><b>AAAc<\/b><\/a>/.test(rows[0].html))
   check('the issuer token is labelled Issuer-listed, with its address shortened and whole in the title', rows[0].html.includes('Issuer-listed') && rows[0].html.includes(`title="${A1}"`))
   check('a row with no premium, a premium that is not a number, or a malformed address is left out, never shown as 0%', rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('X', A1, null), row('W', A3, NaN), row('Y', 'nope', 0.1), row('Z', A2, 0.02)] } }, market: {}, now: NOW, assets: { css: 'a', docsCss: 'b' } })).map((r) => r.ticker).join() === 'Z')
@@ -80,12 +96,15 @@ console.log('look-alikes: a count, never their own text')
 console.log('facts, not advice')
 {
   const never = (page.match(/<p class="nw-never">([^<]*)<\/p>/) || [])[1]
-  check('the page says it is facts with their time and that Proof of Stock never trades, asks for a wallet or says what to do', never === 'Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says what to do with a token.')
+  // Since 24.12 (audit): not "never says what to do with a token", which the API's do_not_buy contradicts.
+  const NEVER_LINE = 'Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says whether a stock is a good buy.'
+  check('the page says it is facts with their time and that Proof of Stock never trades, asks for a wallet or says whether a stock is a good buy', never === NEVER_LINE)
   const ADVICE = /\b(profit\w*|buy\w*|deals?|bargain\w*|cheap\w*|discount\w*|opportunit\w*|arbitrage\w*|undervalued|overvalued|recommend\w*|should|upside|steal|gain\w*)\b/i
-  // The one sentence with "buy" in it is the owner's own (07.12), pinned word for word in apps/wallet-links.test.mjs:
-  // it says where the token is not available and that the person acts in their own wallet. Only that exact sentence
-  // is set aside, once; the same word anywhere else still fails.
-  const words = main.replace('<p class="nw-wallet">' + COINBASE_NOTE + '</p>', ' ').replace(/<[^>]+>/g, ' ')
+  // The sentences with "buy" in them: the owner's own (07.12), pinned word for word in apps/wallet-links.test.mjs, which
+  // says where the token is not available and that the person acts in their own wallet; and the never line, pinned just
+  // above, which says we never call a stock a good buy. Only those exact sentences are set aside, once each; the same
+  // word anywhere else still fails.
+  const words = main.replace('<p class="nw-wallet">' + COINBASE_NOTE + '</p>', ' ').replace('<p class="nw-never">' + NEVER_LINE + '</p>', ' ').replace(/<[^>]+>/g, ' ')
   check('no word of advice anywhere on the page',!ADVICE.test(words), (words.match(ADVICE) || [])[0])
   check('the page says a gap is not a price anyone can trade at', /It is not a price you can trade at/.test(main))
   check('a gap is drawn in plain text colour, not green or red', !/nw-gap (up|down)/.test(page) && /\.nw-gap \{ color: var\(--text\);/.test(read('./stocks-web/docs.css')))
@@ -106,7 +125,9 @@ console.log('the table fits its box (owner, 08.12)')
   // 8 px a side (12 at the table's edges). At a 1024 px window the box is 1024 less the page's 16 px a side and its
   // own 1 px border. Every cell's longest unbreakable line, summed, has to fit, with the largest numbers we print.
   const CH = 7.6, SUB = 11 / 12.5
-  const worst = rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('BRK.BCDEFGHI', A1, -9.9999, { dex_price_usd: 9876543.21, reference_price_usd: 9876543.21, reference_age_s: 99 * 86400, liquidity_usd: 999.9e6 })] } }, market: { session: 'closed' }, impostors: { base: Array.from({ length: 999 }, () => ({ registry_address: A1 })) }, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0].html
+  // Both sessions: the open market's "not updated, " is longer than the closed one's "held, " (site audit, 24.12).
+  const worstAt = (session) => rowsOf(nowPage({ chains: { base: { ...chains.base, rows: [row('BRK.BCDEFGHI', A1, -9.9999, { dex_price_usd: 9876543.21, reference_price_usd: 9876543.21, reference_age_s: 99 * 86400, liquidity_usd: 999.9e6 })] } }, market: { session }, impostors: { base: Array.from({ length: 999 }, () => ({ registry_address: A1 })) }, now: NOW, assets: { css: 'a', docsCss: 'b' } }))[0].html
+  const worst = [worstAt('closed'), worstAt('regular')].sort((a, b) => b.replace(/<[^>]+>/g, '').length - a.replace(/<[^>]+>/g, '').length)[0]
   // A screen reader's words (.sr-only) take no room on screen, so they are not measured.
   const cells = [...worst.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1].replace(/<span class="sr-only">[^<]*<\/span>/g, ''))
   const lineWidth = (html) => Math.max(...html.split(/(?=<span class="nw-(?:sub|addr)[ "])|(?=<a class="nw-out")/).map((part) => part.replace(/<[^>]+>/g, '').length * CH * (/^<span class="nw-(sub|addr)/.test(part) ? SUB : 1) + (/nw-tag/.test(part) ? 20 : 0)))
@@ -149,7 +170,8 @@ console.log('served')
     const html = await r.text()
     check('GET /now: 200, a page under the site\'s CSP', r.status === 200 && /text\/html/.test(r.headers.get('content-type')) && r.headers.get('content-security-policy') === SECURITY_HEADERS['content-security-policy'])
     check('a browser keeps it no longer than /api/overview (max-age=60)', r.headers.get('cache-control') === 'public, max-age=60')
-    check('the Now tab is current', /<a class="site-tab" href="\.\/now" aria-current="page">Now<\/a>/.test(html))
+    // Now left the bar for the footer with the home cut (owner, 24.12): no tab is marked here, and the footer links it.
+    check('Now is no tab and none is marked current; the page\'s footer links it', !/class="site-tab"[^>]*>Now</.test(html) && !/aria-current="page"/.test((html.match(/<nav class="site-tabs"[\s\S]*?<\/nav>/) || [''])[0]) && /<a class="sf-link" href="\.\/now">Now<\/a>/.test(html))
     check('Robinhood Chain hidden with the landing\'s switch', /<body class="dx no-rh">/.test(html) && /<section class="nw-chain rh-only" id="robinhood">/.test(page))
     check('it names now.js at its version, and now.js is served', /<script src="now\.js\?v=[0-9a-f]{12}" defer><\/script>/.test(html) && (await fetch(`http://127.0.0.1:${port}/stocks/now.js`)).status === 200)
     check('it has a canonical link and a description, like every page', /<link rel="canonical" href="https:\/\/proofofstock\.com\/now">/.test(html) && /<meta name="description" content="Every issuer-listed stock token/.test(html))

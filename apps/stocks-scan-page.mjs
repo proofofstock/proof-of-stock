@@ -72,7 +72,7 @@ export function scanPage ({ assets } = {}) {
       <div class="sc-how-i"><h2>Your address</h2><p>Sent once, in the body of one request, to read the balances; the full address is then dropped. It is not in the page's address or our logs. Only the chain's node sees it, as it sees any wallet's read.</p></div>
     </section>
   </main>
-  ${siteFoot()}
+  ${siteFoot({ here: 'scan' })}
 </body>
 </html>`
 }

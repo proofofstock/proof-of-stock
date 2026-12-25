@@ -150,7 +150,7 @@ export function reportMeta ({ summary, row = null, chains, read = chains }) {
 
 /** The text a post on X starts with: cashtags of the stocks copied, never a look-alike's own text. */
 export function shareText ({ summary, row = null, chains, read = chains }) {
-  if (row) return `A look-alike of ${cashtag(row.ticker || row.imitates)} on ${row.chain_label}: not the issuer's token. The fake and the real contract, side by side:`
+  if (row) return `A look-alike of ${cashtag(row.ticker || row.imitates)} on ${row.chain_label}: not the issuer's token. The look-alike and the real contract, side by side:`
   if (!read.length) return `Impostor Report: contracts that pose as issuer stock tokens on ${chains.map((c) => CHAIN_LABEL[c] || c).join(' and ')}, each beside the real contract. Check the contract, not the name.`
   const where = read.map((c) => CHAIN_LABEL[c] || c).join(' and ')
   const most = summary.top.slice(0, 3).map((t) => cashtag(t.ticker)).join(' ')
@@ -388,7 +388,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
   const realWords = (l) => {
     if (l.likely_real_buyers == null) return 'likely real buyers not counted yet'
     const n = l.likely_real_buyers
-    const more = l.likely_real_pending > 0 ? ` (${l.likely_real_pending.toLocaleString('en-US')} fake${l.likely_real_pending === 1 ? '' : 's'} still being counted)` : ''
+    const more = l.likely_real_pending > 0 ? ` (${l.likely_real_pending.toLocaleString('en-US')} look-alike${l.likely_real_pending === 1 ? '' : 's'} still being counted)` : ''
     return `of them, ${l.likely_real_distinct ? '' : 'up to '}${n.toLocaleString('en-US')} likely real buyer${n === 1 ? '' : 's'} paid ${usdWords(l.likely_real_usd)}${more}`
   }
   // The counts are a floor while the chain's history of purchases is still being read (audit, 17.12): said.
@@ -401,7 +401,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
     : ''
   const fewSub = few.length && lost ? ` <span class="ir-sub ir-few">Fewer than ${BOUGHT_MIN_LOOKALIKES} were bought on each of ${esc(fewWhere)}, so their own totals are not shown; they are in this sum.</span>` : ''
   const lostLine = !lost ? fewLine : lost.buyers > 0
-    ? `<p class="ir-lost"><b>${lost.buyers_distinct ? '' : 'up to '}${esc(lost.buyers.toLocaleString('en-US'))} wallet${lost.buyers === 1 ? '' : 's'} bought look-alikes on ${esc(where)}; ${esc(realWords(lost))}</b>: ${esc(lost.buys.toLocaleString('en-US'))} purchase${lost.buys === 1 ? '' : 's'} of ${esc(lost.lookalikes_bought.toLocaleString('en-US'))} fake${lost.lookalikes_bought === 1 ? '' : 's'}, read from the chain${Number.isFinite(buyersAt) ? `, as of ${esc(utc(buyersAt))}` : ''}. <span class="ir-sub">${esc(REAL_BUYERS_NOTE)}</span>${fewSub}${floor}</p>`
+    ? `<p class="ir-lost"><b>${lost.buyers_distinct ? '' : 'up to '}${esc(lost.buyers.toLocaleString('en-US'))} wallet${lost.buyers === 1 ? '' : 's'} bought look-alikes on ${esc(where)}; ${esc(realWords(lost))}</b>: ${esc(lost.buys.toLocaleString('en-US'))} purchase${lost.buys === 1 ? '' : 's'} of ${esc(lost.lookalikes_bought.toLocaleString('en-US'))} look-alike${lost.lookalikes_bought === 1 ? '' : 's'}, read from the chain${Number.isFinite(buyersAt) ? `, as of ${esc(utc(buyersAt))}` : ''}. <span class="ir-sub">${esc(REAL_BUYERS_NOTE)}</span>${fewSub}${floor}</p>`
     : ''
   const table = ordered.length
     ? `<div class="ir-wrap"><table class="ir-table">

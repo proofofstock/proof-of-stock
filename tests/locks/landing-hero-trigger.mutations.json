@@ -1,22 +1,23 @@
 {
-  "_finding": "Owner, 16.12: \"on the phone, no animation in how it works\". At 375x812 at a reading pace the $100 block never played: it had to show 40% of itself within 1.5 s of coming close. It plays on 120 px of it or its share, whichever first; the wait counts only while some of it shows, from its first pixel and again from each scroll.",
+  "_finding": "Owner, 16.12: \"on the phone, no animation in how it works\". At 375x812 at a reading pace the $100 block never played: it had to show 40% of itself within 1.5 s of coming close. It plays on 120 px of it or its share, whichever first; the wait counts only while some of it shows, from its first pixel and again from each scroll. The home cut (owner, 24.12) took the block; the same wait now holds the sections, so the lock runs the sections' browser suite. timeoutMs: since the home cut (24.12) apps/landing-rhythm-browser.test.mjs also scrolls a phone at reading pace (150, 60 and 30 px/s), about a minute more than the runner's default 120 s allows.",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
-    "apps/landing-ledger-motion-browser.test.mjs"
+    "apps/landing-rhythm-browser.test.mjs"
   ],
   "mutations": [
     {
-      "name": "the trigger and the wait as they were: 40% of the block, counted from coming close",
+      "name": "the wait as it was: counted from coming close",
       "find": "  function once (el, holder, cls, when, onScreen, run) {\n    var r = el.getBoundingClientRect()\n    if (r.bottom < 0) return\n    if (r.top < window.innerHeight) { if (onScreen) run(); return }\n    var done = false, held = false, showing = false, timer = 0\n    var wait = function () { window.clearTimeout(timer); timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS) }\n    var moved = function () {\n      if (!held) return\n      if (el.getBoundingClientRect().bottom < 0) { go(false); return }\n      if (showing) wait()\n    }\n    /** @param {boolean} play */\n    var go = function (play) {\n      if (done) return; done = true\n      seen.forEach(function (o) { o.disconnect() }); near.disconnect(); shown.disconnect()\n      window.removeEventListener('scroll', moved)\n      window.clearTimeout(timer)\n      holder.classList.remove(cls)\n      if (play) run()\n    }\n    var seen = when.map(function (w) {\n      return new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting })) go(true) }, w)\n    })\n    var near = new IntersectionObserver(function (es) {\n      if (done || held || !es.some(function (e) { return e.isIntersecting })) return\n      held = true\n      holder.classList.add(cls)\n      window.addEventListener('scroll', moved, { passive: true })\n    }, { rootMargin: '0px 0px 15% 0px' })\n    // Its first pixel on screen starts the wait, however it got there: a scroll, or the page above it changing height.\n    var shown = new IntersectionObserver(function (es) {\n      showing = es.some(function (e) { return e.isIntersecting })\n      if (held && showing) wait()\n    }, { threshold: 0 })\n    seen.forEach(function (o) { o.observe(el) }); near.observe(el); shown.observe(el)\n    stands.push(function () { go(false) })\n  }\n\n",
       "replace": "  function once (el, holder, cls, when, onScreen, run) {\n    var r = el.getBoundingClientRect()\n    if (r.bottom < 0) return\n    if (r.top < window.innerHeight) { if (onScreen) run(); return }\n    var done = false, timer = 0\n    /** @param {boolean} play */\n    var go = function (play) {\n      if (done) return; done = true; seen.disconnect(); near.disconnect()\n      window.clearTimeout(timer)\n      holder.classList.remove(cls)\n      if (play) run()\n    }\n    var seen = new IntersectionObserver(function (es) { if (es.some(function (e) { return e.isIntersecting })) go(true) }, when[when.length - 1])\n    var near = new IntersectionObserver(function (es) {\n      if (done || !es.some(function (e) { return e.isIntersecting })) return\n      near.disconnect()\n      holder.classList.add(cls)\n      timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS)\n    }, { rootMargin: '0px 0px 15% 0px' })\n    seen.observe(el); near.observe(el)\n    stands.push(function () { go(false) })\n  }\n\n",
-      "expect": "FAIL 375 px at 60 px/s: the table plays"
+      "expect": "FAIL 375 px at 30 px/s: a section read at a reading pace plays"
     },
     {
       "name": "a fixed wait from the first pixel: a scroll does not start it again",
       "find": "      if (showing) wait()\n",
       "replace": "",
-      "expect": "FAIL 375 px at 30 px/s: the table plays"
+      "expect": "FAIL 375 px at 30 px/s: a section read at a reading pace plays"
     }
-  ]
+  ],
+  "timeoutMs": 420000
 }

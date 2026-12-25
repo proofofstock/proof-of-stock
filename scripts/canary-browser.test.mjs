@@ -7,12 +7,15 @@ import os from 'node:os'
 import path from 'node:path'
 import net from 'node:net'
 import http from 'node:http'
-import { CHECK_NAMES, EXPECTED, KNOWN_NOISE, isNoise, isSearchLimited, lineOf, annotationOf, runBrowserCanary } from './canary-browser.mjs'
+import { CHECK_NAMES, EXPECTED, KNOWN_NOISE, isNoise, isSearchLimited, lineOf, annotationOf, runBrowserCanary, capWait, settleWait, FIRST_OPEN_MIN_MS } from './canary-browser.mjs'
 import { createStocksWeb } from '../apps/stocks-web.mjs'
+import { stopAtExpect } from './lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
 const failures = []
-const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l) } }
+// Under a mutation lock the required line ends the run (scripts/lib/stop-at-expect.mjs): each lock on this suite runs it
+// once per mutation, and the browser part is minutes long.
+const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); failures.push(l); console.log(l); stopAtExpect(l) } }
 
 console.log('the checks and their lines')
 check('five checks, the ones the owner asked for, in order', CHECK_NAMES.join() === 'demo,terminal,overflow,exam,now', CHECK_NAMES.join())
@@ -35,6 +38,14 @@ for (const n of CHECK_NAMES) {
 }
 check('...the program\'s own canary is a named step too (stp-health reads the failed steps by name)', /- name: 'site: [^'\n]+'\n\s*run: node scripts\/canary\.mjs\n/.test(wf))
 check('...and still no secret in it', !/secrets\./.test(wf))
+// The caps on waits are the loopback test's alone: the canary on the live site and on the host waits as written. Read by
+// what the waits come out at, not by the source (outside review of #704: a cap defaulted in the helper passes any regex).
+check('the waits are capped only when asked: with no cap every wait, the first page\'s too, and every pause is the one written', capWait(0)(20000) === 20000 && capWait(0)(60000, { first: true }) === 60000 && capWait(undefined)(15000) === 15000 && settleWait(0)(800) === 800 && settleWait(undefined)(500) === 500,
+  JSON.stringify([capWait(0)(20000), capWait(0)(60000, { first: true }), capWait(undefined)(15000), settleWait(0)(800), settleWait(undefined)(500)]))
+check('...under a cap, a wait comes down to it, a shorter one stays, and a browser\'s first page still gets its minimum', capWait(4000)(20000) === 4000 && capWait(4000)(1000) === 1000 && capWait(4000)(20000, { first: true }) === FIRST_OPEN_MIN_MS && capWait(4000)(3000, { first: true }) === 3000 && FIRST_OPEN_MIN_MS >= 6000 && settleWait(100)(800) === 100 && settleWait(100)(50) === 50,
+  JSON.stringify([capWait(4000)(20000), capWait(4000)(1000), capWait(4000)(20000, { first: true }), settleWait(100)(800)]))
+const own = fs.readFileSync(new URL('./canary-browser.mjs', import.meta.url), 'utf8'), host = fs.readFileSync(new URL('./stocks/host-canary.mjs', import.meta.url), 'utf8')
+check('...and none is asked by the canary\'s own run nor by the host canary, nor set by default', /waitCapMs = 0, settleCapMs = 0 \} = \{\}\) \{\n {2}const results/.test(own) && !/(?:waitCapMs|settleCapMs):/.test(own.slice(own.indexOf('if (import.meta.url ==='))) && !/waitCapMs|settleCapMs/.test(host))
 
 console.log('a run against this app with no data')
 const CANDIDATES = [process.env.CHROME_BIN, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean)
@@ -48,16 +59,29 @@ if (!hasBrowser) {
   const port = await new Promise((resolve) => { const srv = net.createServer().listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)) }) })
   const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood: empty }, fetchImpl: async () => { throw new Error('offline') }, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null, publicOrigin: `http://127.0.0.1:${port}` })
   await app.start(port, '127.0.0.1')
+  // Pages on the loopback come up at once, and a red case waits for what never comes: each wait is capped, each pause for
+  // a page to settle cut short (the canary's own defaults stay as written; see driver() in canary-browser.mjs).
+  const FAST = { waitCapMs: 4000, settleCapMs: 100 }
   try {
     const lines = []
-    const res = await runBrowserCanary({ names: ['now'], site: `http://127.0.0.1:${port}`, log: (l) => lines.push(l), annotate: true })
+    // The app's own pages are under BASE_PATH (/stocks); the proxy maps the domain's root there.
+    const res = await runBrowserCanary({ names: ['now'], site: `http://127.0.0.1:${port}/stocks`, log: (l) => lines.push(l), annotate: true, ...FAST })
     // A browser that did not start is a launch failure, said as one, never a crash further down (outside review of #577).
     const dead = res.find((r) => r.name === 'the browser starts')
     if (dead) throw Object.assign(new Error(dead.detail), { browserDead: true })
+    // The waits a real driver comes out at, with no cap asked (the canary on the live site and on the host) and with the
+    // loopback's: read from the driver itself, so a cap defaulted anywhere on the way to it goes red (outside review of #704).
+    const used = async (opts) => { let w = null; await runBrowserCanary({ names: [], site: `http://127.0.0.1:${port}/stocks`, log: () => {}, inspect: (b) => { w = [b.waits.cap(20000), b.waits.cap(60000, { first: true }), b.waits.cap(15000), b.waits.settle(800)] }, ...opts }); return JSON.stringify(w) }
+    const asWritten = await used({})
+    check('the canary run with no cap asked waits as written: every wait, the first page\'s, and every pause', asWritten === '[20000,60000,15000,800]', asWritten)
+    const capped = await used(FAST)
+    check('...and the loopback\'s run, asked for its caps, comes out at them', capped === '[4000,8000,4000,100]', capped)
     const empties = res.filter((r) => /ranks at least one token/.test(r.name))
     check('with no readings, /now ranks nothing, and the canary fails on every chain', empties.length === 2 && empties.every((r) => !r.ok), JSON.stringify(res))
-    check('...each failure line naming the chain\'s URL, with an annotation under it', lines.some((l) => /^ {2}FAIL \/now ranks at least one token on base \(http:\/\/127\.0\.0\.1:\d+\/now#base\): no section for it$/.test(l)) && lines.some((l) => l.startsWith('::error title=canary: /now ranks at least one token on robinhood::')), lines.join('\n'))
-    check('...and that the page lists neither chain', res.some((r) => r.name === '/now lists both chains' && !r.ok), JSON.stringify(res))
+    check('...each failure line naming the chain\'s URL, with an annotation under it', lines.some((l) => /^ {2}FAIL \/now ranks at least one token on base \(http:\/\/127\.0\.0\.1:\d+\/stocks\/now#base\): no section for it$/.test(l)) && lines.some((l) => l.startsWith('::error title=canary: /now ranks at least one token on robinhood::')), lines.join('\n'))
+    // The page itself, come up with no chain on it: never a page that did not come up (the app's routes are under
+    // BASE_PATH, /stocks; at the bare /now it answers a JSON 404, and this passed on that alone until outside review of #704).
+    check('...and that the page came up and lists neither chain', res.some((r) => r.name === '/now lists both chains' && !r.ok && !/^the page did not come up/.test(r.detail)), JSON.stringify(res))
     // A made-up site on the loopback, small copies of the pages the checks read, each way a check must go red, and the
     // way it stays green. Every lock on a check's rule is reachable from here (outside review of #568).
     const mode = { exam: 'shown', home: 'fine', impostors: 'clipped', now: 'one-empty', demo: 'good', typed: 'good' }
@@ -65,7 +89,7 @@ if (!hasBrowser) {
     const wide = '7,777 wallets · 5,555 real · $3,333,333.33 '.repeat(6)
     const passport = (sym, verdict) => `<div class="block"><div class="echo"><b></b><span>${sym.replace(/c$/, '')}</span></div><div class="card is-ok"><div class="cardhead"><div><h2>${sym} · made up</h2></div><span class="verdict">${verdict}</span></div></div></div>`
     const pages = {
-      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form>${mode.exam === 'shown' ? '<span id="exam-chip">7777 checked</span>' : '<span id="exam-chip" hidden>Exam &middot; <i class="exam-s"></i></span><script>fetch("/api/exam").then((r) => { if (!r.ok) throw new Error(r.status); const c = document.getElementById("exam-chip"); c.querySelector(".exam-s").textContent = "851/851"; c.hidden = false }).catch(() => {})</script>'}`
+      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form><aside class="ev" id="hero-ev"><details class="ev-proof"><summary>Proof</summary><p>price at block 1${mode.exam === 'shown' ? '<span class="ev-exam"> · <a href="x">daily public exam <span class="ev-exam-n">7777/7777</span></a></span>' : '<span class="ev-exam" hidden> · <a href="x">daily public exam <span class="ev-exam-n"></span></a></span><script>fetch("/api/exam").then((r) => { if (!r.ok) throw new Error(r.status); const c = document.querySelector("#hero-ev .ev-exam"); c.querySelector(".ev-exam-n").textContent = "851/851"; c.hidden = false }).catch(() => {})</script>'}</p></details></aside>`
         + (mode.home === 'wide' ? '<div style="width:2000px;height:10px">wide</div>' : '')
         + (mode.home === 'self-cut' ? `<table><tr><td style="display:block;max-width:200px;overflow:hidden;white-space:nowrap">${wide}</td></tr></table>` : '')
         + `<script>
@@ -105,7 +129,7 @@ if (!hasBrowser) {
     })
     await new Promise((r) => site.listen(0, '127.0.0.1', r))
     const base = `http://127.0.0.1:${site.address().port}`
-    const quiet = (names) => runBrowserCanary({ names, site: base, log: () => {} })
+    const quiet = (names) => runBrowserCanary({ names, site: base, log: () => {}, ...FAST })
     const at = (rs, re) => rs.filter((r) => re.test(r.name))
     try {
       let r = await quiet(['overflow'])
@@ -129,7 +153,7 @@ if (!hasBrowser) {
       check('the Demo Agent with the quote, the swap simulated and nothing stopped: green', r.length === 3 && r.every((x) => x.ok), JSON.stringify(r))
       mode.demo = 'fell-back'
       let printed = []
-      r = await runBrowserCanary({ names: ['demo'], site: base, log: (l) => printed.push(l) })
+      r = await runBrowserCanary({ names: ['demo'], site: base, log: (l) => printed.push(l), ...FAST })
       check('the market search limited, said, and the issuer-listed search instead: green, its refusal in the console forgiven, the line noting the fallback', r.length === 3 && r.every((x) => x.ok) && printed.some((l) => /^ {2}ok {3}the Demo Agent finds NVIDIA's original.* · note: third-party search limited, fell back to the issuer-listed search$/.test(l)), JSON.stringify(r) + printed.join('\n'))
       mode.demo = 'fell-back-stopped'
       r = await quiet(['demo'])

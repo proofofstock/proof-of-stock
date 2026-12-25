@@ -65,6 +65,15 @@ rm -rf "$DEST/apps/stocks-web/logos"
 # workflow written below has no closing run, so the lock's lines are not there to find (22.12: they turned the public
 # lock shards red). run-locks.test checks the closing run only where the workflow is self-hosted.
 rm -f "$DEST/tests/locks/ci-closing-run.mutations.json"
+# An article that waits for code it describes (apps/stocks-articles-gate.mjs) is not published by the site until that
+# code is in, and must not be published here either: the exported tree's own gate says which wait, read in that tree.
+# A gate that cannot run stops the export rather than letting every article through.
+if [ -f "$DEST/apps/stocks-articles-gate.mjs" ]; then
+  CLOSED=$(cd "$DEST" && node apps/stocks-articles-gate.mjs --closed apps/articles) || { echo "refusing: the articles gate did not run in the exported tree" >&2; exit 1; }
+  for f in $CLOSED; do
+    case "$f" in apps/articles/*.md) rm -f "$DEST/$f" ;; *) echo "refusing: the articles gate named $f, outside apps/articles" >&2; exit 1 ;; esac
+  done
+fi
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
 # its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each

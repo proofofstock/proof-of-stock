@@ -10,7 +10,8 @@
 //   - the status file the backup of /var/lib/pos writes, when POS_BACKUP_STATUS names it (backupChecks below);
 //   - once a day, the day before's peg readings of each chain, through the peg audit (peg-audit.mjs), counters only;
 //   - the faults simulate_buy and check_before_buy served (/api/status/faults, apps/route-faults.mjs), and their answers
-//     to a live probe of three calls (scripts/stocks/simulate-probe.mjs), asked with the partner key STP_PROBE_KEY;
+//     to a live probe of three calls (scripts/stocks/simulate-probe.mjs), asked with the partner key STP_PROBE_KEY on
+//     every other pass, about every 30 minutes (probeDue, scripts/stocks/probe-cadence.mjs);
 //   - the B20 transfer-rule changes in the site's outbox (/api/status/b20/events, docs/b20-transfers-tz.md §5), read
 //     with a cursor kept beside the alert state and told in batches (sendB20Events below); and whether the B20 reader is
 //     blind (evaluate). The site holds no bot token; this job does.
@@ -42,7 +43,7 @@ import { SCAN_COST_ALERT_SHARE } from '../../apps/stocks-wallet-scan.mjs'
 import { isMajor, eventLine } from '../../evm/core/stocks/pool-life.mjs'
 import { runDigest, digestFile } from './alert-digest.mjs'
 import { runToolProbe, probeKeyed, toolProbeChecks, toolProbeLine, readUsageRows, usageChecks, usageDue, slowDue, toolStateFile, readToolState, writeToolState, TOOL_PROBE_SITE } from './mcp-watch.mjs'
-import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, writeProbeState, faultChecks, faultCounts } from './simulate-probe.mjs'
+import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, writeProbeState, faultChecks, faultCounts, probeDue } from './simulate-probe.mjs'
 import { auditDue, auditAll } from './peg-audit.mjs'
 import { redactUrls } from './rpc-operators.mjs'
 import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
@@ -1324,17 +1325,20 @@ if (isEntryPoint(import.meta.url)) {
   // simulate_buy and check_before_buy, live (scripts/stocks/simulate-probe.mjs): the probe's calls, only while the site
   // answers (a site that is down is its own alert, and every call would fail with it), then the faults the site counted,
   // read after the probe so a fault the probe met is told in the same run. Counts and reason codes only reach the journal.
+  // The probe runs on every other pass (probeDue: 25 minutes or more since the run the state keeps); the faults are read
+  // on every pass. A pass that skips it keeps the state as it was, its run time included.
   const probeFile = probeStateFile()
   const pst = readProbeState(probeFile)
   let probeState = pst
   // A bug of the probe's own never costs the checks after it: it is said in the heartbeat, by its error's name only.
   try {
-    if (status) {
+    const probeAt = Date.now()
+    if (status && probeDue({ lastRunAt: pst.last_run_at, now: probeAt })) {
       const results = await runProbe({ site, key: process.env.STP_PROBE_KEY || null })
       console.log(probeLine(results))
       const pc = probeChecks({ results, state: pst })
       checks.push(...pc.checks)
-      probeState = { ...pc.state, faults: pst.faults }
+      probeState = { ...pc.state, faults: pst.faults, last_run_at: probeAt }
       if (!process.env.STP_PROBE_KEY) notChecked.push('the live probe with its own partner key (no STP_PROBE_KEY: it asked on the free minute)')
       if (results.some((r) => r.skipped)) notChecked.push('check_before_buy live (simulate_buy resolved no address for it)')
     }

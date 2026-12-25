@@ -263,9 +263,10 @@ The issuer's list names the address; the chain must back it before it counts as 
   creation. A record counts only when our mirror of those logs, read from finalized blocks only, holds its creation.
 - **On Base, a second RPC confirms it**, run by another operator than the one we read the logs from, and the address
   carries Coinbase's pinned prefix `0xb200000000000000000000`.
-- **On Robinhood Chain, one RPC operator only.** No second public RPC is known for Robinhood Chain, and none is
-  configured, so no second operator confirms the factory's events there. Every answer that carries `issuer_factory`
-  says so: `rpc_sources: 1` and `known_limit`.
+- **On Robinhood Chain, one RPC operator for the factory's events.** Public nodes of more than one operator exist
+  (the listing check below asks three, `LISTING_CHECK_RPCS` in `evm/core/stocks/listing-chain-check.mjs`), but our
+  mirror reads the factory's events from one RPC (the chain's own, by default) and no second operator is configured to
+  confirm them. Every answer that carries `issuer_factory` says so: `rpc_sources: 1` and `known_limit`.
 
 A record on the list that fails is **held**: it gets no verdict, never `listed: true` and never `listed: false`.
 `/verify` answers `503` with a `reason`:
@@ -329,13 +330,42 @@ tokens that are not listed, and they only say what the name resembles.
 |---|---|---|
 | `registry_symbol` | The symbol is, character for character, a listed symbol on the same chain, **and** that symbol is distinctive, that is, not just the bare ticker. Coinbase's `NVDAc` qualifies. Robinhood's `GME` does not, because Robinhood names its tokens with the bare ticker. | yes |
 | `issuer_name_suffix` | On Robinhood Chain only: the name ends the way Robinhood names its tokens, `… Robinhood Token`. The target is filled in when a listed Robinhood token has the same ticker or a name that starts the same way; otherwise there is no target. | yes |
-| `registry_name` | The whole name is a listed company's name, compared without case, punctuation and the corporate ending (`NVIDIA`, `McDonald's`, `Marvell Technology` for `Marvell Technology, Inc.`). A name that only contains the company (`McDonald's fan club`) does not count, nor one shorter than three letters. Added 2026-11-12: an eye check of tokens that resembled a listed stock by meaning found that real copies were mostly exactly this, and the two rules above let them through. **Since 2026-11-26, a one-word name counts only when the symbol backs it**: the symbol, Latin letters and digits only, is the ticker or the company name, or contains the ticker (three characters or more) or the name (four or more). A symbol with letters outside the Latin alphabet (`NVDA` spelled with a Cyrillic A, U+0410) counts as backing, so a confusable copy is never let through. A hyphen counts as a break between words (`Coca-Cola` is two). The containment test is a trade-off: a misspelt symbol (`APPL`) does not back `Apple`, and a word that happens to contain one (`PINEAPPLE`) does. `Snap` with the symbol `SNAP` counts; `Snap` with `THANOS`, or `Tron` with `TRX`, does not. One-word company names are also ordinary words and memes, and an outside review found such tokens flagged that were not posing as the share. Names of two words or more need no backing. **Known limit:** the word list that keeps `Coin`/`COIN` a borrowed ticker under `name_and_symbol` does not apply here, so a one-word company name that is also a word, backed by its own ticker (`Snap`/`SNAP`, `Vale`/`VALE`), is still published as `registry_name` (pre-merge audit, 2026-12-09; open). | yes |
-| `name_and_symbol` | **Both** the name and the symbol are the listed stock's own: each, letters and digits only and the corporate ending dropped from the name, is the same listed stock's ticker or company name (`NVDA` named `NVDA`, `NVIDIA` named `nvda`). The name must be three characters or more, as for `registry_name`, so `F` named `F` stays a borrowed ticker. A name that is only the ticker counts only when the ticker is distinctive: four characters or more and not an ordinary word, a name or a crypto ticker (`COMMON_WORD_TICKERS` in `evm/core/stocks/impostor.mjs`, checked against both registries' tickers on 2026-12-09; `node scripts/stocks/ticker-words.mjs` prints the listed tickers it does not hold, for a person to read). So `COIN` named `Coin`, `HOOD` named `Hood`, `META` named `Meta` and `GME` named `GME` stay borrowed tickers: those are words and memes a token calls itself. With such a ticker the name must be the company name. A Cyrillic or Greek letter drawn like a Latin one counts as that letter (`NVDA` written with a Cyrillic A, U+0410, is `NVDA`); a name in another script is not taken for the ticker. Added 2026-12-08: another public token scanner catalogued such copies that this page left as `ticker`. One field alone is still a borrowed ticker. | yes |
+| `registry_name` | The whole name is a listed company's name, compared without case, punctuation and the corporate ending (`NVIDIA`, `McDonald's`, `Marvell Technology` for `Marvell Technology, Inc.`). A name that only contains the company (`McDonald's fan club`) does not count, nor one shorter than three letters. Added 2026-11-12: an eye check of tokens that resembled a listed stock by meaning found that real copies were mostly exactly this, and the two rules above let them through. **Since 2026-11-26, a one-word name counts only when the symbol backs it**: the symbol, Latin letters and digits only, is the ticker or the company name, or contains the ticker (three characters or more) or the name (four or more). A symbol with letters outside the Latin alphabet (`NVDA` spelled with a Cyrillic A, U+0410) counts as backing, so a confusable copy is never let through. A hyphen counts as a break between words (`Coca-Cola` is two). The containment test is a trade-off: a misspelt symbol (`APPL`) does not back `Apple`, and a word that happens to contain one (`PINEAPPLE`) does. `Snap` with `THANOS`, or `Tron` with `TRX`, does not count. One-word company names are also ordinary words and memes, and an outside review found such tokens flagged that were not posing as the share. Names of two words or more need no backing. **Since 2026-12-24 (rule v5), an ordinary word is not a claim:** when the name as written and the symbol are one and the same word, equal to the ticker, and that word is on the word list below (`Root`/`ROOT`, `Snap`/`SNAP`, `Vale`/`VALE`), nothing in the token points at the share, and it is a borrowed ticker (`ticker`), counted and not published. See *An ordinary word is not a claim* below the table. | yes |
+| `name_and_symbol` | **Both** the name and the symbol are the listed stock's own: each, letters and digits only and the corporate ending dropped from the name, is the same listed stock's ticker or company name (`NVDA` named `NVDA`, `NVIDIA` named `nvda`). The name must be three characters or more, as for `registry_name`, so `F` named `F` stays a borrowed ticker. A name that is only the ticker counts only when the ticker is distinctive: four characters or more and not an ordinary word, a name or a crypto ticker (`COMMON_WORD_TICKERS` in `evm/core/stocks/impostor.mjs`, checked against both registries' tickers on 2026-12-09; `node scripts/stocks/ticker-words.mjs` prints the listed tickers it does not hold, for a person to read). So `COIN` named `Coin`, `HOOD` named `Hood`, `META` named `Meta` and `GME` named `GME` stay borrowed tickers: those are words and memes a token calls itself. With such a ticker the name must be the company name. A Cyrillic or Greek letter drawn like a Latin one counts as that letter (`NVDA` written with a Cyrillic A, U+0410, is `NVDA`); a name in another script is not taken for the ticker. Added 2026-12-08: another public token scanner catalogued such copies that this page left as `ticker`. One field alone is still a borrowed ticker. Since 2026-12-24 (rule v5) a name that is only the ordinary-word ticker (`Root` with the symbol `ROOT`, for Root, Inc.) stays `ticker` here too, so neither rule publishes it; `echo` joined the word list that day (`ECHO` named `ECHO`). See *An ordinary word is not a claim* below the table. | yes |
 | `ticker` | The symbol equals a listed ticker, ignoring case (`NVDA`, `nvda`). | **no**: counted, not listed |
 
 Why `ticker` is not an accusation: many memecoins borrow a ticker without pretending to be the share. On Robinhood
 Chain the same letters as Robinhood's bare tickers are common. The impostor list counts them in `counts.ticker` and
 leaves them out of `items`.
+
+**An ordinary word is not a claim** (rule v5, 2026-12-24). A token whose name, as written, and symbol are one and the
+same word, equal to the listed ticker and on the word list (`COMMON_WORD_TICKERS`), is a borrowed ticker under both
+`registry_name` and `name_and_symbol`. What keeps the claim:
+
+- a name with a corporate ending: `Root, Inc.` with `ROOT`, or `Snap Inc.` with `SNAP`, is the company's name, not the word;
+- a name that is the company's and not the ticker: `compass` with `COMP`;
+- any letter that is not plain ASCII in the name or the symbol, read after Unicode normalization (NFKC): it fails
+  closed, so a confusable copy is never let through. That covers a Cyrillic or Greek letter (`ROOT` written with a
+  Cyrillic O) and an accented Latin one (`é`) alike. Full-width letters become plain ASCII in that
+  normalization, so they are read as the word itself;
+- a brand (owner, 2026-12-24): `UBER`, `YETI` and `DAVE` are words a token could call itself, but a token named only the
+  brand still reads as the company, so they are never narrowed (`BRAND_WORD_TICKERS`);
+- an issuer-like address, below.
+
+**An ordinary word on an issuer-like address** (rule v5, 2026-12-24). The word list never excuses a token whose
+address starts like the issuer's own: `0xb2` and twenty zero hex digits, the start `/verify` reports as
+`issuer_like_address` on Base. It is read on every chain, since a token anywhere ground to that start is posing the
+same way. Reaching that start takes about 2^88 tries, so a contract outside the list that has it was made to
+pass for the issuer's token, and an ordinary word as its name and symbol is part of the same pose. On such an address a
+word-like ticker in both fields counts for `registry_name` and `name_and_symbol` as a distinctive ticker does (`ECHO`
+named `ECHO` there is `name_and_symbol`; on an ordinary address it is `ticker`). The start alone still makes nothing a
+look-alike: it only keeps the word list from narrowing a case its name and symbol already make. The code is
+`isWordTicker` and `startsLikeIssuer` in `evm/core/stocks/impostor.mjs`.
+
+**Rule versions.** Each case in the archive records the rule it was opened under (`rule_version`). `impostor-strong-v5`
+(2026-12-24) narrows the rule as above. A case opened under an older version that v5 no longer holds closes with
+`gone_reason: rule_narrowed`: the token did not change, our rule did. A case on an issuer-like address is never closed
+for that reason.
 
 The impostor list is built by `scripts/stocks/impostor-list.mjs` from three sources of tokens, every one through the
 same rule above. The site reads the result and makes no outbound call for a name.
@@ -799,6 +829,7 @@ ships; earlier changes are listed as the page itself dated them.
 
 | Version | What changed |
 |---|---|
+| 2026-12-24 | Rule v5: a name and symbol that are one ordinary word equal to the ticker (`Root`/`ROOT`) are a borrowed ticker, not a look-alike, except on an address that starts like the issuer's own; `echo` joins the word list. Cases it no longer holds close as `rule_narrowed` |
 | 2026-12-07 | The daily anchor also covers the pool life events and a snapshot of the look-alike list, and says what it does not cover. `check_before_buy` names an allow that rests on rules with nothing to read (`allow_basis`, `unverified_rules`), and a fall pool life is still holding is `unknown` (`pool_fall_pending`), not silence. The pool signals say the hold as it is. New: Assumptions, Glossary, How to reproduce an answer, and what `list_proof` lets you recompute |
 | 2026-12-06 | Metric pools on Robinhood Chain are read from the chain, so the cross-check against an aggregator applies to them too |
 | 2026-12-02 | A pool's rise must hold for 2 hours before `born` or `revived` (`pool-life-v4`) |

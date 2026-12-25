@@ -245,8 +245,9 @@ export const notAfter = (d, today) => (d && today && d > today ? today : d || nu
  * @param {Map<string, string>|null} [p.tokenDates]  ticker → YYYY-MM-DD its listing or verdict last changed
  * @param {string|null} [p.impostorsAt]  YYYY-MM-DD the newest published look-alike was first seen (null: the build day)
  * @param {{ path: string, lastmod: string|null }[]} [p.guides]  the guides' paths (/guides/x) and the day each was checked
+ * @param {{ path: string, lastmod: string|null }[]} [p.articles]  the published articles' paths (/articles/x) and the day each was updated
  */
-export function sitemapUrls ({ site, docs, released = null, today = null, tickers = [], tokenDates = null, impostorsAt = null, guides = [], digest = [] }) {
+export function sitemapUrls ({ site, docs, released = null, today = null, tickers = [], tokenDates = null, impostorsAt = null, guides = [], articles = [], digest = [] }) {
   const have = new Set(docs)
   const sectionDate = (p) => (LIVE_SECTIONS.has(p) ? today : p === '/impostors' ? impostorsAt || today : released)
   return [
@@ -256,6 +257,7 @@ export function sitemapUrls ({ site, docs, released = null, today = null, ticker
     ...RELEASE_PAGES.filter((p) => p !== '/security' || have.has('security.md')).map((p) => ({ loc: site + p, lastmod: released })),
     ...LIVE_PAGES.map((p) => ({ loc: site + p, lastmod: today })),
     ...guides.map((g) => ({ loc: site + g.path, lastmod: g.lastmod || null })),
+    ...articles.map((a) => ({ loc: site + a.path, lastmod: a.lastmod || null })),
     // The weekly digest: its index while one issue is published, dated by the newest, and each issue by its own day.
     ...(digest.length ? [{ loc: `${site}/impostors/digest`, lastmod: [...digest].sort().pop() }] : []),
     ...digest.map((d) => ({ loc: `${site}/impostors/digest/${d}`, lastmod: d })),
@@ -455,6 +457,42 @@ export function guideJsonLd ({ site, url, guide, logo, image }) {
         hasDefinedTerm: guide.terms.map((t) => ({ '@type': 'DefinedTerm', '@id': `${url}#${guideTermId(t.term)}`, name: plainText(t.term),
           description: termText(t.text), url: `${url}#${guideTermId(t.term)}`, inDefinedTermSet: { '@id': `${url}#terms` } })),
       }] : []),
+    ],
+  }
+}
+
+/**
+ * An article (/articles/<slug>, apps/stocks-articles.mjs): an Article with the day it was first published and the day
+ * its text last changed, its page and its breadcrumb.
+ * @param {object} p
+ * @param {string} p.site
+ * @param {string} p.url
+ * @param {{ title: string, h1: string, description: string, published: string, updated: string }} p.article
+ * @param {string} p.logo
+ * @param {string} [p.image]
+ */
+export function articleJsonLd ({ site, url, article, logo, image }) {
+  const org = { '@id': `${site}/#organization` }
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      ...siteNodes(site, { logo }),
+      {
+        '@type': 'WebPage', '@id': `${url}#page`, name: article.title, description: article.description, url, inLanguage: 'en', dateModified: article.updated,
+        isPartOf: { '@id': `${site}/#website` }, publisher: org, breadcrumb: { '@id': `${url}#breadcrumb` }, mainEntity: { '@id': `${url}#article` },
+      },
+      {
+        '@type': 'Article', '@id': `${url}#article`, headline: String(article.h1).slice(0, 110), description: article.description, url, inLanguage: 'en', ...(image ? { image } : {}),
+        datePublished: article.published, dateModified: article.updated, author: org, publisher: org, isPartOf: { '@id': `${url}#page` },
+      },
+      {
+        '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: SITE_NAME, item: `${site}/` },
+          { '@type': 'ListItem', position: 2, name: 'Articles', item: `${site}/articles/` },
+          { '@type': 'ListItem', position: 3, name: article.h1, item: url },
+        ],
+      },
     ],
   }
 }

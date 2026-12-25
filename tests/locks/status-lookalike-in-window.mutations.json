@@ -1,0 +1,28 @@
+{
+  "_finding": "24.12 (site audit): /status named every open flag on both chains as /denylist.json's size, while the free file names only the look-alikes first seen in the last 14 days. /api/status lookalike_feed.in_window counts the file's own entries, by its window and its predicate, and listed its own listed count.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/denylist.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "in_window is the whole list's length",
+      "find": "in_window: publicWindow(p.items, { now: now() }).filter(isDenylistEntry).length",
+      "replace": "in_window: p.items.length",
+      "expect": "FAIL /api/status lookalike_feed.in_window, summed over the chains, is the length of the file's entries"
+    },
+    {
+      "name": "in_window counts a kind the file leaves out",
+      "find": "in_window: publicWindow(p.items, { now: now() }).filter(isDenylistEntry).length",
+      "replace": "in_window: publicWindow(p.items, { now: now() }).length",
+      "expect": "FAIL /api/status lookalike_feed.in_window, summed over the chains, is the length of the file's entries"
+    },
+    {
+      "name": "listed counts every item, any kind",
+      "find": "const listedCountOf = (items) => items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length",
+      "replace": "const listedCountOf = (items) => items.length",
+      "expect": "FAIL lookalike_feed.listed is the file's own listed count"
+    }
+  ]
+}

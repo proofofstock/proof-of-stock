@@ -948,7 +948,9 @@ export async function runAudit (o) {
           // A malformed address is never a question to answer: it is refused as bad_arguments, or the 0x value was read
           // as something else (a ticker search), which is the bug this check exists for.
           else if (label.startsWith('malformed')) fail(`a malformed address was answered (code ${code ?? 'none'}), not refused as bad_arguments`)
-          else if (code && isAnswerCode(code) && actionOf(code) !== 'buy_ok' && !codeProblems(sc).length) ok('mcp', name, 'invalid: ' + label + ' (answered ' + code + ')')
+          // A buy or a listed verdict is a success, never a refusal: issuer_listed asks for check_before_buy since 24.12,
+          // and an invalid call answered with it is still answered as a success.
+          else if (code && isAnswerCode(code) && actionOf(code) !== 'buy_ok' && code !== 'issuer_listed' && !codeProblems(sc).length) ok('mcp', name, 'invalid: ' + label + ' (answered ' + code + ')')
           else fail(code ? `invalid input answered as a success with code ${code}` : 'invalid input answered as a success, with no answer code')
         }
         o.onProgress?.(findings, surface)

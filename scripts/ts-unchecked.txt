@@ -4,7 +4,6 @@
 apps/api-routes.mjs
 apps/b20-reader.mjs
 apps/base-rpc.mjs
-apps/browser-teardown.mjs
 apps/code-reader.mjs
 apps/demo-browser-launch.mjs
 apps/eas-signer.mjs
@@ -44,7 +43,6 @@ apps/stocks-agent-test.mjs
 apps/stocks-analytics.mjs
 apps/stocks-archive.mjs
 apps/stocks-asn.mjs
-apps/stocks-board.mjs
 apps/stocks-check-before-buy.mjs
 apps/stocks-co-issuers.mjs
 apps/stocks-demo-page.mjs

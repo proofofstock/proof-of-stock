@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): new code is typed. motion.js carries // @ts-check; its type error is caught by scripts/typecheck.test.mjs (tests/locks/ts-ratchet-browser.mutations.json).",
+  "_finding": "16.12 (owner): new code is typed. motion.js carries // @ts-check; its type error is caught by scripts/typecheck.test.mjs (tests/locks/ts-ratchet-browser.mutations.json). The home cut (owner, 24.12) took the block off the landing; its motion is the hero card's now, and the lock holds that.",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
@@ -26,21 +26,27 @@
     },
     {
       "name": "a frame loop comes back",
-      "find": "  function playTable (b) {\n",
-      "replace": "  function playTable (b) {\n    window.requestAnimationFrame(function () {})\n",
+      "find": "  function playCard (card) {\n",
+      "replace": "  function playCard (card) {\n    window.requestAnimationFrame(function () {})\n",
       "expect": "FAIL no figure is counted"
     },
     {
       "name": "a figure is written here",
-      "find": "    block = next\n",
-      "replace": "    block = next\n    var v = next.querySelector('.cmp-num'); if (v) v.textContent = v.textContent\n",
+      "find": "    old.parentNode.replaceChild(next, old)\n",
+      "replace": "    var v = next.querySelector('dd'); if (v) v.textContent = v.textContent\n    old.parentNode.replaceChild(next, old)\n",
       "expect": "FAIL ...and its words are never touched here"
     },
     {
       "name": "the words beside a figure are written here",
-      "find": "    block = next\n",
-      "replace": "    block = next\n    var cp = next.querySelector('.cmp-take'); if (cp) cp.innerText = cp.innerText\n",
+      "find": "    old.parentNode.replaceChild(next, old)\n",
+      "replace": "    var cp = next.querySelector('.ev-q small'); if (cp) cp.innerText = cp.innerText\n    old.parentNode.replaceChild(next, old)\n",
       "expect": "FAIL ...and its words are never touched here"
+    },
+    {
+      "name": "a live card after the fallback leaves its exam line unasked",
+      "find": "    if (!exam) document.dispatchEvent(new CustomEvent('pos:card'))\n",
+      "replace": "",
+      "expect": "FAIL a live card in place of the fallback tells app.js"
     }
   ]
 }

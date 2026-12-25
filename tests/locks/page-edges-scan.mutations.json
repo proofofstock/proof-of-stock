@@ -1,0 +1,31 @@
+{
+  "_finding": "Owner, 24.12: from 761px /scan ran an 880px column while the site bar stood on the wide column, so its content was narrower than the bar. It now takes the wide column with the shared gutter and its three cards fill it; the head, the form and the result keep their centred measure, and a phone keeps its layout.",
+  "target": "apps/stocks-web/scan.css",
+  "runner": ["node", "apps/page-edges.test.mjs"],
+  "mutations": [
+    {
+      "name": "/scan back on its 880px column",
+      "find": "  .sc-main { max-width: var(--w-wide);",
+      "replace": "  .sc-main { max-width: 880px;",
+      "expect": "FAIL /scan takes the wide column and the gutter"
+    },
+    {
+      "name": "/scan's cards keep their 880px band",
+      "find": "  .sc-how { max-width: none; }",
+      "replace": "  .sc-how { max-width: 880px; }",
+      "expect": "FAIL ...its three cards fill the column"
+    },
+    {
+      "name": "the form stretched to the edge",
+      "find": ".sc-form { max-width: 720px; margin: 36px auto 0; }",
+      "replace": ".sc-form { max-width: none; margin: 36px auto 0; }",
+      "expect": "FAIL ...its three cards fill the column"
+    },
+    {
+      "name": "the wide column leaks onto a phone",
+      "find": ".sc-main { max-width: 880px; margin: 0 auto; padding: 56px 24px 8px;",
+      "replace": ".sc-main { max-width: var(--w-wide); margin: 0 auto; padding: 56px 24px 8px;",
+      "expect": "FAIL /scan on a phone: its column and its 4px gutter as before"
+    }
+  ]
+}

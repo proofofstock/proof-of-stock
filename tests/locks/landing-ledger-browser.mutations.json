@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 16.12: the side-by-side fits a 390 px phone with its proof open and every chip opened whole, and the proof and a chip open from the keyboard.",
+  "_finding": "Owner, 16.12: the side-by-side fits a 390 px phone with its proof open and every chip opened whole, and the proof and a chip open from the keyboard. The home cut (owner, 24.12) took the side-by-side off the landing; its chips are seen by no reader now. What a phone shows of a hash is the hero card's Proof, the list's whole hash, and the lock holds that it wraps.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -7,10 +7,10 @@
   ],
   "mutations": [
     {
-      "name": "a hash chip stops wrapping",
-      "find": "overflow-wrap: anywhere; word-break: break-all; }\n.cmp-hash:hover",
-      "replace": "white-space: nowrap; }\n.cmp-hash:hover",
-      "expect": "FAIL ...and nothing in the hero's card, the table or the proof runs past its own edge"
+      "name": "the card's Proof stops wrapping the whole hash",
+      "find": ".ev-proof p { margin: 6px 0 0; font-family: var(--mono); overflow-wrap: anywhere; }",
+      "replace": ".ev-proof p { margin: 6px 0 0; font-family: var(--mono); white-space: nowrap; }",
+      "expect": "FAIL ...and nothing in the hero's card runs past its own edge"
     }
   ]
 }

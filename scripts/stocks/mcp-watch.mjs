@@ -11,8 +11,8 @@
 //      (EXPECT). A tool missing from tools/list fails too. TOOL_FAILED_IN_A_ROW runs in a row before it is told: one
 //      failed run can be the network. simulate_buy and check_before_buy reach the quote aggregator and scan_wallet the
 //      node (one Base scan of a fixed wallet costs the chain's calls_per_scan, whatever it holds), so they are asked once
-//      an hour (SLOW_EVERY_MS); simulate and check's REST routes already have their own probe every run
-//      (simulate-probe.mjs). The other tools read what the server holds: no node, no aggregator.
+//      an hour (SLOW_EVERY_MS); simulate and check's REST routes already have their own probe on every other run
+//      (simulate-probe.mjs, about every 30 minutes). The other tools read what the server holds: no node, no aggregator.
 //      Without the probe key (or with a site the key may not go to) no tool is called at all, and `mcp-tool:nokey` says
 //      so: an anonymous probe shares the free minute and would page on its own 429.
 //   2. Real usage (usageChecks), once an hour, from the visit counter's rows: counts only. Real means not a crawler

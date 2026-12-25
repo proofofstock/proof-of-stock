@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly. 09.12: the hero is the pre-trade layer: the h1 is that sentence, the old question is the agent's in the hero card, 'Connect your agent' is the main button, and each verb under it is held to what the code does. Later 09.12 (owner): under the sub one short line, not paragraphs, and an eyebrow that names no chain the page hides. 11.12 (owner): the section is one short loop and one expander; the cards and the table do not come back, the receipt link stays, and the line under the loop promises a block only for a read on chain. 12.12 (owner): the landing's live example and the picture of where the gaps open name no US session.",
+  "_finding": "08.12: the landing's dry-run line and section say only what the code does. 'Run' never stands alone as a trade made for the reader; what is pinned to a block, what is read back and what a wallet address is needed for are said exactly. 09.12: the hero is the pre-trade layer: the h1 is that sentence, the old question is the agent's in the hero card, 'Connect your agent' is the main button, and each verb under it is held to what the code does. Later 09.12 (owner): under the sub one short line, not paragraphs, and an eyebrow that names no chain the page hides. 11.12 (owner): the section is one short loop and one expander; the cards and the table do not come back, the receipt link stays, and the line under the loop promises a block only for a read on chain. 12.12 (owner): the landing's live example and the picture of where the gaps open name no US session. The home cut (owner, 24.12): the comparison left the page for one line, and its block lives on in the renderer for the picture page; the lock holds the line and what stands in its place.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -25,10 +25,10 @@
       "expect": "FAIL the eyebrow is one short line"
     },
     {
-      "name": "the place of the live answer is gone from the page",
-      "find": "<!--cmp-live-->",
-      "replace": "",
-      "expect": "FAIL the page carries the block the renderer gives without an answer"
+      "name": "the place of the live answer comes back on the page",
+      "find": "<span class=\"old-anchor\" id=\"dry-live\"></span>",
+      "replace": "<!--cmp-live--><span class=\"old-anchor\" id=\"dry-live\"></span><!--/cmp-live-->",
+      "expect": "FAIL the page carries no copy of the block"
     },
     {
       "name": "something is put between the headline and the line",
@@ -43,22 +43,22 @@
       "expect": "FAIL the same words open the page description"
     },
     {
-      "name": "the scanner's side names a service",
-      "find": "<th scope=\"col\" class=\"cmp-them\">Typical token scanner</th>",
-      "replace": "<th scope=\"col\" class=\"cmp-them\">SomeRival</th>",
-      "expect": "FAIL the page carries the block the renderer gives without an answer"
+      "name": "the scanner line names a service",
+      "find": "A scanner tells you what the token is.",
+      "replace": "SomeRival tells you what the token is.",
+      "expect": "FAIL the section is gone"
     },
     {
-      "name": "a figure is written into the ledger without an answer",
-      "find": "the dollars you’d get back</span>",
-      "replace": "$99 back</span>",
-      "expect": "FAIL the page carries the block the renderer gives without an answer"
+      "name": "a figure is written into the line",
+      "find": "We tell you what your trade will do.</p>",
+      "replace": "We tell you what your trade will do in 2 seconds.</p>",
+      "expect": "FAIL no figure in it"
     },
     {
-      "name": "the question asks about another size",
-      "find": "</span> $100 of NVDAc on Base</span>",
-      "replace": "</span> $500 of NVDAc on Base</span>",
-      "expect": "FAIL one question heads the block"
+      "name": "the comparison's section comes back",
+      "find": "<p class=\"cut-line sec\" id=\"dry-run\">",
+      "replace": "<section class=\"dry sec\"></section>\n  <p class=\"cut-line sec\" id=\"dry-run\">",
+      "expect": "FAIL the section is gone"
     },
     {
       "name": "the hero card is dropped",
@@ -68,8 +68,8 @@
     },
     {
       "name": "the main button goes",
-      "find": "<a class=\"hero-cta\" href=\"#mcp\">Connect your agent",
-      "replace": "<a class=\"hero-cta\" href=\"#mcp\">Set up",
+      "find": "<a class=\"hero-cta\" id=\"hero-cta\" href=\"#mcp\">Connect your agent",
+      "replace": "<a class=\"hero-cta\" id=\"hero-cta\" href=\"#mcp\">Set up",
       "expect": "FAIL the hero card is the live example"
     },
     {
@@ -91,34 +91,34 @@
       "expect": "FAIL under the headline, one short line"
     },
     {
-      "name": "a figure appears in the section",
-      "find": "<h2 id=\"dry-title\">What the card above checks, and what a scanner misses</h2>",
-      "replace": "<h2 id=\"dry-title\">What the card above checks, and what 3 scanners miss</h2>",
-      "expect": "FAIL there is one, first under the hero"
+      "name": "the line takes a link",
+      "find": "We tell you what your trade will do.</p>",
+      "replace": "<a href=\"demo\">We tell you what your trade will do.</a></p>",
+      "expect": "FAIL it links nowhere"
     },
     {
-      "name": "the lead stops saying there is no dry run here",
-      "find": " No wallet is given here, so it is quotes without the dry run.</p>",
-      "replace": "</p>",
-      "expect": "FAIL the lead says no wallet is given"
+      "name": "the card's way to a dry run goes",
+      "find": "<p class=\"ev-foot\"><a href=\"demo\">See a dry run</a></p>",
+      "replace": "<p class=\"ev-foot\"></p>",
+      "expect": "FAIL the way to a dry run it pointed at"
     },
     {
-      "name": "the receipt link goes",
-      "find": " · <a class=\"inline-link\" href=\"docs/how-to/keep-a-receipt.md\">Keep a receipt</a></p>",
-      "replace": "</p>",
-      "expect": "FAIL the lead says no wallet is given"
+      "name": "the line loses one of the old ids",
+      "find": "<span class=\"old-anchor\" id=\"compare\"></span>",
+      "replace": "",
+      "expect": "FAIL the section is gone"
     },
     {
       "name": "the loop comes back",
-      "find": "    <!--cmp-->",
-      "replace": "    <ol class=\"dry-anim\"></ol>\n    <!--cmp-->",
+      "find": " id=\"dry-title\"></span>A scanner",
+      "replace": " id=\"dry-title\"></span><ol class=\"dry-anim\"></ol>A scanner",
       "expect": "FAIL no loop, no expander of its own"
     },
     {
       "name": "the gaps line names the session",
       "find": "<p class=\"term-line\" id=\"gaps\">Gaps open between sessions:",
       "replace": "<p class=\"term-line\" id=\"gaps\">Gaps open while the US market is closed:",
-      "expect": "FAIL the dry-run section and the line on where the gaps open name no session"
+      "expect": "FAIL the line where the dry-run section stood and the line on where the gaps open name no session"
     },
     {
       "name": "the eyebrow's dot is no longer its own piece, so a phone cannot drop it",

@@ -131,6 +131,18 @@
       "find": "if (!Object.keys(FAULT_ROUTE_NAME).every((r) => isObj(j.routes[r]))) return null",
       "replace": "",
       "expect": "FAIL an answer that lost a known route"
+    },
+    {
+      "name": "the run time is never read back, so every pass runs the probe",
+      "find": "  return { calls, sources, quotes, faults, ...(last != null ? { last_run_at: last } : {}) }",
+      "replace": "  return { calls, sources, quotes, faults }",
+      "expect": "FAIL the last run's time is kept and read back"
+    },
+    {
+      "name": "the alerts still say 15 min apart",
+      "find": "failed the live probe ${fails} times in a row (about ${PROBE_APART_MIN} min apart)",
+      "replace": "failed the live probe ${fails} times in a row (15 min apart)",
+      "expect": "FAIL the alerts say how far apart the runs are"
     }
   ]
 }

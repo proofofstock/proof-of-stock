@@ -1,4 +1,4 @@
-// apps/stocks-exam.mjs: the public exam's latest result, for GET /api/exam, the status bar chip and the `exam` command.
+// apps/stocks-exam.mjs: the public exam's latest result, for GET /api/exam, the hero card's Proof and the `exam` command.
 //
 // Once a day the public repository runs scripts/exam.mjs against the site and commits the report to its `exam` branch.
 // This reads that report, at most once every EXAM_EVERY_MS, in the background (never on a request), and keeps a
@@ -14,13 +14,6 @@ export const EXAM_RAW_URL = 'https://raw.githubusercontent.com/proofofstock/proo
 export const EXAM_EVERY_MS = 30 * 60e3
 export const EXAM_MAX_AGE_MS = 36 * 3600e3
 export const EXAM_MAX_BYTES = 256 * 1024
-/**
- * The exam's row right after Status in the footer's Trust column (apps/stocks-nav.mjs <!--exam-->), a plain link like
- * Status (owner, 12.12: no pill, no mono), its count small and muted after the name: hidden until app.js has a fresh result
- * to fill in. It sits with the other proof links, not in the terminal status bar: the exam is not terminal state. The
- * server puts it in only while the source is public (package.json stp.source_public), like the footer's GitHub link.
- */
-export const EXAM_CHIP_HTML = `<a id="exam-chip" class="sf-link exam" href="${EXAM_REPORTS_URL}" target="_blank" rel="noopener noreferrer" hidden><span class="foot-dot" aria-hidden="true"></span><span class="exam-k">Exam</span> <span class="exam-n">· <span class="exam-s"></span></span></a>`
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const SHA = /^[0-9a-f]{64}$/
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/

@@ -1,0 +1,53 @@
+{
+  "_finding": "Outside review of #704: the loopback test caps the browser canary's waits through capWait / settleWait. A cap defaulted in a helper would cut the live and host canary's waits too, and a check of the source alone would not see it: the test reads what the waits come out at.",
+  "target": "scripts/canary-browser.mjs",
+  "runner": [
+    "node",
+    "scripts/canary-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the wait cap defaults to 4 s when none is asked",
+      "find": "export const capWait = (capMs) => (ms, { first = false } = {}) => capMs > 0 ?",
+      "replace": "export const capWait = (capMs) => (ms, { first = false } = {}) => (capMs ||= 4000) > 0 ?",
+      "expect": "FAIL the waits are capped only when asked"
+    },
+    {
+      "name": "the settle cap defaults to 100 ms when none is asked",
+      "find": "export const settleWait = (capMs) => (ms) => capMs > 0 ?",
+      "replace": "export const settleWait = (capMs) => (ms) => (capMs ||= 100) > 0 ?",
+      "expect": "FAIL the waits are capped only when asked"
+    },
+    {
+      "name": "a browser's first page gets no minimum under a cap",
+      "find": "Math.min(ms, first ? Math.max(capMs, FIRST_OPEN_MIN_MS) : capMs)",
+      "replace": "Math.min(ms, capMs)",
+      "expect": "FAIL ...under a cap"
+    },
+    {
+      "name": "a cap of 0 caps every wait at 0",
+      "find": "=> capMs > 0 ? Math.min(ms, first ?",
+      "replace": "=> capMs >= 0 ? Math.min(ms, first ?",
+      "expect": "FAIL the waits are capped only when asked"
+    },
+    {
+      "name": "a settle cap of 0 cuts every pause to 0",
+      "find": "export const settleWait = (capMs) => (ms) => capMs > 0 ?",
+      "replace": "export const settleWait = (capMs) => (ms) => capMs >= 0 ?",
+      "expect": "FAIL the waits are capped only when asked"
+    },
+    {
+      "name": "runBrowserCanary hands the driver a cap when none is asked",
+      "find": "    b = await driver({ block, waitCapMs, settleCapMs })\n",
+      "replace": "    b = await driver({ block, waitCapMs: waitCapMs || 4000, settleCapMs: settleCapMs || 100 })\n",
+      "expect": "FAIL the canary run with no cap asked waits as written"
+    },
+    {
+      "name": "the driver caps its waits when none is asked",
+      "find": "  const cap = capWait(waitCapMs), settleFor = settleWait(settleCapMs)\n",
+      "replace": "  const cap = capWait(waitCapMs || 4000), settleFor = settleWait(settleCapMs || 100)\n",
+      "expect": "FAIL the canary run with no cap asked waits as written"
+    }
+  ],
+  "timeoutMs": 420000
+}

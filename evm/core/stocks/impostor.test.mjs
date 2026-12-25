@@ -9,9 +9,9 @@ import {
   registryCompany, symbolBacksName, symbolBacksTicker, isMultiWord, resemblance, resemblances, prefixSelfCheck, addressLookalike, vanityZeros, chainOfRegistry,
   ADDRESS_SIGNAL_KINDS, NEVER_IMPOSTOR_KINDS, RESEMBLANCE_KINDS, FULL_PREFIX_ZEROS, VANITY_MIN_ZEROS, LOOKALIKE_RULES,
 } from './impostor.mjs'
-import { IMPOSTOR_KINDS } from './verify.mjs'
+import { IMPOSTOR_KINDS, ISSUER_ADDRESS_PREFIX } from './verify.mjs'
 import fs from 'node:fs'
-import { STRONG_RESEMBLANCE_KINDS, shownAscii, distinctiveTicker, COMMON_WORD_TICKERS } from './impostor.mjs'
+import { STRONG_RESEMBLANCE_KINDS, shownAscii, distinctiveTicker, COMMON_WORD_TICKERS, isWordTicker, startsLikeIssuer, VANITY_HEAD, BRAND_WORD_TICKERS } from './impostor.mjs'
 import { PUBLISHED_KINDS as DENYLIST_KINDS } from '../../../apps/stocks-denylist.mjs'
 import { STRONG_KINDS as LIST_KINDS } from '../../../scripts/stocks/impostor-list.mjs'
 import { PUBLISHED_KINDS as REPORT_KINDS } from '../../../scripts/stocks/impostors-report.mjs'
@@ -69,7 +69,8 @@ console.log('the company name as the whole name (registry_name, owner 2026-11-12
   check('"Tron" with the symbol TRX is the crypto, not Tron Inc.', resemblance({ address: X, symbol: 'TRX', name: 'Tron' }, U) === null)
   check('"Snap" with the symbol THANOS is a meme, not Snap Inc.', resemblance({ address: X, symbol: 'THANOS', name: 'Snap' }, U) === null)
   check('a one-letter ticker inside a symbol backs nothing', symbolBacksName('PEPEU', 'unity software', U[0]) === false && symbolBacksName('U', 'unity software', U[0]) === true)
-  check('"Snap" with the symbol SNAP still is', resemblance({ address: X, symbol: 'SNAP', name: 'Snap' }, U)?.kind === 'registry_name')
+  // v5 (24.12): "Snap"/SNAP is one ordinary word as both fields, equal to the ticker: a borrowed ticker, never published.
+  check('"Snap" with the symbol SNAP is a borrowed ticker, not Snap Inc. (v5)', resemblance({ address: X, symbol: 'SNAP', name: 'Snap' }, U)?.kind === 'ticker')
   check('a two-word company name needs no backing', resemblance({ address: X, symbol: 'PEPE', name: 'Marvell Technology' }, CBC)?.kind === 'registry_name')
   check('a Cyrillic letter in the symbol does not let a copy through (fails closed)', resemblance({ address: X, symbol: 'NVD' + String.fromCharCode(0x410), name: 'NVIDIA' }, [{ issuer: 'robinhood', address: RH1, symbol: 'NVDA', name: 'NVIDIA ' + String.fromCharCode(0x2022) + ' Robinhood Token' }])?.kind === 'registry_name')
   check('...nor a symbol in another script entirely', symbolBacksTicker(String.fromCharCode(0x82f9, 0x679c), 'apple', 'AAPL') === true)
@@ -203,6 +204,49 @@ console.log('name_and_symbol: a name that is only a word-like ticker is a memeco
     check('"Spot"/SPOT stays a borrowed ticker once SPOT is listed; "Spotify"/SPOT still claims the share', k('SPOT', 'Spot') === 'ticker' && k('SPOT', 'Spotify Technology') === 'registry_name', `${k('SPOT', 'Spot')} ${k('SPOT', 'Spotify Technology')}`)
   }
   check('every word-like ticker on the list is lower-case letters and digits, 4+ long', [...COMMON_WORD_TICKERS].every((w) => /^[a-z0-9]{4,}$/.test(w)))
+}
+
+console.log('an ordinary word as name and symbol, equal to the ticker, is a borrowed ticker (v5, 24.12)')
+{
+  const CBW = [['ROOTc', 'Root, Inc.'], ['SNAPc', 'Snap Inc.'], ['VALEc', 'Vale S.A.'], ['ECHOc', 'EchoStar Corporation'], ['COMPc', 'Compass, Inc.'], ['AVGOc', 'Broadcom Inc.'], ['NVDAc', 'NVIDIA Corporation']]
+    .map(([symbol, name], i) => cb(addr('b2' + '0'.repeat(20) + (0x60 + i).toString(16).repeat(9)), symbol, name))
+  const X = addr('e7'.repeat(20))
+  // An address that starts like Coinbase's own (/verify's issuer_like_address), outside the list.
+  const LIKE = addr('b2' + '0'.repeat(20) + 'cc69c9e0a59c1037d3')
+  const kind = (symbol, name, address = X) => resemblance({ address, symbol, name }, CBW)?.kind ?? null
+  // The owner's table (site audit task, PR 2, 24.12).
+  for (const [symbol, name, want] of [['ROOT', 'Root', 'ticker'], ['SNAP', 'Snap', 'ticker'], ['VALE', 'Vale', 'ticker'], ['ECHO', 'ECHO', 'ticker'],
+    ['COMP', 'compass', 'registry_name'], ['AVGO', 'Broadcom Inc', 'registry_name'], ['NVDA', 'NVDA', 'name_and_symbol'], ['ROOTc', 'Root', 'registry_symbol']]) {
+    check(`${symbol} / ${name}: ${want}`, kind(symbol, name) === want, kind(symbol, name))
+  }
+  check('"Root"/ROOT is caught by neither registry_name nor name_and_symbol', kinds(resemblances({ address: X, symbol: 'ROOT', name: 'Root' }, CBW, { chain: 'base' })).filter((k) => STRONG_RESEMBLANCE_KINDS.includes(k)).length === 0)
+  check('isWordTicker: one ordinary word as both fields, equal to the ticker', isWordTicker('ROOT', 'root', 'ROOT') && isWordTicker('Snap', 'snap', 'SNAP') && !isWordTicker('COMP', 'compass', 'COMP') && !isWordTicker('NVDA', 'nvda', 'NVDA') && !isWordTicker('ROOTc', 'root', 'ROOT') && !isWordTicker('', '', ''))
+  check('echo is on the word list', COMMON_WORD_TICKERS.has('echo') && !distinctiveTicker('ECHO'))
+  // Review of #770: the name is compared AS WRITTEN, never with its corporate ending dropped.
+  check('"Root, Inc."/ROOT still claims Root, Inc.', kind('ROOT', 'Root, Inc.') === 'registry_name', kind('ROOT', 'Root, Inc.'))
+  check('"Snap Inc."/SNAP still claims Snap Inc.', kind('SNAP', 'Snap Inc.') === 'registry_name', kind('SNAP', 'Snap Inc.'))
+  check('isWordTicker reads the name as written', !isWordTicker('ROOT', 'Root, Inc.', 'ROOT') && !isWordTicker('SNAP', 'Snap Inc.', 'SNAP'))
+  // A confusable copy fails closed: a Cyrillic O (U+041E) in the name or the symbol keeps the case.
+  check('a name "ROOT" written with Cyrillic O, U+041E and the symbol ROOT stays a case', STRONG_RESEMBLANCE_KINDS.includes(kind('ROOT', 'R\u041E\u041ET')), kind('ROOT', 'R\u041E\u041ET'))
+  check('...and so does the symbol "ROOT" written with Cyrillic O, the name Root', STRONG_RESEMBLANCE_KINDS.includes(kind('R\u041E\u041ET', 'Root')), kind('R\u041E\u041ET', 'Root'))
+  check('...and a symbol that adds a Cyrillic letter to the word ("ROOT" + U+0439) is not read as the bare word', STRONG_RESEMBLANCE_KINDS.includes(kind('ROOT\u0439', 'Root')), kind('ROOT\u0439', 'Root'))
+  check('...isWordTicker fails closed on a letter outside ASCII', !isWordTicker('ROOT', 'R\u041E\u041ET', 'ROOT') && !isWordTicker('R\u041E\u041ET', 'Root', 'ROOT'))
+  // Owner, 24.12: brand words stay published.
+  {
+    const RHB = [['UBER', 'Uber'], ['YETI', 'Yeti'], ['DAVE', 'Dave'], ['SNAP', 'Snap']].map(([t, n], i) => ({ issuer: 'robinhood', address: addr((0x70 + i).toString(16).repeat(20)), symbol: t, name: `${n} \u2022 Robinhood Token` }))
+    const k = (symbol, name) => resemblance({ address: X, symbol, name }, RHB)?.kind ?? null
+    check('brand words stay published: "Uber"/UBER, "Yeti"/YETI, "Dave"/DAVE', k('UBER', 'Uber') === 'registry_name' && k('YETI', 'Yeti') === 'registry_name' && k('DAVE', 'Dave') === 'registry_name', [k('UBER', 'Uber'), k('YETI', 'Yeti'), k('DAVE', 'Dave')].join())
+    check('...while a plain word on the same list closes ("Snap"/SNAP)', k('SNAP', 'Snap') === 'ticker')
+    check('the brand set is uber, yeti and dave, each on the word list', [...BRAND_WORD_TICKERS].sort().join() === 'dave,uber,yeti' && [...BRAND_WORD_TICKERS].every((w) => COMMON_WORD_TICKERS.has(w)) && !isWordTicker('UBER', 'Uber', 'UBER'))
+    // startsLikeIssuer is read on any chain (documented): a Robinhood-chain token ground to Coinbase's start keeps its case.
+    check('startsLikeIssuer holds on any chain: "Snap"/SNAP on Robinhood Chain at the issuer-like start stays a case', resemblance({ address: LIKE, symbol: 'SNAP', name: 'Snap' }, RHB)?.kind === 'registry_name')
+  }
+  // Coordinator correction, 24.12: the ECHO look-alike on Base sits on an address that copies the issuer's start.
+  check('ECHO/ECHO on an issuer-like address stays name_and_symbol', kind('ECHO', 'ECHO', LIKE) === 'name_and_symbol', kind('ECHO', 'ECHO', LIKE))
+  check('...ECHO/ECHO on an ordinary address is a borrowed ticker', kind('ECHO', 'ECHO') === 'ticker')
+  check('...and "Root"/ROOT on an issuer-like address stays a case', kind('ROOT', 'Root', LIKE) === 'registry_name', kind('ROOT', 'Root', LIKE))
+  check('startsLikeIssuer is the start /verify calls issuer_like_address', startsLikeIssuer(LIKE) && !startsLikeIssuer(X) && !startsLikeIssuer(addr('b2' + '0'.repeat(19) + '1'.repeat(19))) && !startsLikeIssuer(null) &&
+    '0x' + VANITY_HEAD + '0'.repeat(FULL_PREFIX_ZEROS) === ISSUER_ADDRESS_PREFIX.base)
 }
 
 console.log('every surface publishes the same strong kinds')

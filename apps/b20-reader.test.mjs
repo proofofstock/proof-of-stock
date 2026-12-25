@@ -176,6 +176,14 @@ console.log('a failed cycle keeps what is current, and is journaled by code only
   r.node.downMethods.set(A, (b) => b.method === 'eth_call' && !isOracleCall(b) && tokenCalls++ === 0)
   await r.cycle()
   check('a chunk that fails once is tried again on the same RPC, and the cycle succeeds', tokenCalls > 1 && block(r.reader, T1).state === 'open' && r.reader.counters.last_error === null)
+  // A token chunk refused once for its size (HTTP 413) is read as two halves: the cycle succeeds and the split is
+  // counted, as a number only.
+  const sp = setup()
+  let refused = 0
+  sp.node.downMethods.set(A, (b) => b.method === 'eth_call' && !isOracleCall(b) && refused++ === 0 && 413)
+  await sp.cycle()
+  check('a chunk refused for its size is read in halves, and the split is counted', refused > 1 && block(sp.reader, T1).state === 'open' && sp.reader.counters.last_error === null && sp.reader.counters.chunk_splits === 1, JSON.stringify(sp.reader.counters))
+  check('...a reader with no split counts none', r.reader.counters.chunk_splits === 0)
   // A cycle past its deadline is a failed cycle, never a list of stale readings.
   const d = setup()
   let bCalls = 0

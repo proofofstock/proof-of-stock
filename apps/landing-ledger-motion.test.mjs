@@ -1,6 +1,7 @@
-// apps/landing-ledger-motion.test.mjs: the motion of the landing's "$100 of NVDAc on Base" block (owner, 16.12), outside a
-// browser. apps/stocks-web/motion.js plays the block once and ticks a fresh answer in; what it moves is checked in
-// a real browser by apps/landing-ledger-motion-browser.test.mjs. This holds the rest:
+// apps/landing-ledger-motion.test.mjs: the motion of the landing's "$100 of NVDAc on Base" answer (owner, 16.12), outside a
+// browser. The block left the page with the home cut (owner, 24.12) and its motion went to the hero card, the same
+// answer: apps/stocks-web/motion.js plays the card's rows once and swaps a fresh card in; what it moves is checked in a
+// real browser by apps/landing-ledger-motion-browser.test.mjs. This holds the rest:
 //   - the figures it shows are in the page as text from the first paint, each the answer's own, and none is counted up
 //     (outside review, 23.12: a count caught mid-way read as a loss that was not there); the pay / get / sell-back row
 //     is the hero's card alone since 23.12 (owner), so the block holds none;
@@ -43,10 +44,14 @@ console.log('the script')
 check('served as its own file, versioned in the page, kept by the worker, never inline', /'\/motion\.js': \['motion\.js'/.test(server) && server.includes("replace('src=\"motion.js\"'") && html.includes('<script src="motion.js" defer></script>') && worker.includes('|motion\\.js|'))
 check('it is type-checked: // @ts-check on its first line', js.startsWith('// @ts-check\n'))
 check('it asks only our own /live-example: no other address, no storage, no socket', (code.match(/fetch\(/g) || []).length === 1 && /new URL\('live-example', document\.baseURI\)/.test(code) && !/XMLHttpRequest|WebSocket|EventSource|sendBeacon|import\(|localStorage|sessionStorage|cookie|https?:/.test(code))
-check('with a fresh block it takes the hero card from the same answer, aside#hero-ev.ev only, parsed inert, in place of the old one', /var card = doc\.getElementById\('hero-ev'\), here = document\.getElementById\('hero-ev'\)/.test(code) && /card\.tagName === 'ASIDE' && card\.classList\.contains\('ev'\)\) here\.parentNode\.replaceChild\(document\.importNode\(card, true\), here\)/.test(code) && code.indexOf("doc.getElementById('hero-ev')") > code.indexOf('fresh = true; swap(next)'))
-check('past its data-stale time the card is marked stale, by a class alone, at load, every 15 seconds and after each swap', /card\.classList\.toggle\('ev-stale', Date\.now\(\) >= until\)/.test(code) && /staleCard\(\)\n {2}setInterval\(staleCard, 15e3\)/.test(code) && (code.match(/staleCard\(\)/g) || []).length === 2 && /swap\(next\)[\s\S]{0,400}staleCard\(\)/.test(code))
+check('with a fresh answer it takes the hero card, aside#hero-ev.ev only, parsed inert, in place of the old one, only when its time is new', /var got = doc\.getElementById\('hero-ev'\)\n\s*if \(!got \|\| got\.tagName !== 'ASIDE' \|\| !got\.classList\.contains\('ev'\)\) return/.test(code) && /var next = {1,2}\(document\.importNode\(got, true\)\)/.test(code) && /if \(stamp\(next\) && stamp\(next\) !== stamp\(old\)\) \{ fresh = true; swap\(old, next\); staleCard\(\) \}/.test(code) && /old\.parentNode\.replaceChild\(next, old\)/.test(code))
+// The card holds a closed Proof a reader may have opened, and the exam's figure app.js writes in: a swap keeps both,
+// and a reader with focus in the card is not pulled out of it.
+check('...keeping its Proof open if it was, the exam\'s figure already written, and never under a reader\'s focus', /if \(open && nextOpen && {1,2}\(open\)\.open\) nextOpen\.setAttribute\('open', ''\)/.test(code) && /if \(exam && nextExam && ! ?\(exam\)\.hidden\) nextExam\.replaceWith\(exam\.cloneNode\(true\)\)/.test(code) && /if \(card\.contains\(document\.activeElement\) && document\.activeElement !== document\.body\) return/.test(code))
+check('past its data-stale time the card is marked stale, by a class alone, at load, every 15 seconds and after each swap', /card\.classList\.toggle\('ev-stale', Date\.now\(\) >= until\)/.test(code) && /staleCard\(\)\n {2}setInterval\(staleCard, 15e3\)/.test(code) && (code.match(/staleCard\(\)/g) || []).length === 2 && /swap\(old, next\); staleCard\(\)/.test(code))
 check('it writes no markup from text: no innerHTML, no eval', !/innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|new Function/.test(code))
-check('it takes back only the block it asked for: div#dry-live.cmp-sim, parsed inert', /parseFromString\(html, 'text\/html'\)/.test(code) && /getElementById\('dry-live'\)/.test(code) && /classList\.contains\('cmp-sim'\) \|\| got\.tagName !== 'DIV'/.test(code))
+// /live-example still sends the side-by-side's block first (the picture page's); the page has no place for it now.
+check('it takes back only the card: the block /live-example also sends is never read, and nothing is written into #dry-live', /parseFromString\(html, 'text\/html'\)/.test(code) && !/dry-live|cmp-sim|\.cmp\b/.test(code))
 {
   const frames = [...code.matchAll(/\[\{ (?:opacity|transform)[^\]]*\]/g)].map((m) => m[0])
   const keys = [...new Set(frames.flatMap((f) => [...f.matchAll(/(\w+):/g)].map((m) => m[1])))].sort()
@@ -60,15 +65,24 @@ check('it asks only while the tab is shown, at first every POLL_MS, and doubles 
 // figure, in its step, and is never held apart or written here.
 check('no line on what a figure means is held apart from its figure, in the script or the stylesheet', !/cmp-settling|cmp-cap/.test(code) && !/cmp-settling/.test(css))
 check('...and its words are never touched here: no text is written at all', !/\.(?:textContent|innerText|nodeValue|data)\s*=[^=]/.test(code))
-check('nothing plays for prefers-reduced-motion', /var mayHold = canMove && !still\.matches/.test(code) && /function arm \(b\) \{\n {4}if \(!mayHold\) return/.test(code))
+// The card plays its rows once, as the table did (60 ms apart, 260 ms each, then its ticks pop, 90 ms apart), but only
+// for a reader the page opens to at its top.
+check('the card\'s rows come in one after another, the table\'s timings, then its ticks pop in', /var ROW_GAP_MS = 60\n/.test(code) && /play\(el, \[\{ opacity: 0, transform: 'translateY\(4px\)' \}, \{ opacity: 1, transform: 'none' \}\], CARD_DELAY_MS \+ i \* ROW_GAP_MS, 260\)/.test(code) && /all\(card, '\.ev-ok'\)\.forEach\(function \(m, i\) \{\n\s*play\(m, \[\{ opacity: 0, transform: 'scale\(\.4\)' \}, \{ opacity: 1, transform: 'scale\(1\.2\)', offset: 0\.6 \}, \{ opacity: 1, transform: 'none' \}\], ticksAt \+ i \* 90, 300, 'ease-out'\)/.test(code) && /return CARD_DELAY_MS \+ rows\.length \* ROW_GAP_MS \+ 260\n/.test(code))
+// The card is above the fold: a card the browser painted before motion.js ran keeps its rows (outside review of #777).
+check('...but only on a card not yet painted: one already on screen keeps its rows, and only its ticks and dot move', /var paintedBefore = !\(window\.performance && typeof window\.performance\.getEntriesByType === 'function'\) \|\|\n\s*window\.performance\.getEntriesByType\('paint'\)\.length > 0 \|\| window\.performance\.now\(\) > HOLD_MAX_MS\n/.test(code) && /var HOLD_MAX_MS = 400\n/.test(code) && /var ticksAt = 0\n\s*if \(!paintedBefore\) ticksAt = playRows\(card\)\n/.test(code))
+check('a live card in place of the fallback tells app.js, which fills its exam line then (outside review of #777)', /old\.parentNode\.replaceChild\(next, old\)\n[^\n]*\n[^\n]*\n\s*if \(!exam\) document\.dispatchEvent\(new CustomEvent\('pos:card'\)\)\n/.test(code) && /document\.addEventListener\('pos:card', \(\) => \{ const x = \$\('#hero-ev \.ev-exam'\); if \(x && x\.hidden\) examProof\(\) \}\)/.test(fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')))
+check('the tick is an inline-block, so its scale pop is drawn (an inline box takes no transform)', /\.ev-ok \{ color: var\(--ok\); display: inline-block; \}/.test(css))
+check('nothing plays for prefers-reduced-motion, a program, or a page opened scrolled or at a link; nor a card with no answer', /var mayHold = canMove && !still\.matches/.test(code) && /if \(mayHold && stamp\(first\)\) playCard\(first\)/.test(code) && (code.match(/playCard\(/g) || []).length === 1 && !/arm\(|playTable/.test(code))
 
 // Its type check (tsconfig.browser.json) is scripts/typecheck.test.mjs: one tsc run over every file that opts in.
 
 console.log('the stylesheet')
 {
-  const own = css.split('\n').filter((l) => /\.cmp-(?:wait-|vs|us|them|m)\b/.test(l)).join('\n')
-  check('a row waits unseen only under .cmp-wait-table, which the script adds and takes away', /\n\.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 0; \}/.test(css) && /classList\.add\(cls\)/.test(code) && /classList\.remove\(cls\)/.test(code) && !/cmp-wait-hero/.test(css + code))
-  check('under reduced motion everything shows at once', /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-wait-table \.cmp-vs tbody tr \{ opacity: 1; \} \}/.test(css))
+  const own = css.split('\n').filter((l) => /\.cmp-(?:vs|us|them|m)\b/.test(l)).join('\n')
+  // The card's rows are held by the animation's own first frame (fill: backwards), never by a class or a rule, so a
+  // card the script does not play, or a page with no script, shows them all at once.
+  check('no rule holds a row unseen: the table\'s waiting class is gone, and the card\'s rows wait only in their animation', !/cmp-wait/.test(css + code) && !/\.ev[^{]*\{[^}]*opacity: 0;/.test(css) && /fill: 'backwards'/.test(code))
+  check('under reduced motion everything shows at once: nothing is held and nothing plays', !/cmp-wait|ev-wait/.test(css) && /var mayHold = canMove && !still\.matches/.test(code))
   check('the stylesheet lays no digits over a figure and makes none transparent', !/\.cmp-roll|\.cmp-rolling/.test(css))
   check('no rule is left for the row that moved to the hero card', !/\.cmp-(?:hero|flow|step|arrow|big|lbl|cap|val|glow)\b/.test(css))
   check('its colours are the theme\'s, never one of its own', own.length > 200 && !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(own) && !/#[0-9a-f]{3,8}\b|rgba?\(/i.test(code))
@@ -97,7 +111,8 @@ console.log('/live-example')
     const other = await fetch(`http://127.0.0.1:${b.port}${path1}`, { headers: { 'if-none-match': '"le-00000000000000000000"' } })
     check('...while an old ETag gets the block', other.status === 200 && (await other.text()) === body)
     const pages = await Promise.all(['/stocks/', '/'].map(async (p) => (await fetch(`http://127.0.0.1:${b.port}${p}`)).text()))
-    check('...the same block and the same card as the landing\'s', body !== '' && body.split('\n').length === 2 && pages.some((p) => body.split('\n').every((part) => p.includes(part))))
+    // The landing carries the card alone since the home cut; the block before it is the picture page's.
+    check('...the same card as the landing\'s, and a block the landing does not carry', body !== '' && body.split('\n').length === 2 && pages.some((p) => p.includes(body.split('\n')[1])) && pages.every((p) => !p.includes(body.split('\n')[0])))
   } finally {
     await off.stop(); await on.stop()
     fs.rmSync(empty, { recursive: true, force: true })

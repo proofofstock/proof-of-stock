@@ -44,8 +44,8 @@
     },
     {
       "name": "a dash cell leaves the strip its green dot",
-      "find": "const dot = tiles.length > 0 && tiles.every(live) ?",
-      "replace": "const dot = tiles.length > 0 ?",
+      "find": "const dot = cells.length > 0 && cells.every((t) => t.n != null) ?",
+      "replace": "const dot = cells.length > 0 ?",
       "expect": "FAIL a dash tile (and the strip loses its one dot)"
     },
     {
@@ -58,7 +58,7 @@
       "name": "a client name reaches the title unescaped",
       "find": "title=\"${esc(said)}\"",
       "replace": "title=\"${said}\"",
-      "expect": "FAIL every word from outside is escaped, in the title and the hidden line"
+      "expect": "FAIL ...and what the card does say from its sources is escaped"
     },
     {
       "name": "the agents cell shows the apps that named themselves",
@@ -76,7 +76,7 @@
       "name": "a young agent store is called 30 days",
       "find": "days: Math.min(a.days_counted, win),",
       "replace": "days: win,",
-      "expect": "FAIL a young agent store says its days and since when in the title, not in the label"
+      "expect": "FAIL a young agent store keeps its days and since when on its tile"
     },
     {
       "name": "a count that is not ready loses its reason",
@@ -88,7 +88,7 @@
       "name": "a capped day reads as an exact count",
       "find": "atLeast: a.at_least === true,",
       "replace": "atLeast: false,",
-      "expect": "FAIL a capped day makes the whole count a floor: \"at least\" in the title"
+      "expect": "FAIL a capped agent count stays a floor on its tile"
     },
     {
       "name": "the tokens title names the chains, not the lists",
@@ -97,16 +97,16 @@
       "expect": "FAIL ...the tokens' title names every list summed, by chain"
     },
     {
-      "name": "the tile's title and hidden line call it AI, bots again, as if it counted every program",
-      "find": "const TILE_NAME = Object.freeze({ checks: 'checks', agents: 'AI, bots that checked', tokens",
-      "replace": "const TILE_NAME = Object.freeze({ checks: 'checks', agents: 'AI, bots', tokens",
-      "expect": "FAIL no agent counted yet: the agents cell is a dash with the count's own reason"
+      "name": "the agents cell is drawn on the front page again",
+      "find": "STRIP_KEYS = Object.freeze(/** @type {const} */ (['checks', 'tokens', 'lookalikes']))",
+      "replace": "STRIP_KEYS = Object.freeze(/** @type {const} */ (['checks', 'agents', 'tokens', 'lookalikes']))",
+      "expect": "FAIL the strip draws three cells"
     },
     {
-      "name": "the title says only agents, not every program",
-      "find": "called our API or MCP ${window}: AI agents, catalogs and scanners; the others connected or listed tools",
-      "replace": "called our API or MCP ${window}: AI agents; the others connected or listed tools",
-      "expect": "FAIL ...the agents' title: the programs that ran a check and what a check is"
+      "name": "the look-alike cell counts a chain the page hides",
+      "find": ".filter((i) => !Array.isArray(lookalikeChains) || lookalikeChains.includes(i.chain))",
+      "replace": "",
+      "expect": "FAIL trustStripOf counts every chain given, or only the chains the page shows"
     },
     {
       "name": "the tokens title no longer names each list",
@@ -116,8 +116,8 @@
     },
     {
       "name": "the labels grow long again and wrap",
-      "find": "const TILE_LABEL = Object.freeze({ checks: 'checks', agents: 'AI & bots', tokens: 'issuer tokens', lookalikes: 'look-alikes' })",
-      "replace": "const TILE_LABEL = Object.freeze({ checks: 'checks', agents: 'AI, bots that checked', tokens: 'issuer tokens', lookalikes: 'open look-alikes' })",
+      "find": "const TILE_LABEL = Object.freeze({ checks: 'checks', tokens: 'issuer tokens', lookalikes: 'look-alikes' })",
+      "replace": "const TILE_LABEL = Object.freeze({ checks: 'checks answered', tokens: 'issuer tokens', lookalikes: 'open look-alikes' })",
       "expect": "FAIL the labels, short, one line each"
     },
     {
@@ -139,16 +139,28 @@
       "expect": "FAIL ...the look-alikes' title gives each chain's own count"
     },
     {
-      "name": "an agents tile with no checked count still counts as live",
-      "find": "const live = (t) => t.n != null && !(t.key === 'agents' && checkedCell(t).n == null)",
-      "replace": "const live = (t) => t.n != null",
-      "expect": "FAIL ...an agents tile with a count but no checked count"
+      "name": "the dot waits on the agents tile, which the strip does not draw",
+      "find": "cells.every((t) => t.n != null)",
+      "replace": "tiles.every((t) => t.n != null)",
+      "expect": "FAIL ...the dot stands on the three drawn cells alone"
     },
     {
       "name": "the rolling number is read aloud again (outside review of #757)",
-      "find": "<b class=\"ts-n\" aria-hidden=\"true\" data-n=\"${n}\">",
-      "replace": "<b class=\"ts-n\" data-n=\"${n}\">",
+      "find": "<b class=\"ts-n\" aria-hidden=\"true\" data-n=\"${t.n}\">",
+      "replace": "<b class=\"ts-n\" data-n=\"${t.n}\">",
       "expect": "FAIL a screen reader never hears the rolling number"
+    },
+    {
+      "name": "the look-alikes line says a figure the strip does not",
+      "find": "<b>${esc(fmt(t.n))}</b> open look-alike",
+      "replace": "<b>${esc(fmt(t.n + 1))}</b> open look-alike",
+      "expect": "FAIL the line says the strip's figure on the chains it counts"
+    },
+    {
+      "name": "the look-alikes line loses the board's ids",
+      "find": "id=\"findings\"><span class=\"old-anchor\" id=\"board-title\"></span><b>",
+      "replace": "id=\"look\"><b>",
+      "expect": "FAIL the line says the strip's figure on the chains it counts"
     }
   ]
 }

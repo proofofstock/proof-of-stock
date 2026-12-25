@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. Measured in a browser at 390 and 1280.",
+  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. Measured in a browser at 390 and 1280. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now. timeoutMs: since the home cut (24.12) apps/landing-rhythm-browser.test.mjs also scrolls a phone at reading pace (150, 60 and 30 px/s), about a minute more than the runner's default 120 s allows.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -20,8 +20,8 @@
     },
     {
       "name": "a gap inside a section grows past the gap between them",
-      "find": ".sec-head + .tape { margin-top: 22px; }",
-      "replace": ".sec-head + .tape { margin-top: 140px; }",
+      "find": ".sec-head + .old-anchor + .term { margin-top: 20px; }",
+      "replace": ".sec-head + .old-anchor + .term { margin-top: 140px; }",
       "expect": "FAIL 1280: the gap between sections is larger than any gap inside one"
     },
     {
@@ -102,5 +102,6 @@
       "replace": ".site-foot .sf-row { display: flex; flex-direction: column; flex-wrap: wrap;",
       "expect": "FAIL 390: the footer is one row of about a dozen links"
     }
-  ]
+  ],
+  "timeoutMs": 420000
 }

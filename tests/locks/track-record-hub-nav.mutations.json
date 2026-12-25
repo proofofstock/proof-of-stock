@@ -10,7 +10,7 @@
       "name": "the footer loses the Track record link",
       "find": "    Object.freeze({ id: 'record', label: 'Track record', href: 'record' }),\n",
       "replace": "",
-      "expect": "FAIL the footer links the hub under Trust"
+      "expect": "landing footer: no footer link \"record\""
     }
   ]
 }

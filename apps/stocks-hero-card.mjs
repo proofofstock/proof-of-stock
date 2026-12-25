@@ -1,8 +1,10 @@
 // @ts-check
 // apps/stocks-hero-card.mjs: the compact evidence card beside the landing's headline (hero variant C, "live evidence",
-// owner 23.12). It is the same live $100 answer the "$100 of NVDAc on Base" block below it shows
-// (apps/stocks-dry-run.mjs), said in seven short rows: the issuer list with its hash, what you get, your fill against the
-// real share price, the sell-back, how far the size fits, the block it was read at, and one line that sums it up.
+// owner 23.12). It is the live $100 answer the landing holds (apps/stocks-dry-run.mjs keeps it), said in short rows:
+// the issuer list, what you get, your fill against the real share price, the sell-back, how far the size fits, and one
+// line that sums it up. Since the home cut (owner, 24.12) the proof, the issuer list's hash, the block the price was
+// read at and the daily public exam, is folded under "Proof" at the card's foot, and the card's link is to a dry run
+// on /demo (the comparison it pointed at left the page). motion.js plays its rows in once and renews it while open.
 //
 // ⚠ NO NEW ASK. The card is built from the answer the landing already holds (apps/stocks-web.mjs keeps the body the
 //   held block was made from); it never asks the simulator, a node or anyone else, and adds no job.
@@ -19,6 +21,7 @@
 //   aria-label never says "live", so a screen reader is not told a stale card is live; the visible label says which.
 
 import { EXAMPLE, EXAMPLE_MAX_AGE_MS, CHAIN_NAMES } from './stocks-dry-run.mjs'
+import { EXAM_REPORTS_URL } from './stocks-exam.mjs'
 
 /** Between these two marks in apps/stocks-web/index.html stands the card: the short line until an answer is held. */
 export const HERO_SLOT = /<!--hero-ev-->[\s\S]*?<!--\/hero-ev-->/
@@ -99,7 +102,7 @@ const quiet = (words) => words.startsWith('· ') ? `<em><span class="ev-sep">· 
 /**
  * The card with no answer held: what it is, and a short line in place of any figure.
  */
-export const FALLBACK = `<!--hero-ev--><aside class="ev ev-none" id="hero-ev" aria-label="The live ${esc(dollars(EXAMPLE.usd))} example"><div class="ev-top"><span>Live answer</span></div><p class="ev-q">${esc(dollars(EXAMPLE.usd))} of ${esc(EXAMPLE.token)} on ${esc(chainName(EXAMPLE.chain))}<small>no live answer on the page right now</small></p><p class="ev-foot"><a href="#dry-run">What an answer carries</a></p></aside><!--/hero-ev-->`
+export const FALLBACK = `<!--hero-ev--><aside class="ev ev-none" id="hero-ev" aria-label="The live ${esc(dollars(EXAMPLE.usd))} example"><div class="ev-top"><span>Live answer</span></div><p class="ev-q">${esc(dollars(EXAMPLE.usd))} of ${esc(EXAMPLE.token)} on ${esc(chainName(EXAMPLE.chain))}<small>no live answer on the page right now</small></p><p class="ev-foot"><a href="demo">See a dry run</a></p></aside><!--/hero-ev-->`
 
 /**
  * An issuer list on another chain, as the landing already holds it in memory (apps/stocks-web.mjs issuerLists): records
@@ -127,7 +130,8 @@ export function alsoLine (lists, chain) {
  * The card for one simulate_buy answer, or null when the body is not one (no time it was answered). Pure: the same
  * body and lists give the same card.
  * @param {Answer | null | undefined} body
- * @param {{ also?: OtherList[] | null }} [opts]  the other chains' own issuer lists, for the line under the checklist
+ * @param {{ also?: OtherList[] | null, exam?: boolean }} [opts]  also: the other chains' own issuer lists, for the line
+ *   under the checklist; exam: name the daily public exam in the Proof (app.js fills its figure from api/exam)
  * @returns {string | null}
  */
 export function heroCardHtml (body, opts = {}) {
@@ -148,7 +152,7 @@ export function heroCardHtml (body, opts = {}) {
   const sha = lp && typeof lp.addresses_sha256 === 'string' && SHA.test(lp.addresses_sha256) ? lp.addresses_sha256 : null
 
   const listed = v.listed === true
-    ? OK + esc(who) + (sha ? ' ' + quiet(`· sha256 ${esc(sha.slice(0, 8))}…`) : '')
+    ? OK + esc(who)
     : v.listed === false ? NO + `not on ${esc(who)}&#39;s list` : quiet('not in this answer')
   const get = quoted ? `${esc(amount(tokens))} ${esc(sym)}` : quiet('no quote for this size')
   let fill = quiet('no price for this size')
@@ -167,7 +171,11 @@ export function heroCardHtml (body, opts = {}) {
   } else if (quoted && q && q.fit === false) fits = NO + `not at ${esc(size)}`
   const qb = q && blockOk(q.block) ? q.block : null, sbb = sb && blockOk(sb.block) ? sb.block : null
   const blk = quoted && qb ? qb : back != null && sbb ? sbb : null
-  const proof = blk ? `block ${blk.number}` : sha ? 'the issuer list&#39;s hash' : quiet('no proof here')
+  // The proof, folded at the card's foot (owner, 24.12): the issuer list by its hash, the price at its block, and the
+  // daily public exam, whose figure app.js writes in from api/exam only while a report is fresh (hidden until then).
+  const proofParts = [sha ? `Issuer list sha256 <code>${esc(sha)}</code>` : '', blk ? `price at block ${blk.number}` : ''].filter(Boolean)
+  const exam = opts.exam ? `<span class="ev-exam" hidden> · <a href="${esc(EXAM_REPORTS_URL)}" target="_blank" rel="noopener noreferrer">daily public exam <span class="ev-exam-n"></span></a></span>` : ''
+  const proof = `<details class="ev-proof"><summary>Proof</summary><p>${proofParts.length ? proofParts.join(' · ') : 'no proof in this answer'}${exam}</p></details>`
 
   const fitYes = quoted && q && q.fit === true && q.exit_measured !== false
   const verdict = v.listed === false ? `<p class="ev-verdict ev-verdict-bad">${NO}Not on ${esc(who)}&#39;s list</p>`
@@ -177,8 +185,8 @@ export function heroCardHtml (body, opts = {}) {
 
   return `<!--hero-ev--><aside class="ev" id="hero-ev" data-stale="${esc(at.stale)}" aria-label="The ${esc(dollars(EXAMPLE.usd))} answer: ${esc(size)} of ${esc(sym)} on ${esc(on)}"><div class="ev-top"><span class="ev-live">Live answer</span><span class="ev-old">Earlier answer</span><time datetime="${esc(at.iso)}">${esc(at.words)}</time></div>` +
     `<p class="ev-q">${esc(size)} of ${esc(sym)} on ${esc(on)}<small>quotes for this size · no wallet given</small></p>` +
-    `<dl>${row('Issuer list', listed)}${row('You get', get)}${row('Your fill', fill)}${row('Sell straight back', sell)}${row('Size fits', fits)}${row('Proof', proof)}</dl>${alsoLine(opts.also, body.chain)}` +
-    `${verdict}<p class="ev-foot">Add a wallet address and the very swap is dry-run, unsigned. <a href="#dry-run">The whole answer</a></p></aside><!--/hero-ev-->`
+    `<dl>${row('Issuer list', listed)}${row('You get', get)}${row('Your fill', fill)}${row('Sell straight back', sell)}${row('Size fits', fits)}</dl>${alsoLine(opts.also, body.chain)}` +
+    `${verdict}<p class="ev-foot">Add a wallet address and the very swap is dry-run, unsigned. <a href="demo">See a dry run</a></p>${proof}</aside><!--/hero-ev-->`
 }
 
 /**

@@ -77,8 +77,9 @@ import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/readings-window.mjs'
 import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } from '../evm/core/stocks/page-meta.mjs'
 import { changelogAtom, FEED_PATH, FEED_TYPE, FEED_TITLE } from './stocks-feed.mjs'
-import { robotsTxt, securityTxt, sitemapFiles, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd, guideJsonLd, aboutJsonLd, notAfter } from './stocks-seo.mjs'
+import { robotsTxt, securityTxt, sitemapFiles, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd, guideJsonLd, articleJsonLd, aboutJsonLd, notAfter } from './stocks-seo.mjs'
 import { GUIDES, guideOf, guidePage, guidesIndexPage, guideSitemapEntries, GUIDES_INDEX } from './stocks-guides.mjs'
+import { publishedArticles, articlePage, articlesIndexPage, articleSitemapEntries, ARTICLES_INDEX } from './stocks-articles.mjs'
 import { readIssues, cardOf, isIssueDay, CARD_WIDTH, CARD_HEIGHT, digestIndexPage, digestIssuePage, digestFeed, issueTitle, issueText, DIGEST_TITLE, DIGEST_DESCRIPTION } from './stocks-impostor-digest.mjs'
 import { tokenChangedAt, tokenFingerprint, createChangeClock, dayOf, sliceByTicker, dateEach } from './stocks-token-lastmod.mjs'
 import { widgetScript, widgetModel, widgetFrame, widgetArgs, lookalikeCount, WIDGET_FRAME_CSP, WIDGET_PER_MIN, WIDGET_FRAME_PATH, WIDGET_JSON_PATH, WIDGET_SCRIPT_PATHS, WIDGET_RATE_LIMITED } from './stocks-widget.mjs'
@@ -93,7 +94,7 @@ import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, ADDRES
 import { siteBar, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
-import { buildDenylist, denylistProblems, PUBLISHED_KINDS, buildDecisionsLog, DENYLIST_PATH, DECISIONS_PATH } from './stocks-denylist.mjs'
+import { buildDenylist, denylistProblems, isDenylistEntry, PUBLISHED_KINDS, buildDecisionsLog, DENYLIST_PATH, DECISIONS_PATH } from './stocks-denylist.mjs'
 import { decisionsOf, isRemoved, DECISIONS_FILE } from '../evm/core/stocks/denylist-decisions.mjs'
 import { apiPage } from './stocks-api-page.mjs'
 import { nowPage } from './stocks-now-page.mjs'
@@ -120,7 +121,7 @@ import { AGENT_REGISTRATION_PATH, AGENT_REGISTRATION_TEXT } from './erc8004.mjs'
 import { serverCard, servedCard, SERVER_CARD_PATHS, SERVER_CARD_HEADERS, SERVER_CARD_TYPE } from './mcp-server-card.mjs'
 import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf } from './stocks-status.mjs'
-import { trustStripOf, trustStripHtml, withTrustStrip, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
+import { trustStripOf, trustStripHtml, withTrustStrip, lookLineHtml, withLookLine, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
 import { archiveAt } from './stocks-archive.mjs'
 import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
 import { createKey30Sessions, hasPayer, NO_PAYER_ERROR, SESSION_PATH as KEY30_SESSION_PATH, SESSION_MS as KEY30_SESSION_MS } from './stocks-key-session.mjs'
@@ -155,14 +156,13 @@ import { createDrain, drainMsOf, PAY_DRAIN_MS, stopOnSignals } from './graceful-
 import { createPageCache } from './bounded-page-cache.mjs'
 import { findAcross, sameStockElsewhere, overview, matrix, isinsOfTicker, didYouMean, MATRIX_VENUES } from '../evm/core/stocks/cross-chain.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE, LABELS_FROM_CONTRACT, CONTRACT_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
-import { createExamCache, EXAM_CHIP_HTML, EXAM_REPORTS_URL } from './stocks-exam.mjs'
-import { boardOf, withBoard, BOARD_LIMIT } from './stocks-board.mjs'
+import { createExamCache, EXAM_REPORTS_URL } from './stocks-exam.mjs'
 import { rpcCaller, OUR_PAYERS, FIRST_PARTY_PAYERS } from './base-rpc.mjs'
 import { passBazaar, seriesBazaar, key30Bazaar, openApiOf } from './x402-discovery.mjs'
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator, passOfferOf } from './stocks-simulate.mjs'
 import { heartbeatAnswer } from './health-heartbeat.mjs'
-import { createExample, exampleHtml, withExample, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
+import { createExample, exampleHtml, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { heroCardHtml, withHeroCard } from './stocks-hero-card.mjs'
 import { landingFootRow } from './stocks-landing-foot.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
@@ -216,10 +216,6 @@ export function termDataJson (origin) {
   // Written inside a script element: no "<" can close it.
   return JSON.stringify(data).replace(/</g, '\\u003c')
 }
-
-/** The landing's paid-pass line in the agents section (apps/stocks-web/index.html; the three steps live in
- *  docs/how-to/pay-per-call.md since 16.12), cut out where passes are off. */
-export const PAY_SECTION_RE = /\n {4}<p class="agent-pay" id="pay">[^\n]*<\/p>\n/
 
 /** What the site says at startup in that case. One line, because an alert nobody reads is the same as silence. */
 export const X402_MISSING_LINE = '[x402] THE HOST NAMES A PAYEE OR A KEY FILE AND THE MODULE IS NOT IN THIS RELEASE: passes are off, every refusal is a plain 429. Put evm/core/stocks/x402.mjs under the host files directory (deployment/PUBLISHING.md) so a deploy carries it.'
@@ -575,6 +571,9 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
   head.push('## Example questions', '', ...EXAMPLE_QUESTIONS.map(([q, a]) => `- ${q} → ${a.replaceAll('{origin}', origin)}`), '')
   // The guides (search work, 17.12): one question each, answered in its first paragraph, with the issuers' sources.
   head.push('## Guides', '', ...GUIDES.map((g) => `- [${g.h1}](${origin}/guides/${g.slug}): ${g.description}`), '')
+  // The articles (apps/stocks-articles.mjs): longer pieces, each dated; only those this build publishes.
+  const articles = publishedArticles()
+  if (articles.length) head.push('## Articles', '', ...articles.map((a) => `- [${a.h1}](${origin}/articles/${a.slug}) (${a.updated}): ${a.description}`), '')
   // An agent that reads only this file used to learn what we answer and nothing about why it can be believed. These
   // five are built, live and were invisible here (information audit, 13.11). Each one is a thing it can check itself.
   head.push('## How to check us', '',
@@ -834,6 +833,8 @@ export function createStocksWeb ({
   // The public exam's report is read from GitHub in the background, at most every 30 minutes; a request reads memory.
   // Like the source link, only while the source is public: before that there is no exam branch to read or link to.
   const exam = createExamCache({ fetchImpl, now, log, ...(sourceUrl ? {} : { url: null }), ...examOpts })
+  // The hero card's Proof names the daily exam where this server reads one: a public source, and the summary not turned off.
+  const examOn = Boolean(sourceUrl) && examOpts.url !== null
   // The release date is the changelog's for this version ("## [0.3.0] - 2026-11-10"), shown as "10 Nov 2026".
   // The sitemap's lastmod for the home and the docs is the same date, as YYYY-MM-DD (null when unreleased).
   const releasedIso = (() => {
@@ -1069,17 +1070,15 @@ export function createStocksWeb ({
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', dayWords(docsDay))
-    // The footer's one row of links (apps/stocks-landing-foot.mjs, owner 23.12: about ten, from the columns every other
-    // page has) and its line; written first, so the exam chip's placeholder it carries after Status is filled below.
+    // The footer's one row of links (apps/stocks-landing-foot.mjs, owner 24.12: twelve, from the columns every other
+    // page has) and its line. The exam is named in the hero card's Proof since the home cut (heroCardFor below).
     .replace('<!--site-foot-row-->', () => landingFootRow({ root: './' })).replace('<!--site-foot-line-->', () => siteFootLine())
-    .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '').replace('<!--exam-->', sourceUrl ? EXAM_CHIP_HTML : '')
+    .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '')
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
     .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
     // What the terminal's widget and guides commands print (apps/stocks-web/app.js, owner 18.12): the snippet /widget shows
     // first and the guides, from their own sources, as data the page does not run (a JSON block, never a script).
-    .replace('<!--term-data-->', () => `<script type="application/json" id="term-data">${termDataJson(publicOrigin + publicPath)}</script>`)
-    // The paid-pass block promises a payment path: a server without one (passes off, a local copy) never shows it.
-    .replace(PAY_SECTION_RE, (block) => (x402.enabled ? block : '\n')))
+    .replace('<!--term-data-->', () => `<script type="application/json" id="term-data">${termDataJson(publicOrigin + publicPath)}</script>`))
   // The "no network" page names its stylesheet and icon at their version, like the landing.
   static_['/offline.html'].body = Buffer.from(String(static_['/offline.html'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace('src="icons/icon-192.png"', `src="icons/icon-192.png?v=${version('/icons/icon-192.png')}"`))
   // What crawlers and link previews read: the preview image and logo by content hash (a new image is a new URL, so
@@ -1558,8 +1557,7 @@ export function createStocksWeb ({
     return transfersOf(b20 ? b20.get(addr) : null, { now: now(), listPaused: pausedOf(rec), mono: b20Mono() })
   }
 
-  // The wall of findings, written into the page so a reader that runs no script sees the board, not "Loading" (22.11).
-  // One build per PAGE_CACHE_MS: the flag ages it shows are minutes and hours.
+  // The page hides Robinhood Chain while index.html's body carries no-rh (#169): the card and the counts follow it.
   const hideRh = String(static_['/'].body).includes('<body class="no-rh">')
   let liveExample = { html: () => null, held: () => null }
   // The answer the held $100 block was made from, kept beside it for the hero's evidence card (owner, 23.12: hero C).
@@ -1571,7 +1569,8 @@ export function createStocksWeb ({
   function heroCardFor (held) {
     // The other chains' own issuer lists, from memory (issuerLists below), for the card's cross-chain line: no new ask.
     // None while the landing hides Robinhood Chain (no-rh, #169): the card names no chain the page hides (review, 23.12).
-    try { return held && exampleBody && exampleBody.html === held ? heroCardHtml(exampleBody.body, { also: hideRh ? null : issuerLists() }) : null } catch (e) { log(`[hero card] ${e.message}`); return null }
+    // The card's Proof names the daily public exam where this server reads one (examOn).
+    try { return held && exampleBody && exampleBody.html === held ? heroCardHtml(exampleBody.body, { also: hideRh ? null : issuerLists(), exam: examOn }) : null } catch (e) { log(`[hero card] ${e.message}`); return null }
   }
   /** The ETag of the block /live-example last served, kept with the block it was worked out from. */
   let liveTag = { html: null, etag: null }
@@ -1579,17 +1578,6 @@ export function createStocksWeb ({
   // The widget's own limit (apps/stocks-widget.mjs): a partner's page opened by many readers is many addresses, each
   // well under it; it is outside the API's free minute, which a reader of someone else's page never chose to spend.
   const widgetAsks = askCounter(WIDGET_PER_MIN, 60e3, now)
-  /** @type {{ at: number, gen?: string, board: any }} */
-  let boardCache = { at: -Infinity, board: null }
-  function landingBoard () {
-    const fresh = stillStands(boardCache)
-    cacheSeen('front board', fresh)
-    if (fresh) return boardCache.board
-    let board = null
-    try { board = boardOf(Object.fromEntries(Object.keys(CHAINS).map((c) => [c, history.cases(c, { limit: BOARD_LIMIT })])), { now: now(), hideRh }) } catch (e) { log(`[board] ${e.message}`) }
-    boardCache = { at: now(), gen: pageInputs(), board }
-    return board
-  }
 
   // The trust strip under the hero (owner, 09.12; apps/stocks-trust-strip.mjs): checks answered and the apps that called
   // over 30 days, from the same counter as /status, read from the day files at most every USAGE_CACHE_MS; the tokens on
@@ -1598,7 +1586,8 @@ export function createStocksWeb ({
   const USAGE_CACHE_MS = 5 * 60e3
   const STRIP_CACHE_MS = 60e3
   let usageCache = { at: -Infinity, v: null }
-  let stripCache = { at: -Infinity, html: null }
+  /** @type {{ at: number, gen?: string, html: string | null, line: string | null }} */
+  let stripCache = { at: -Infinity, html: null, line: null }
   function landingUsage () {
     if (now() - usageCache.at < USAGE_CACHE_MS) return usageCache.v
     let v = { days: [], usage: null }
@@ -1609,20 +1598,30 @@ export function createStocksWeb ({
     usageCache = { at: now(), v }
     return v
   }
+  /**
+   * The strip and the look-alikes line, built together from the same tiles, so the two say one figure. Kept within one
+   * page generation too, as the board it replaced was (outside review of #748): a look-alike list a refresh read is on
+   * the next landing, not up to STRIP_CACHE_MS later.
+   */
   function landingStrip () {
-    cacheSeen('front strip', now() - stripCache.at < STRIP_CACHE_MS)
-    if (now() - stripCache.at < STRIP_CACHE_MS) return stripCache.html
-    let html = null
+    const fresh = now() - stripCache.at < STRIP_CACHE_MS && stripCache.gen === pageInputs()
+    cacheSeen('front strip', fresh)
+    if (fresh) return stripCache
+    let html = null, line = null
     try {
       // Every issuer list we hold and every chain's published look-alikes, whether or not the page shows the chain
       // (coordinator, 09.12: the card summed Base's own list alone, under-stating what we check). A co-issuer list counts
       // only while fresh, as /api/status says it.
       const chains = Object.keys(CHAINS)
       const impostors = chains.map((c) => { const p = publishedImpostors(c); return p.items ? { chain: c, items: p.items.length } : { chain: c, error: p.error || 'not published' } })
-      html = trustStripHtml(trustStripOf({ ...landingUsage(), agents: landingAgents(), lists: issuerLists(), impostors, today: new Date(now()).toISOString().slice(0, 10) }))
+      // The look-alikes are counted on the chains the page shows (home cut, owner 24.12): Base alone while no-rh is on,
+      // the figure the line under the connect section repeats.
+      const tiles = trustStripOf({ ...landingUsage(), agents: landingAgents(), lists: issuerLists(), impostors, today: new Date(now()).toISOString().slice(0, 10), lookalikeChains: hideRh ? chains.filter((c) => c !== 'robinhood') : null })
+      html = trustStripHtml(tiles)
+      line = lookLineHtml(tiles)
     } catch (e) { log(`[strip] ${e.message}`) }
-    stripCache = { at: now(), html }
-    return html
+    stripCache = { at: now(), gen: pageInputs(), html, line }
+    return stripCache
   }
 
   /**
@@ -1669,9 +1668,12 @@ export function createStocksWeb ({
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
     // The session's banner (Spec C), from the server's clock: outside the regular session only.
-    // The hero's evidence card (apps/stocks-hero-card.mjs) after the $100 block: html() above may start the due ask, and
-    // the card is read from the answer that block was made from, never asked for on its own.
-    return Buffer.from(withHeroCard(withExample(withTrustStrip(withBoard(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), landingBoard()), landingStrip()), liveExample.html()), landingHeroCard()))
+    // The hero's evidence card (apps/stocks-hero-card.mjs) is read from the held example's answer, never asked for on its
+    // own. The landing carries no side-by-side since the home cut (owner, 24.12), but a view still asks for the held
+    // block: html() may start the due ask, so the answer stays fresh, at no cost to the view.
+    liveExample.html()
+    const strip = landingStrip()
+    return Buffer.from(withHeroCard(withLookLine(withTrustStrip(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), strip.html), strip.line), landingHeroCard()))
   }
 
   // An address with no page (SEO T3, 22.12, apps/stocks-404-page.mjs): a browser gets a page with the way on, a program
@@ -1720,6 +1722,19 @@ export function createStocksWeb ({
     return guidePages.get(slug)
   }
   const guideSitemap = () => guideSitemapEntries()
+  // An article, or the articles index (slug ''), with its head: built once, like the guides. Only the articles this
+  // build publishes (an article waiting for code it describes is not one of them).
+  const articlePages = new Map()
+  function articleHtml (slug, a) {
+    if (!articlePages.has(slug)) {
+      const assets = { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` }
+      const url = `${site}/articles/${slug}`
+      articlePages.set(slug, a
+        ? withHead(articlePage({ article: a, assets }), { url, type: 'article', ...seo, jsonLd: articleJsonLd({ site, url, article: a, logo: seo.logo, image: seo.image }) })
+        : withHead(articlesIndexPage({ assets }), { url, ...seo, jsonLd: pageJsonLd({ site, url, title: ARTICLES_INDEX.title, description: ARTICLES_INDEX.description, logo: seo.logo }) }))
+    }
+    return articlePages.get(slug)
+  }
   // /status and /history, from what their own module rendered.
   function withPageHead (sub, html, description) {
     const url = site + sub, own = headOf(html)
@@ -1996,7 +2011,7 @@ export function createStocksWeb ({
     const tickers = listedTickers()
     const newestImpostor = Object.keys(CHAINS).flatMap((c) => publishedImpostors(c).items || []).map((i) => String(i.first_seen_at || '')).filter((d) => /^\d{4}-\d{2}-\d{2}/.test(d)).sort().pop()
     const files = sitemapFiles(site, sitemapUrls({ site, docs: docs.keys(), released: releasedIso, today: new Date(now()).toISOString().slice(0, 10), tickers, tokenDates: tokenDates(tickers),
-      impostorsAt: newestImpostor ? newestImpostor.slice(0, 10) : null, guides: guideSitemap(), digest: digestIssues().map((i) => i.date) }))
+      impostorsAt: newestImpostor ? newestImpostor.slice(0, 10) : null, guides: guideSitemap(), articles: articleSitemapEntries(), digest: digestIssues().map((i) => i.date) }))
     sitemapCache = { at: now(), files }
     return files
   }
@@ -2307,12 +2322,17 @@ export function createStocksWeb ({
     b20SplitCache = { at: now(), gen: pageInputs(), v }
     return v
   }
-  /** A chain's look-alike feed as published now: its count and age, or why it is not given. */
+  /** The open flags /denylist.json counts as listed (its sources.<chain>.listed): the published kinds only. */
+  const listedCountOf = (items) => items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length
+  /**
+   * A chain's look-alike feed as published now: its count and age, or why it is not given. in_window: this chain's
+   * entries in the free /denylist.json now (the same window and the same predicate as the file), never the whole list.
+   */
   function lookalikeFeedOf (c) {
     const p = publishedImpostors(c)
     if (!p.items) return { published: false, items: null, generated_at: null, age_s: null, reason: p.error || 'not published' }
     const t = Date.parse(p.j.generated_at || '')
-    return { published: true, items: p.items.length, generated_at: Number.isFinite(t) ? new Date(t).toISOString() : null, age_s: Number.isFinite(t) ? Math.round((now() - t) / 1000) : null, reason: null }
+    return { published: true, items: p.items.length, listed: listedCountOf(p.items), in_window: publicWindow(p.items, { now: now() }).filter(isDenylistEntry).length, generated_at: Number.isFinite(t) ? new Date(t).toISOString() : null, age_s: Number.isFinite(t) ? Math.round((now() - t) / 1000) : null, reason: null }
   }
   /**
    * The newest daily anchor that has a Base mirror transaction, for /status: its day, the Base transaction and its state,
@@ -2336,6 +2356,24 @@ export function createStocksWeb ({
     return { error: `no Base transaction in the last ${Math.min(days.length, 4)} anchors`, newest_day: days[0] }
   }
 
+  // readings_priced, memoized: /api/status is uncached and polled, and get_data_freshness reads it too. overview() runs
+  // at most once per chain per minute, or again when the fresh list (its array, which listedRecords keeps per minute)
+  // or the readings window (a reload) changes (review of #767).
+  const pricedMemo = new Map()
+  let pricedComputes = 0
+  /** overview()'s priced count for one chain, as /api/overview answers it now; null when the chain is not in it. */
+  function pricedNow (c, window) {
+    const records = freshRecords(c)
+    if (!records || !window) return null
+    const t = now(), minute = Math.floor(t / 60e3)
+    const hit = pricedMemo.get(c)
+    if (hit && hit.records === records && hit.window === window && hit.loadedAt === window.loaded_at && hit.minute === minute) return hit.v
+    pricedComputes++
+    const v = overview({ [c]: { records, window } }, { now: t, staleS: OVERVIEW_STALE_S, limit: 0 })[c].priced
+    pricedMemo.set(c, { records, window, loadedAt: window.loaded_at, minute, v })
+    return v
+  }
+
   function statusNumbers () {
     return Object.fromEntries(Object.keys(CHAINS).map((c) => {
       const r = registries.get(c); const w = windows[c].get(); const imp = impostors.get(c)
@@ -2349,7 +2387,9 @@ export function createStocksWeb ({
       const minted = r?.records ? r.records.map(mintedOf) : null
       const registryMinted = minted && minted.every((m) => m != null) ? minted.filter(Boolean).length : null
       return [c, { registry_records: r?.records?.length ?? null, registry_minted: registryMinted, registry_age_s: r?.at ? Math.round((now() - r.at) / 1000) : null, registry_error: r?.error ?? null,
-        readings_tokens: w.window ? w.window.byToken.size : null, readings_age_s: w.window ? Math.round((now() - w.window.loaded_at) / 1000) : null, readings_error: w.error ? internal(`readings ${c}`, w.error, 'the readings could not be read') : null,
+        // readings_priced: overview()'s own priced count over the same fresh list and window as /api/overview and /now,
+        // never a second formula: the tokens with a usable gap now. null while the list is not fresh or nothing is read.
+        readings_tokens: w.window ? w.window.byToken.size : null, readings_priced: pricedNow(c, w.window), readings_age_s: w.window ? Math.round((now() - w.window.loaded_at) / 1000) : null, readings_error: w.error ? internal(`readings ${c}`, w.error, 'the readings could not be read') : null,
         newest_reading_at: newest == null ? null : new Date(newest).toISOString(), newest_reading_age_s: newest == null ? null : Math.round((now() - newest) / 1000),
         impostors_listed: imp && imp.items ? imp.items.length : null, impostors_age_s: Number.isFinite(impAt) ? Math.round((now() - impAt) / 1000) : null,
         // The look-alikes' decimals filler (scripts/stocks/impostor-decimals.mjs), for stp-health: how long since a run
@@ -2421,7 +2461,7 @@ export function createStocksWeb ({
     if (!mirrorCaughtUp(m)) return null
     const t = m.byAddress.get(String(address).toLowerCase()) || null
     const base = { source: 'the issuer\'s token factory on chain, a second source beside the issuer\'s list (not the list itself)', factory: m.factory, checked_to_block: m.last_ok.target_block, finalized: true, as_of: m.last_ok.at, rpc_sources: m.sources === 2 ? 2 : 1,
-      // One RPC (Robinhood Chain: no second public RPC is known; scripts/stocks/issuer-mirror.mjs MIRRORS): said as a known
+      // One RPC (Robinhood Chain: no second operator is configured for the factory logs; scripts/stocks/issuer-mirror.mjs MIRRORS): said as a known
       // limit on every answer, never left for a reader to infer (sourceless-checks audit, 15.12).
       ...(m.sources === 2 ? {} : { known_limit: 'one RPC operator: no second operator confirms these factory events on this chain' }) }
     if (t) return { created: true, ...base, block: t.block, block_hash: t.block_hash, tx: t.tx, log_index: t.log_index, checked_at: t.checked_at || null, second_rpc_at: t.second_at || null }
@@ -2534,7 +2574,7 @@ export function createStocksWeb ({
       r.body.case = caseSummary(chain, r.body.address)
       // What "not listed" covers (evm/core/stocks/coverage.mjs), from the lists this very answer read. Stale is the
       // list's that decided: a co-issuer's when it listed the address (its list_proof), else this chain's issuer's, so a
-      // co-issuer list whose last read failed never gives buy_ok on a healthy primary (outside review of #696).
+      // co-issuer list whose last read failed never gives issuer_listed on a healthy primary (outside review of #696).
       const coDecided = r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer
       Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: coDecided ? r.body.list_proof?.stale !== false : proofOf(chain, reg).stale === true, listed: r.body.listed, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
       // How long this answer holds and the code it was about. The list that decided: a co-issuer's when it listed the
@@ -2545,7 +2585,8 @@ export function createStocksWeb ({
       // Its own reference time (#489 audit: frozen is per token), from the issuer's list as served; none known, none frozen.
       r.body.market = marketBlock(now(), { referenceUpdatedAt: r.body.listed ? referenceAtOf(chain, r.body.address) : null })
       // The decision as a code (evm/core/stocks/answer-codes.mjs): only a definite verdict is not_listed or imitates, and
-      // a listed one is buy_ok only on a list read fresh in the regular session, read from the market block just set.
+      // a listed one is issuer_listed only on a list read fresh in the regular session, read from the market block just
+      // set. No listed answer is buy_ok: issuer_listed asks for check_before_buy (24.12); only buy_allowed is buy_ok.
       Object.assign(r.body, codeFields(decisionCodeOf(r.body, r.body.listed === true)))
     }
     return r
@@ -2785,7 +2826,7 @@ export function createStocksWeb ({
   // issuer's fresh list of the chain, decided as a listed answer (a real listing outranks a look-alike, review of #528
   // delta); a look-alike whose symbol is exactly the query imitates, matches by name alone (another issuer's list included)
   // name_match, nothing matched not_listed; each only on a definite verdict. The market block goes in with the coverage:
-  // buy_ok on an exact match only in the regular session (answer-code audit, 14.12).
+  // issuer_listed on an exact match only in the regular session (answer-code audit, 14.12), and check_before_buy either way.
   const coExactOf = (cov) => (cov?.co_issuer_matches || []).filter((m) => m.match_quality === 'exact')
   /** What a search's look-alike matches cover: the public window, never every flag (audit of #588). */
   const IMPOSTORS_SEARCHED = Object.freeze({ window_days: PUBLIC_WINDOW_DAYS, complete: false, note: `Look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days only. A symbol with no match here is not cleared: ask /api/verify (or check_before_buy) about one address, at any age, or up to 50 at once with addresses=.` })
@@ -4054,7 +4095,7 @@ export function createStocksWeb ({
       const key = signals.keys.fromRequest(req)
       if (key && !key.ok) return send(res, key.status, { error: key.error }, undefined, { ...cors, 'cache-control': 'no-store' })
       const keyed = Boolean(key && key.ok)
-      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), windowDays: keyed ? KEY_WINDOW_DAYS : PUBLIC_WINDOW_DAYS, older: keyed ? BEYOND_KEY : keyOnlyOf(keySale()), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, listed: pub[c].items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length, items: publicWindow(pub[c].items, { now: now(), keyed }), listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined, ...((f) => ({ listStale: f.stale, listAgeS: f.ageS }))(checkedListsOf(c)) })) })
+      const d = buildDenylist({ origin: publicOrigin + publicPath, at: new Date(now()).toISOString(), windowDays: keyed ? KEY_WINDOW_DAYS : PUBLIC_WINDOW_DAYS, older: keyed ? BEYOND_KEY : keyOnlyOf(keySale()), chains: Object.keys(CHAINS).map((c) => ({ chain: c, chainId: CHAINS[c].chainId, generated_at: pub[c].j.generated_at ?? null, listed: listedCountOf(pub[c].items), items: publicWindow(pub[c].items, { now: now(), keyed }), listedAddressOf: (a) => originalOf(c, a).listed_address, decisions: decisions.has(c) ? decisions.get(c) : undefined, ...((f) => ({ listStale: f.stale, listAgeS: f.ageS }))(checkedListsOf(c)) })) })
       const problems = denylistProblems(d)
       if (problems.length) { log(`[denylist] ${problems.length} problems, first: ${problems[0]}`); return send(res, 500, { error: 'the list failed its own check and is withheld' }, undefined, cors) }
       // A minute, as /verify: a flag the issuer has since listed leaves the file at the next minute (audit, 08.12). A key's
@@ -4405,6 +4446,14 @@ export function createStocksWeb ({
       if (req.method === 'GET') analytics.load(clientIp(req), req.headers, sub, req.url)
       return send(res, 200, guideHtml(slug, g), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
+    // The articles (apps/stocks-articles.mjs): fixed text, built once on first request like the guides.
+    if (sub === '/articles/' || sub.startsWith('/articles/')) {
+      const slug = sub.slice('/articles/'.length)
+      const a = slug ? publishedArticles().find((x) => x.slug === slug) || null : null
+      if (slug && !a) return notFound(req, res, sub, { error: 'no such article', index: site + '/articles/' })
+      if (req.method === 'GET') analytics.load(clientIp(req), req.headers, sub, req.url)
+      return send(res, 200, articleHtml(slug, a), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
+    }
     // One page per share (/token/NVDA): every issuer's version of it, server-rendered for a reader that runs no script.
     if (sub === '/token' || sub.startsWith('/token/')) {
       let word = ''
@@ -4592,8 +4641,7 @@ export function createStocksWeb ({
       return send(res, 200, html, 'text/html; charset=utf-8', headers)
     }
     if (sub === '/compare-card') {
-      const page = cardPage(String(static_['/'].body), { css: `style.css?v=${version('/style.css')}`, tagline: SITE_TAGLINE, host: new URL(site).host, liveHtml: liveExample.held() })
-      if (!page) return send(res, 404, JSON.stringify({ error: 'not found' }), 'application/json; charset=utf-8')
+      const page = cardPage({ css: `style.css?v=${version('/style.css')}`, tagline: SITE_TAGLINE, host: new URL(site).host, liveHtml: liveExample.held() })
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'no-store', 'x-robots-tag': 'noindex' })
     }
     if (sub === '/status') {
@@ -4698,7 +4746,7 @@ export function createStocksWeb ({
     if (sub === '/api/status/b20') {
       if (await limitGate(req, res, {})) return
       const t = performance.now()
-      if (!b20StatusBody || t - b20StatusBody.at >= B20_STATUS_CACHE_MS) b20StatusBody = { at: t, buf: Buffer.from(JSON.stringify(b20 ? { reader: 'on', tokens: b20.snapshots(), changes: b20.changes() } : { reader: 'off', tokens: {}, changes: [] })) }
+      if (!b20StatusBody || t - b20StatusBody.at >= B20_STATUS_CACHE_MS) b20StatusBody = { at: t, buf: Buffer.from(JSON.stringify(b20 ? { reader: 'on', chunk_splits: b20.counters.chunk_splits || 0, tokens: b20.snapshots(), changes: b20.changes() } : { reader: 'off', chunk_splits: 0, tokens: {}, changes: [] })) }
       return send(res, 200, b20StatusBody.buf, undefined, { 'cache-control': 'no-store' })
     }
 
@@ -4948,6 +4996,8 @@ export function createStocksWeb ({
     holdSettled: () => listingHold.settled(),
     // How many Impostor Report case pages are held built, for the test that they are cached and bounded.
     casePagesHeld: () => casePages.size,
+    // How many times /api/status's readings_priced ran overview(), for the test that it is memoized per minute.
+    pricedComputes: () => pricedComputes,
     casePagesBytes: () => casePages.bytes,
     // The page generation now (pageInputs), for the tests that a refresh moves it.
     pageGeneration: () => pageInputs(),

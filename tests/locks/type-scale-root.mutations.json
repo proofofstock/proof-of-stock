@@ -35,8 +35,8 @@
     },
     {
       "name": "the landing's column leaves the text width",
-      "find": ".board { max-width: var(--w-text);",
-      "replace": ".board { max-width: 960px;",
+      "find": ".cut-line { max-width: var(--w-text);",
+      "replace": ".cut-line { max-width: 960px;",
       "expect": "FAIL every page column is --w-text or --w-wide"
     }
   ]

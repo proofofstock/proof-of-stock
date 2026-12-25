@@ -1,0 +1,28 @@
+{
+  "_finding": "The articles (25.12) are in the sitemap and llms.txt, and an article that waits for code answers 404 until it is in.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/articles-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sitemap leaves the articles out",
+      "find": "guides: guideSitemap(), articles: articleSitemapEntries(), digest:",
+      "replace": "guides: guideSitemap(), digest:",
+      "expect": "FAIL the sitemap has the index and each published article, and no waiting one"
+    },
+    {
+      "name": "llms.txt leaves the articles out",
+      "find": "  if (articles.length) head.push('## Articles',",
+      "replace": "  if (false) head.push('## Articles',",
+      "expect": "FAIL llms.txt lists each published article by its URL, and no waiting one"
+    },
+    {
+      "name": "llms.txt drops the day and the summary",
+      "find": "(${origin}/articles/${a.slug}) (${a.updated}): ${a.description}`)",
+      "replace": "(${origin}/articles/${a.slug})`)",
+      "expect": "FAIL llms.txt has a line per published article: its title, its URL, its day and its one-line summary"
+    }
+  ]
+}

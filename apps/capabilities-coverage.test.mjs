@@ -1,6 +1,9 @@
 // apps/capabilities-coverage.test.mjs: every public capability is said where people and agents look (owner, 27.11).
 // The B20 transfer rules shipped and the landing did not say so; nothing in the tests looked. Here each capability must
-// be on the landing page, and in the MCP registry's description (server.json) or in llms.txt:
+// be one step from the landing page, and in the MCP registry's description (server.json) or in llms.txt. One step
+// (the home cut, owner 24.12: the tool list and the builders' links left the landing for the docs): on the landing
+// itself, or on a page the landing links, the docs' front page (docs/README.md, "More in Docs"), the tool reference
+// (docs/reference/tools.md) or the footer columns every docs page carries (apps/stocks-nav.mjs):
 //   - every MCP tool, by its name, as the server lists it (a new tool fails here until it is mentioned);
 //   - every top-level route the kill switch guards (deployment/cloudflare/killswitch/logic.mjs BLOCKED): those are the
 //     routes that answer a verdict, so a new one there fails here until it is mentioned;
@@ -36,13 +39,19 @@ const footHrefs = footLinks.map((l) => l.href)
 const footTitles = footLinks.map((l) => l.title || '').join(' ')
 const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`) || footHrefs.includes(route.slice(1)) || footTitles.includes(route + ':')
 const outside = (s) => description.includes(s) || llms.includes(s)
+// One step from the landing: the pages it links. Each must really be linked from it, or it is not one step.
+const docsHome = read('../docs/README.md'), toolsRef = read('../docs/reference/tools.md')
+const allFoot = FOOT_COLUMNS.flatMap((c) => c.links)
+const oneStep = (route) => linked(route) || docsHome.includes(route) || docsHome.includes(route.slice(1)) || allFoot.some((l) => l.href === route.slice(1) || (l.title || '').startsWith(route + ':'))
+const landingLinks = (href) => html.includes(`href="${href}"`)
+check('the landing links the docs\' front page and the tool reference, the pages one step away', landingLinks('docs/') && landingLinks('docs/reference/tools.md'))
 
 console.log('every MCP tool, by its name')
 {
   const tools = toolsFor(24).map((t) => t.name)
   check('the server lists its tools (the parse found them)', tools.length >= 11, tools.join(' '))
-  const offLanding = tools.filter((n) => !html.includes(`<code>${n}</code>`) && !html.includes(n))
-  check('each tool is named on the landing page', offLanding.length === 0, offLanding.join(', '))
+  const offLanding = tools.filter((n) => !html.includes(n) && !toolsRef.includes('`' + n + '`'))
+  check('each tool is named on the landing page or in the tool reference it links', offLanding.length === 0, offLanding.join(', '))
   const offOutside = tools.filter((n) => !outside(n))
   check('...and in server.json\'s description or llms.txt', offOutside.length === 0, offOutside.join(', '))
 }
@@ -55,21 +64,21 @@ console.log('every route the kill switch guards')
   const others = [...src.matchAll(/\^\\\/([a-z-]+)\(\?:\\\/\|\$\)|\^\\\/([a-z-]+)\\\//g)].map((m) => '/' + (m[1] || m[2])).filter((r) => r !== '/api')
   const routes = [...new Set([...first, ...others])]
   check('the parse found the guarded routes', routes.length >= 6 && routes.includes(TOKEN_LIST_PATH) && routes.includes(DENYLIST_PATH) && routes.includes('/mcp') && routes.includes('/agent-test'), routes.join(' '))
-  const offLanding = routes.filter((r) => !linked(r) && !html.includes(r) && !(r === '/mcp' && html.includes('__MCP_URL__')))
-  check('each is named or linked on the landing page', offLanding.length === 0, offLanding.join(', '))
+  const offLanding = routes.filter((r) => !oneStep(r) && !html.includes(r) && !(r === '/mcp' && html.includes('__MCP_URL__')))
+  check('each is named or linked on the landing page, or one step from it', offLanding.length === 0, offLanding.join(', '))
   const offOutside = routes.filter((r) => !llms.includes('https://proofofstock.com' + r) && !outside(r))
   check('...and in llms.txt', offOutside.length === 0, offOutside.join(', '))
 }
 
 console.log('the capabilities the owner named, 27.11')
 {
-  check('/tokenlist.json: linked from the landing and named in llms.txt', linked(TOKEN_LIST_PATH) && llms.includes('https://proofofstock.com' + TOKEN_LIST_PATH))
+  check('/tokenlist.json: one step from the landing and named in llms.txt', oneStep(TOKEN_LIST_PATH) && llms.includes('https://proofofstock.com' + TOKEN_LIST_PATH))
   // Every other page carries the full footer columns (apps/stocks-nav.mjs), not the landing's short row: there the
   // token list is a link and the badge link names its route.
   const allLinks = FOOT_COLUMNS.flatMap((c) => c.links)
   check('the other pages\' footer links the token list and names /badge.svg on its badge link', allLinks.some((l) => l.href === TOKEN_LIST_PATH.slice(1)) && allLinks.some((l) => (l.title || '').startsWith('/badge.svg:')))
-  check('/denylist.json: linked from the landing and named in llms.txt', linked(DENYLIST_PATH) && llms.includes('https://proofofstock.com' + DENYLIST_PATH))
-  check('the agent test: linked from the landing and named in llms.txt', linked('/agent-test') && /\[Agent test\]\(https:\/\/proofofstock\.com\/agent-test\)/.test(llms))
+  check('/denylist.json: one step from the landing and named in llms.txt', oneStep(DENYLIST_PATH) && llms.includes('https://proofofstock.com' + DENYLIST_PATH))
+  check('the agent test: one step from the landing and named in llms.txt', oneStep('/agent-test') && /\[Agent test\]\(https:\/\/proofofstock\.com\/agent-test\)/.test(llms))
   // The landing says it among what we check, in plain words; outside, the registry's description says "transfer rules"
   // and llms.txt names B20.
   // Since 23.12 the checks are on the methodology page; the landing says it in its first question's answer.

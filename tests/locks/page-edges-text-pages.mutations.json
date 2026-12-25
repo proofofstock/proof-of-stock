@@ -1,0 +1,37 @@
+{
+  "_finding": "Owner, 24.12: from 761px /status and /history ran the text column while the site bar stood on the wide column, so their content was narrower than the bar. They now take the wide column with the shared gutter; a phone keeps the text column and its 16px gutter.",
+  "target": "apps/stocks-web/docs.css",
+  "runner": ["node", "apps/page-edges.test.mjs"],
+  "mutations": [
+    {
+      "name": "/status and /history back on the text column",
+      "find": "  .st-main, .hs-main { max-width: var(--w-wide);",
+      "replace": "  .st-main, .hs-main { max-width: var(--w-text);",
+      "expect": "FAIL /status and /history take the wide column and the gutter"
+    },
+    {
+      "name": "/status and /history keep their own 16px gutter",
+      "find": "  .st-main, .hs-main { max-width: var(--w-wide); padding-left: var(--gutter); padding-right: var(--gutter); }",
+      "replace": "  .st-main, .hs-main { max-width: var(--w-wide); padding-left: 16px; padding-right: 16px; }",
+      "expect": "FAIL /status and /history take the wide column and the gutter"
+    },
+    {
+      "name": "/history left off the shared edge",
+      "find": "  .st-main, .hs-main {",
+      "replace": "  .st-main {",
+      "expect": "FAIL /status and /history take the wide column and the gutter"
+    },
+    {
+      "name": "/status's notes run the whole wide column",
+      "find": "  .st-note, .st-hero p, .st-use .st-detail { max-width: 70ch; }",
+      "replace": "  .st-note, .st-hero p, .st-use .st-detail { max-width: none; }",
+      "expect": "FAIL ...and /status's running text keeps a 70ch measure"
+    },
+    {
+      "name": "the phone's /status takes the wide column too",
+      "find": ".st-main { max-width: var(--w-text); margin: 0 auto; padding: 36px 16px 20px; }",
+      "replace": ".st-main { max-width: var(--w-wide); margin: 0 auto; padding: 36px 24px 20px; }",
+      "expect": "FAIL /status and /history on a phone: the text column and the 16px gutter as before"
+    }
+  ]
+}

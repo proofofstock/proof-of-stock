@@ -3,6 +3,7 @@
 // part is meant to keep. Pure: handed the numbers and the time, it returns HTML.
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
+import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 import { trustStripOf, calledCheckText } from './stocks-trust-strip.mjs'
 import { ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S, coListEveryMs, coListFreshS, coListCheck } from '../evm/core/stocks/issuers.mjs'
 
@@ -105,12 +106,25 @@ function moreRows (c, s) {
  */
 export const extraParts = (c, s) => moreRows(c, s).filter((r) => r.key)
 
+/**
+ * What /denylist.json really holds: the free window's rows (lookalike_feed.in_window, counted by the file's own predicate),
+ * out of every open flag (lookalike_feed.listed: the published kinds, the file's own sources.<chain>.listed; items on an
+ * older server that does not send it). Never the total as the file's size: without in_window on every chain, the total only.
+ * @param {[string, { items?: number | null, listed?: number, in_window?: number }][]} feeds
+ * @returns {string}
+ */
+const feedCount = (feeds) => {
+  const all = feeds.reduce((a, [, f]) => a + (Number.isInteger(f.listed) ? /** @type {number} */ (f.listed) : (f.items || 0)), 0)
+  const free = feeds.every(([, f]) => Number.isInteger(f.in_window)) ? feeds.reduce((a, [, f]) => a + /** @type {number} */ (f.in_window), 0) : null
+  return free == null ? `the last ${PUBLIC_WINDOW_DAYS} days of ${all} open flags` : `${free} addresses first seen in the last ${PUBLIC_WINDOW_DAYS} days, of ${all} open flags`
+}
+
 /** The overall state and one row per part per chain. */
 export function statusOf (chains) {
   const rows = []
   for (const [c, s] of Object.entries(chains)) {
     rows.push({ chain: c, part: `${ISSUER[c] || c} registry`, detail: s.registry_records != null ? `${s.registry_records} tokens listed${s.registry_minted != null && s.registry_minted < s.registry_records ? `, ${s.registry_minted} minted (tradable on this chain)` : ''}` : 'not loaded', age: s.registry_age_s, state: s.registry_records == null ? 'down' : judge(s.registry_age_s, LIMITS.registry) })
-    rows.push({ chain: c, part: 'Price readings', detail: s.readings_tokens != null ? `${s.readings_tokens} tokens tracked, every 15 min${s.registry_minted != null && s.registry_records != null && s.registry_minted < s.registry_records ? `. Only minted tokens have a price to read: ${s.registry_minted} of the ${s.registry_records} listed have supply` : ''}` : 'none yet', age: s.newest_reading_age_s, state: judge(s.newest_reading_age_s, LIMITS.readings) })
+    rows.push({ chain: c, part: 'Price readings', detail: s.readings_tokens != null ? `${s.readings_tokens} tokens tracked, every 15 min${s.readings_priced != null ? `; ${s.readings_priced} with a usable gap now` : ''}${s.registry_minted != null && s.registry_records != null && s.registry_minted < s.registry_records ? `. Only minted tokens have a price to read: ${s.registry_minted} of the ${s.registry_records} listed have supply` : ''}` : 'none yet', age: s.newest_reading_age_s, state: judge(s.newest_reading_age_s, LIMITS.readings) })
     // The list as built, and whether it is published now (/api/impostors, and this chain's share of /denylist.json): a
     // list built but refused at serve time (an issuer list it is checked against is not fresh) is said as not given.
     const feed = s.lookalike_feed
@@ -203,15 +217,16 @@ function appsLine (u) {
 
 /**
  * The one agent count (owner, 09.12), GET /api/status/agents's: AI, bots in N days, N the days counted up to 30. Read
- * through the front card's own function (trustStripOf), so the two can never differ; the card itself shows those of
- * them that ran a check (outside review, 23.12). A dash and why while it cannot be counted.
+ * through the front card's own function (trustStripOf), so the two can never differ. The front card showed those of
+ * them that ran a check from 23.12 until the home cut (owner, 24.12), which took that cell off the page: this page is
+ * where both counts are now. A dash and why while it cannot be counted.
  */
 function agentsLead (agents, now) {
   if (agents === undefined) return ''
   const t = trustStripOf({ agents, today: new Date(now).toISOString().slice(0, 10) })[1]
   if (t.n == null) return `<div class="st-lead"><b>\u2014</b><span>AI, bots: not counted (${esc(t.reason)})</span></div>`
   const title = `Programs that called our API or MCP in the last ${t.days} days: AI agents, catalogs and scanners, counted once per address and user agent; our own monitors left out.${calledCheckText(t.checked, t.days)}`
-  return `<div class="st-lead" title="${esc(title)}"><b>${esc(Number(t.n).toLocaleString('en-US'))}${t.atLeast ? '+' : ''}</b><span>AI, bots, ${esc(t.days)} d: programs that called our API or MCP, as <a href="api/status/agents">/api/status/agents</a> gives it; the front page shows those of them that ran a check</span></div>`
+  return `<div class="st-lead" title="${esc(title)}"><b>${esc(Number(t.n).toLocaleString('en-US'))}${t.atLeast ? '+' : ''}</b><span>AI, bots, ${esc(t.days)} d: programs that called our API or MCP, as <a href="api/status/agents">/api/status/agents</a> gives it; the title says how many of them ran a check</span></div>`
 }
 
 function usageSection (u, agents, now) {
@@ -247,7 +262,7 @@ function proofsSection ({ chains, lists, anchor, heartbeat, now }) {
     const oldest = off.length || !ages.length ? null : Math.max(...ages)
     rows.push(off.length
       ? row('down', '/denylist.json', null, 'Not given', 'Given only while every chain\'s look-alike list is checked against fresh issuer lists.', `\u2014 503 now: ${esc(off.map(([c, f]) => `${CHAIN_NAMES[c] || c}: ${f.reason}`).join('; '))}`)
-      : row(judge(oldest, LIMITS.impostors), '/denylist.json', null, WORD[judge(oldest, LIMITS.impostors)], 'Every look-alike flagged now, both chains, one file; /api/impostors gives each chain\'s.', `${feeds.reduce((a, [, f]) => a + (f.items || 0), 0)} addresses, oldest list built ${esc(ago(oldest))} · <a href="denylist.json">open</a>`))
+      : row(judge(oldest, LIMITS.impostors), '/denylist.json', null, WORD[judge(oldest, LIMITS.impostors)], `The free file names the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days. /verify answers any one address, at any age.`, `${feedCount(feeds)}, oldest list built ${esc(ago(oldest))} · <a href="denylist.json">open</a>`))
   }
   if (anchor !== undefined) {
     if (!anchor || anchor.error || !HASH.test(String(anchor.base_tx))) rows.push(row('down', 'Daily seal', `\u2014 ${anchor?.error || 'not read'}`, 'Not shown'))

@@ -21,12 +21,14 @@ inside the signature as `requestNonce`, so you can show the statement was made f
 the statement, so never put a key or a secret there. A `nonce` without `signed=1` is a 400.
 
 ```bash
-curl -s 'https://proofofstock.com/verify?chain=robinhood&address=0x…&signed=1&nonce=0x…' > answer.json
+curl -s 'https://proofofstock.com/api/check_before_buy?chain=robinhood&token=0x…&usd=500&signed=1&nonce=0x…' > answer.json
 ```
 
-The same works on a batch (`addresses=`: each result carries its own), on
-`GET /api/check_before_buy?…&signed=1`, on `POST /api/check_before_buy` with `"signed": true` in the body, and on the
-MCP tools `verify_stock_tokens` and `check_before_buy` with the argument `signed: true`. It costs nothing extra: the
+Keep the check_before_buy answer for a buy: it is the one that can allow it (`buy_allowed`, `buy_ok`). The same works on
+`/verify` (`?chain=…&address=…&signed=1`, and a batch with `addresses=`: each result carries its own), on
+`POST /api/check_before_buy` with `"signed": true` in the body, and on the MCP tools `verify_stock_tokens` and
+`check_before_buy` with the argument `signed: true`. A signed `/verify` answer about a listed token records whose
+contract it is (`issuer_listed`, `check_before_buy`); it is never a go-ahead to buy. It costs nothing extra: the
 rate and the paid pass rules are the same as without it.
 
 The answer is the usual answer with one more field:
@@ -59,18 +61,20 @@ node scripts/verdict-check.mjs answer.json --expect-token 0x… --expect-chain r
 
 From [the repository](https://github.com/proofofstock/proof-of-stock); Node 20 or newer. Always pass
 `--expect-token` and `--expect-chain`: a valid statement about another token, or about the same address on the other
-chain, must not pass for the one you are buying. Exit 0 means valid and `buy_ok`; a valid statement that does not
-allow a buy ("impostor, do not buy", "ask your human") is exit 5, never 0. With `--expect-buy-ok` it is exit 1 instead. Pass
+chain, must not pass for the one you are buying. Exit 0 means valid and `buy_ok`, and only a check_before_buy answer
+that allowed the buy (`buy_allowed`) carries it. A valid statement that does not allow a buy ("on the issuer's list,
+run check_before_buy", "impostor, do not buy", "ask your human") is exit 5, never 0: a `/verify` answer's
+`issuer_listed` included. With `--expect-buy-ok` it is exit 1 instead. Pass
 `--expect-nonce` with the nonce you sent. A flag left without its value (an unset shell variable) is exit 4.
 
 | exit | meaning |
 |---|---|
-| 0 | valid, and its action is `buy_ok` |
+| 0 | valid, and its action is `buy_ok`: code `buy_allowed`, from check_before_buy |
 | 1 | invalid (changed, malformed, a rule broken, a revoked key, not what you expected) |
 | 2 | expired, everything else valid: it was true of what we said, but it is older than 5 minutes |
 | 3 | signed by a key that is not in the key file, or a test key without `--allow-test-keys` |
 | 4 | could not check (a bad argument, a file or the key file unreadable or not a key file) |
-| 5 | valid, but its action is not `buy_ok`: what we said, soundly signed, and it does not allow a buy |
+| 5 | valid, but its action is not `buy_ok`: what we said, soundly signed, and it does not allow a buy (`issuer_listed` too: the list alone is not a go-ahead) |
 
 Anything but 0 is no go-ahead to buy; 5 is a verdict, and it says do not buy (or ask). For an old statement, `--now <unix seconds>` checks it as of its own time: that tells you
 it was valid then.

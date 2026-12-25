@@ -1,0 +1,23 @@
+{
+  "_finding": "The public export (25.12) leaves out an article whose gate is closed in the exported tree, and stops when the gate cannot run.",
+  "target": "scripts/export-public.sh",
+  "runner": [
+    "node",
+    "scripts/export-public.test.mjs"
+  ],
+  "timeoutMs": 480000,
+  "mutations": [
+    {
+      "name": "a waiting article is exported anyway",
+      "find": "    case \"$f\" in apps/articles/*.md) rm -f \"$DEST/$f\" ;;",
+      "replace": "    case \"$f\" in apps/articles/*.md) : ;;",
+      "expect": "FAIL the waiting article is exported exactly when its gate is open in the exported tree"
+    },
+    {
+      "name": "a gate that fails lets the export go on",
+      "find": "|| { echo \"refusing: the articles gate did not run in the exported tree\" >&2; exit 1; }",
+      "replace": "|| true",
+      "expect": "FAIL a gate that fails stops the export, saying so"
+    }
+  ]
+}

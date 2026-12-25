@@ -46,13 +46,25 @@
       "name": "a listed token off hours reads as buy ok",
       "find": "issuer_listed_off_hours: 'check_before_buy',",
       "replace": "issuer_listed_off_hours: 'buy_ok',",
-      "expect": "FAIL buy_ok only for issuer_listed among the identity codes"
+      "expect": "FAIL no identity code carries buy_ok"
+    },
+    {
+      "name": "a listed token on the issuer list alone reads as buy ok (audit 24.12)",
+      "find": "  issuer_listed: 'check_before_buy',",
+      "replace": "  issuer_listed: 'buy_ok',",
+      "expect": "FAIL no identity code carries buy_ok"
     },
     {
       "name": "a search by name reads as do not buy",
       "find": "name_match: 'check_before_buy',",
       "replace": "name_match: 'do_not_buy',",
       "expect": "FAIL a name match asks for check_before_buy, never do_not_buy"
+    },
+    {
+      "name": "a search by name reads as buy ok",
+      "find": "name_match: 'check_before_buy',",
+      "replace": "name_match: 'buy_ok',",
+      "expect": "FAIL buy_ok comes with buy_allowed and with no other code"
     },
     {
       "name": "a 402 reads as a refusal",

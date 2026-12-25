@@ -1,0 +1,124 @@
+{
+  "_finding": "The articles (/articles/, 25.12): the text is rendered escaped with only safe links, an article that carries a draft's internal part is not published, one that waits for code is published only when the code is in, and each page has its Updated line.",
+  "target": "apps/stocks-articles.mjs",
+  "runner": [
+    "node",
+    "apps/articles-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "raw HTML from the text passes through",
+      "find": "html ({ text }) { return esc(text) },",
+      "replace": "html ({ text }) { return text },",
+      "expect": "FAIL raw HTML from the text is shown as text"
+    },
+    {
+      "name": "a link that is not safe is kept as a link",
+      "find": "        if (!to) return inner\n",
+      "replace": "        if (!to) return `<a href=\"${href}\">${inner}</a>`\n",
+      "expect": "FAIL links: ours made relative, the web kept, an anchor kept, javascript:, data: and a bare relative link are only words"
+    },
+    {
+      "name": "a protocol-relative link counts as the site's own",
+      "find": "if (/^\\/(?![/\\\\])/.test(h))",
+      "replace": "if (/^\\//.test(h))",
+      "expect": "FAIL safeHref: a protocol-relative link and a link with credentials are no links"
+    },
+    {
+      "name": "a file that leaks is still read",
+      "find": "  for (const l of articleLeaks(text)) problems.push(l)\n",
+      "replace": "",
+      "expect": "FAIL a file that carries any internal part is left out, a clean one is read"
+    },
+    {
+      "name": "an article that waits for code is published anyway",
+      "find": "return articles.filter((a) => !a.requires || met(a.requires))",
+      "replace": "return articles.slice()",
+      "expect": "FAIL unmet, it is not published; met, it is; one without a requirement always is"
+    },
+    {
+      "name": "the Updated line is dropped",
+      "find": "<p class=\"st-note\">Updated <time",
+      "replace": "<p class=\"st-note\">Changed <time",
+      "expect": "FAIL look-alike-wave-usar: one h1, its heading, and an \"Updated\" line with its day"
+    },
+    {
+      "name": "no description falls back to nothing",
+      "find": "  const description = meta.description || leadDescription(body)\n",
+      "replace": "  const description = meta.description\n",
+      "expect": "FAIL with no description in its front matter, the first paragraph is its description"
+    },
+    {
+      "name": "a heading loses its id",
+      "find": "        return `<h${level} id=\"${id}\">",
+      "replace": "        return `<h${level}>",
+      "expect": "FAIL look-alike-wave-usar: every h2 of its text has an id of its own, a section a citation can point at"
+    },
+    {
+      "name": "a backslash after the slash is kept",
+      "find": "return h.includes('\\\\') ? null : { href: root + h.slice(1), outside: false }",
+      "replace": "return { href: root + h.slice(1), outside: false }",
+      "expect": "FAIL safeHref: a backslash after the slash is no link of ours (a browser reads /\\x as //x)"
+    },
+    {
+      "name": "the headings list is not escaped",
+      "find": "text: esc(plain(inner)) })",
+      "replace": "text: plain(inner) })",
+      "expect": "FAIL the list of headings carries their words escaped"
+    },
+    {
+      "name": "an editor note in another spelling passes",
+      "find": "\\beditors?'?s?[\\s_-]*notes?\\b|\\bnotes?\\s+(?:to|for)\\s+(?:the\\s+)?editors?\\b",
+      "replace": "(?!)",
+      "expect": "FAIL each internal shape is refused under its own name"
+    },
+    {
+      "name": "a sources heading passes",
+      "find": "re: /^#{1,6}\\s*(?:internal\\s+)?sources?(?:\\s*\\([^)\\n]*\\)|\\s+notes?)?\\s*:?\\s*$/im",
+      "replace": "re: /(?!)/",
+      "expect": "FAIL each internal shape is refused under its own name"
+    },
+    {
+      "name": "a references heading passes",
+      "find": "re: /^#{1,6}\\s*(?:internal\\s+)?references?(?:\\s*\\([^)\\n]*\\)|\\s+notes?)?\\s*:?\\s*$/im",
+      "replace": "re: /(?!)/",
+      "expect": "FAIL each internal shape is refused under its own name"
+    },
+    {
+      "name": "a sources line passes",
+      "find": "re: /^[ \\t]*[*_]*[ \\t]*(?:internal\\s+)?sources?[ \\t]*[*_]*[ \\t]*:?[ \\t]*[*_]*[ \\t]*$/im",
+      "replace": "re: /(?!)/",
+      "expect": "FAIL each internal shape is refused under its own name"
+    },
+    {
+      "name": "an HTML comment passes",
+      "find": "re: /<!--/",
+      "replace": "re: /(?!)/",
+      "expect": "FAIL each internal shape is refused under its own name"
+    },
+    {
+      "name": "a footnote passes",
+      "find": "re: /\\[\\^[^\\]\\s]+\\]/",
+      "replace": "re: /(?!)/",
+      "expect": "FAIL each internal shape is refused under its own name"
+    },
+    {
+      "name": "any local path passes",
+      "find": "re: new RegExp('(?:^|[^A-Za-z0-9])[A-Za-z]:[\\\\\\\\/][A-Za-z0-9_.-]+[\\\\\\\\/]|(?:^|[^A-Za-z0-9])[A-Za-z]:[\\\\\\\\/]GT\\\\b|' + ['side', 'session', 'notes'].join('-'), 'i')",
+      "replace": "re: /(?!)/",
+      "expect": "FAIL each internal shape is refused under its own name"
+    },
+    {
+      "name": "a sources heading matches any heading that names a source",
+      "find": "re: /^#{1,6}\\s*(?:internal\\s+)?sources?(?:\\s*\\([^)\\n]*\\)|\\s+notes?)?\\s*:?\\s*$/im",
+      "replace": "re: /^#{1,6}[^\\n]*\\bsources?\\b/im",
+      "expect": "FAIL ...and ordinary words that mention a reference or sources are not refused"
+    },
+    {
+      "name": "a local path is any letter, colon and slash",
+      "find": "re: new RegExp('(?:^|[^A-Za-z0-9])[A-Za-z]:[\\\\\\\\/][A-Za-z0-9_.-]+[\\\\\\\\/]|(?:^|[^A-Za-z0-9])[A-Za-z]:[\\\\\\\\/]GT\\\\b|' + ['side', 'session', 'notes'].join('-'), 'i')",
+      "replace": "re: /[A-Za-z]:[\\\\/]/",
+      "expect": "FAIL ...and ordinary words that mention a reference or sources are not refused"
+    }
+  ]
+}

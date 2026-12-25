@@ -27,10 +27,6 @@ export const EXAMPLE = Object.freeze({ chain: 'base', token: 'NVDAc', usd: 100 }
 export const EXAMPLE_CLIENT = 'landing-example'
 export const EXAMPLE_TTL_MS = 10 * 60e3
 export const EXAMPLE_MAX_AGE_MS = 30 * 60e3
-/** The landing's side-by-side: between these two marks stands the block naming what an answer carries, until an answer
- *  is held; then the block with that answer stands there. Both come from ledgerHtml. */
-export const EXAMPLE_SLOT = /<!--cmp-live-->[\s\S]*?<!--\/cmp-live-->/
-const COMPARE = /<!--cmp-->([\s\S]*?)<!--\/cmp-->/
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c]))
 const code = (s) => (typeof s === 'string' && /^[a-z0-9_]{1,40}$/.test(s) ? s : null)
@@ -286,21 +282,14 @@ export function exampleHtml (body) {
   return ledgerHtml(body)
 }
 
-/** Write the held answer into the side-by-side's right column; without one the page keeps its plain list of fields. */
-export function withExample (html, cardHtml) {
-  if (!cardHtml) return html
-  return String(html).replace(EXAMPLE_SLOT, () => cardHtml)
-}
-
 /**
- * The side-by-side alone on a 1200×675 page, for a picture: the landing's own block, cut from the landing's markup, with
- * the held answer if there is one. Null when the landing has no such block.
- * @param {string} landingHtml
+ * The side-by-side alone on a 1200×675 page, for a picture (scripts/og/render-card.sh): the block ledgerHtml writes,
+ * with the held answer if there is one, else the block naming what an answer carries. It left the landing with the home
+ * cut (owner, 24.12), so it is built here, not cut from the landing's markup.
  * @param {{ css: string, tagline: string, host: string, liveHtml: string|null }} o
  */
-export function cardPage (landingHtml, { css, tagline, host, liveHtml }) {
-  const m = String(landingHtml).match(COMPARE)
-  if (!m) return null
+export function cardPage ({ css, tagline, host, liveHtml }) {
+  const block = `<div class="cmp" id="compare">${liveHtml || ledgerHtml(null)}</div>`
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -311,7 +300,7 @@ export function cardPage (landingHtml, { css, tagline, host, liveHtml }) {
 <link rel="stylesheet" href="${esc(css)}">
 </head>
 <body class="card-page">
-<main class="shot"><p class="shot-brand">Proof of Stock</p><h1 class="shot-line">${esc(tagline)}</h1>${withExample(m[1], liveHtml)}<p class="shot-foot">${esc(host)} · read-only · nothing here trades or signs · not advice</p></main>
+<main class="shot"><p class="shot-brand">Proof of Stock</p><h1 class="shot-line">${esc(tagline)}</h1>${block}<p class="shot-foot">${esc(host)} · read-only · nothing here trades or signs · not advice</p></main>
 </body>
 </html>
 `

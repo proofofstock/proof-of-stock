@@ -1,0 +1,17 @@
+{
+  "_finding": "The home cut (owner, 24.12): the landing no longer lists the MCP tools; each must be named in the tool reference it links (apps/capabilities-coverage.test.mjs).",
+  "target": "docs/reference/tools.md",
+  "runner": [
+    "node",
+    "apps/capabilities-coverage.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the tool reference forgets a tool",
+      "find": "`get_address_on_date`",
+      "replace": "get_address_on_date",
+      "occurrences": 3,
+      "expect": "FAIL each tool is named on the landing page or in the tool reference it links"
+    }
+  ]
+}

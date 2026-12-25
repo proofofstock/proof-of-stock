@@ -8,7 +8,7 @@
 //
 // Run: node apps/landing-dry-run.test.mjs
 import fs from 'node:fs'
-import { exampleHtml, ledgerHtml, withExample, cardPage, createExample, EXAMPLE, EXAMPLE_CLIENT, EXAMPLE_TTL_MS, EXAMPLE_MAX_AGE_MS, EXAMPLE_SLOT } from './stocks-dry-run.mjs'
+import { exampleHtml, ledgerHtml, cardPage, createExample, EXAMPLE, EXAMPLE_CLIENT, EXAMPLE_TTL_MS, EXAMPLE_MAX_AGE_MS } from './stocks-dry-run.mjs'
 import { ledgerAnswer, BUY_HASH, SELL_HASH, LIST_SHA } from './landing-ledger.fixture.mjs'
 import { SITE_HEADLINE, SITE_TAGLINE, SITE_DESCRIPTION, HOME_DESCRIPTION } from '../evm/core/stocks/page-meta.mjs'
 import { parseInput, blockOf, QUOTE_TTL_S, SIMULATE_UNITS, assemble } from '../evm/core/stocks/simulate.mjs'
@@ -22,7 +22,9 @@ const proof = read('../evm/core/stocks/list-proof.mjs'), legal = read('../docs/l
 const code = (s) => s.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
 // Since hero C (23.12) the section is the live $100 example alone, with one line under it; how a dry run works is on
 // docs/explanation/how-it-works.md ("The dry run"), and every sentence there is still held to the code below.
-const section = (html.match(/ {2}<section class="dry sec" id="dry-run"[\s\S]*?\n {2}<\/section>\n/) || [''])[0]
+// The home cut (owner, 24.12): the comparison left the page; one line stands where its section was, and the block lives
+// on in its renderer (ledgerHtml, exampleHtml) for the picture page (/compare-card).
+const section = (html.match(/ {2}<p class="cut-line sec" id="dry-run">[^\n]*<\/p>\n/) || [''])[0]
 const block = section
 const hero = (html.match(/<p class="hero-run">[\s\S]*?<\/p>/) || [''])[0]
 const howDoc = read('../docs/explanation/how-it-works.md')
@@ -33,7 +35,7 @@ const cmpOf = (s) => (s.match(/<!--cmp-->[\s\S]*?<!--\/cmp-->/) || [''])[0]
 
 console.log('the line in the hero')
 check('the headline says what it is, once, and the h1 is that sentence (owner, 09.12)', (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/g) || []).length === 1 && text((html.match(/<h1 class="headline">([\s\S]*?)<\/h1>/) || [])[1] || '').trim() === SITE_HEADLINE && SITE_HEADLINE === 'The pre-trade layer for AI agents buying tokenized stocks.')
-check('the hero card is the live example, beside the headline, and the main button is "Connect your agent" to the setup', /<!--hero-ev--><aside class="ev ev-none" id="hero-ev"/.test(html) && /<a class="hero-cta" href="#mcp">Connect your agent/.test(html) && !/class="wire/.test(html))
+check('the hero card is the live example, beside the headline, and the main button is "Connect your agent" to the setup', /<!--hero-ev--><aside class="ev ev-none" id="hero-ev"/.test(html) && /<a class="hero-cta" id="hero-cta" href="#mcp">Connect your agent/.test(html) && !/class="wire/.test(html))
 check('the positioning line is there once, right under the headline, and says dry-run before anything is signed: never "we run the trade" alone', hero && html.split('<p class="hero-run">').length === 2 && /<\/h1><\/div>\n {8}<p class="hero-run">[^\n]*<\/p>\n {8}<p class="hero-go">/.test(html) && /dry-run the swap before anything is signed/.test(hero) && !/class="lede"/.test(html))
 check('the same words open the page description (cut to 160 characters, as written in the file), the app description and the first line of llms.txt', SITE_DESCRIPTION.startsWith(SITE_HEADLINE + ' ' + SITE_TAGLINE + ' ') && HOME_DESCRIPTION.startsWith(SITE_HEADLINE + ' We prove the token, quote your size, dry-run the swap and hold your limits') && HOME_DESCRIPTION.length <= 160 && html.includes('<meta name="description" content="' + HOME_DESCRIPTION + '">') && /`> \$\{SITE_HEADLINE\} \$\{SITE_TAGLINE\} Tokenized stocks/.test(server) && !/['"<>&]/.test(SITE_DESCRIPTION))
 check('under the headline, one short line, not paragraphs (owner, 23.12, hero C): verify the token, price your size and dry-run the swap', hero === '<p class="hero-run">Verify the token, price your size and dry-run the swap before anything is signed.</p>')
@@ -45,14 +47,16 @@ check('nowhere does the page say it trades, buys or executes for the reader', !/
 check('the docs still promise our servers will never trade for you, and the legal page that the site and its tools enable no trading', docsHome.includes('Our servers never trade for you or touch your money.') && /The site, its API and its MCP tools enable no\s+trading/.test(legal) &&/signs, sends and returns no transaction/.test(legal))
 
 console.log('the section on the page')
-check('there is one, first under the hero and before the terminal: a head, the live block, and one line under it', section && html.split('<section class="dry sec"').length === 2 && html.indexOf('</header>') < html.indexOf('<section class="dry sec"') && html.indexOf('<section class="dry sec"') < html.indexOf('<main class="term') && /<h2 id="dry-title">What the card above checks, and what a scanner misses<\/h2>/.test(block) && (block.match(/\n {4}<p class="dry-foot">/g) || []).length === 1)
+check('the section is gone: one line, first under the hero and before the terminal, keeps its ids and says the difference', section && !/<section class="dry|class="dry-|<!--cmp|class="cmp|<table/.test(html) && html.indexOf('</header>') < html.indexOf('id="dry-run"') && html.indexOf('id="dry-run"') < html.indexOf('<main class="term') && ['dry-run', 'compare', 'dry-live', 'dry-title'].every((id) => block.includes(` id="${id}"`) && html.split(` id="${id}"`).length === 2) && text(block).trim() === 'A scanner tells you what the token is. We tell you what your trade will do.', text(block))
 check('it needs nothing the CSP forbids, and fetches nothing', !/<script|<style|\sstyle=|\son[a-z]+=|https?:|\/\/[a-z]|<img|url\(/i.test(block.replace(/<!--[\s\S]*?-->/g, '')))
-check('every class it uses is styled', [...new Set([...(block + hero).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => /^dry|^hero-run|^cmp/.test(c)).every((c) => css.includes('.' + c)))
+check('every class it uses is styled', [...new Set([...(block + hero).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => /^cut-|^old-anchor|^hero-run/.test(c)).every((c) => css.includes('.' + c)))
 const unasked = text(block).replaceAll('$100', '').replaceAll('&#8212;', '') + text(hero)
-check('no figure in it but the size the question names and the cadence it says: nothing that could be read as a measurement', !/\d/.test(unasked.replace('about every 10 minutes', '')) && text(block).split('$100').length === 2, (unasked.match(/\S*\d\S*/) || [''])[0])
-check('the lead says no wallet is given, so it is quotes without the dry run; the line under it says a wallet runs the very swap, never signed', /No wallet is given here, so it is quotes without the dry run\./.test(block) && /<p class="dry-foot"><b>Never signed, never sent\.<\/b> With a wallet address the very swap is run on chain, unsigned: <a class="inline-link" href="demo">see one on \/demo<\/a> · <a class="inline-link" href="docs\/how-to\/keep-a-receipt\.md">Keep a receipt<\/a><\/p>/.test(block))
+check('no figure in it: nothing that could be read as a measurement', !/\d/.test(unasked), (unasked.match(/\S*\d\S*/) || [''])[0])
+// The section's foot (a wallet runs the very swap, never signed: see one on /demo) is the hero card's one link now.
+const evFoot = (html.match(/<p class="ev-foot">[\s\S]*?<\/p>/) || [''])[0]
+check('the way to a dry run it pointed at is the hero card\'s one link: "See a dry run", to /demo; a receipt is the docs\'', /<a href="demo">See a dry run<\/a>/.test(evFoot) && /keep-a-receipt\.md/.test(read('../docs/README.md')), evFoot)
 check('no loop, no expander of its own and no checks folded in: those are on their docs pages', !/dry-anim|dry-how|cmp-checks|id="checks"|how-line/.test(block))
-check('its links stay on this site and the pages exist', [...block.replace(cmpOf(block), '').matchAll(/href="([^"]*)"/g)].length > 0 && [...block.replace(cmpOf(block), '').matchAll(/href="([^"]*)"/g)].every((m) => m[1] === 'demo' || (/^docs\/[a-z0-9/-]+\.md$/.test(m[1]) && fs.existsSync(new URL('../' + m[1], import.meta.url)))))
+check('it links nowhere, and the page the card points at is served', !/href=/.test(block) && /if \(sub === '\/demo'\) \{/.test(server))
 check('the docs page says it held the expander, and the gaps line on the landing links that page', /This used to be the "How it works"\nexpander under the home page's live example \(`\/#dry-run`\)\./.test(howDoc) && /href="docs\/explanation\/how-it-works\.md">How it works<\/a>/.test(html))
 
 console.log('each sentence, against the code (docs/explanation/how-it-works.md, "The dry run")')
@@ -212,24 +216,30 @@ console.log('a field the answer lacks is said, never shown as a zero or a tick')
   check('what is not a simulate answer gives no block', [null, {}, { summary: '' }, { summary: 'x' }, { summary: 'x', generated_at: 'never' }, 'text'].every((b) => exampleHtml(b) === null))
 }
 console.log('the block without an answer')
-const slot = (block.match(EXAMPLE_SLOT) || [''])[0], cmp = (block.match(/<!--cmp-->[\s\S]*?<!--\/cmp-->/) || [''])[0]
-check('the page carries the block the renderer gives without an answer, byte for byte: one source for both', slot === ledgerHtml(null) && html.split('<!--cmp-live-->').length === 2 && html.split('<!--cmp-->').length === 2)
+// The page carries no copy of it since the home cut: the renderer is its one source, for the picture page.
+const slot = ledgerHtml(null)
+check('the page carries no copy of the block, so none can drift from the renderer; the picture page draws it from there', !/<!--cmp-live-->|<!--cmp-->/.test(html) && cardPage({ css: 'x', tagline: 'x', host: 'x', liveHtml: null }).includes(slot) && slot.startsWith('<!--cmp-live-->') && slot.endsWith('<!--/cmp-live-->'))
 check('...with no figure in it but the question\'s size, the seven questions, and a line that says no answer is on the page', !/\d/.test(tx(slot).replaceAll('$100', '')) && JSON.stringify([...slot.matchAll(/<th scope="row">([^<]+)<\/th>/g)].map((m) => m[1])) === JSON.stringify(QS) && tx(slot).includes('no live answer on the page right now') && !slot.includes('cmp-live"'))
 check('one question heads the block: the hero asks it', /^› \$100 of NVDAc on Base no live answer/.test(tx(heroOf(slot))) && EXAMPLE.usd === 100 && EXAMPLE.token === 'NVDAc' && EXAMPLE.chain === 'base')
 check('...and holds no pay / get / sell-back row without an answer either: the hero card carries that', noRow(slot), slot.slice(0, 300))
 check('the checker\'s side is a typical checker in general: it names no one and gives no figure', JSON.stringify(marks(slot, 'them')) === JSON.stringify(['✓', '✓', '~', '\u2014', '\u2014', '\u2014', '\u2014']) && !/[A-Z][a-z]+[A-Z]/.test(tx(slot.slice(slot.indexOf('<tbody>'), slot.indexOf('</tbody>')))))
 check('ours names what the answer carries, without a tick it has not earned', JSON.stringify(QS.map((q) => tx(usOf(slot, q)))) === JSON.stringify(['on the issuer’s own list, or not', 'from the issuer list', 'the price for your size', 'yes or no, and up to what size', 'the dollars you’d get back', 'with a wallet', 'proof on chain']) && !usOf(slot, 'Is it listed?').includes('cmp-m'))
 check('...and the proof, closed, names what each section holds', ['the issuer’s reference and the limit, on each venue asked', 'the largest size probed that does', 'what the round trip costs', 'With a wallet address, the very swap run on the chain’s node, unsigned', 'the issuer list’s hash with the command that computes it again'].every((s) => tx(slot).includes(s)))
+// The landing writes no block any more (the home cut, owner 24.12), so nothing replaces a slot in a page; the picture
+// page puts the answer's block in as it is, and a dollar sign in it stays a dollar sign.
 {
-  const out = withExample(html, exampleHtml(body()))
-  check('with an answer the block takes that place, once, and a dollar sign in it is only a dollar sign', out.includes('<span class="cmp-live">Live</span>') && out.split(' id="dry-live"').length === 2 && !cmpOf(out).includes('no live answer on the page') && withExample('<!--cmp-live-->x<!--/cmp-live-->', '<!--cmp-live-->$& $1<!--/cmp-live-->') === '<!--cmp-live-->$& $1<!--/cmp-live-->')
+  const live = exampleHtml(body())
+  const page = cardPage({ css: 'x', tagline: 'x', host: 'h$1$&', liveHtml: live })
+  check('with an answer the picture page carries that block, once, and a dollar sign in it is only a dollar sign', page.includes('<span class="cmp-live">Live</span>') && page.split(' id="dry-live"').length === 2 && !page.includes('no live answer on the page') && page.includes(live) && page.includes('h$1$&amp;'))
 }
 console.log('reading it without the pictures')
 {
   check('on a phone the checker\'s words leave the screen but stay for a screen reader; nothing in the table is display: none', /\.cmp-them \.cmp-w \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/.test(css) && !/\.cmp-(vs|them|us|w|m)(?![\w-])[^{]*\{[^}]*display: none/.test(css) && /\.cmp-hide \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/.test(css))
   check('the proof opens from the keyboard: a native details and summary, outlined when focused, marker drawn in words', /<details class="cmp-more"><summary>Show the proof<\/summary>/.test(ledgerHtml(null)) && /\.cmp-more > summary:focus-visible \{ outline: 2px solid var\(--accent-hi\);/.test(css))
   check('the chips open and copy on a click, Enter or Space: a real button, handled in app.js; a focused chip is outlined', /closest\('\.cmp-hash'\)/.test(read('./stocks-web/app.js')) && /b\.setAttribute\('aria-expanded', String\(open\)\)/.test(read('./stocks-web/app.js')) && /\.cmp-hash:focus-visible \{ outline: 2px solid var\(--accent-hi\);/.test(css))
-  check('the Live dot is the one thing that moves, and it stops under reduced motion', /@keyframes cmp-pulse \{ 50% \{ opacity: \.25; \} \}/.test(css) && /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-live::before \{ animation: none; \} \}/.test(css) && (css.match(/animation: cmp-/g) || []).length === 1 && !/\.cmp[^{]*\{[^}]*transition/.test(css))
+  // The home cut (owner, 24.12): the pulse moved to the hero card's Live dot with the table's other motion; the picture
+  // page keeps its own. Each stops under reduced motion, and nothing else in the block moves.
+  check('the Live dot is the one thing that moves, on the block and on the hero card, and each stops under reduced motion', /@keyframes cmp-pulse \{ 50% \{ opacity: \.25; \} \}/.test(css) && /@media \(prefers-reduced-motion: reduce\) \{ \.cmp-live::before \{ animation: none; \} \}/.test(css) && /@media \(prefers-reduced-motion: reduce\) \{ \.ev-live::before \{ animation: none; \} \}/.test(css) && (css.match(/animation: cmp-/g) || []).length === 2 && /\.cmp-live::before \{[^}]*animation: cmp-pulse 2s ease-in-out infinite;/.test(css) && /\.ev-live::before \{[^}]*animation: cmp-pulse 2s ease-in-out infinite;/.test(css) && !/\.cmp[^{]*\{[^}]*transition/.test(css))
   check('the block\'s rules use the site\'s fonts and colours, and no size of their own', (() => { const own = css.split('\n').filter((l) => /^\s*\.cmp/.test(l)).join('\n'); return own.length > 3000 && !/#[0-9a-f]{3,8}\b|rgba?\(|system-ui|ui-monospace|Menlo|Consolas/i.test(own) && !/font-size: \d|font: [^;]*\d+px/.test(own) })())
   check('mono text in it wraps rather than running past a phone\'s edge', /\.cmp-vs th, \.cmp-vs td \{[^}]*min-width: 0; overflow-wrap: anywhere;/.test(css) && /\.cmp-q \{[^}]*overflow-wrap: anywhere;/.test(css) && /\.cmp-hash \{[^}]*overflow-wrap: anywhere; word-break: break-all;/.test(css) && /\.cmp-sec > div \{[^}]*min-width: 0;[^}]*overflow-wrap: anywhere;/.test(css))
 }
@@ -258,16 +268,18 @@ console.log('no session words on the landing (owner, 12.12)')
   check('the answer\'s sentence, which carries the session, is never on the ledger', cards.every((c, i) => !text(c).includes(all[i].summary.slice(0, 40))))
   // Since 23.12 the picture of where the gaps open is one line under the terminal; it says "between sessions" and no more.
   const gaps = (html.match(/<p class="term-line" id="gaps">[^\n]*<\/p>/) || [''])[0]
-  check('the dry-run section and the line on where the gaps open name no session: not in their text, not in a label', block && gaps && !SESSION_WORDS.test(text(block)) && !SESSION_WORDS.test(text(gaps)), (text(gaps).match(SESSION_WORDS) || [''])[0])
+  check('the line where the dry-run section stood and the line on where the gaps open name no session: not in their text, not in a label', block && gaps && !SESSION_WORDS.test(text(block)) && !SESSION_WORDS.test(text(gaps)), (text(gaps).match(SESSION_WORDS) || [''])[0])
 }
 
 console.log('the picture page')
 {
-  const idle = cardPage(html, { css: 'style.css?v=1', tagline: SITE_TAGLINE, host: 'site.example', liveHtml: null })
-  const live = cardPage(html, { css: 'style.css?v=1', tagline: SITE_TAGLINE, host: 'site.example', liveHtml: exampleHtml(body({ generated_at: '2030-01-02T07:08:00.000Z' })) })
-  check('it is the landing\'s own side-by-side, alone, under the positioning line', idle && idle.includes('<body class="card-page">') && idle.includes('<h1 class="shot-line">' + SITE_TAGLINE + '</h1>') && idle.includes(cmp.replace('<!--cmp-->', '').replace('<!--/cmp-->', '')) && live.includes('07:08 UTC') && !live.includes('dry-live-idle'))
+  const idle = cardPage({ css: 'style.css?v=1', tagline: SITE_TAGLINE, host: 'site.example', liveHtml: null })
+  const live = cardPage({ css: 'style.css?v=1', tagline: SITE_TAGLINE, host: 'site.example', liveHtml: exampleHtml(body({ generated_at: '2030-01-02T07:08:00.000Z' })) })
+  check('it is the side-by-side the landing had, alone, under the positioning line, built from the renderer', idle && idle.includes('<body class="card-page">') && idle.includes('<h1 class="shot-line">' + SITE_TAGLINE + '</h1>') && idle.includes('<div class="cmp" id="compare">' + slot + '</div>') && live.includes('07:08 UTC') && !live.includes('dry-live-idle'))
   check('it is not indexed, loads only the site\'s stylesheet, and has no script or inline style', /<meta name="robots" content="noindex">/.test(idle) && !/<script|<style|\sstyle=|\son[a-z]+=|<img/i.test(live) && !/https?:|\/\/[a-z]/i.test(idle) && live.split('<link ').length === 2 && live.includes('<link rel="stylesheet" href="style.css?v=1">'))
-  check('a host name or a line with markup in it is escaped, and a landing without the block gives no page', cardPage(html, { css: 'a"b', tagline: '<b>', host: '<i>', liveHtml: null }).includes('&lt;b&gt;') && !cardPage(html, { css: 'a"b', tagline: '<b>', host: '<i>', liveHtml: null }).includes('<i>') && cardPage('<p>none</p>', { css: 'x', tagline: 'x', host: 'x', liveHtml: null }) === null)
+  // It no longer cuts the block from the landing, so there is no landing without it to give no page for: it always has one.
+  const odd = cardPage({ css: 'a"b', tagline: '<b>', host: '<i>', liveHtml: null })
+  check('a host name or a line with markup in it is escaped, and the page always has its block', odd.includes('&lt;b&gt;') && !odd.includes('<i>') && odd.includes('href="a&quot;b"') && odd.includes('<div class="cmp" id="compare">'))
   check('the stylesheet sizes it 1200 by 675, hides what would not fit, and nothing scrolls', /body\.card-page \{ width: 1200px; height: 675px; min-height: 0; padding: 0; overflow: hidden; \}/.test(css) && /\.shot \.cmp-take, \.shot \.cmp-more, \.shot \.cmp-fine \{ display: none; \}/.test(css))
   {
     // 08.12: the picture page's rules were written on .card, the class of the terminal's passport card, which then took the
@@ -277,7 +289,7 @@ console.log('the picture page')
     check('the picture page borrows no class of the terminal: nothing in its rules names .card, and its markup has none', picture.length > 400 && !/\.card(?![-\w])/.test(picture) && !/\.card-(?!page)/.test(picture) && !/class="card[" ]/.test(idle) && idle.includes('<main class="shot">'))
     check('the passport card keeps its one rule, with no size of the picture in it', bare.length === 1 && /^\.card \{ border: 1px solid var\(--line\);/.test(bare[0]) && !/1200px|675px|width:|height:/.test(bare[0]), bare.map((l) => l.slice(0, 60)).join(' | '))
   }
-  check('the server gives it the answer held for the landing and never asks for one; not indexed, not kept', /if \(sub === '\/compare-card'\) \{\n[^\n]*liveHtml: liveExample\.held\(\) \}\)\n[^\n]*\n[^\n]*'cache-control': 'no-store', 'x-robots-tag': 'noindex'/.test(server))
+  check('the server gives it the answer held for the landing and never asks for one; not indexed, not kept', /if \(sub === '\/compare-card'\) \{\n[^\n]*= cardPage\(\{ [^\n]*liveHtml: liveExample\.held\(\) \}\)\n[^\n]*'cache-control': 'no-store', 'x-robots-tag': 'noindex'/.test(server))
   check('a script renders the picture from that page, to a file the caller names', fs.existsSync(new URL('../scripts/og/render-card.sh', import.meta.url)) && /--window-size=1200,675/.test(read('../scripts/og/render-card.sh')))
 }
 {
@@ -337,7 +349,8 @@ check('the running service turns it on, and one setting on the host turns it off
   check('...a venue it does not know is not named, and nothing of it is shown', !odd.includes('elsewhere') && !odd.includes('x&lt;i') && !odd.includes('would return') && tx(sec(odd, 'Sell-back')).includes('Sell-back now returns $98.90'))
 }
 
-check('the page is built with whatever card is held, at no cost to the view', /withExample\(withTrustStrip\(withBoard\(injectMeta\([^\n]*landingStrip\(\)\), liveExample\.html\(\)\)/.test(server))
+// The home cut: no block on the page, but a view still keeps the held answer due, and the hero card is built from it.
+check('the page is built with whatever card is held, at no cost to the view', /\n {4}liveExample\.html\(\)\n {4}const strip = landingStrip\(\)\n {4}return Buffer\.from\(withHeroCard\(withLookLine\(withTrustStrip\(injectMeta\([^\n]*strip\.html\), strip\.line\), landingHeroCard\(\)\)\)/.test(server) && !/withExample\(/.test(server))
 check('the quote source\'s per-client share holds for it as for anyone', /client/.test(runner) && /AGGREGATOR_PER_S_DEFAULT/.test(runner))
 
 console.log(`\n${passed} passed, ${failed} failed`)

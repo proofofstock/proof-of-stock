@@ -631,6 +631,12 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-kn small, .sx-big small { font-size: var(--fs-sm); font-weight: 500; color: var(--dim); margin-left: 2px; }
 .sx-kc, .sx-kf { color: var(--dim); font: var(--fs-xs)/1.3 var(--sans); overflow-wrap: anywhere; }
 .sx-kc { grid-area: c; } .sx-kf { grid-area: f; }
+/* A tile is 112 px at every width. Where it is narrowest (six a row at 1280, two a row on a phone) a tile over 7 days
+   holds a label of two lines, a change line of two ("a day vs the 7 before") and the foot: at 1.3 line height with a
+   2 px row gap that ran past the tile's bottom (review of #768). Tighter lines, no row gap and a 20 px spark fit it. */
+.sx-kpi { row-gap: 0; }
+.sx-kpi .sx-kl, .sx-kpi .sx-kc, .sx-kpi .sx-kf { line-height: 1.2; }
+.sx-kpi .px-spark { height: 20px; }
 .px-spark { grid-area: s; align-self: center; width: 100%; height: 24px; overflow: visible; }
 .px-spark .px-ln { fill: none; stroke: var(--sx-b1); stroke-width: 1.5; }
 .px-spark .px-pt { fill: var(--sx-b0); }
@@ -678,7 +684,9 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-leg { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); overflow-wrap: anywhere; min-width: 0; }
 .sx-legrow { display: flex; justify-content: flex-start; margin: 0 0 4px; }
 .sx-vh { color: var(--dim); font-weight: 600; }
-.sx-lh { margin: 0 0 6px; color: var(--faint); font: var(--fs-xs)/1.4 var(--mono); overflow-wrap: anywhere; }
+/* Sans, not mono (24.12): over 7 or 14 days the MCP calls line ("day tops summed, approximate" and the tool calls) wrapped in
+   mono at 1440 and pushed the Overview, which opens on 14 days, past one screen of 900 px. */
+.sx-lh { margin: 0 0 6px; color: var(--faint); font: var(--fs-xs)/1.4 var(--sans); overflow-wrap: anywhere; }
 .sx-k { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--sx-b1); }
 .sx-k.b0 { background: var(--sx-b0); }
 .mcp .sx-k.b0 { background: var(--sx-m0); }
@@ -841,7 +849,7 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 @media (max-width: 699px) {
   .sx-main { padding: 8px 12px 16px; }
   .sx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .sx-kpi { padding: 8px 8px 8px 12px; }
+  .sx-kpi { padding: 7px 8px 7px 12px; }
   .w-half, .w-third { grid-column: 1 / -1; }
   .sx-built { margin-left: 0; }
   .sx-tabs { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; }
@@ -850,6 +858,15 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
   .sx-plot { height: 150px; }
   .sx-card { padding: 10px 10px; }
   .sx-x { column-gap: 0; }
+  /* 11 bars or more (the 14 days the page opens on, owner 24.12): a value under every bar ran into the next one. Every
+     other value is left out, today's kept, and each one shown has its neighbour's width to sit on one line; every
+     value still shows on a tap. visibility: hidden, not aria-hidden or [hidden]: it leaves the accessibility tree
+     exactly where it leaves the screen, on a phone only, while an attribute from the server would hide every other
+     value from a screen reader at every width (review of #768). */
+  .sx-x li:first-child:nth-last-child(n+11) b, .sx-x li:first-child:nth-last-child(n+11) ~ li b { white-space: nowrap; margin: 0 -12px; }
+  .sx-x li:first-child:nth-last-child(n+11):nth-last-child(even) b, .sx-x li:first-child:nth-last-child(n+11) ~ li:nth-last-child(even) b { visibility: hidden; }
+  .sx-x li:first-child:nth-last-child(n+11) b { margin: 0 -24px 0 0; text-align: left; }
+  .sx-x li:first-child:nth-last-child(n+11) ~ li:last-child b { margin: 0 0 0 -24px; text-align: right; }
   .sx-vt { margin-left: 0; }
   .sx-kv.two { grid-template-columns: minmax(auto, max-content) minmax(0, 1fr); }
   .sx-table { font-size: var(--fs-xs); }
@@ -864,6 +881,13 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
   .nw-main:not(.tk-main) { padding-top: 44px; }
   .nw-main:not(.tk-main) > h1 { font-size: var(--fs-hero); line-height: 1.06; }
   .nw-lede { font: var(--fs-lead)/1.6 var(--sans); }
+}
+/* /status and /history from 761px (owner, 24.12): the wide column with the shared gutter, so their content stands on the
+   site bar's edges like every other tab. Their cards and lists widen; their running text keeps a 70ch measure, as
+   .hs-lede does. A phone keeps the text column as it was. */
+@media (min-width: 761px) {
+  .st-main, .hs-main { max-width: var(--w-wide); padding-left: var(--gutter); padding-right: var(--gutter); }
+  .st-note, .st-hero p, .st-use .st-detail { max-width: 70ch; }
 }
 .nw-main h1 { font: 600 var(--fs-h1)/1.25 var(--sans); margin: 0 0 10px; }
 .nw-lede { color: var(--dim); max-width: 760px; margin: 0 0 8px; }

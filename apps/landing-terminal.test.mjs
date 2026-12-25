@@ -103,12 +103,12 @@ console.log('what opens it')
 
 console.log('the running strip')
 {
-  const tape = (html.match(/\n {2}<div class="tape"[^>]*>\n[\s\S]*?\n {2}<\/div>\n/) || [''])[0]
-  check('it stands above the terminal, once', tape && html.split('<div class="tape"').length === 2 && html.indexOf('<div class="tape"') < html.indexOf('id="terminal"') && html.indexOf('</header>') > 0 && html.indexOf('<div class="tape"') > html.indexOf('</header>'))
+  // The home cut (owner, 24.12): the strip repeated /now, whose gaps the line under the terminal links; it left the page
+  // with its styles and its script, and its #tape stays, empty, above the terminal.
+  check('it is gone, from the page, the styles and the script', !/class="tape|tape-run|tape-track/.test(html) && !/\.tape[-\s{.:,)]/.test(css) && !/tape-item|tapeKey|function tape \(/.test(js))
+  check('its #tape stays above the terminal, once, empty', html.split(' id="tape"').length === 2 && /<span class="old-anchor" id="tape"><\/span>/.test(html) && html.indexOf('id="tape"') < html.indexOf('id="terminal"') && html.indexOf('id="tape"') > html.indexOf('</header>'))
   check('the label is gone, from the page and from the styles', !/tape-label/.test(html + css + js) && !/on-chain vs issuer<\/span>/i.test(html))
-  check('the strip says what its numbers are, to a pointer and to a screen reader', /<div class="tape" role="group" aria-label="On-chain price vs the issuer's, live" title="On-chain price vs the issuer's">/.test(tape))
-  check('every item says its token and its chain in full, so "rh" explains itself', /class: 'tape-item', 'data-key': tapeKey\(\{ c, r \}\), title: `\$\{r\.symbol\} on \$\{c === 'base' \? 'Base' : 'Robinhood Chain'\}: on-chain price vs the issuer's\. Opens its passport\.`/.test(js))
-  check('its one-line message stands clear of the left fade', /\n\.tape-run:has\(> \.faint\) \{ animation: none; padding-left: 40px; \}\n/.test(css))
+  check('the gaps it ran are one link away, under the terminal', /<p class="term-line" id="gaps">[^<]*<a class="inline-link" href="now">See the gaps now<\/a>/.test(html))
 }
 
 console.log('the chips')
@@ -117,8 +117,8 @@ console.log('the chips')
   const block = html.slice(at('<div class="term-try">'), at('<p class="term-line" id="gaps">'))
   const runs = [...block.matchAll(/<button type="button" class="chip( wide-only)?" data-run="([^"]+)">([^<]+)<\/button>/g)].map((m) => m[2])
   check('they stand right under the terminal: the same eight, in the same order', /\n {2}<\/main>\n\n {2}<div class="term-try">\n/.test(html) && runs.join() === 'NVDA,TSLA,AAPL,MSTR,CRCL,now,impostors,help', runs.join())
-  // Since 23.12 the hero's card is the live example: it shows, and links only to the whole answer further down.
-  check('the hero has none, and its card runs nothing: its one link goes to the whole answer on the page', !/data-run|class="chip/.test(html.slice(at('<header class="hero">'), at('</header>'))) && /<aside class="ev ev-none" id="hero-ev"/.test(html) && [...html.slice(at('<aside class="ev'), at('</aside>')).matchAll(/href="([^"]+)"/g)].every((m) => m[1] === '#dry-run'))
+  // Since 23.12 the hero's card is the live example; since the home cut (owner, 24.12) its one link is a dry run, on /demo.
+  check('the hero has none, and its card runs nothing: its one link goes to a dry run on /demo', !/data-run|class="chip/.test(html.slice(at('<header class="hero">'), at('</header>'))) && /<aside class="ev ev-none" id="hero-ev"/.test(html) && [...html.slice(at('<aside class="ev'), at('</aside>')).matchAll(/href="([^"]+)"/g)].map((m) => m[1]).join() === 'demo')
   check('they line up with the terminal', /\n\.term-try \{ display: flex; [^}]*max-width: var\(--w-text\); margin: 14px auto 0;[^}]*\}/.test(css) && !/hero-try/.test(html + css + js + beacon))
   check('a pressed chip is still counted as a chip', /el\.closest\('\.term-try \[data-run\]'\); if \(run\) return act\('chip', run\.dataset\.run\)/.test(beacon))
 }

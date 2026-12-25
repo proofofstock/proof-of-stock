@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the terminal is served short; the running strip stands above it with no label; the try chips stand right under it, not in the hero.",
+  "_finding": "08.12: the terminal is served short; the running strip stands above it with no label; the try chips stand right under it, not in the hero. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -19,16 +19,16 @@
       "expect": "FAIL it holds the title bar with the chain tabs, one line"
     },
     {
-      "name": "the blue label comes back",
-      "find": "    <div class=\"tape-track\"><div id=\"tape\" class=\"tape-run\"></div></div>",
-      "replace": "    <span class=\"tape-label\">on-chain vs issuer</span>\n    <div class=\"tape-track\"><div id=\"tape\" class=\"tape-run\"></div></div>",
-      "expect": "FAIL the label is gone"
+      "name": "the strip comes back",
+      "find": "  <span class=\"old-anchor\" id=\"tape\"></span>",
+      "replace": "  <div class=\"tape\"><span class=\"old-anchor\" id=\"tape\"></span></div>",
+      "expect": "FAIL it is gone, from the page, the styles and the script"
     },
     {
-      "name": "the strip loses its name",
-      "find": " role=\"group\" aria-label=\"On-chain price vs the issuer's, live\" title=\"On-chain price vs the issuer's\">",
-      "replace": ">",
-      "expect": "FAIL the strip says what its numbers are"
+      "name": "the old #tape is dropped",
+      "find": "  <span class=\"old-anchor\" id=\"tape\"></span>\n",
+      "replace": "",
+      "expect": "FAIL its #tape stays above the terminal, once, empty"
     },
     {
       "name": "a chip is put back into the hero",

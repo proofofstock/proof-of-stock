@@ -7,9 +7,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { stopAtExpect } from './lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
-const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
+// Under a mutation lock the required line ends the run (scripts/lib/stop-at-expect.mjs): every browser suite is run
+// three times here, and the rest of them only spend the lock shard's time.
+const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); console.log(l); stopAtExpect(l) } }
 
 // Every test that starts a browser: it names Chrome's flags, the launcher or a Chrome path. The launcher's own unit test
 // starts none (it drives a fake), so it is not one.
@@ -33,6 +36,7 @@ const launchFailed = (status, out) => status === 1 && /^\s*FAIL the browser run[
 const run = (file, extra) => {
   const env = { ...process.env, CHROME_BIN: process.execPath, ...extra }
   for (const k of ['CI', 'POS_BROWSER_TEST']) if (!(k in extra)) delete env[k]
+  delete env.MUTATE_LOCK_EXPECT // the lock's line is this suite's, never a suite it runs
   const r = spawnSync(process.execPath, [file], { env, encoding: 'utf8', timeout: 120_000 })
   return { status: r.status, out: (r.stdout || '') + (r.stderr || '') }
 }

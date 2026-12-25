@@ -1,0 +1,28 @@
+{
+  "_finding": "The articles (25.12), for citation: each one's JSON-LD Article names the Organization Proof of Stock as its author and publisher, and the sitemap dates each article by its update.",
+  "target": "apps/stocks-seo.mjs",
+  "runner": [
+    "node",
+    "apps/articles-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the Article has no author",
+      "find": "datePublished: article.published, dateModified: article.updated, author: org, publisher: org,",
+      "replace": "datePublished: article.published, dateModified: article.updated, publisher: org,",
+      "expect": "FAIL its author and its publisher are the Organization Proof of Stock with the site's logo, and no person is named"
+    },
+    {
+      "name": "the Article has no datePublished",
+      "find": "datePublished: article.published, dateModified: article.updated, author: org,",
+      "replace": "dateModified: article.updated, author: org,",
+      "expect": "FAIL it carries a headline, a description and both days"
+    },
+    {
+      "name": "the sitemap drops the articles' lastmod",
+      "find": "...articles.map((a) => ({ loc: site + a.path, lastmod: a.lastmod || null })),",
+      "replace": "...articles.map((a) => ({ loc: site + a.path, lastmod: null })),",
+      "expect": "FAIL the sitemap gives each published article the day it was updated as its lastmod"
+    }
+  ]
+}

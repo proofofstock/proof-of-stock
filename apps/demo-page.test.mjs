@@ -29,7 +29,7 @@ const directives = (csp) => Object.fromEntries(csp.split(';').map((d) => d.trim(
 console.log('the page itself')
 {
   const html = demoPage({ version: '9.9.9', assets: { css: 'style.css', docsCss: 'docs.css', demoCss: 'demo.css', demoJs: 'demo.js' } })
-  check('Demo Agent is a tab, right after Now and Impostors, and it is this page\'s', TABS[2].id === 'demo' && TABS[2].href === 'demo' && /<a class="site-tab" href="\.\/demo" aria-current="page">Demo Agent<\/a>/.test(html))
+  check('Demo Agent is the first tab (the home cut, owner 24.12), and it is this page\'s', TABS[0].id === 'demo' && TABS[0].href === 'demo' && /<a class="site-tab" href="\.\/demo" aria-current="page">Demo Agent<\/a>/.test(html))
   check('it is called the Demo Agent, never a bare Demo: in the title, the H1 and the tab', /<title>Demo Agent: [^<]*<\/title>/.test(html) && /<h1>Demo Agent /.test(html) && /Demo Agent · live/.test(html) && !/>Demo</.test(html) && !/<title>Demo:/.test(html))
   const views = [...html.matchAll(/<button type="button" class="dm-view" data-view="([a-z]+)" aria-pressed="(true|false)"[^>]*>([^<]+)<\/button>/g)]
   check('one switch, three views in order: Plain, Trader, Developer, Plain first', views.map((m) => m[3]).join() === 'Plain,Trader,Developer' && views.map((m) => m[2]).join() === 'true,false,false' && VIEWS.map((v) => v.id).join() === 'plain,trader,dev')
@@ -83,7 +83,7 @@ console.log('the script: the examples themselves, text only, no wallet')
   check('the last step is a simulated swap, said so in every view, with no swap button and no claim of a trade', /Swap simulated: /.test(js) && /\['Status', 'simulated: nothing sent', 'warn'\]/.test(js) && /the swap is simulated, nothing is signed or sent/.test(js) && /h\('p', \{ class: 'dm-sim' \}, h\('b', \{\}, 'Simulation\. '\), 'No wallet, no key, no money moved\./.test(js) && !/dm-swap/.test(js) && !/(swapped|bought|purchase complete|successfully)/i.test(js))
   check('...and it points to the token\'s passport in the terminal, where a person can buy', /href: `\.\/\?base=\$\{encodeURIComponent\(e\.symbol\)\}`/.test(js))
   check('one telling shows at a time', /\.dm \.v-trader, \.dm \.v-dev \{ display: none; \}/.test(css) && /\.dm\[data-view="trader"\] \.v-trader, \.dm\[data-view="dev"\] \.v-dev \{ display: block; \}/.test(css))
-  check('every verdict is credited to Proof of Stock, and a token off the list is not called fake', /'Checked by Proof of Stock'/.test(js) && /found by Proof of Stock/.test(js) && /not_listed: \{ tone: 'grey', badge: \(\) => 'Not on the issuer\\'s list' \}/.test(js) && /is not the same as fake/.test(js))
+  check('every verdict is credited to Proof of Stock, and a token off the list is not called a look-alike', /'Checked by Proof of Stock'/.test(js) && /found by Proof of Stock/.test(js) && /not_listed: \{ tone: 'grey', badge: \(\) => 'Not on the issuer\\'s list' \}/.test(js) && /is not the same as a look-alike/.test(js))
   // Owner, 25.11: the button opened KyberSwap on Ethereum for a wallet left there. The line stands outside the three
   // tellings, so every view shows it, and the button names the network too.
   check('the example still tells a person the trade is on Base (the terminal\'s button says it too)', /network: BASE_ONLY/.test(buy))
@@ -132,7 +132,7 @@ console.log('the list of tokens found, short (owner, 17.12)')
   check('...then three fakes, distinct symbols before repeats of one (CRCLc and CRCL before a second CRCLB)', r.shown.slice(1, 4).join() === 'b0,lc,d1', JSON.stringify(r.shown))
   check('...then one that is neither', r.shown[4] === 'u1')
   const hidden = list.filter((v) => !r.shown.includes(v.address))
-  check('the hidden count is the hidden rows, by kind, and says so', r.total === 13 && hidden.length === 13 && r.hidden.fake === hidden.filter((v) => v.decision === 'impostor').length && r.hidden.unlisted === 2 && r.label === '+13 more: 11 fake, 2 unlisted', JSON.stringify(r))
+  check('the hidden count is the hidden rows, by kind, and says so', r.total === 13 && hidden.length === 13 && r.hidden.fake === hidden.filter((v) => v.decision === 'impostor').length && r.hidden.unlisted === 2 && r.label === '+13 more: 11 look-alikes, 2 unlisted', JSON.stringify(r))
   const few = short([V('real', 'listed', 'CRCLc'), V('f', 'impostor', 'CRCLc')])
   check('five or fewer: all show and there is no button', few.shown.length === 2 && few.total === 0 && few.label === '')
   const odd = short([...Array.from({ length: 7 }, (_, i) => V('o' + i, 'listed', 'CRCLc')), V('x', 'unknown', 'CRCL')])

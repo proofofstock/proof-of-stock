@@ -62,6 +62,8 @@ const OWN_FRAGMENT = 'changelog.d/zz-export-fold-check.md'
 const LOGOS = 'apps/stocks-web/logos'
 // The lock on the private workflow's closing run: in the private repository only (the public workflow has no closing run).
 const CLOSING_LOCK = 'tests/locks/ci-closing-run.mutations.json'
+// Which articles wait for code they describe (apps/stocks-articles.mjs): the export leaves those out.
+const GATE = 'apps/stocks-articles-gate.mjs'
 
 try {
   // A temp clone of the committed tree, with this working tree's export script (so the script under test is this one).
@@ -70,6 +72,8 @@ try {
   fs.copyFileSync(path.join(ROOT, 'scripts/export-public.sh'), path.join(repo, 'scripts/export-public.sh'))
   // The export folds the changelog with the exported revision's own release script: this working tree's, too.
   fs.copyFileSync(path.join(ROOT, 'scripts/release.mjs'), path.join(repo, 'scripts/release.mjs'))
+  // The articles gate the export asks: this working tree's, too.
+  if (fs.existsSync(path.join(ROOT, GATE))) fs.copyFileSync(path.join(ROOT, GATE), path.join(repo, GATE))
   const realDeny = HAS_DENY ? fs.readFileSync(path.join(repo, DENY), 'utf8') : '# the public copy: the synthetic pattern only\n'
   write(DENY, realDeny.replace(/\n?$/, '\n') + MARKER + '\n')
   // A fragment of the clone's own, so the fold is seen at work whatever the tree holds: none right after a release, and
@@ -137,6 +141,35 @@ try {
     check('a public tutorial whose name ends in -agent is not taken for an internal doc', fs.existsSync(path.join(r.dest, 'docs/tutorials/connect-an-agent.md')))
   }
 
+  console.log('articles that wait for code')
+  if (fs.existsSync(path.join(repo, GATE))) {
+    // Two synthetic articles: one that waits for the code a listed token's answer carries, one that waits for nothing.
+    const GATED = 'apps/articles/zz-export-gated.md', OPEN = 'apps/articles/zz-export-open.md'
+    const art = (slug, req) => `---\nslug: ${slug}\nh1: "A synthetic piece"\ntitle: "A synthetic piece · Proof of Stock"\ndescription: "A synthetic article of the export test, long enough to be one."\npublished: 2030-01-01\nupdated: 2030-01-01\n${req ? `requires: ${req}\n` : ''}---\n\nA synthetic text.\n`
+    const CODES = 'evm/core/stocks/answer-codes.mjs'
+    const src = fs.readFileSync(path.join(repo, CODES), 'utf8')
+    const openHere = /issuer_listed: 'check_before_buy'/.test(src)
+    write(GATED, art('zz-export-gated', 'listed-asks-check-before-buy')); write(OPEN, art('zz-export-open'))
+    commit('test: a gated and an open article')
+    const a = dryRun()
+    check(`the waiting article is exported exactly when its gate is open in the exported tree, the other one always (gate ${openHere ? 'open' : 'closed'})`, a.status === 0 && fs.existsSync(path.join(a.dest, GATED)) === openHere && fs.existsSync(path.join(a.dest, OPEN)), a.out.slice(-300))
+    // The other state, by the one line the gate reads.
+    write(CODES, openHere ? src.replace("issuer_listed: 'check_before_buy'", "issuer_listed: 'buy_ok'") : src.replace("issuer_listed: 'buy_ok'", "issuer_listed: 'check_before_buy'"))
+    commit('test: the gate the other way')
+    const b = dryRun()
+    check(`the waiting article is exported exactly when its gate is open in the exported tree, the other one always (gate ${openHere ? 'closed' : 'open'})`, b.status === 0 && fs.existsSync(path.join(b.dest, GATED)) === !openHere && fs.existsSync(path.join(b.dest, OPEN)), b.out.slice(-300))
+    write(CODES, src); fs.rmSync(path.join(repo, GATED)); fs.rmSync(path.join(repo, OPEN))
+    commit('test: back to the base')
+    // A gate that cannot run stops the export: every article let through would publish the waiting ones.
+    const gateSrc = fs.readFileSync(path.join(repo, GATE), 'utf8')
+    write(GATE, '#!/usr/bin/env node\nprocess.exit(3)\n')
+    commit('test: a gate that fails')
+    const c = dryRun()
+    check('a gate that fails stops the export, saying so', c.status !== 0 && /articles gate did not run/.test(c.out), `${c.status} ${c.out.slice(-200)}`)
+    write(GATE, gateSrc)
+    commit('test: the gate back')
+  } else console.log('  skip the tree has no articles gate')
+
   // The public commit is made by `git add -A` under the public .gitignore. A pattern there that drops a file of the tree
   // (the denylist decisions log is a .jsonl, public by design) leaves it out of the public repository, and every test
   // there that reads it fails. So a real export is made here and its commit compared with the tree, file by file.
@@ -151,7 +184,9 @@ try {
     // The changelog fragments are a planned absence too: their text is folded into CHANGELOG.md (owner, 20.12).
     const isFragment = (f) => /^changelog\.d\/[^/]+\.md$/.test(f) && f !== 'changelog.d/README.md'
     const all = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter(Boolean)
-    const tree = all.filter((f) => f !== DENY && f !== CLOSING_LOCK && !f.startsWith(LOGOS + '/') && !isFragment(f))
+    // So are the articles whose gate is closed in this tree (apps/stocks-articles-gate.mjs), named by that gate.
+    const gated = fs.existsSync(path.join(repo, GATE)) ? new Set((spawnSync(process.execPath, [GATE, '--closed', 'apps/articles'], { cwd: repo, encoding: 'utf8' }).stdout || '').split(/\r?\n/).filter(Boolean)) : new Set()
+    const tree = all.filter((f) => f !== DENY && f !== CLOSING_LOCK && !f.startsWith(LOGOS + '/') && !isFragment(f) && !gated.has(f))
     check('the private tree carries the logos the export drops, and the public commit none of them',
       all.some((f) => f.startsWith(LOGOS + '/')) && ![...committed].some((f) => f.startsWith(LOGOS + '/')))
     const lost = tree.filter((f) => !committed.has(f))

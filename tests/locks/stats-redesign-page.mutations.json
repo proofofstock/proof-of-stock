@@ -39,7 +39,7 @@
     },
     {
       "name": "summed days read as people, not person-days",
-      "find": "`${PERIOD_WORD[p]}, ${unit}-days`",
+      "find": "`${PERIOD_WORD[p]}${sofar}, ${unit}-days`",
       "replace": "PERIOD_WORD[p]",
       "expect": "FAIL over 7 and 14 days a person is a person-day, an agent an agent-day"
     },
@@ -81,7 +81,7 @@
     },
     {
       "name": "a 7-day sum does not say it takes in today",
-      "find": "const sofar = !single(p) && byDay.has(today) ? 'incl. today so far · ' : ''",
+      "find": "const sofar = !single(p) && byDay.has(today) ? ' incl. today' : ''",
       "replace": "const sofar = ''",
       "expect": "FAIL a 7- or 14-day tile says it takes in today so far; a single day does not"
     },

@@ -236,7 +236,7 @@ const SWEEP = `(async () => {
         if (open.length !== 1 || !open[0].split(' ').includes('pv-' + p)) out.periods.push(tab + ' ' + p + ' ' + (g.className || g.tagName) + ': ' + JSON.stringify(open))
       }
     }
-    await click('sx-per-today')
+    await click('sx-per-d14')
     if (SYS.includes(tab)) {
       out.sections++
       const shown = [...document.querySelectorAll('.sx-panels .sx-blk')].filter(seen)
@@ -319,10 +319,46 @@ try {
           const tag = () => [...document.querySelectorAll('.sx-kpis .sx-kt')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent).join('|')
           document.querySelector('label[for="sx-t-overview"]').click()
           const t0 = tag(); document.querySelector('label[for="sx-per-d7"]').click(); await new Promise((r) => setTimeout(r, 60)); const t1 = tag()
-          document.querySelector('label[for="sx-per-today"]').click()
+          document.querySelector('label[for="sx-per-d14"]').click()
           return { t0, t1, scripts: document.scripts.length }
         })()`)
-        check(`${at}: the period switch works with no script (tiles say 7 days)`, sw.scripts === 0 && /today/.test(sw.t0) && /7 days/.test(sw.t1) && !/today/.test(sw.t1), JSON.stringify(sw))
+        // The page opens on 14 days (owner, 24.12).
+        check(`${at}: the page opens on 14 days and the period switch works with no script (tiles say 7 days)`, sw.scripts === 0 && /· 14 days/.test(sw.t0) && !/· (today|7 days)/.test(sw.t0) && /7 days/.test(sw.t1) && !/14 days/.test(sw.t1), JSON.stringify(sw))
+        // Every period's tiles, not only the one the page opens on (review of #768: over 7 days a phone's tile ran
+        // past its bottom, and only 14 days was measured).
+        const per = await js(`(async () => { const over = []
+          for (const p of ${JSON.stringify(['today', 'yday', 'd7', 'd14'])}) {
+            document.querySelector('label[for="sx-per-' + p + '"]').click(); await new Promise((r) => setTimeout(r, 60))
+            for (const t of document.querySelectorAll('.sx-main > .sx-kpis > .sx-kpi')) if (t.scrollHeight > t.clientHeight + 1 || t.scrollWidth > t.clientWidth + 1) over.push(p + ' ' + ((t.querySelector('.sx-kl') || t).textContent || '').trim().slice(0, 30) + ' ' + t.scrollWidth + 'x' + t.scrollHeight + ' in ' + t.clientWidth + 'x' + t.clientHeight)
+          }
+          document.querySelector('label[for="sx-per-d14"]').click()
+          return over })()`)
+        check(`${at}: in every period no tile's content runs past its box`, per.length === 0, few(per))
+        // A value left out under the bars on a phone is out of the accessibility tree too, and a value shown is in it
+        // (review of #768). Each value gets a unique text for the read, and the page is loaded again after.
+        if (w < 700) {
+          const vals = await js(`(() => { document.querySelector('label[for="sx-t-overview"]').click(); return [...document.querySelectorAll('.sx-x b')].filter((b) => b.getBoundingClientRect().width).map((b, i) => { b.textContent = 'AXPROBE' + i; return [b.textContent, getComputedStyle(b).visibility === 'hidden'] }) })()`)
+          await send('Accessibility.enable')
+          const names = new Set((await send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored && n.name && /^AXPROBE\d+$/.test(String(n.name.value))).map((n) => n.name.value))
+          await send('Accessibility.disable')
+          const wrong = vals.filter(([t, hid]) => names.has(t) === hid).map(([t, hid]) => t + (hid ? ' hidden but read' : ' shown but not read'))
+          check(`${at}: the values left out under the bars are out of the accessibility tree, the rest in it`, vals.some(([, h]) => h) && vals.some(([, h]) => !h) && wrong.length === 0, few(wrong))
+          await send('Page.reload'); await sleep(300)
+          await until(`document.readyState === 'complete' && !!document.querySelector('.sx-kpis')`)
+        }
+      }
+      // The values under the bars, on Overview as it opens (14 days, owner 24.12): none runs into the next, each on one line.
+      if (p.name === 'full') {
+        const xs = await js(`(() => { document.querySelector('label[for="sx-t-overview"]').click(); const bad = []; let n = 0
+          for (const ol of document.querySelectorAll('.sx-x')) {
+            if (!ol.getBoundingClientRect().width) continue
+            const bs = [...ol.querySelectorAll('li > b')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && b.textContent.trim() && b.getBoundingClientRect().width)
+            const rs = bs.map((b) => { const r = document.createRange(); r.selectNodeContents(b); return { rect: r.getBoundingClientRect(), lines: r.getClientRects().length, text: b.textContent } })
+            n += rs.length
+            rs.forEach((r, i) => { if (r.rect.height > parseFloat(getComputedStyle(bs[i]).lineHeight) * 1.5) bad.push(r.text + ' wraps'); if (i && r.rect.left < rs[i - 1].rect.right + 2) bad.push(rs[i - 1].text + ' runs into ' + r.text) })
+          }
+          return { n, bad } })()`)
+        check(`${at}: the values under the bars do not run into each other and sit on one line`, xs.n > 0 && xs.bad.length === 0, `${xs.n} values; ${few(xs.bad)}`)
       }
       // Every switch through every choice (outside review of #743: one card's first view showed nothing, its second
       // the first, and nothing measured it). Each choice must show exactly one view, the one it names.

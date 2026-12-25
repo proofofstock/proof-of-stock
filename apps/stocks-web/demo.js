@@ -126,7 +126,7 @@ const ext = (href, text) => h('a', { class: 'btn link', href, target: '_blank', 
 let ctx = {}
 const VERDICT = {
   listed: { tone: 'ok', badge: () => 'Original · Coinbase\'s list' },
-  impostor: { tone: 'bad', badge: (v) => `Fake · copies ${v.imitates || ctx.ticker}` },
+  impostor: { tone: 'bad', badge: (v) => `Look-alike · copies ${v.imitates || ctx.ticker}` },
   not_listed: { tone: 'grey', badge: () => 'Not on the issuer\'s list' },
   wrong_stock: { tone: 'grey', badge: (v) => `Another stock (${v.listed_symbol || 'listed'})` },
 }
@@ -153,7 +153,7 @@ function shortList (rows, given, max = 5) {
   const hidden = { original: 0, fake: 0, unlisted: 0, unchecked: 0 }
   for (const v of verdicts) if (!shown.includes(v)) hidden[kind(v)]++
   const total = verdicts.length - shown.length
-  const words = [['original', 'original'], ['fake', 'fake'], ['unlisted', 'unlisted'], ['unchecked', 'not checked']].filter(([k]) => hidden[k]).map(([k, w]) => `${hidden[k]} ${w}`)
+  const words = [['original', 'original'], ['fake', 'look-alike', 'look-alikes'], ['unlisted', 'unlisted'], ['unchecked', 'not checked']].filter(([k]) => hidden[k]).map(([k, w, many]) => `${hidden[k]} ${hidden[k] > 1 && many ? many : w}`)
   return { shown: shown.map((v) => v.address), hidden, total, label: total > 0 ? `+${total} more: ${words.join(', ')}` : '' }
 }
 let listSeq = 0
@@ -203,7 +203,7 @@ const draw = {
     }
     return card({ who: 'Found', tone: e.candidates.length ? '' : 'warn',
       plain: h('p', {}, e.candidates.length ? `${count(e.candidates.length, 'token', 'tokens')} on Base call themselves ${e.ticker}. Which one is real?` : `The search turned up no token called ${e.ticker} on Base.`),
-      trader: h('p', {}, `${count(e.candidates.length, 'token', 'tokens')} carrying ${e.ticker}, most liquid first. Liquidity is no proof: fakes have pools too.`),
+      trader: h('p', {}, `${count(e.candidates.length, 'token', 'tokens')} carrying ${e.ticker}, most liquid first. Liquidity is no proof: look-alikes have pools too.`),
       dev: devBlock({ calls: e.wire }),
       extra: e.candidates.length ? [list, ctx.more.btn] : null })
   },
@@ -211,11 +211,11 @@ const draw = {
     const n = { listed: 0, impostor: 0, other: 0 }
     for (const v of e.verdicts) { if (v.decision === 'listed') n.listed++; else if (v.decision === 'impostor') n.impostor++; else n.other++ }
     const summary = h('p', { class: 'dm-sum', hidden: true }, h('span', { class: 'dm-pos' }, 'Checked by Proof of Stock'),
-      `${count(n.impostor, 'fake', 'fakes')}, ${n.other} not on the issuer's list, ${count(n.listed, 'original', 'originals')}.`)
-    const note = n.other ? h('p', { class: 'dm-note', hidden: true }, 'Not listed is not the same as fake: another issuer\'s token (Dinari\'s, say) is not on Coinbase\'s list either. I just can\'t vouch for it, so I skip it.') : null
+      `${count(n.impostor, 'look-alike', 'look-alikes')}, ${n.other} not on the issuer's list, ${count(n.listed, 'original', 'originals')}.`)
+    const note = n.other ? h('p', { class: 'dm-note', hidden: true }, 'Not listed is not the same as a look-alike: another issuer\'s token (Dinari\'s, say) is not on Coinbase\'s list either. I just can\'t vouch for it, so I skip it.') : null
     const node = card({ who: 'Proof', tone: 'pos',
       plain: h('p', {}, `One call to Proof of Stock for all ${e.verdicts.length}: which one did the issuer put on Base?`),
-      trader: kv([['Checked', `${e.verdicts.length} contracts, one call`], ['Against', 'Coinbase\'s own list of its tokenized stocks'], ['Fakes', String(n.impostor), n.impostor ? 'bad' : null], ['Not listed', String(n.other)], ['Original', String(n.listed), n.listed ? 'ok' : 'warn']]),
+      trader: kv([['Checked', `${e.verdicts.length} contracts, one call`], ['Against', 'Coinbase\'s own list of its tokenized stocks'], ['Look-alikes', String(n.impostor), n.impostor ? 'bad' : null], ['Not listed', String(n.other)], ['Original', String(n.listed), n.listed ? 'ok' : 'warn']]),
       dev: devBlock({ code: `// 2. one batch for every candidate\nawait guard.beforeBuyMany('base', candidates.map((c) => ({ tokenAddress: c.address, claimedSymbol: '${ctx.ticker}' })))\n// → ${JSON.stringify(e.verdicts.slice(0, 3).map((v) => ({ allow: v.allow, decision: v.decision })))}${e.verdicts.length > 3 ? ' …' : ''}`, calls: e.wire, mcp: `verify_stock_tokens({ chain: "base", addresses: [${e.verdicts.length} addresses] })` }),
       extra: [summary, note] })
     // The rows of the list above turn one by one, then the count shows.
@@ -245,8 +245,8 @@ const draw = {
     return node
   },
   pick: (e) => card({ who: 'Original', tone: e.address ? 'ok' : 'warn',
-    plain: e.address ? h('p', {}, e.how === 'pointer' ? 'The fakes all point to the original: ' : 'The original: ', h('code', {}, short(e.address)), `, the issuer's own ${e.ticker}, found by Proof of Stock. I buy only this one.`) : h('p', {}, e.how === 'market_search_unavailable' ? `With the market search out, I ask Proof of Stock's issuer-listed search for the issuer's own ${e.ticker}.` : `The search missed the issuer's own ${e.ticker}, so I ask Proof of Stock's issuer-listed search.`),
-    trader: kv([['Buy', e.address || 'from the issuer-listed search', 'mono'], ['Why', e.how === 'search' ? 'the only one on the issuer\'s list' : e.how === 'pointer' ? 'named as the original in the fakes\' answers' : e.how === 'market_search_unavailable' ? 'the market search did not answer' : 'not among the search results']]),
+    plain: e.address ? h('p', {}, e.how === 'pointer' ? 'The look-alikes all point to the original: ' : 'The original: ', h('code', {}, short(e.address)), `, the issuer's own ${e.ticker}, found by Proof of Stock. I buy only this one.`) : h('p', {}, e.how === 'market_search_unavailable' ? `With the market search out, I ask Proof of Stock's issuer-listed search for the issuer's own ${e.ticker}.` : `The search missed the issuer's own ${e.ticker}, so I ask Proof of Stock's issuer-listed search.`),
+    trader: kv([['Buy', e.address || 'from the issuer-listed search', 'mono'], ['Why', e.how === 'search' ? 'the only one on the issuer\'s list' : e.how === 'pointer' ? 'named as the original in the look-alikes\' answers' : e.how === 'market_search_unavailable' ? 'the market search did not answer' : 'not among the search results']]),
     dev: devBlock({ code: `// 3. the pick: the listed one, else a look-alike's use_instead\n// 4. buyFlow({ request: 'buy $${ctx.usd} of ${e.ticker} on Base', handed: '${e.address ? short(e.address) : 'null'}' })` }) }),
   // agent-buy.mjs's own first steps: the pick is checked once more there; only a refusal is worth a card.
   request: (e) => { ctx.ask = e.ask; return null },
@@ -350,7 +350,7 @@ function verdict (e, handed) {
   const plain = d.allow
     ? `That is the real one: the issuer's own ${v.symbol || (ctx.ask ? ctx.ask.ticker : ctx.ticker)} contract, on ${(v.registries_checked || [])[0]?.startsWith('coinbase') ? 'Coinbase\'s' : 'the issuer\'s'} official list.`
     : d.decision === 'impostor'
-      ? `Stop. That is a fake. It copies the name ${imp.imitates_symbol || (ctx.ask ? ctx.ask.ticker : ctx.ticker)}, but the issuer never made it. I won't buy it.`
+      ? `Stop. That is a look-alike. It copies the name ${imp.imitates_symbol || (ctx.ask ? ctx.ask.ticker : ctx.ticker)}, but the issuer never made it. I won't buy it.`
       : d.decision === 'unknown' ? 'I could not check it, so I will not buy it.' : `It is not on the issuer's list, so I can't vouch for it. I won't buy it.`
   const next = handed && !d.allow && d.use_instead ? ` The issuer's real one is ${short(d.use_instead)}. Checking that instead.` : ''
   return card({ who: 'Guard', tone,

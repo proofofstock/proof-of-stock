@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. The page source: every section opens the same way, the eyebrows are numbered by a counter, nothing is written held unseen.",
+  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. The page source: every section opens the same way, the eyebrows are numbered by a counter, nothing is written held unseen. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "a section opens without its eyebrow",
-      "find": "    <p class=\"sec-eye\" aria-hidden=\"true\">Look-alikes</p>\n",
+      "find": "    <p class=\"sec-eye\" aria-hidden=\"true\">Trust</p>\n",
       "replace": "",
       "expect": "FAIL an eyebrow, then the heading, in every section but the footer"
     },
@@ -16,7 +16,7 @@
       "name": "an eyebrow written with its number",
       "find": "<p class=\"sec-eye\" aria-hidden=\"true\">Trust</p>",
       "replace": "<p class=\"sec-eye\" aria-hidden=\"true\">05 Trust</p>",
-      "expect": "FAIL the eyebrows are numbered by a counter"
+      "expect": "FAIL the eyebrows are not numbered"
     },
     {
       "name": "a section written held unseen",
@@ -25,10 +25,10 @@
       "expect": "FAIL nothing in the page is written held unseen"
     },
     {
-      "name": "the example promises a dry run it does not do",
-      "find": " No wallet is given here, so it is quotes without the dry run.</p>",
-      "replace": " The very swap is dry-run on chain.</p>",
-      "expect": "FAIL \"read again about every 10 minutes\""
+      "name": "the scanner line says more than the owner's words",
+      "find": "A scanner tells you what the token is. We tell you what your trade will do.</p>",
+      "replace": "A scanner tells you what the token is. We tell you what your trade will do, dry-run on chain.</p>",
+      "expect": "FAIL the scanner line is the owner's words"
     },
     {
       "name": "the check head promises a lookup the terminal does not take",
@@ -44,9 +44,9 @@
     },
     {
       "name": "a section is added out of order",
-      "find": "  <section class=\"board sec\"",
-      "replace": "  <section class=\"why sec\"></section>\n  <section class=\"board sec\"",
-      "expect": "FAIL five sections and the footer take it"
+      "find": "  <section class=\"faq sec\"",
+      "replace": "  <section class=\"why sec\"></section>\n  <section class=\"faq sec\"",
+      "expect": "FAIL the scanner line, three sections, the look-alikes line and the footer take it"
     }
   ]
 }

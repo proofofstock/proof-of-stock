@@ -18,7 +18,8 @@
 // ⚠ THE BLOCK'S OWN TIME, NOT OURS. A reading is as old as the block it was read at, by its header, and also expires by a
 //   monotonic clock from the moment it was accepted, so moving the wall clock back cannot make it current again.
 // ⚠ EVERY BYTE OF AN aggregate3 ANSWER IS CHECKED (decodeAggregate3Strict): the answer must be exactly the canonical
-//   encoding of what it decodes to. A failed chunk is tried again on the same RPC before the cycle gives up on it.
+//   encoding of what it decodes to. A failed chunk is tried again on the same RPC before the cycle gives up on it; a
+//   chunk a node refuses for its size is asked again as two halves instead (apps/b20-chunks.mjs).
 // ⚠ A DEADLINE AND BOUNDED PARALLELISM. A cycle has CYCLE_DEADLINE_MS; chunks run PARALLEL at a time. A cycle that
 //   cannot finish is a failed cycle, never a list of readings already stale.
 // ⚠ A FAILED CYCLE KEEPS WHAT IS STILL CURRENT. A token's last agreed reading stays until it is stale by its own block
@@ -43,9 +44,14 @@ import { SLIPSTREAM } from './simulate/quote-aerodrome.mjs'
 import { POLICY_REGISTRY, SCOPE_KEYS, ALWAYS_ALLOW, STALE_S, PAUSE_FEATURES, calldata, idOf, boolOf, accountsOf, allowedIn, changeText, pauseOf, snapshotOf, snapshotChanges, mergeSnapshot } from '../evm/core/stocks/b20.mjs'
 import { ORACLE_FEEDS, oracleCalls, decodeOracles } from '../evm/core/stocks/chainlink.mjs'
 import { deriveCalls, decodeDerivation, pinnedSalts } from '../evm/core/stocks/b20-derivation.mjs'
+import { CHUNK, chunksOf, runSplitting, sizeRefusal, isSizeRefused } from './b20-chunks.mjs'
 
-/** Calls per aggregate3: a few hundred cheap precompile reads in one eth_call. */
-export const CHUNK = 200
+/** Calls per aggregate3 (apps/b20-chunks.mjs): every multicall here, the tokens', the oracles' and the derivation's. */
+export { CHUNK }
+/**
+ * One RPC call's timeout. A full chunk (CHUNK calls, apps/b20-chunks.mjs) answered well under it on every node when the
+ * chunk was raised, so a timeout means a slow or stuck node, not a chunk too big.
+ */
 export const RPC_TIMEOUT_MS = 8_000
 /** Chunks in flight at once, per RPC. */
 export const PARALLEL = 4
@@ -199,6 +205,9 @@ async function rpc (fetchImpl, url, method, params) {
   if (!r || !r.ok) throw fail('rpc_http', [hostOf(url), r ? r.status : 'none'].join(':'))
   let j
   try { j = await r.json() } catch (_) { throw fail('bad_answer') }
+  // A call refused for its gas or size says so in one fixed word, `size`, so its chunk is halved (b20-chunks.mjs); the
+  // provider's own text is never kept.
+  if (j && j.error && sizeRefusal(null, j.error)) throw fail('rpc_error', [hostOf(url), 'size'].filter(Boolean).join(':'))
   if (!j || j.error || j.result == null) throw fail('rpc_error')
   return j.result
 }
@@ -259,30 +268,31 @@ async function pooled (tasks, limit = PARALLEL) {
 }
 
 /**
- * Every call at the block of `hash` (EIP-1898, canonical only), in chunks run PARALLEL at a time, each tried again
- * CHUNK_RETRIES times on the same RPC; results in order, each { success, data }. Past `deadline` (a time from
- * `clock`), no chunk starts.
+ * Every call at the block of `hash` (EIP-1898, canonical only), in chunks of CHUNK run PARALLEL at a time, each tried
+ * again CHUNK_RETRIES times on the same RPC; results in order, each { success, data }. Past `deadline` (a time from
+ * `clock`), no chunk starts. A chunk the RPC refuses for its size is not asked again whole: its two halves are, each
+ * once, at the same block (runSplitting), so a node that lowers its cap costs a few more calls, not the cycle.
+ * `onSplit`, when given, is told of each split (the reader counts them: counters.chunk_splits).
  */
-export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Infinity, clock = () => Date.now(), pace = null, limits = null } = {}) {
-  const tasks = []
-  for (let i = 0; i < calls.length; i += CHUNK) {
-    const part = calls.slice(i, i + CHUNK)
-    tasks.push(async () => {
-      let last = null
-      for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt++) {
-        if (clock() > deadline) throw fail('deadline')
-        if (pace) await pace(url)
-        if (clock() > deadline) throw fail('deadline')
-        try { return decodeAggregate3Strict(await rpc(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, pinOf(hash)]), part.length) } catch (e) {
-          last = e
-          if (limits) limits.noteError(e)
-          // A public RPC that says 429 (too many requests) is asked again after a pause, not at once.
-          if (/:429$/.test(String(e?.detail || '')) && attempt < CHUNK_RETRIES) await new Promise((res) => setTimeout(res, RATE_LIMIT_PAUSE_MS))
-        }
+export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Infinity, clock = () => Date.now(), pace = null, limits = null, chunk = CHUNK, onSplit = null } = {}) {
+  const once = async (part) => {
+    let last = null
+    for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt++) {
+      if (clock() > deadline) throw fail('deadline')
+      if (pace) await pace(url)
+      if (clock() > deadline) throw fail('deadline')
+      try { return decodeAggregate3Strict(await rpc(fetchImpl, url, 'eth_call', [{ to: MULTICALL3, data: encodeAggregate3(part) }, pinOf(hash)]), part.length) } catch (e) {
+        last = e
+        if (limits) limits.noteError(e)
+        // Refused for its size: the same chunk again would be refused again; the caller halves it.
+        if (isSizeRefused(e)) throw e
+        // A public RPC that says 429 (too many requests) is asked again after a pause, not at once.
+        if (/:429$/.test(String(e?.detail || '')) && attempt < CHUNK_RETRIES) await new Promise((res) => setTimeout(res, RATE_LIMIT_PAUSE_MS))
       }
-      throw last
-    })
+    }
+    throw last
   }
+  const tasks = chunksOf(calls, chunk).map((part) => () => runSplitting(part, once, onSplit ? { onSplit } : {}))
   return (await pooled(tasks)).flat()
 }
 
@@ -290,8 +300,8 @@ export async function multicallAt (fetchImpl, url, calls, hash, { deadline = Inf
  * One reading of every token at one block `head` (already pinned and agreed). `tokens` is [{ address, accounts }].
  * Returns Map(address -> reading), stamped with the block's own time; a throw is the caller's.
  */
-export async function readTokens ({ fetchImpl, url, tokens, head, deadline = Infinity, clock = () => Date.now(), pace = null, limits = null }) {
-  const at = { deadline, clock, pace, limits }
+export async function readTokens ({ fetchImpl, url, tokens, head, deadline = Infinity, clock = () => Date.now(), pace = null, limits = null, onSplit = null }) {
+  const at = { deadline, clock, pace, limits, onSplit }
   // 1. The bound ids and the pause of every feature (TRANSFER, MINT, BURN, SEIZE), per token.
   const width = SCOPE_KEYS.length + PAUSE_FEATURES.length
   const r1 = await multicallAt(fetchImpl, url, tokens.flatMap((t) => [...SCOPE_KEYS.map((s) => ({ to: t.address, data: calldata.policyId(s) })), ...PAUSE_FEATURES.map((_, f) => ({ to: t.address, data: calldata.isPaused(f) }))]), head.hash, at)
@@ -332,8 +342,8 @@ const agreeKey = (r) => JSON.stringify([SCOPE_KEYS.map((s) => r.policies[s]), r.
  * same block as the tokens, on one RPC: { block, block_hash, read_at, error, source_state, oracles }. A throw is the
  * caller's.
  */
-export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, clock = () => Date.now(), feeds = ORACLE_FEEDS, pace = null, limits = null }) {
-  const r = await multicallAt(fetchImpl, url, oracleCalls(feeds), head.hash, { deadline, clock, pace, limits })
+export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, clock = () => Date.now(), feeds = ORACLE_FEEDS, pace = null, limits = null, onSplit = null }) {
+  const r = await multicallAt(fetchImpl, url, oracleCalls(feeds), head.hash, { deadline, clock, pace, limits, onSplit })
   return { block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, oracles: decodeOracles(r, feeds) }
 }
 
@@ -342,9 +352,9 @@ export async function readOracles ({ fetchImpl, url, head, deadline = Infinity, 
  * (evm/core/stocks/b20-derivation.mjs): isB20Initialized and getB20Address(ASSET, factory, salt), at the same block as
  * the tokens, on one RPC: { block, block_hash, read_at, error, source_state, tokens }. A throw is the caller's.
  */
-export async function readDerivation ({ fetchImpl, url, head, addresses, salts = pinnedSalts(), eventSalts = null, deadline = Infinity, clock = () => Date.now(), pace = null, limits = null }) {
+export async function readDerivation ({ fetchImpl, url, head, addresses, salts = pinnedSalts(), eventSalts = null, deadline = Infinity, clock = () => Date.now(), pace = null, limits = null, onSplit = null }) {
   const { calls, layout } = deriveCalls(addresses, salts, eventSalts)
-  const r = calls.length ? await multicallAt(fetchImpl, url, calls, head.hash, { deadline, clock, pace, limits }) : []
+  const r = calls.length ? await multicallAt(fetchImpl, url, calls, head.hash, { deadline, clock, pace, limits, onSplit }) : []
   return { block: head.number, block_hash: head.hash, read_at: head.time, error: null, source_state: null, tokens: decodeDerivation(r, layout) }
 }
 
@@ -457,7 +467,9 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
   // third_stood_in: cycles in which the third RPC took the place of a pair RPC without a usable head (rpcSetOf);
   // third_streak: such cycles in a row, back to 0 when both of the pair give a usable head again. A pair that has lost
   // one RPC reads on, but one more failure leaves it blind: scripts/stocks/health-check.mjs tells a long streak.
-  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null, third_stood_in: 0, third_streak: 0, heads: null, derive_dark: 0 }
+  // chunk_splits: chunks of the cycle's reads that a node refused for their size and that were read as two halves
+  // (apps/b20-chunks.mjs). A count only, never a provider's text; /api/status/b20 shows it.
+  const counters = { cycles: 0, failed: 0, changes: 0, last_ok_at: null, last_error: null, third_stood_in: 0, third_streak: 0, heads: null, derive_dark: 0, chunk_splits: 0 }
   // A third RPC set to something refused is said once, by name of the variable only (its value may carry a key).
   if (thirdRefused(env)) log(`[b20] ${THIRD_ENV} refused: not an https URL; the pair reads alone`)
 
@@ -540,7 +552,7 @@ export function createB20Reader ({ fetchImpl, env = process.env, now = () => Dat
     const rests = (url) => resting.length === 1 && resting[0] === url
     // The cycle's chunks are paced per RPC (CYCLE_PACE_MS): a background read never bursts into a node's rate limit.
     const pace = createPacer(paceMs, { burst: paceBurst })
-    const readOpts = { deadline, clock: now, pace, limits }
+    const readOpts = { deadline, clock: now, pace, limits, onSplit: () => { counters.chunk_splits++ } }
     // 1. Each RPC's safe head: the pair's, and the third's (thirdRpcOf).
     const heads = await Promise.all(urls.map(async (url) => {
       if (rests(url)) return { url, h: null, problem: 'rpc_http', detail: `${hostOf(url)}:429` }

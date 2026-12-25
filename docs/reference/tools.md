@@ -163,11 +163,12 @@ Every answer that decides about a token, and every error, carries a machine-read
 of the agent: in `structuredContent` for a tool result (an error result too, with its text in `structuredContent.error`),
 in `error.data` for a JSON-RPC error, and in the HTTP body (a `/verify` batch: on each result). Branch on these, never
 on the words: the words may change, the codes and actions do not. Both lists are closed, and each code has exactly one
-action.
+action. One code's action changed once, on 24.12.2026, toward caution: `issuer_listed` asked for `buy_ok` before and asks
+for `check_before_buy` now. No code or action was added or removed.
 
 | Code | Kind | Action | Means |
 |---|---|---|---|
-| `issuer_listed` | decision | `buy_ok` | on the issuer list read for this answer, read fresh (`coverage_verdict: "definite"`), in the regular US session (`market.session: "regular"`). As far as this answer goes: check_before_buy decides the rest |
+| `issuer_listed` | decision | `check_before_buy` | on the issuer list read for this answer, read fresh (`coverage_verdict: "definite"`), in the regular US session (`market.session: "regular"`). The list says whose contract it is; it says nothing about price, size or liquidity, so check_before_buy decides a purchase |
 | `issuer_listed_off_hours` | decision | `check_before_buy` | the same, outside the regular US session, with the session unknown, or in an answer without a `market` block: the issuer's price may stand at the last close while the pool trades, so the gap is check_before_buy's to read |
 | `list_stale` | decision | `ask_again_later` | on the issuer list, but the list's latest read failed and the answer is from its last good copy |
 | `imitates` | decision | `do_not_buy` | off the list, and copying a listed token's symbol or name; a definite verdict |
@@ -191,8 +192,8 @@ action.
 
 | Action | Means |
 |---|---|
-| `buy_ok` | nothing in this answer stops a purchase |
-| `do_not_buy` | do not buy this token |
+| `buy_ok` | check_before_buy allowed this purchase under the policy given; only `buy_allowed` carries it |
+| `do_not_buy` | do not buy this contract as the stock you asked about; it says nothing about the token as anything else |
 | `ask_again_later` | no answer to act on yet: ask again later, buy nothing on this one |
 | `do_not_pay_again` | a payment may have gone through: never sign a new one for this |
 | `buy_pass` | buy another pass to go on |
@@ -202,7 +203,8 @@ action.
 
 A tool's error text is chosen from its code; for `bad_arguments` and `unavailable` it may name more precisely what to
 fix. The decision codes follow the leads: only `coverage_verdict: "definite"` gives `issuer_listed`, `not_listed`,
-`imitates` or `name_match`, and `buy_ok` on a listed token only in the regular session. A 5xx the proxy answers itself
+`imitates` or `name_match`. `buy_ok` comes only with `buy_allowed`, from check_before_buy: a listed answer of `/verify`,
+a search or a batch asks for check_before_buy, in the regular session or out of it. A 5xx the proxy answers itself
 names its code too: `unavailable`, or `payment_unknown` when the request carried a payment (`X-PAYMENT` or
 `PAYMENT-SIGNATURE`).
 
@@ -277,7 +279,7 @@ rule by rule, in the same order.
 | `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
 | `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above a pool mid read with the quote; unknown (`no_mid_at_quote`) where none was read. Against a mid read at our own head (the quote naming no block), it holds only with this wallet's dry run succeeding, judged on the tokens that dry run actually credits against the same mid (or, with no credit read, on the quoted impact plus the whole slippage) (`mid_at_head_unbacked`), that dry run of the mid's own block, at most two apart (`mid_dry_run_apart`), and a price more than 0.1% under that mid is stale (`mid_at_head_stale`) |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed). With a wallet, a sale of the tokens that buy left that reverts, by any revert, fails the rule, `sell_reverted` (since 09.12), and so does one under the router's minimum on an exit quoted at its own block, `sell_tax_suspected`; a dry run with no sale run after it makes the rule `unknown` with `sell_leg_not_run`, and a sale that could not be read `unknown` with `sell_leg_unknown`, strict or not: the decision is never ALLOW. A wallet given and no dry run in the answer at all is `unknown` too, `dry_run_missing` |
-| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier), so `unknown` (`no_source`) under `strict`; `unknown` (`no_source`) where the list carries no multiplier |
+| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier), so `unknown` (`no_source`) under `strict`; `unknown` (`no_source`) where the list carries no multiplier, and on Robinhood Chain for a record whose pending field is missing, null or not a number (only an empty one says none is pending) |
 | `pool_not_drained_24h` | `true` (since 15.12) | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; each pool of the route that trades the stock and that pool life tracks is judged by its own life (`pool_lives`), hops between other tokens named in `evidence.other_pools`, not judged; `unknown` where no tracked pool of the stock is in the route (`pool_not_tracked`), or a judged pool is drained or gone already (`pool_down`), stale or holding a fall; an untracked pool of the stock in the route holds on the deepest pool alone, `basis` `deepest_pool_only`, only when the deepest is in the route |
 | `strict` | Base `true`, Robinhood Chain `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. On by default on Base (since 15.12), so a Base answer is never `allow` today; `strict: false`, sent explicitly, is the weaker check that lets those rules hold unchecked. On Robinhood Chain every rule rests on a read, so it changes nothing there |
 
@@ -1025,7 +1027,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 | `amount_in` | `usd`, `asset` (USDC or USDG), `address`, `base_units`, `stable_assumed_usd: 1` |
 | `quote` | `result` (`ok`, `no_route` or `unknown` with a `reason`), `source` (`aerodrome`, `kyberswap` or `uniswap`), `quoted_at`, `age_s`, `valid_for_s`, `cached`, `block`, `tokens_out`, `effective_price_usd`, `min_received`, `slippage_bps`, `gas`, `route`; on Base also `fit`, `unfit`, `pool_price_impact`, `sell_back_share` and `fit_rule` (the three thresholds). `block` is `{ number, hash }`, the block the quote was read at: on Aerodrome and Uniswap the one block all its reads were pinned to; `null` from KyberSwap, whose API names no block |
 | `premium` | `reference_usd`, `effective_premium` (or `null` with `premium_refused`), `mid_premium` (the passport's, at the pool's mid), `price_impact` (against a pool mid read with the quote, its basis in `price_impact_basis`; never the recorder's mid; or `null` with `price_impact_refused`: `no_mid_at_quote`, `no_quote`) |
-| `premium_check` | `within` is `abs(effective_premium) <= limit`, both ways; `null` with `within_refused` for a held reference, a reference of unknown age, or no premium; `caution: "reference_frozen"` beside `within: false` outside the regular US session against a reference frozen since the close: a caution, not a block (`check_before_buy` makes `max_premium` `unknown`, never `deny`); `caution_cap` is max(3 x limit, 10%): past it no caution, `caution_refused: "reference_frozen_gap_too_large"`, and `check_before_buy` denies; `alertable` and `not_alertable_reasons` (`after_hours`, `reference_frozen`, `stale_reading`) say whether the gap may be an alarm now |
+| `premium_check` | `within` is `abs(effective_premium) <= limit`, both ways; `null` with `within_refused` for a held reference, a reference of unknown age, or no premium; `caution: "reference_frozen"` beside `within: false` outside the regular US session against a reference frozen since the close and at most an hour old (a held reference is `within_refused: "reference_held"` at any gap, so `check_before_buy` makes `max_premium` `unknown`, and only a caller's own `max_reference_age_s` denies an old price): a caution, not a block (`check_before_buy` makes `max_premium` `unknown`, never `deny`); `caution_cap` is max(3 x limit, 10%): past it no caution, `caution_refused: "reference_frozen_gap_too_large"`, and `check_before_buy` denies; `alertable` and `not_alertable_reasons` (`after_hours`, `reference_frozen`, `stale_reading`) say whether the gap may be an alarm now |
 | `market` | `{ session, reference_frozen_since, note }`, in every answer: the session in words ([passport reference](./passport.md#field-market)); outside the regular session `note` is the summary's first line. `verify_stock_tokens`, `get_stock_passport`, `list_largest_gaps` and `check_before_buy` carry the same block |
 | `sell_back` | the best exit for the tokens just quoted: `usd_back`, `round_trip_cost`, `source` (the exit's venue), `tokens_of` (the buy's venue) and `exits` (every venue asked, each with its own return); the lead names both legs' venues, and both exits when they are more than 2% of the input apart |
 | `venues` | on Base: `aerodrome.link` (its swap page with the checked contract filled in) and the line that is not the price (`kyberswap` beside Aerodrome, or `aerodrome` beside KyberSwap; both when none is fit); on both chains `uniswap`, Uniswap's best single pool (v3 or hookless v4), when it is not the price; with `more_than_primary`, `same_route`, `fit` and `unfit` as facts |

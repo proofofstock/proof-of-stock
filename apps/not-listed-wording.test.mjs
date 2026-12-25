@@ -22,7 +22,7 @@ let down = false
 const ONDO = '0x' + '31'.repeat(20)
 const ONDO_CSV = 'https://www.dropbox.com/scl/fi/abc/EXTERNAL-Ondo-GM-Tokens.csv?rlkey=k1&st=s1&dl=0'
 let ondoDown = false
-// 16:00 UTC on Tuesday 1 December 2026 is 11:00 in New York: the regular session, where a listed answer may be buy_ok.
+// 16:00 UTC on Tuesday 1 December 2026 is 11:00 in New York: the regular session, where a listed answer is issuer_listed (check_before_buy since 24.12; it was buy_ok).
 const REGULAR = Date.parse('2026-12-01T16:00:00Z')
 let clock = REGULAR
 const fetchImpl = async (url) => {
@@ -124,7 +124,7 @@ console.log('answer codes over HTTP and MCP (evm/core/stocks/answer-codes.mjs)')
 {
   const vL = await get(`/verify?chain=base&address=${LISTED}`), vO = await get(`/verify?chain=base&address=${OUT}`), vC = await get(`/verify?chain=base&address=${COPY}`)
   check('/verify: issuer_listed, not_listed and imitates as code', vL.code === 'issuer_listed' && vO.code === 'not_listed' && vC.code === 'imitates', [vL.code, vO.code, vC.code].join())
-  check('...with their actions', vL.action === 'buy_ok' && vO.action === 'do_not_buy' && vC.action === 'do_not_buy', [vL.action, vO.action, vC.action].join())
+  check('...with their actions', vL.action === 'check_before_buy' && vO.action === 'do_not_buy' && vC.action === 'do_not_buy', [vL.action, vO.action, vC.action].join())
   const vb = await get(`/verify?chain=base&addresses=${LISTED},${OUT}`)
   check('/verify batch: each result has its code', vb.results[0].code === 'issuer_listed' && vb.results[1].code === 'not_listed', vb.results.map((r) => r.code).join())
   const pL = await get(`/api/passport?chain=base&address=${LISTED}`), pO = await get(`/api/passport?chain=base&address=${OUT}`), pC = await get(`/api/passport?chain=base&address=${COPY}`)
@@ -137,23 +137,23 @@ console.log('answer codes over HTTP and MCP (evm/core/stocks/answer-codes.mjs)')
   const nf = await fetch(base + '/api/nothing-here', { headers: ip() })
   check('...and 404 is not_found', nf.status === 404 && (await nf.json()).code === 'not_found')
   const mp = await mcp('stock_passport', { chain: 'base', address: OUT }), mc = await mcp('stock_passport', { chain: 'base', address: COPY }), ml = await mcp('stock_passport', { chain: 'base', address: LISTED })
-  check('MCP stock_passport: the code and action in structuredContent', mp.structuredContent.action === 'do_not_buy' && ml.structuredContent.action === 'buy_ok' && mp.structuredContent.code === 'not_listed' && mc.structuredContent.code === 'imitates' && ml.structuredContent.code === 'issuer_listed', [mp, mc, ml].map((x) => x.structuredContent.code).join())
+  check('MCP stock_passport: the code and action in structuredContent', mp.structuredContent.action === 'do_not_buy' && ml.structuredContent.action === 'check_before_buy' && mp.structuredContent.code === 'not_listed' && mc.structuredContent.code === 'imitates' && ml.structuredContent.code === 'issuer_listed', [mp, mc, ml].map((x) => x.structuredContent.code).join())
   const mvb = await mcp('verify_stock_tokens', { chain: 'base', addresses: [LISTED, OUT] })
   check('MCP verify_stock_tokens: the batch is not_listed, each result keeps its own code', mvb.structuredContent.code === 'not_listed' && mvb.structuredContent.results.map((r) => r.code).join() === 'issuer_listed,not_listed', mvb.structuredContent.code)
   // (review of #528) Batch rows carry what their code rests on: an all-listed batch in the regular session, row by row.
   const hb = await get(`/verify?chain=base&addresses=${LISTED}`), mb = await mcp('verify_stock_tokens', { chain: 'base', addresses: [LISTED] })
   const rows = [...hb.results, ...mb.structuredContent.results]
-  check('an all-listed batch in the regular session: each row carries market (regular) and coverage_verdict (definite), and is issuer_listed / buy_ok, over HTTP and MCP', rows.length === 2 && rows.every((r) => r.market?.session === 'regular' && r.coverage_verdict === 'definite' && r.code === 'issuer_listed' && r.action === 'buy_ok') && mb.structuredContent.code === 'issuer_listed', JSON.stringify(rows.map((r) => [r.market?.session, r.coverage_verdict, r.code])) + ' ' + mb.structuredContent.code)
+  check('an all-listed batch in the regular session: each row carries market (regular) and coverage_verdict (definite), and is issuer_listed / check_before_buy (never buy_ok on the list alone), over HTTP and MCP', rows.length === 2 && rows.every((r) => r.market?.session === 'regular' && r.coverage_verdict === 'definite' && r.code === 'issuer_listed' && r.action === 'check_before_buy') && mb.structuredContent.code === 'issuer_listed', JSON.stringify(rows.map((r) => [r.market?.session, r.coverage_verdict, r.code])) + ' ' + mb.structuredContent.code)
   const mf = await mcp('find_stock_token', { chain: 'base', query: 'zzzz' })
   check('MCP find_stock_token: no match is not_listed', mf.structuredContent.code === 'not_listed', mf.structuredContent.code)
-  // Answer-code audit, 14.12 (C2): buy_ok rests on a field the answer shows, a listed answer says its coverage too.
-  check('a listed answer carries coverage_verdict definite, the field buy_ok rests on', vL.coverage_verdict === 'definite' && pL.coverage_verdict === 'definite' && fE.coverage_verdict === 'definite', [vL.coverage_verdict, pL.coverage_verdict, fE.coverage_verdict].join())
+  // Answer-code audit, 14.12 (C2): issuer_listed rests on a field the answer shows, a listed answer says its coverage too.
+  check('a listed answer carries coverage_verdict definite, the field issuer_listed rests on', vL.coverage_verdict === 'definite' && pL.coverage_verdict === 'definite' && fE.coverage_verdict === 'definite', [vL.coverage_verdict, pL.coverage_verdict, fE.coverage_verdict].join())
   // C3: a search by brand or company name that matches, with no exact ticker or ISIN, is the agent's to check, never do_not_buy.
   const fB = await get('/api/find?chain=base&q=NVIDIA'), fP = await get('/api/find?chain=base&q=nvid')
   check('/api/find: matches by name or prefix and no exact hit are name_match / check_before_buy, never not_listed', fB.match !== 'exact' && fB.matches.length > 0 && fB.code === 'name_match' && fB.action === 'check_before_buy' && fP.code === 'name_match', [fB.match, fB.code, fP.code].join())
   const mB = await mcp('find_stock_token', { chain: 'base', query: 'NVIDIA' })
   const mE = await mcp('find_stock_token', { chain: 'base', query: 'NVDAc' })
-  check('MCP find_stock_token: an exact match in the regular session is issuer_listed / buy_ok', mE.structuredContent.code === 'issuer_listed' && mE.structuredContent.action === 'buy_ok', mE.structuredContent.code)
+  check('MCP find_stock_token: an exact match in the regular session is issuer_listed / check_before_buy', mE.structuredContent.code === 'issuer_listed' && mE.structuredContent.action === 'check_before_buy', mE.structuredContent.code)
   check('MCP find_stock_token: the same, name_match / check_before_buy', mB.structuredContent.code === 'name_match' && mB.structuredContent.action === 'check_before_buy', mB.structuredContent.code)
   // C5: across chains the code comes from each chain's own coverage, not from nothing.
   const xB = await get('/api/find?q=NVIDIA'), xN = await get('/api/find?q=zzzz'), xE = await get('/api/find?q=NVDAc')
@@ -174,7 +174,7 @@ console.log('a search names what it read (review of #528, 15.12)')
   const vO = await get(`/verify?chain=robinhood&address=${ONDO}`)
   const fO = await get('/api/find?chain=robinhood&q=EXAon'), xO = await get('/api/find?q=EXAon'), mO = await mcp('find_stock_token', { chain: 'robinhood', query: 'EXAon' })
   check('control: /verify calls the Ondo token listed, by Ondo', vO.listed === true && vO.issuer === 'ondo', [vO.listed, vO.issuer].join())
-  check('a search by a co-issuer token\'s exact symbol is answered as listed, as /verify does, one chain, across chains and in find_stock_token', [fO, xO, mO.structuredContent].every((b) => b.code === 'issuer_listed' && b.action === 'buy_ok' && b.coverage_verdict === 'definite' && !('coverage_note' in b)) && fO.co_issuer_matches?.[0]?.address === ONDO && fO.checked_issuers.join() === 'robinhood,ondo', [fO.code, xO.code, mO.structuredContent.code, fO.checked_issuers].join())
+  check('a search by a co-issuer token\'s exact symbol is answered as listed, as /verify does, one chain, across chains and in find_stock_token', [fO, xO, mO.structuredContent].every((b) => b.code === 'issuer_listed' && b.action === 'check_before_buy' && b.coverage_verdict === 'definite' && !('coverage_note' in b)) && fO.co_issuer_matches?.[0]?.address === ONDO && fO.checked_issuers.join() === 'robinhood,ondo', [fO.code, xO.code, mO.structuredContent.code, fO.checked_issuers].join())
   down = true
   await app.refreshAll()
   const xD = await get('/api/find?q=EXAon')
@@ -199,7 +199,7 @@ console.log('a search names what it read (review of #528, 15.12)')
   // Another issuer's list unread gates misses only: an exact hit on the issuer's own fresh list stays listed, as on /verify.
   const vT = await get(`/verify?chain=robinhood&address=${TSLA_RH}`)
   const fT = await get('/api/find?chain=robinhood&q=TSLA'), xT = await get('/api/find?q=TSLA'), mT = await mcp('find_stock_token', { chain: 'robinhood', query: 'TSLA' })
-  check('an exact hit on the issuer\'s fresh list while a co-issuer list is unread: issuer_listed / buy_ok like /verify, one chain, across chains and in find_stock_token', [vT, fT, xT, mT.structuredContent].every((b) => b.code === 'issuer_listed' && b.action === 'buy_ok' && b.coverage_verdict === 'definite'), [vT.listed, fT.code, xT.code, mT.structuredContent.code].join())
+  check('an exact hit on the issuer\'s fresh list while a co-issuer list is unread: issuer_listed / check_before_buy like /verify, one chain, across chains and in find_stock_token', [vT, fT, xT, mT.structuredContent].every((b) => b.code === 'issuer_listed' && b.action === 'check_before_buy' && b.coverage_verdict === 'definite'), [vT.listed, fT.code, xT.code, mT.structuredContent.code].join())
   // Across chains: the exact hit is on Base; Robinhood Chain, with Ondo's list unread, keeps its no-verdict coverage.
   const xR = await get('/api/find?q=NVDAc')
   check('across chains an exact hit on one chain leaves another chain\'s unread co-issuer list said: that chain stays none, the answer rests on the exact chain', xR.code === 'issuer_listed' && xR.coverage_by_chain?.robinhood?.coverage_verdict === 'none' && xR.coverage_by_chain?.base?.coverage_verdict === 'definite', [xR.code, xR.coverage_by_chain?.robinhood?.coverage_verdict].join())
@@ -236,7 +236,7 @@ console.log('outside the regular session a listed answer is never an unqualified
   clock = Date.parse('2026-11-27T16:00:00Z')
   await app.refreshAll()
   const half = await get(`/api/passport?chain=base&address=${LISTED}`)
-  check('control: 11:00 New York on that half day is the regular session, issuer_listed / buy_ok', half.code === 'issuer_listed' && half.action === 'buy_ok' && half.market?.session === 'regular', [half.code, half.market?.session].join())
+  check('control: 11:00 New York on that half day is the regular session, issuer_listed / check_before_buy', half.code === 'issuer_listed' && half.action === 'check_before_buy' && half.market?.session === 'regular', [half.code, half.market?.session].join())
   clock = REGULAR
   await app.refreshAll()
 }

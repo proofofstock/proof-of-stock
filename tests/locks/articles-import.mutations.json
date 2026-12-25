@@ -1,0 +1,40 @@
+{
+  "_finding": "The import of a draft (25.12): its source markers, editor notes and internal sources section never reach the article file, and a result that still carries one is refused.",
+  "target": "scripts/articles-import.mjs",
+  "runner": [
+    "node",
+    "scripts/articles-import.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "source markers are kept",
+      "find": "    .replace(/[ \\t]*\\[n\\d+[a-z]?(?:\\s*[,;-]\\s*n?\\d+[a-z]?)*\\](?!\\()/gi, '')\n",
+      "replace": "\n",
+      "expect": "FAIL a marker goes with the space before it"
+    },
+    {
+      "name": "the internal sources section is kept",
+      "find": "      i = j - 1\n      continue\n    }\n    // An editor note:",
+      "replace": "      kept.push(line)\n      continue\n    }\n    // An editor note:",
+      "expect": "FAIL no source marker, editor note or sources section is left"
+    },
+    {
+      "name": "editor notes are kept",
+      "find": "    if (notesStart(line)) {",
+      "replace": "    if (false && notesStart(line)) {",
+      "expect": "FAIL no source marker, editor note or sources section is left"
+    },
+    {
+      "name": "a leak left in the result is not refused",
+      "find": "  for (const l of articleLeaks(all)) problems.push(`still carries ${l}`)\n",
+      "replace": "",
+      "expect": "FAIL an editor note the import cannot cut out is refused, not written"
+    },
+    {
+      "name": "the slug is not checked before it names a file",
+      "find": "const file = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(d.slug) ? path.join(outDir, `${d.slug}.md`) : null",
+      "replace": "const file = d.slug ? path.join(outDir, `${d.slug}.md`) : null",
+      "expect": "FAIL a slug that is not lower-case words joined by dashes is refused before it names a file"
+    }
+  ]
+}

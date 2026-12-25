@@ -39,6 +39,13 @@ export const partialNote = (days) => `This file is partial: it names only the lo
 export const PUBLISHED_KINDS = STRONG_RESEMBLANCE_KINDS
 export const DENYLIST_WARNING = 'Every address in this file is NOT the issuer\'s own stock token: it claims to be one by its symbol or name and is not on the issuer\'s list. Do not import these as tokens. A flag is a claim with evidence, not a verdict on whoever created the token.'
 const HEX40 = /^0x[0-9a-f]{40}$/
+/**
+ * Does this list item become an entry of the file? One predicate for buildDenylist and for /api/status's
+ * lookalike_feed.in_window, so /status never names a size the file does not have (site audit, 24.12).
+ * @param {{ address?: unknown, kind?: unknown } | null | undefined} i
+ * @returns {boolean}
+ */
+export const isDenylistEntry = (i) => HEX40.test(String(i?.address || '').toLowerCase()) && PUBLISHED_KINDS.includes(/** @type {string} */ (i?.kind))
 
 /**
  * The issuer token a look-alike copies, or null when it copies none in particular. An `issuer_name_suffix` flag is the
@@ -74,7 +81,7 @@ export function buildDenylist ({ chains, origin, at, windowDays, older }) {
     let n = 0
     for (const i of c.items || []) {
       const address = String(i?.address || '').toLowerCase()
-      if (!HEX40.test(address) || !PUBLISHED_KINDS.includes(i.kind)) continue
+      if (!isDenylistEntry(i)) continue
       entries.push({
         chain: c.chain,
         chainId: c.chainId,

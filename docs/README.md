@@ -113,6 +113,8 @@ Why it works the way it does.
 
 - [Guides](https://proofofstock.com/guides/): short answers to the questions people ask about tokenized stocks: how to
   tell a fake one from the issuer's, where each issuer lists its contracts, and what a look-alike token is.
+- [Articles](https://proofofstock.com/articles/): longer pieces on tokenized stocks, look-alikes and pre-trade checks,
+  each dated, with the figures as they read that day.
 - [The Demo Agent](https://proofofstock.com/demo): an agent searches the market for a stock by name and Proof of
   Stock tells the original from the rest, live in the browser; nothing is signed.
 - [Threat model](explanation/threat-model.md): who this service does not trust and what it does about each of them,

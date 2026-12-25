@@ -1,7 +1,10 @@
 {
   "_finding": "/now (owner, 07.12) shows the issuer's tokens against the chain as facts: the reading's own numbers, a held issuer price called held, a look-alike only as a count and never by its creator's text, no word of advice, and no green or red on a gap.",
   "target": "apps/stocks-now-page.mjs",
-  "runner": ["node", "apps/now-page.test.mjs"],
+  "runner": [
+    "node",
+    "apps/now-page.test.mjs"
+  ],
   "mutations": [
     {
       "name": "a held issuer price is not called held",
@@ -53,7 +56,7 @@
     },
     {
       "name": "the never line is dropped",
-      "find": "    <p class=\"nw-never\">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says what to do with a token.</p>\n",
+      "find": "    <p class=\"nw-never\">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says whether a stock is a good buy.</p>\n",
       "replace": "",
       "expect": "FAIL the page says it is facts with their time"
     },
@@ -74,6 +77,36 @@
       "find": "${chain === 'robinhood' ? ' rh-only' : ''}",
       "replace": "",
       "expect": "FAIL Robinhood Chain hidden with the landing's switch"
+    },
+    {
+      "name": "an open market's old issuer price is not marked",
+      "find": "${lagging ? LAG_MARK : ''}",
+      "replace": "",
+      "expect": "FAIL market open: an issuer price 1801 s old is marked \"not updated\""
+    },
+    {
+      "name": "the mark starts at the passport's line instead of past it",
+      "find": "Number.isFinite(refAge) && refAge > REFERENCE_LAG_OPEN_S",
+      "replace": "Number.isFinite(refAge) && refAge >= REFERENCE_LAG_OPEN_S",
+      "expect": "FAIL ...one 1800 s old is not, nor a fresh one"
+    },
+    {
+      "name": "an old issuer price is marked not updated with the market closed too",
+      "find": "const lagging = session === 'regular' && ",
+      "replace": "const lagging = ",
+      "expect": "FAIL market closed: \"held\" past 3600 s as before"
+    },
+    {
+      "name": "the chain heading stops counting the marked rows",
+      "find": "const lag = session === 'regular' ? rows.filter(",
+      "replace": "const lag = false ? rows.filter(",
+      "expect": "FAIL ...the chain heading counts the marked rows"
+    },
+    {
+      "name": "the open market is said to move the issuer's price again",
+      "find": "regular: 'The US market is open. An issuer updates its price in steps, not trade by trade: check its age in each row.',",
+      "replace": "regular: 'The US market is open: the issuer\\'s price moves with it.',",
+      "expect": "FAIL ...and the open market is no longer said to move the issuer's price"
     }
   ]
 }

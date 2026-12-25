@@ -1,22 +1,22 @@
 {
-  "_finding": "Owner, 12.12: the exam in the footer's Trust column was a mono pill with a border; it is a plain row like Status, the live dot, the name, and the count small and muted after it.",
-  "target": "apps/stocks-exam.mjs",
+  "_finding": "Owner, 12.12: the exam in the footer's Trust column was a mono pill with a border; it is a plain row like Status, the live dot, the name, and the count small and muted after it. Since the home cut (owner, 24.12) the exam is a line in the hero card's closed Proof, not a footer row: the lock follows it there.",
+  "target": "apps/stocks-hero-card.mjs",
   "runner": [
     "node",
     "apps/landing-faq.test.mjs"
   ],
   "mutations": [
     {
-      "name": "the pill class comes back",
-      "find": "<a id=\"exam-chip\" class=\"sf-link exam\"",
-      "replace": "<a id=\"exam-chip\" class=\"sf-link exam foot-link\"",
-      "expect": "FAIL ...a plain row like Status (owner, 12.12): the live dot, the name, then the count, small and muted"
+      "name": "the exam line opens in the same tab",
+      "find": "target=\"_blank\" rel=\"noopener noreferrer\">daily public exam",
+      "replace": ">daily public exam",
+      "expect": "FAIL ...it links to the reports on GitHub, opens apart, and is hidden until filled"
     },
     {
-      "name": "the count loses its muted wrapper",
-      "find": "<span class=\"exam-n\">· <span class=\"exam-s\"></span></span>",
-      "replace": "<span class=\"exam-s\"></span>",
-      "expect": "FAIL ...a plain row like Status (owner, 12.12): the live dot, the name, then the count, small and muted"
+      "name": "the exam line shows before it is filled",
+      "find": "<span class=\"ev-exam\" hidden>",
+      "replace": "<span class=\"ev-exam\">",
+      "expect": "FAIL ...it sits with the proof instead, in the hero card's Proof, and no longer in the footer"
     }
   ]
 }

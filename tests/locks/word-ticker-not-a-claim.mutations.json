@@ -1,0 +1,70 @@
+{
+  "_finding": "Audit 24.12: a token named \"Root\" with the symbol ROOT was published as a look-alike of Root, Inc., and the methodology carried Snap/SNAP and Vale/VALE as a known limit. One ordinary word as both name and symbol, equal to the ticker, points at nothing but the word: v5 grades it a borrowed ticker. The condition must hold in BOTH rules, registry_name and name_and_symbol, or the second catches what the first let go. 'echo' joins the word list (ECHO/ECHO). Coordinator correction, 24.12: the ECHO/ECHO look-alike on Base sits on an address that starts like Coinbase's own (issuer_like_address), so the narrowing never applies on such an address. Review of #770: the name is compared as written (\"Root, Inc.\"/ROOT and \"Snap Inc.\"/SNAP keep their claim), a letter outside ASCII fails closed, and brand words (UBER, YETI, DAVE; owner 24.12) are never narrowed.",
+  "target": "evm/core/stocks/impostor.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/impostor.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "registry_name forgets the word ticker",
+      "find": "symbolBacksName(sym, own, x) && (posing || !isWordTicker(identity.symbol, identity.name, tickerOf(x)))",
+      "replace": "symbolBacksName(sym, own, x)",
+      "expect": "FAIL ROOT / Root: ticker"
+    },
+    {
+      "name": "name_and_symbol forgets the word ticker (the trap: it catches what registry_name let go)",
+      "find": "(co && names.includes(co) && (posing || !isWordTicker(identity.symbol, identity.name, tk)))",
+      "replace": "(co && names.includes(co))",
+      "expect": "FAIL \"Root\"/ROOT is caught by neither registry_name nor name_and_symbol"
+    },
+    {
+      "name": "the issuer-like address no longer keeps a word-ticker copy published",
+      "find": "  const posing = startsLikeIssuer(identity?.address)",
+      "replace": "  const posing = false",
+      "expect": "FAIL ECHO/ECHO on an issuer-like address stays name_and_symbol"
+    },
+    {
+      "name": "an ordinary address counts as issuer-like",
+      "find": "  const posing = startsLikeIssuer(identity?.address)",
+      "replace": "  const posing = true",
+      "expect": "FAIL ROOT / Root: ticker"
+    },
+    {
+      "name": "echo is dropped from the word list",
+      "find": "'dave', 'deck', 'echo',",
+      "replace": "'dave', 'deck',",
+      "expect": "FAIL ECHO / ECHO: ticker"
+    },
+    {
+      "name": "the issuer-like start is shorter than /verify's",
+      "find": "export const startsLikeIssuer = (address) => vanityZeros(address) >= FULL_PREFIX_ZEROS",
+      "replace": "export const startsLikeIssuer = (address) => vanityZeros(address) >= VANITY_MIN_ZEROS",
+      "expect": "FAIL startsLikeIssuer is the start /verify calls issuer_like_address"
+    },
+    {
+      "name": "the name loses its corporate ending before the comparison",
+      "find": "  return alnum(symbol) === t && alnum(name) === t && COMMON_WORD_TICKERS.has(t) && !BRAND_WORD_TICKERS.has(t)",
+      "replace": "  return alnum(symbol) === t && alnum(companyName(name)) === t && COMMON_WORD_TICKERS.has(t) && !BRAND_WORD_TICKERS.has(t)",
+      "expect": "FAIL \"Root, Inc.\"/ROOT still claims Root, Inc."
+    },
+    {
+      "name": "a letter outside ASCII no longer fails closed",
+      "find": "  if (!t || nonAsciiLetter(symbol) || nonAsciiLetter(name)) return false",
+      "replace": "  if (!t) return false",
+      "expect": "FAIL ...and a symbol that adds a Cyrillic letter to the word"
+    },
+    {
+      "name": "brand words are narrowed too",
+      "find": " && !BRAND_WORD_TICKERS.has(t)\n",
+      "replace": "\n",
+      "expect": "FAIL brand words stay published"
+    },
+    {
+      "name": "the issuer-like start is read on Base only, against the docs",
+      "find": "  const posing = startsLikeIssuer(identity?.address)",
+      "replace": "  const posing = chainOfRegistry(recs) === 'base' && startsLikeIssuer(identity?.address)",
+      "expect": "FAIL startsLikeIssuer holds on any chain"
+    }
+  ]
+}

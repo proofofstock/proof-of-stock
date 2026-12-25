@@ -121,9 +121,12 @@ The second address is a look-alike: it is denied on `issuer_listed` and `not_loo
 - **A gap after the close is a caution, not a deny.** Outside the regular US session the issuer's price is the last
   close while the pool keeps trading: a premium past your limit then is `max_premium` `unknown`, `reason:
   "reference_frozen"`, and the answer's `market.note` leads the summary. Only up to max(3 x your limit, 10%): past that
-  it denies, `reason: "reference_frozen_gap_too_large"`. Only against a reference frozen since the close: an issuer
-  still quoting the token after the close is measured as in the session. A look-alike, a delisting or a pause still
-  denies at any hour.
+  it denies, `reason: "reference_frozen_gap_too_large"`. Only against a reference frozen since the close and at most
+  an hour old: an issuer still quoting the token after the close is measured as in the session, and once the
+  reference is held (more than an hour old outside the session, more than 30 minutes in it) no gap is compared at
+  all. `max_premium` is then `unknown`, `reason: "reference_held"`, at any gap, small or large. To deny on an old
+  price, set `max_reference_age_s` yourself: past a limit you set, `max_reference_age` denies. A look-alike, a
+  delisting or a pause still denies at any hour.
 - **Allow is your policy's word, not ours.** It says each rule you enforced held at the time its evidence states. It is
   not investment advice.
 

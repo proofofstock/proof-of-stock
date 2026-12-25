@@ -87,7 +87,8 @@ if (receipt) console.log(decodePaymentResponseHeader(receipt).transaction)   // 
 
 The wrapper reads the offer in `PAYMENT-REQUIRED`, signs the payment, retries with `PAYMENT-SIGNATURE`, and exposes
 the receipt in `PAYMENT-RESPONSE`. The same wrapper around any other route pays only when that route is refused.
-Check the offer before you sign: the price is 0.01 USDC (`amount` 10000, six decimals) on `eip155:8453`.
+Check the offer before you sign: a pass is 0.01 USDC (`amount` 10000, six decimals) on `eip155:8453`; the 30-day key
+is 50 USDC (`amount` 50000000), for a person to confirm (see [before your agent pays](#before-your-agent-pays-any-402-ours-included)).
 
 An older v1 client (`x402-fetch`, `X-PAYMENT`) still buys the same pass, settled by our own wallet, but it is not
 counted by the Bazaar.
@@ -148,10 +149,11 @@ unit of the pass.
 | Answer | Meaning |
 |---|---|
 | 402, `the free minute is used up` | the normal offer; pay it or wait `Retry-After` |
-| 402, `it has not been taken` | checked against the chain before anything was sent, and refused: the window too short, no USDC, a contract wallet, the node down; nothing moved, the authorization is still yours |
+| 402, `the payment window is too short to settle; sign it for at least 60 seconds` | refused when the payment was read, before the chain was asked: `validBefore` leaves too little time. Nothing moved; sign a new one with a longer window |
+| 402, `it has not been taken` | checked against the chain before anything was sent, and refused: the window closing before it could settle by the chain's own clock, no USDC, a contract wallet, the node down; nothing moved, the authorization is still yours |
 | 402, `pending: true`, `the payment was broadcast and is not confirmed yet (tx 0x…)` | the transaction is on its way; `X-PAYMENT-RESPONSE` carries `settlement_pending` and the hash. Send the same request with the **same** `X-PAYMENT` again every 10 to 15 seconds: once it lands you get the pass, and you are never charged twice. The pass is granted when it lands even if you never ask again |
 | 402, `if your USDC moved, it is on the record and will be refunded` | sent, but it did not settle as our payment; every settlement is logged with its transaction, write to hello@proofofstock.com with the hash |
-| 402, `this payment has already been used` | a replay, or another client presenting your authorization. A pass goes again only to the network address it was first sent from; a 30-day key's answer to the same `X-POS-Claim` from any address (without a claim, that network address). If the payment is yours, send it again from there or with that claim, or write to us with its transaction; do not pay again for it. Otherwise sign a payment with a fresh nonce |
+| 402, `this payment has already been used` | a replay, or another client presenting your authorization. A pass goes again only to the network address it was first sent from; a 30-day key's payment may be asked about again with the same `X-POS-Claim` from any address (without a claim, only from that network address), and asking again never shows the key again: it answers `409` (`not_received` or `already_shown`). If the payment is yours, send it again from there or with that claim, or write to us with its transaction; do not pay again for it. Otherwise sign a payment with a fresh nonce |
 | 402, `this payment has already been used on chain, by a transaction that did not pay this service` | its authorization was spent elsewhere: nothing is owed for it here, and no answer comes. Sign a new payment if you still want one |
 | 429, `this payment is being settled` | the same authorization is in flight already; send it again in a few seconds |
 | 429, `a pass was bought here recently` | purchase pacing: one broadcast purchase per client and per payer every 5 minutes |
@@ -181,10 +183,12 @@ record of that transaction (pending, then the pass), however late it arrives, fo
 
 ## Before your agent pays any 402 (ours included)
 
-The 402 body is not signed; anything between the agent and the server can change it. **Set a hard ceiling in the
-client, not in the prompt: never sign more than 0.01 USDC (`10000` atomic units) for one of our passes without a
-person confirming it.** That is our only price, and a 402 that asks for more is not ours, or not the service this page
-describes. A client that takes its price from the 402 alone has no ceiling at all. Before signing:
+The 402 body is not signed; anything between the agent and the server can change it. **Pin the exact amount in the
+client, not in the prompt, for the route the agent is buying:** a pass is 0.01 USDC (`10000` atomic units, six
+decimals), and the 30-day key at `GET /api/key30` is 50 USDC (`50000000`). A 402 that asks for any other amount on that
+route is not ours, or not the service this page describes: refuse it. The key is a purchase for a person to confirm,
+never one an agent makes on its own: let it sign 0.01 for a pass, and nothing for the key without a person's yes. A
+client that takes its price from the 402 alone has no ceiling at all. Before signing:
 
 - check `payTo`, `asset`, the network and the EIP-712 domain against values you got another way (for us: this page,
   and `payTo` is the same on every 402 we send);

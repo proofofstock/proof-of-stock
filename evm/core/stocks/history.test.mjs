@@ -73,7 +73,17 @@ console.log('H1: the case archive')
   check('the reason is the imitated stock leaving the issuer\'s list, or the token no longer copying one', goneReason({ registry_address: '0xr' }, new Set()) === 'imitated_left_list' && goneReason({ registry_address: '0xr' }, new Set(['0xr'])) === 'no_longer_matches' && goneReason({ registry_address: null }, new Set()) === 'no_longer_matches')
   const RN = new Set(['0xr'])
   check('a name-rule case opened under an older rule, stock still listed, closes as rule_narrowed (v3, 26.11)', goneReason({ kind: 'registry_name', rule_version: 'impostor-strong-v2', name: 'Snap', symbol: 'THANOS', ticker: 'SNAP', registry_address: '0xr' }, RN) === 'rule_narrowed')
-  check('...the same case under the current rule closes as no longer matching', goneReason({ kind: 'registry_name', rule_version: CASE_RULE_VERSION, name: 'Snap', symbol: 'THANOS', ticker: 'SNAP', registry_address: '0xr' }, RN) === 'no_longer_matches' && CASE_RULE_VERSION === 'impostor-strong-v4')
+  check('...the same case under the current rule closes as no longer matching', goneReason({ kind: 'registry_name', rule_version: CASE_RULE_VERSION, name: 'Snap', symbol: 'THANOS', ticker: 'SNAP', registry_address: '0xr' }, RN) === 'no_longer_matches' && CASE_RULE_VERSION === 'impostor-strong-v5')
+  // v5 (24.12): "Root"/ROOT, an ordinary word as both fields equal to the ticker, is no longer a case.
+  const ROOT = { kind: 'registry_name', rule_version: 'impostor-strong-v4', name: 'Root', symbol: 'ROOT', ticker: 'ROOT', address: '0x' + 'e7'.repeat(20), registry_address: '0xr' }
+  check('a Root/ROOT case from v4 closes as rule_narrowed, not no_longer_matches (v5)', goneReason(ROOT, RN) === 'rule_narrowed')
+  check('...so does an ECHO/ECHO name_and_symbol case from v4', goneReason({ ...ROOT, kind: 'name_and_symbol', name: 'ECHO', symbol: 'ECHO', ticker: 'ECHO' }, RN) === 'rule_narrowed')
+  check('...the same case opened under v5 closes as no longer matching', goneReason({ ...ROOT, rule_version: CASE_RULE_VERSION }, RN) === 'no_longer_matches')
+  check('...one on an address that starts like the issuer\'s is not blamed on the narrowing (v5 still holds it)', goneReason({ ...ROOT, address: '0xb2' + '0'.repeat(20) + 'cc69c9e0a59c1037d3' }, RN) === 'no_longer_matches')
+  check('...nor "compass"/COMP, whose name is the company\'s, not the ticker', goneReason({ ...ROOT, name: 'compass', symbol: 'COMP', ticker: 'COMP' }, RN) === 'no_longer_matches')
+  check('...and a stock that left the list still says so first', goneReason(ROOT, new Set()) === 'imitated_left_list')
+  check('..."Root, Inc."/ROOT is not blamed on the narrowing: v5 reads the name as written', goneReason({ ...ROOT, name: 'Root, Inc.' }, RN) === 'no_longer_matches')
+  check('...nor a brand word ("Uber"/UBER, owner 24.12)', goneReason({ ...ROOT, name: 'Uber', symbol: 'UBER', ticker: 'UBER' }, RN) === 'no_longer_matches')
   check('...another kind under an older rule is not blamed on the narrowing', goneReason({ kind: 'registry_symbol', rule_version: 'impostor-strong-v2', registry_address: '0xr' }, RN) === 'no_longer_matches')
   check('...and a stock that left the list still says so first', goneReason({ kind: 'registry_name', rule_version: 'impostor-strong-v2', registry_address: '0xr' }, new Set()) === 'imitated_left_list')
 }

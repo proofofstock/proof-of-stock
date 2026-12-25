@@ -32,7 +32,9 @@ check('no "official site" question (more issuers to come)', !shown.some(([q]) =>
 // Owner, 23.12 (hero C): exactly three, in this order; the rest went to the methodology page, linked under them.
 check('three questions, the owner\'s, in order, each with an answer', JSON.stringify(shown.map(([q]) => q)) === JSON.stringify(['Is it safe to buy what you verify?', 'Is it safe to connect my agent?', 'Is it paid?']) && shown.every(([, a]) => a.length > 40), shown.map(([q]) => q).join(' | '))
 check('...the connect answer links Security and the paid one Pricing, each under its answer', /<summary>Is it safe to connect my agent\?<\/summary>\s*<p>[^<]*<\/p>\s*<p class="qa-link"><a class="inline-link" href="security">/.test(section) && /<summary>Is it paid\?<\/summary>\s*<p>[^<]*<\/p>\s*<p class="qa-link"><a class="inline-link" href="pricing">/.test(section))
-check('...and the questions it no longer asks are a link away, on a page that holds them', /<p class="faq-more">[^\n]*<a class="inline-link" href="docs\/explanation\/methodology\.md#questions-the-home-page-used-to-answer">/.test(section) && ['A token is not on the list. Is it fake?', 'Where does the data come from?', 'How old can an answer be, and what if a source is down?', 'Has anyone audited it? Why trust it?', 'Can I check an answer myself, months later?'].every((q) => oldQs.includes('**' + q + '**')))
+// The home cut (owner, 24.12) made the old line one short visible link (outside review of #777); its id stays as a stub
+// that app.js sends there.
+check('...and the questions it no longer asks are a link away, on a page that holds them: one short visible line, its id a stub sent there', /<p class="faq-more"><a class="inline-link" href="docs\/explanation\/methodology\.md#questions-the-home-page-used-to-answer">[^<]{1,60}<\/a><\/p>/.test(section) && /<span class="old-anchor" id="questions-the-home-page-used-to-answer" data-moved="docs\/explanation\/methodology\.md#questions-the-home-page-used-to-answer"><\/span>/.test(section) && ['A token is not on the list. Is it fake?', 'Where does the data come from?', 'How old can an answer be, and what if a source is down?', 'Has anyone audited it? Why trust it?', 'Can I check an answer myself, months later?'].every((q) => oldQs.includes('**' + q + '**')))
 check('the section has a heading and is reachable as #faq', /id="faq"/.test(section) && /aria-labelledby="faq-title"/.test(section) && /<h2 id="faq-title">/.test(section))
 check('it sits after the agents section and before the footer', html.indexOf('class="agents sec"') < html.indexOf('class="faq sec"') && html.indexOf('class="faq sec"') < html.indexOf('<footer class="site-foot foot sec">'))
 
@@ -108,22 +110,17 @@ console.log('no Bankr line in the connect list')
   check('the agents section names no Bankr skill and links no Bankr submission', !/Bankr/.test(agents) && !agents.includes('BankrBot/skills'))
 }
 
-console.log('the wall of findings')
+console.log('the look-alikes, one line since the home cut (owner, 24.12)')
 {
-  const board = (html.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
-  check('it sits after connecting an agent and before the trust questions, reachable as #findings', html.indexOf('class="agents sec"') > 0 && html.indexOf('class="agents sec"') < html.indexOf('class="board sec"') && html.indexOf('class="board sec"') < html.indexOf('class="faq sec"') && /id="findings"/.test(board) && /aria-labelledby="board-title"/.test(board))
-  check('...says what it is and is not', /A claim with evidence, not a verdict:/.test(board))
-  check('...links nowhere outside the site: it must not advertise a fake', !/href="https?:/.test(board))
+  const line = (html.match(/<!--look-line-->([\s\S]*?)<!--\/look-line-->/) || [])[1] || ''
+  check('it sits after connecting an agent and before the trust questions, reachable as #findings', html.indexOf('class="agents sec"') > 0 && html.indexOf('class="agents sec"') < html.indexOf('<!--look-line-->') && html.indexOf('<!--look-line-->') < html.indexOf('class="faq sec"') && /<p class="cut-line cut-look sec" id="findings">/.test(line) && /id="board-title"/.test(line))
+  check('...says what it shows and links the look-alikes, with their evidence, on Look-alikes', /open look-alikes<span class="base-only"> on Base<\/span>, each with its evidence\. <a class="inline-link" href="impostors">See them on Look-alikes →<\/a>/i.test(line))
+  check('...links nowhere outside the site: it must not advertise a fake', line && !/href="https?:/.test(line))
   const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  const fn = (js.match(/async function findingsBoard \(\) \{[\s\S]*?\n {2}\}\n/) || [''])[0]
-  // A reader that runs no script (a search engine, an agent, a judge's crawler) takes a hidden sentence as a claim: on
-  // 21.11 it read "No new look-alikes" in the page while the board showed 24 rows. The page says nothing about the
-  // count; the script writes the empty state, and only when the 7-day window came back empty.
-  check('...the empty state is written by the script, only for an empty window, never by the page', !/No new look-alikes|nothing flagged|no look-alikes/i.test(board) && /empty\.textContent = ev\.length \? '' : 'No new look-alikes flagged in the last 7 days\.'/.test(fn))
-  check('...fills its rows as text only, from the 7-day case window, and shows our misses', fn && !/innerHTML|insertAdjacentHTML/.test(fn) && /api\/history\/cases\?limit=\d+/.test(fn) && /later listed by the issuer: we were early or wrong/.test(js))
-  // Most look-alikes copy the listed company's NAME, not its ticker, so a row that shows only symbols reads as
-  // arbitrary: "CHIPSTER copies NVDA" is true because that contract calls itself NVIDIA. Owner asked, 13.11.
-  check('...and each row says what the token calls itself and what it matched on', /board-name/.test(fn) && /board-why/.test(fn) && /by name/.test(fn) && /by ticker/.test(fn), fn.slice(0, 60))
+  // A reader that runs no script takes a sentence in the page as a claim (21.11): the line as written carries no count
+  // and no empty state; the server writes the count in (apps/stocks-trust-strip.mjs lookLineHtml), and no script does.
+  check('...as written it claims no count and no empty state; no script writes into it', !/\d/.test(line.replace(/id="[^"]*"/g, '')) && !/No new look-alikes|nothing flagged|no look-alikes/i.test(line) && !/findingsBoard|board-rows|board-counts|getElementById\('findings'\)|\$\('#findings'\)/.test(js))
+  check('...and the board\'s table, rows and script are gone from the page', !/board-table|board-rows|board-counts|board-empty/.test(html) && !/async function findingsBoard/.test(js))
 }
 
 console.log('the terminal script')
@@ -172,17 +169,18 @@ console.log('the terminal script')
 console.log('the public exam on the landing')
 {
   const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  const { EXAM_CHIP_HTML, EXAM_REPORTS_URL } = await import('./stocks-exam.mjs')
+  const { EXAM_REPORTS_URL } = await import('./stocks-exam.mjs')
+  const { heroCardHtml } = await import('./stocks-hero-card.mjs')
   const bar = (html.match(/<footer class="statusbar">[\s\S]*?<\/footer>/) || [''])[0]
   check('the exam is not in the terminal status bar: that line carries the state of the data, nothing else', !/exam/i.test(bar))
-  // Since 09.12 Status is in the footer's Trust column, which the server writes into the landing (apps/stocks-nav.mjs).
-  // Since 23.12 the landing's footer is one row of links (apps/stocks-landing-foot.mjs); Status keeps the chip after it.
+  // Since the home cut (owner, 24.12) the exam is named in the hero card's Proof, beside the list's hash and the block,
+  // not in the footer (apps/stocks-hero-card.mjs; the server asks for it where it reads a public exam).
   const { landingFootRow } = await import('./stocks-landing-foot.mjs')
-  check('...it sits with the proof links instead, right after Status', /id="foot-status"[\s\S]{0,80}<!--exam-->/.test(landingFootRow({ root: './' })) && html.includes('<!--site-foot-row-->'))
-  check('...the chip links to the reports on GitHub, opens apart, and is hidden until filled', EXAM_REPORTS_URL === 'https://github.com/proofofstock/proof-of-stock/tree/exam' && EXAM_CHIP_HTML.startsWith(`<a id="exam-chip" class="sf-link exam" href="${EXAM_REPORTS_URL}" target="_blank" rel="noopener noreferrer" hidden>`))
-  // The same one class as Status's row, and nothing else: no pill or chip class beside it.
-  check('...a plain row like Status (owner, 12.12): the live dot, the name, then the count, small and muted', (EXAM_CHIP_HTML.match(/^<a id="exam-chip" class="([^"]*)"/) || [])[1] === 'sf-link exam' && /<span class="foot-dot" aria-hidden="true"><\/span><span class="exam-k">Exam<\/span> <span class="exam-n">· <span class="exam-s"><\/span><\/span><\/a>$/.test(EXAM_CHIP_HTML) && /\.exam \.exam-n \{[^}]*font-size: var\(--fs-xs\)/.test(fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')) && !/\.exam[^{]*\{[^}]*(border|var\(--mono\)|border-radius)/.test(fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')))
-  const fns = ['examChip', 'examView'].map((n) => (js.match(new RegExp(`async function ${n} \\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}\\n`)) || [''])[0])
+  const card = heroCardHtml({ generated_at: '2030-01-02T07:08:00.000Z', verdict: { listed: true } }, { exam: true }) || ''
+  check('...it sits with the proof instead, in the hero card\'s Proof, and no longer in the footer', /<details class="ev-proof"><summary>Proof<\/summary><p>[^]*<span class="ev-exam" hidden>/.test(card) && !/exam/i.test(landingFootRow({ root: './' })) && !html.includes('<!--exam-->'))
+  check('...it links to the reports on GitHub, opens apart, and is hidden until filled', EXAM_REPORTS_URL === 'https://github.com/proofofstock/proof-of-stock/tree/exam' && card.includes(`<span class="ev-exam" hidden> · <a href="${EXAM_REPORTS_URL}" target="_blank" rel="noopener noreferrer">daily public exam <span class="ev-exam-n"></span></a></span>`))
+  check('...quiet like the proof around it, amber when the run is not clean', /\.ev-exam\.miss a \{ color: var\(--warn\); \}/.test(fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')))
+  const fns = ['examProof', 'examView'].map((n) => (js.match(new RegExp(`async function ${n} \\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}\\n`)) || [''])[0])
   check('...both read only our own api/exam, never GitHub from the browser (connect-src self)',fns.every((f) => /api\('api\/exam'\)/.test(f)) && !/githubusercontent|fetch\(['"`]https?:/.test(js) && /connect-src 'self'/.test(SECURITY_HEADERS['content-security-policy']))
   check('...and put everything in as text: no innerHTML anywhere in them', fns.every((f) => f && !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(f)))
   // The chip run on a stub element: green and "· N held" for a clean run whose only gaps are held listings, amber otherwise.
@@ -195,8 +193,8 @@ console.log('the public exam on the landing')
   }
   const ex = (o) => ({ day: '2026-12-16', age_s: 60, total: 841, passed: 830, failures_total: 0, metrics: { refused: 11 }, held: 11, unasked: 0, clean: true, ...o })
   const green = await chipOf(ex()), amber = await chipOf(ex({ clean: false, held: 0 })), full = await chipOf(ex({ passed: 841, held: 0, clean: undefined, metrics: { refused: 0 } }))
-  check('...the chip is green and says "· 11 held" when the only gaps are held new listings; amber when the run is not clean; plain when all passed', !green.miss && green.text === '830/841 \u00b7 11 held' && amber.miss && amber.text === '830/841' && !full.miss && full.text === '841/841', JSON.stringify({ green, amber, full }))
-  check('...the chip stays hidden without a report from the last 36 hours', /EXAM_MAX_AGE_S = 36 \* 3600/.test(js) && /if \(!fresh\(e\)\) \{ el\.hidden = true; return \}/.test(fns[0]))
+  check('...the figure is plain and says "· 11 held" when the only gaps are held new listings; amber when the run is not clean; plain when all passed', !green.miss && green.text === '830/841 \u00b7 11 held' && amber.miss && amber.text === '830/841' && !full.miss && full.text === '841/841', JSON.stringify({ green, amber, full }))
+  check('...the figure stays hidden without a report from the last 36 hours', /EXAM_MAX_AGE_S = 36 \* 3600/.test(js) && /if \(!fresh\(e\)\) \{ now\.hidden = true; return \}/.test(fns[0]))
   check('...the command is in help, prints the metrics, the set hash and how to rerun it', /\['exam', '[^']+'\]/.test(js) && /if \(cmd === 'exam'\) return examView\(input\)/.test(js) && /set SHA-256/.test(fns[1]) && /rerun it yourself: /.test(fns[1]) && /false "listed"/.test(fns[1]))
   // The audit question left the landing on 23.12; its answer is on the methodology page with the others.
   const exq = [null, (oldQs.match(/\*\*Has anyone audited it\? Why trust it\?\*\* ([^*]*)/) || [])[1]]
@@ -223,8 +221,9 @@ console.log('a jump to a section stops below the sticky bar')
   // padding taller than the bar, and the terminal's own margin adds to it rather than doubling it.
   const bar = Number((css.match(/^\.site-bar \{[^}]*height: (\d+)px/m) || [])[1])
   check('the site bar is sticky and the ticker no longer is', /^\.site-bar \{[^}]*position: sticky; top: 0;/m.test(css) && !/^\.tape \{[^}]*position: sticky/m.test(css))
-  // Scoped to the landing (the page with the ticker): the docs and history pages load the same sheet and keep their own offsets.
-  const pad = Number((css.match(/^html:has\(\.tape\) \{ scroll-padding-top: (\d+)px; \}/m) || [])[1])
+  // Scoped to the landing (the page with the terminal; the ticker left with the home cut, 24.12): the docs and history
+  // pages load the same sheet and keep their own offsets.
+  const pad = Number((css.match(/^html:has\(#terminal\) \{ scroll-padding-top: (\d+)px; \}/m) || [])[1])
   const termMargin = Number((css.match(/\.term \{[^}]*scroll-margin-top: (\d+)px/) || [])[1])
   check('the scroll padding clears the sticky site bar with room to spare', bar > 0 && pad >= bar + 12, `bar ${bar}, padding ${pad}`)
   check('...and the terminal lands 20px under the bar (padding plus its margin, 80px)', pad + termMargin === 80, `${pad} + ${termMargin}`)
@@ -344,11 +343,12 @@ console.log('connecting an agent: one tab per client')
 {
   const agents = (html.match(/<section class="agents sec"[\s\S]*?<\/section>/) || [''])[0]
   const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
-  // Owner, 23.12 (hero C): a heading, one lead line, then the client tabs; under them at most three short points and the
-  // tools folded away. The tabs are radios and labels, and CSS alone shows the chosen panel: no script, no inline style.
-  const points = [...agents.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1])
-  check('the section: a heading, one lead line, the tabs, then at most three short points', /<p class="sec-eye" aria-hidden="true">For agents<\/p>\s*<h2 id="mcp-title">Connect your agent<\/h2>\s*<p class="sec-lead">A public MCP server: no key, no account, read-only\.[^<]*<\/p>\s*<div class="ctabs">/.test(agents) && points.length >= 1 && points.length <= 3 && points.every((p) => p.replace(/<[^>]*>/g, '').length < 110))
-  check('...the points: a proof with every verdict and up to 50 addresses a call, each with its link', /^<b>Every verdict carries its proof,?<\/b>.*href="docs\/how-to\/keep-a-receipt\.md"/.test(points[0] || '') && /^<b>Up to 50 addresses per call<\/b>.*href="docs\/reference\/tools\.md"/.test(points[1] || ''))
+  // Owner, 23.12 (hero C): a heading, one lead line, then the client tabs. The home cut (owner, 24.12): under them one
+  // link to the docs, where the points, the paid pass, the tool list and the builders' links went, and the two listings.
+  // The tabs are radios and labels, and CSS alone shows the chosen panel: no script, no inline style.
+  const tail = agents.slice(agents.indexOf('<span class="old-anchor" id="pay"'))
+  check('the section: a heading, one lead line, the tabs, then one link to the docs', /<p class="sec-eye" aria-hidden="true">For agents<\/p>\s*<h2 id="mcp-title">Connect your agent<\/h2>\s*<p class="sec-lead">A public MCP server: no key, no account, read-only\.[^<]*<\/p>\s*<div class="ctabs">/.test(agents) && /<p class="agent-feeds"><a class="inline-link" href="docs\/">More in Docs →<\/a>/.test(tail) && !/<li>|class="agent-points"|class="agent-pay"|class="agent-tools"|For builders/.test(agents))
+  check('...the points it had are where the docs say them: a proof with every verdict, and up to 50 addresses a call', /keep-a-receipt\.md/.test(fs.readFileSync(new URL('../docs/README.md', import.meta.url), 'utf8')) && /50 addresses/.test(fs.readFileSync(new URL('../docs/reference/tools.md', import.meta.url), 'utf8')))
   const TABS = [['claude', 'Claude'], ['gpt', 'ChatGPT'], ['cursor', 'Cursor'], ['code', 'Code']]
   const radios = [...agents.matchAll(/<input class="ctab-r" type="radio" name="ctab" id="ct-([a-z]+)"( checked)?>/g)].map((m) => [m[1], !!m[2]])
   const labels = [...agents.matchAll(/<label for="ct-([a-z]+)">([^<]+)<\/label>/g)].map((m) => [m[1], m[2]])
@@ -358,13 +358,10 @@ console.log('connecting an agent: one tab per client')
   check('...the stylesheet hides every panel and shows the one whose radio is checked, and marks its label', /\.ctab-p \{ display: none;/.test(css) && TABS.every(([k]) => css.includes(`#ct-${k}:checked ~ .ctab-${k}`) && css.includes(`#ct-${k}:checked ~ .ctab-list label[for="ct-${k}"]`)))
   check('...the radios stay reachable from the keyboard (visually hidden, never display: none) and a focused tab is outlined', /\.ctab-r \{ position: absolute; opacity: 0;/.test(css) && !/\.ctab-r \{[^}]*display: none/.test(css) && /:focus-visible ~ \.ctab-list label\[for="ct-[a-z]+"\][^{]*\{[^}]*outline: 2px solid var\(--accent-hi\)/.test(css))
   check('...each panel names the server URL once', TABS.every(([k]) => panel(k).split('__MCP_URL__').length === 2), TABS.map(([k]) => panel(k).split('__MCP_URL__').length - 1).join())
-  // The names are the server's own, in its order: a rename on the server (verb_noun, #412) cannot leave the page behind.
-  const tools = (agents.match(/<details class="agent-tools"(?: open)?>\s*<summary>(\d+) tools<\/summary>([\s\S]*?)<\/details>/) || [])
-  const named = [...(tools[2] || '').matchAll(/<code>([a-z_]+)<\/code>/g)].map((m) => m[1])
-  check('...the tool names are folded under a summary that counts them', tools.length > 0 && Number(tools[1]) === named.length && named.length >= 10, String(tools[1]) + ' vs ' + named.length)
-  // Owner, 19.12: the list opens on a click, never on its own; the page loads with it folded.
-  check('...and folded when the page loads: no open attribute', /<details class="agent-tools">/.test(agents) && !/<details class="agent-tools"[^>]*\bopen\b/.test(html))
-  check('...and they are the names the server lists, in its order', JSON.stringify(named) === JSON.stringify(toolsFor(24).map((t) => t.name)), named.join(','))
+  // The tool list left the page with the home cut (owner, 24.12): no list here can fall behind a rename on the server
+  // (verb_noun, #412); the tool reference the Code tab links names every tool the server lists (capabilities-coverage).
+  const toolsRef = fs.readFileSync(new URL('../docs/reference/tools.md', import.meta.url), 'utf8')
+  check('...no tool list on the page; the tool reference, linked from the Code tab, names every tool the server lists', !/<details class="agent-tools"|\d+ tools<\/summary>/.test(html) && toolsFor(24).every((t) => toolsRef.includes('`' + t.name + '`')) && /href="docs\/reference\/tools\.md">Tool reference<\/a>/.test(agents))
   // The remote MCP servers list takes an entry only when the provider's own website links there (owner, 05.12.2026).
   check('the MCP section links to its Glama listing', agents.includes('href="https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock"'))
   const claude = panel('claude'), gpt = panel('gpt'), cursor = panel('cursor'), code = panel('code')
@@ -401,8 +398,10 @@ console.log('connecting an agent: one tab per client')
   // the name read from server.json: the page never names a registry entry we no longer publish.
   const regName = JSON.parse(fs.readFileSync(new URL('../server.json', import.meta.url), 'utf8')).name
   const regSearch = 'https://registry.modelcontextprotocol.io/v0.1/servers?search=proofofstock'
-  const regLine = (agents.match(/<p class="faint registry-line">([\s\S]*?)<\/p>/) || [])[1] || ''
-  check('the connect block names the registry entry from server.json, linked to the search that finds it, and says what .xyz is', regName === 'com.proofofstock/proof-of-stock' && regLine.includes(`<a class="inline-link" href="${regSearch}"><code>${regName}</code></a>`) && /<code>xyz\.proofofstock<\/code>, our older domain, still ours/.test(regLine), regLine.slice(0, 160))
+  const regLine = (agents.match(/<span class="registry-line">([\s\S]*?)<\/span><\/p>/) || [])[1] || ''
+  // Since the home cut (owner, 24.12) the page names the entry on one short line after "More in Docs"; what .xyz is, the
+  // docs' front page says (below).
+  check('the connect block names the registry entry from server.json, linked to the search that finds it', regName === 'com.proofofstock/proof-of-stock' && regLine.includes(`<a class="inline-link" href="${regSearch}"><code>${regName}</code></a>`), regLine.slice(0, 160))
   check('...and so do docs/README and README', howTo[1].includes(`[\`${regName}\`](${regSearch})`) && /`xyz\.proofofstock`, our older domain, still ours/.test(howTo[1]) && howTo[0].includes(`<a href="${regSearch}"><code>${regName}</code></a>`))
   const tutGpt = (tut.match(/### ChatGPT \(web\)\n([\s\S]*?)\n### /) || [])[1] || ''
   check('...the tutorial gives the same ChatGPT plans and steps as the card, install and @ included, with the public URL', /\*\*Plugins\*\*/.test(tutGpt) && /\*\*Add custom MCP server\*\*/.test(tutGpt) && /`https:\/\/proofofstock\.com\/mcp`/.test(tutGpt) && /\*\*No authentication\*\*/.test(tutGpt) && /\*\*Create as a plugin\*\*/.test(tutGpt) && /Pro, Business or Enterprise\/Edu/.test(tutGpt) && /Install the plugin\. In a new chat, type `@` and pick it/.test(tutGpt))

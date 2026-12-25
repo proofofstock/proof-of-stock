@@ -10,6 +10,7 @@ import path from 'node:path'
 import {
   judgeSimulate, judgeCheck, sourceLines, runProbe, probeChecks, probeLine, probeUrl, readProbeState, writeProbeState, probeStateFile,
   faultChecks, faultCounts, PROBE_CALLS, PROBE_TOKENS, PROBE_FAILED_IN_A_ROW, PROBE_UNITS, PROBE_UA, FAULT_WINDOW_MS, SILENT_REASONS,
+  probeDue, PROBE_EVERY_MS, PROBE_APART_MIN,
 } from './simulate-probe.mjs'
 import { createFaultLog } from '../../apps/route-faults.mjs'
 import { IGNORE_UA } from '../../apps/stocks-analytics.mjs'
@@ -172,6 +173,33 @@ console.log('alerts: two runs in a row')
   check('a refusal or a failed call moves no quote count', probeChecks({ results: [ok('simulate:robinhood'), bad('simulate:base')], state: q1.state }).state.quotes.robinhood.none === 1)
   const texts = [...r2.checks, ...ch.checks, ...s2.checks].map((c) => c.text).join(' ')
   check('the messages carry counts and reason codes, never an answer', !texts.includes(MARK) && !/0x[0-9a-f]{40}|tokens_out|summary/.test(texts))
+  check('the alerts say how far apart the runs are: about 30 min, not 15', /about 30 min apart/.test(a.text) && /about 30 min apart/.test(k(s2, 'probe-source:base:kyberswap').text) && !/15 min/.test(texts))
+}
+
+console.log('every other pass (owner, 25.12)')
+{
+  // stp-health passes are 15 minutes apart (*:2/15); the probe runs when 25 minutes or more have gone since its last run.
+  const T0 = Date.parse('2026-12-25T10:02:00Z')
+  const PASS = 15 * 60e3
+  check('the gap is 25 minutes, the runs about 30 apart', PROBE_EVERY_MS === 25 * 60e3 && PROBE_APART_MIN === 30)
+  check('no run kept (a first pass, a lost state file): it runs', probeDue({ now: T0 }) === true && probeDue({ lastRunAt: null, now: T0 }) === true)
+  check('the pass after a run skips it', probeDue({ lastRunAt: T0, now: T0 + PASS }) === false)
+  check('the pass after that runs it', probeDue({ lastRunAt: T0, now: T0 + 2 * PASS }) === true)
+  check('a pass that starts late still runs on the second pass, not the third', probeDue({ lastRunAt: T0 + 90e3, now: T0 + 2 * PASS }) === true && probeDue({ lastRunAt: T0, now: T0 + PROBE_EVERY_MS }) === true && probeDue({ lastRunAt: T0, now: T0 + PROBE_EVERY_MS - 1 }) === false)
+  check('a clock that stepped back runs it: a kept time in the future is not "just ran"', probeDue({ lastRunAt: T0 + PASS, now: T0 }) === true)
+  check('a kept time that is not a number runs it', probeDue({ lastRunAt: /** @type {any} */ ('x'), now: T0 }) === true && probeDue({ lastRunAt: NaN, now: T0 }) === true)
+  // Over a day of passes: half of them run it, and never two skipped in a row.
+  let last = null, runs = 0, skippedInARow = 0, worst = 0
+  for (let i = 0; i < 96; i++) {
+    const t = T0 + i * PASS + (i % 5) * 20e3
+    if (probeDue({ lastRunAt: last, now: t })) { runs++; last = t; skippedInARow = 0 } else { skippedInARow++; worst = Math.max(worst, skippedInARow) }
+  }
+  check('a day of passes: every other one runs it, never two skipped in a row', runs === 48 && worst === 1, JSON.stringify({ runs, worst }))
+  // Two failed runs are still the alert: counted in runs, so the alert comes on the second failed run, not the second pass.
+  const bad = { name: 'simulate:base', chain: 'base', ok: false, why: 'http_500', sources: {} }
+  const f1 = probeChecks({ results: [bad] })
+  const f2 = probeChecks({ results: [bad], state: f1.state })
+  check('"two in a row" still means two failed runs', !f1.checks.some((c) => c.bad) && f2.checks.some((c) => c.key === 'probe:simulate:base' && c.bad))
 }
 
 console.log('the state file')
@@ -182,6 +210,10 @@ console.log('the state file')
   check('kept beside the alert state, or where STP_PROBE_STATE says', probeStateFile({ STP_ALERT_STATE: '/var/lib/stp-alerts/state.json' }).replace(/\\/g, '/') === '/var/lib/stp-alerts/probe.json' && probeStateFile({ STP_PROBE_STATE: '/x/p.json' }) === '/x/p.json')
   const st = { calls: { 'simulate:base': { fails: 2, why: 'http_500' } }, sources: { 'base:kyberswap': { silent: 3 } }, quotes: { robinhood: { none: 1 } }, faults: { since: 'x', routes: {} } }
   check('written and read back', writeProbeState(f, st) && JSON.stringify(readProbeState(f)) === JSON.stringify(st))
+  const timed = { ...st, last_run_at: Date.parse('2026-12-25T10:02:00Z') }
+  check('the last run\'s time is kept and read back', writeProbeState(f, timed) && readProbeState(f).last_run_at === timed.last_run_at)
+  fs.writeFileSync(f, JSON.stringify({ ...st, last_run_at: 'soon' }))
+  check('a run time that is not a number is not kept: the next pass runs the probe', !('last_run_at' in readProbeState(f)) && readProbeState(f).calls['simulate:base'].fails === 2)
   fs.writeFileSync(f, '{"calls":{"simulate:base":{"fails":-1},"x":{"fails":"2"}},"sources":[1],"quotes":{"base":{"none":0.5}},"faults":7}')
   check('anything malformed is dropped, not trusted', JSON.stringify(readProbeState(f)) === JSON.stringify({ calls: {}, sources: {}, quotes: {}, faults: {} }))
   check('a state that cannot be written says so (false), for the caller to alert', writeProbeState(path.join(f, 'probe.json'), st) === false)
@@ -233,7 +265,13 @@ console.log('stp-health runs it')
 {
   // health-check.mjs runs only on the host; its wiring is read from its source, so a refactor cannot drop it unseen.
   const hc = fs.readFileSync(new URL('./health-check.mjs', import.meta.url), 'utf8')
-  check('the probe runs while the site answers, with the key from the environment, and its checks are told', /if \(status\) \{\s*const results = await runProbe\(\{ site, key: process\.env\.STP_PROBE_KEY \|\| null \}\)/.test(hc) && /checks\.push\(\.\.\.pc\.checks\)/.test(hc))
+  check('the probe runs while the site answers and it is due, with the key from the environment, and its checks are told', /if \(status && probeDue\(\{ lastRunAt: pst\.last_run_at, now: probeAt \}\)\) \{\s*const results = await runProbe\(\{ site, key: process\.env\.STP_PROBE_KEY \|\| null \}\)/.test(hc) && /checks\.push\(\.\.\.pc\.checks\)/.test(hc))
+  check('a run keeps its time in the state; a pass that skips keeps the state as read', /probeState = \{ \.\.\.pc\.state, faults: pst\.faults, last_run_at: probeAt \}/.test(hc) && /let probeState = pst\n/.test(hc))
+  // A pass that skips the probe must never stamp its time: a stamp on a skipped pass would keep it due never again.
+  const stamps = (hc.match(/last_run_at: /g) || []).length
+  const sets = (hc.match(/(?<!let )\bprobeState = /g) || []).length
+  check('a skipped pass never stamps the run time: it is set in one place only, inside the run', stamps === 1 && sets === 1 && /if \(status && probeDue\([^\n]*\) \{\n(?:      [^\n]*\n)*?      probeState = \{ \.\.\.pc\.state, faults: pst\.faults, last_run_at: probeAt \}\n/.test(hc), JSON.stringify({ stamps, sets }))
+  check('the faults are told on every pass, whether the probe ran or not', /\n  const fc = faultChecks\(\{ faults: faultsAnswer, prev: pst\.faults, now: Date\.now\(\) \}\)\n  checks\.push\(\.\.\.fc\.checks\)\n/.test(hc))
   check('the faults the site counted are read and told', /fetch\(site \+ '\/api\/status\/faults'/.test(hc) && /faultChecks\(\{ faults: faultsAnswer, prev: pst\.faults/.test(hc) && /checks\.push\(\.\.\.fc\.checks\)/.test(hc))
   check('a state that cannot be written is an alert of its own', /checks\.push\(\{ key: 'probe:state', bad: !stateKept/.test(hc))
   check('a probe that throws costs no other check', /\} catch \(e\) \{ notChecked\.push\('the live probe/.test(hc))

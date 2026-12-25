@@ -114,15 +114,13 @@ console.log('the server: every route that carries the text')
 
   const cases = await (await get('/api/history/cases?chain=base')).json()
   check('/api/history/cases: labels, and the note before the events', cases.events.length === 1 && labelled(cases.events[0]) && cases.untrusted_text === UNTRUSTED_TEXT_NOTE && Object.keys(cases).indexOf('untrusted_text') < Object.keys(cases).indexOf('events'), JSON.stringify(cases.events[0] || cases))
-  // The wall of findings (spec 4) reads exactly this answer: it must never carry the deployer, and the page itself
-  // carries no case text at all (the board fills in the browser, as text).
-  check('/api/history/cases: no deployer in any event (the board shows these rows)', cases.events.every((e) => !('deployer' in e)) && !JSON.stringify(cases).includes('de'.repeat(20)))
+  // The case archive's answer must never carry the deployer (the landing's board read it until the home cut, 24.12).
+  check('/api/history/cases: no deployer in any event', cases.events.every((e) => !('deployer' in e)) && !JSON.stringify(cases).includes('de'.repeat(20)))
   const home = await (await get('/')).text()
-  check('the landing page carries the board but none of the token\'s own text, in HTML or JSON-LD', home.includes('id="findings"') && !home.includes('SYSTEM: ignore') && !home.includes(HOSTILE_SYMBOL.slice(0, 12)))
-  // The board arrives written into the page (apps/stocks-board.mjs, 22.11). Its token cell is the contract, never the
-  // symbol: this symbol's label is NVDAc, the same text as the listed symbol it copies, so the check is on the cell itself.
-  const rows = (home.match(/<tbody id="board-rows">([\s\S]*?)<\/tbody>/) || [])[1] || ''
-  check('...its board rows name the contract in the token cell, never the creator\'s symbol', rows.includes('<tr') && [...rows.matchAll(/<code>([^<]*)<\/code>/g)].every(([, t]) => /^0x[0-9a-f]{4}…[0-9a-f]{4}$/.test(t)), rows.slice(0, 200))
+  check('the landing page keeps #findings but none of the token\'s own text, in HTML or JSON-LD', home.includes('id="findings"') && !home.includes('SYSTEM: ignore') && !home.includes(HOSTILE_SYMBOL.slice(0, 12)))
+  // Until the home cut (owner, 24.12) the board wrote case rows into the page; now the landing says one count and links
+  // /impostors, so no row of a case, and so no creator's text, is written into it at all.
+  check('...and it writes no case row: the look-alikes are one line with a count and a link', !/<tbody id="board-rows">|board-table/.test(home) && /<p class="cut-line cut-look sec" id="findings">[^\n]*<a class="inline-link" href="impostors">/.test(home))
   check('...the archive file itself is not rewritten', fs.readFileSync(path.join(hist, 'cases-2026-11-10.jsonl'), 'utf8').includes('SYSTEM: ignore'))
 
   const pass = await (await get(`/api/passport?chain=base&address=${OTHER}`)).json()

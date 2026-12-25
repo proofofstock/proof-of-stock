@@ -11,7 +11,7 @@ import {
 import { bestExit, assemble as simAssemble, parseInput as simParse, selectPrimary, selectOnly, DEFAULT_MAX_PREMIUM, BANNED_WORDS } from './simulate.mjs'
 import { THIN_LIQUIDITY_USD, REFERENCE_HELD_S, buildPassport } from './passport.mjs'
 import { RULE_SOURCES, FIELD_SOURCES, CONTEXT_SOURCES, SOURCE_BASES, SOURCE_CHAINS, ISSUER_CHAIN, holdingBasesOf, ruleBasisOf, fieldBasisOf } from './sources.mjs'
-import { mintedBasisOf } from './registries.mjs'
+import { mintedBasisOf, readRobinhood, ROBINHOOD_ASSETS_URL } from './registries.mjs'
 import { CO_ISSUERS } from './issuers.mjs'
 
 let passed = 0, failed = 0
@@ -66,7 +66,7 @@ const NOT_PAUSED = { paused: false, block: 7, block_time: Math.round(NOW / 1000)
 const DRY_OK = { result: 'would_succeed', wallet: W, head_block: 5, block_basis: 'quote_block', sell_leg: { result: 'would_succeed', reason: null, venue: 'aerodrome', sell_reverted: false } }
 
 /** The check's input and simulate_buy's answer for the same question, and the passport. */
-function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW, tokenPause = NOT_PAUSED, rhMid = null, refusal = null, sequencer = SEQ_UP, baseDefault = false } = {}) {
+function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = false, simulation = null, transfers = OPEN, chain = 'base', passportOverride, mid = MID, sell = okSell, second = null, current, simNow = NOW, tokenPause = NOT_PAUSED, rhMid = null, refusal = null, sequencer = SEQ_UP, baseDefault = false, pendingNone } = {}) {
   // strict is on by default on Base (owner, 15.12), so no Base answer is ALLOW without it said off. The fixtures below
   // test the other rules, so on Base they say strict: false unless a test sets strict itself or asks for the default.
   const pol = args.policy && typeof args.policy === 'object' ? args.policy : {}
@@ -86,8 +86,11 @@ function world ({ args = {}, verify = listed, pp = {}, quote = {}, noQuote = fal
   const other = chain === 'base' && q ? (second === null ? { result: 'no_route', source: q.source === 'kyberswap' ? 'aerodrome' : 'kyberswap', quotedAt: NOW } : second) : null
   const sim = simAssemble({ input: simIn, verify, listProof: LP, passport: verify.listed ? passportFull : null, quote: q, sellBack: sell, second: other, stable: USDC, decimals: 8, transfers: chain === 'base' ? transfers : null, tokenPause: chain === 'base' ? null : tokenPause, sequencer: chain === 'base' ? sequencer : null, refusal, simulation, selection, now: simNow })
   const pass = passportOverride === undefined ? passportFull : passportOverride
-  // The issuer's record as the server holds it now: by default the same as the passport's reading.
-  const cur = current !== undefined ? current : pass && pass.issuer ? currentOf({ address: pass.address, reference: pass.reference, multiplier: pass.issuer.multiplier, multiplier_pending: pass.issuer.multiplier_pending }) : null
+  // The issuer's record as the server holds it now: by default the same as the passport's reading. With nothing
+  // pending, the record says so in Robinhood's own word (pendingMultiplier '', multiplier_pending_none true, as the reader
+  // builds it); `pendingNone: false` is a record that does not.
+  const none = pendingNone !== undefined ? pendingNone : !!(pass && pass.issuer && pass.issuer.multiplier_pending == null)
+  const cur = current !== undefined ? current : pass && pass.issuer ? currentOf({ address: pass.address, reference: pass.reference, multiplier: pass.issuer.multiplier, multiplier_pending: pass.issuer.multiplier_pending, multiplier_pending_none: none }) : null
   return { input, sim, passport: pass, current: cur }
 }
 const decide = (w) => assemble({ ...w, now: NOW })
@@ -596,6 +599,10 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   const pendNoMult = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, pp: { issuer: { multiplier: null, multiplier_pending: 2 } } }))
   check('a pending multiplier with no current one still denies', rule(pendNoMult, 'multiplier_not_pending').ok === false && rule(pendNoMult, 'multiplier_not_pending').reason === 'pending')
   check('no multiplier at all: unknown (no_source), never held', rule(noMult, 'multiplier_not_pending').ok === null && rule(noMult, 'multiplier_not_pending').reason === 'no_source' && noMult.decision === 'unknown')
+  // Robinhood's "none pending" is its empty string; a record without that word says nothing (registries.mjs).
+  const rhNoWord = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, pendingNone: false }))
+  check('Robinhood Chain: a record without "none pending" in its own word is unknown (no_source), never held', rule(rhNoWord, 'multiplier_not_pending').ok === null && rule(rhNoWord, 'multiplier_not_pending').reason === 'no_source' && rhNoWord.decision === 'unknown', JSON.stringify(rule(rhNoWord, 'multiplier_not_pending')))
+  check('Base: no such word on Coinbase\'s list, and the rule holds as not_reported as before', rule(decide(world({ pendingNone: false })), 'multiplier_not_pending').basis === 'not_reported')
 
   const on = { args: { policy: { pool_not_drained_24h: true } } }
   const absent = decide(world({ ...on, passportOverride: (() => { const p = passport(); delete p.latest.liquidity.deepest_pool_life; delete p.latest.liquidity.pool_events_24h; return p })() }))
@@ -832,7 +839,7 @@ console.log('the audit of 05.12: an outage is never a deny, the list now decides
 
   // HIGH 2. The halt and the pending multiplier: the issuer's list as the server holds it now, beside the last reading.
   const rh = { chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, args: { wallet: W, policy: { max_price_impact: null } }, simulation: DRY_OK, pp: { reference: { kind: 'token_bid_ask_mid', halted: false } } }
-  const curRh = (o = {}) => ({ address: A, halted: false, reference_kind: 'token_bid_ask_mid', multiplier: 1, multiplier_pending: null, ...o })
+  const curRh = (o = {}) => ({ address: A, halted: false, reference_kind: 'token_bid_ask_mid', multiplier: 1, multiplier_pending: null, multiplier_pending_none: true, ...o })
   const rhBase = decide(world({ ...rh, current: curRh() }))
   check('Robinhood Chain, the list now and the reading agree, nothing halted or pending: allow', rhBase.decision === 'allow', JSON.stringify(rhBase.unchecked))
   const haltNow = decide(world({ ...rh, current: curRh({ halted: true }) }))
@@ -858,7 +865,18 @@ console.log('the audit of 05.12: an outage is never a deny, the list now decides
   const built = { ...buildPassport({ address: A, chainId: 4663, registry: [recNow], readings: [row], now: NOW, windowH: 24 }), list_proof: LP }
   const real = decide(world({ ...rh, passportOverride: built, current: currentOf(recNow) }))
   check('the real passport says not halted and nothing pending (its reading); the list now says both: deny on both rules', real.decision === 'deny' && real.failed.includes('trading_not_halted') && real.failed.includes('multiplier_not_pending'), JSON.stringify(real.failed))
-  check('currentOf: the record cut to the halt and the multiplier; nothing for no record', JSON.stringify(currentOf(recNow)) === JSON.stringify({ address: A, halted: true, reference_kind: 'token_bid_ask_mid', multiplier: 1, multiplier_pending: 2 }) && currentOf(null) === null && currentOf({}) === null)
+  // The pending field as Robinhood's list may give it, through the real reader and currentOf: only '' is "none".
+  const rhAsset = (o) => ({ tokenSymbol: 'TSLA', tokenName: 'Tesla', isin: 'US88160R1014', deployments: [{ chainId: '4663', contractAddress: A }], currentMultiplier: '1.0', status: 'ASSET_STATUS_ACTIVE', ...o })
+  const shapes = { missing: rhAsset({}), null: rhAsset({ pendingMultiplier: null }), empty: rhAsset({ pendingMultiplier: '' }), junk: rhAsset({ pendingMultiplier: 'soon' }) }
+  delete shapes.missing.pendingMultiplier
+  for (const [k, asset] of Object.entries(shapes)) {
+    const [rec] = await readRobinhood(async (url) => (String(url).startsWith(ROBINHOOD_ASSETS_URL) ? { ok: true, status: 200, json: async () => ({ assets: [asset] }) } : { ok: false, status: 503, json: async () => ({}) }), { chainId: 4663 })
+    const a = decide(world({ ...rh, current: currentOf({ ...rec, reference: { kind: 'token_bid_ask_mid', halted: false } }) }))
+    const m = rule(a, 'multiplier_not_pending')
+    if (k === 'empty') check('pendingMultiplier "" (Robinhood\'s none): held, checked', m.ok === true && m.basis === 'checked' && a.decision === 'allow', JSON.stringify([a.decision, m]))
+    else check(`pendingMultiplier ${k}: unknown (no_source), never "none pending"`, m.ok === null && m.reason === 'no_source' && a.decision === 'unknown', JSON.stringify([a.decision, m]))
+  }
+  check('currentOf: the record cut to the halt and the multiplier; nothing for no record', JSON.stringify(currentOf(recNow)) === JSON.stringify({ address: A, halted: true, reference_kind: 'token_bid_ask_mid', multiplier: 1, multiplier_pending: 2, multiplier_pending_none: false }) && currentOf(null) === null && currentOf({}) === null)
 
   // MEDIUM 1. The pools could not be read (pools.seen null): no depth is not "no pool".
   const outage = decide(world({ pp: { latest: { pools: { seen: null, eligible: 0 }, premium: null, premium_refused: 'pairs_unavailable', liquidity: { deepest_pool_usd: null, thin: true } } } }))
@@ -1207,6 +1225,7 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
     robinhood: {
       'no passport': { ...rhAll, passportOverride: null },
       'no issuer record now': { ...rhAll, current: null },
+      'no "none pending" word in the record now': { ...rhAll, pendingNone: false },
       'no reference': { ...rhAll, pp: { reference: null } },
       'no halt field': { ...rhAll, pp: { reference: { kind: 'token_bid_ask_mid', halted: null } } },
       'no recorded reading': { ...rhAll, pp: { ...rhRef, latest: null } },
@@ -1231,6 +1250,7 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
     'no paused() read': ['transfers_allow_buyer'],
     'no wallet, no dry run': ['transfers_allow_buyer'],
     'no multiplier': ['multiplier_not_pending'],
+    'no "none pending" word in the record now': ['multiplier_not_pending'],
     'no B20 read, with a wallet': ['transfers_allow_buyer'],
     'no dry run, with a wallet': ['simulated_buy'], // on Base the buyer's transfers come from B20, not the dry run
   }

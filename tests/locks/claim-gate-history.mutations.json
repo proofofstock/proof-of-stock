@@ -22,7 +22,7 @@
       "name": "the events are served without the gate",
       "find": "events: page.map((e) => gated(publicEvent(e), e, g))",
       "replace": "events: page.map(publicEvent)",
-      "expect": "FAIL A the board never shows the issuer's contract as open (listLocks true)"
+      "expect": "FAIL A /api/history/cases: the issuer's contract's event says why it is withheld (listLocks true)"
     },
     {
       "name": "/history warns under a withheld event",

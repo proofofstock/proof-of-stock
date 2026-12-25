@@ -55,7 +55,7 @@ export function coverageFields ({ chain, registriesChecked, unread = [], stale =
     out.coverage_verdict = !issuers.length || unread.length > 0 || stale === true || listed == null ? 'none' : 'definite'
   } else {
     // A listed answer carries the field too (answer-code audit, 14.12): 'definite' only when a list was read and read
-    // fresh, so buy_ok is decided by a field the answer shows, never by a missing one (answer-codes.mjs decisionCodeOf).
+    // fresh, so issuer_listed is decided by a field the answer shows, never by a missing one (answer-codes.mjs decisionCodeOf).
     // Another issuer's list unread does not touch a token the list read names.
     out.coverage_verdict = !issuers.length || stale === true ? 'none' : 'definite'
   }

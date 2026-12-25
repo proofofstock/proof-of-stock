@@ -1,0 +1,22 @@
+{
+  "_finding": "Outside review of #704: a lock that ends this suite early (scripts/lib/stop-at-expect.mjs) skips its finally; killOnExit and a browser in its own process group take the browser, its helpers and its scratch down anyway. Dropping either stays green in the suite itself, so apps/browser-teardown.test.mjs reads the wiring.",
+  "target": "apps/scan-page-browser.test.mjs",
+  "runner": [
+    "node",
+    "apps/browser-teardown.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the suite no longer takes its browser down on exit",
+      "find": "killOnExit(() => [proc, profile])\n",
+      "replace": "\n",
+      "expect": "FAIL apps/scan-page-browser.test.mjs: stopped by a lock, it still takes its browser down"
+    },
+    {
+      "name": "the browser is started in the suite's own process group",
+      "find": "env: chromeEnv(profile), ...BROWSER_SPAWN })",
+      "replace": "env: chromeEnv(profile) })",
+      "expect": "FAIL apps/scan-page-browser.test.mjs: stopped by a lock, it still takes its browser down"
+    }
+  ]
+}

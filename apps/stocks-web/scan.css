@@ -158,6 +158,12 @@
 
 /* ---- how it works ---- */
 .sc-how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; max-width: 880px; margin: 64px auto 0; }
+/* From 761px (owner, 24.12) /scan runs the wide column with the shared gutter, on the site bar's edges like every other
+   tab; the three cards under the form fill it, while the head, the form and the result keep their centred measure. */
+@media (min-width: 761px) {
+  .sc-main { max-width: var(--w-wide); padding-left: var(--gutter); padding-right: var(--gutter); }
+  .sc-how { max-width: none; }
+}
 .sc-how-i { padding: 18px 18px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--glass); }
 .sc-how-i h2 { margin: 0 0 8px; color: var(--text); font: 600 var(--fs-h4)/1.3 var(--sans); }
 .sc-how-i p { margin: 0; color: var(--dim); font: var(--fs-sm)/1.6 var(--sans); }

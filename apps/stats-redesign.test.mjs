@@ -108,7 +108,8 @@ console.log('2. the top: one period switch, six tiles, five tabs')
 }
 {
   const periods = full.match(/<input class="sx-r sr" type="radio" name="sx-per" id="sx-per-[a-z0-9]+"( checked)?>/g) || []
-  check('one period switch of four, Today first and chosen', periods.length === 4 && periods[0].includes('sx-per-today" checked') && /<nav class="sx-period"[^>]*>(<label for="sx-per-[a-z0-9]+">[^<]*<\/label>){4}<\/nav>/.test(full) && /Today<\/label><label for="sx-per-yday">Yesterday<\/label><label for="sx-per-d7">7 days<\/label><label for="sx-per-d14">14 days</.test(full))
+  // The page opens on 14 days (owner, 24.12); the other three stay on the switch, in their order.
+  check('one period switch of four, Today first, 14 days chosen and the only one chosen', periods.length === 4 && periods[0].includes('id="sx-per-today"') && periods[3].includes('sx-per-d14" checked') && periods.filter((x) => x.includes(' checked')).length === 1 && /<nav class="sx-period"[^>]*>(<label for="sx-per-[a-z0-9]+">[^<]*<\/label>){4}<\/nav>/.test(full) && /Today<\/label><label for="sx-per-yday">Yesterday<\/label><label for="sx-per-d7">7 days<\/label><label for="sx-per-d14">14 days</.test(full))
   const tabs = (full.match(/<nav class="sx-tabs"[\s\S]*?<\/nav>/) || [''])[0]
   check('five tabs: Overview, Audience, Agents, Product, System', [...tabs.matchAll(/>([^<]+)<\/label>/g)].map((m) => m[1]).join(', ') === 'Overview, Audience, Agents, Product, System')
   const strip = full.slice(full.indexOf('<div class="sx-kpis">'), full.indexOf('<nav class="sx-tabs"'))
@@ -117,13 +118,14 @@ console.log('2. the top: one period switch, six tiles, five tabs')
   check('six tiles in order: People, Agents with calls, then the four of the week', ['People', 'Agents with calls', 'Calling apps', 'Warning share', 'Embedding sites', 'External payers'].every((l, i, a) => strip.indexOf(`>${l} <`) >= 0 && (!i || strip.indexOf(`>${l} <`) > strip.indexOf(`>${a[i - 1]} <`))) && (strip.match(/<div class="sx-kpi[ "]/g) || []).length === 6)
   check('the weekly tiles say "week" and do not follow the period', ['Calling apps', 'Warning share', 'Embedding sites', 'External payers'].every((l) => labels.filter((x) => x.startsWith(l + ' ·')).join() === `${l} · week`) && !/<div class="sx-kpi px-kpi[^"]*"><div class="sx-pv/.test(strip))
   check('People and Agents with calls follow the period, one view per period', firstOf('People') === 'People · today' && labels.filter((x) => x.startsWith('People ·')).length === 4 && labels.filter((x) => x.startsWith('Agents with calls ·')).length === 4)
-  check('over 7 and 14 days a person is a person-day, an agent an agent-day', labels.includes('People · 7 days, person-days') && labels.includes('People · 14 days, person-days') && labels.includes('Agents with calls · 7 days, agent-days'))
+  check('over 7 and 14 days a person is a person-day, an agent an agent-day', ['People · 7 days', 'People · 14 days', 'Agents with calls · 7 days', 'Agents with calls · 14 days'].every((l) => labels.some((x) => x.startsWith(l + ' ') && x.endsWith(l.startsWith('People') ? ', person-days' : ', agent-days'))))
   const people = (p) => (strip.match(new RegExp(`<div class="sx-pv pv-${p}"><span class="sx-kl">People [\\s\\S]*?</div>`)) || [''])[0]
   check('today is "day not finished", never set against a whole yesterday', /day not finished/.test(people('today')) && !/vs the day before|[▲▼]/.test(people('today')), people('today'))
   check('yesterday is set against the day before, 7 days against the 7 before per full day', /vs the day before/.test(people('yday')) && /a day vs the 7 before/.test(people('d7')), people('d7'))
   // A 7- or 14-day sum takes in today so far, and the line's last dot is a day not finished (review of #743).
   const agentsT = (p) => (strip.match(new RegExp(`<div class="sx-pv pv-${p}"><span class="sx-kl">Agents with calls [\\s\\S]*?</div>`)) || [''])[0]
-  check('a 7- or 14-day tile says it takes in today so far; a single day does not', ['d7', 'd14'].every((p) => /<span class="sx-kf">incl\. today so far · /.test(people(p)) && /<span class="sx-kf">incl\. today so far · /.test(agentsT(p))) && !/today so far/.test(people('today') + people('yday') + agentsT('yday')), people('d14'))
+  // In the tag, so the bottom line keeps to one line on a phone (owner, 24.12: the page opens on 14 days).
+  check('a 7- or 14-day tile says it takes in today so far; a single day does not', ['d7', 'd14'].every((p) => /<span class="sx-kt">· (7|14) days incl\. today, person-days<\/span>/.test(people(p)) && /<span class="sx-kt">· (7|14) days incl\. today, agent-days<\/span>/.test(agentsT(p))) && !/incl\. today/.test(people('today') + people('yday') + agentsT('yday')), people('d14'))
   check('the small line marks its last dot, today, as not finished', /<circle class="px-pt last part"[^>]*vector-effect/.test(people('today')) && (strip.match(/class="px-pt last part"/g) || []).length >= 4, people('today'))
   check('the people tile carries the average of full days and the 30 s+ count', /avg [\d.,k]+ a full day · 30 s\+ [\d,]+/.test(people('today')), people('today'))
   // Averages are over full days only: today is still running (spec, meaning fixes).
@@ -133,7 +135,7 @@ console.log('2. the top: one period switch, six tiles, five tabs')
   const avgLine = (two.match(/<div class="sx-pv pv-today"><span class="sx-kl">People [\s\S]*?<span class="sx-kf">([^<]*)</) || [])[1] || ''
   check('the average leaves today out: full days only', /^avg 5 a full day · /.test(avgLine), avgLine)
   const d14 = (two.match(/<div class="sx-pv pv-d14"><span class="sx-kl">People [\s\S]*?<span class="sx-kc">([^<]*)</) || [])[1] || ''
-  check('...and so does the 14 days\' average', d14 === '5 a full day on average', d14)
+  check('...and so does the 14 days\' average', d14 === 'avg 5 a full day', d14)
   check('each tile has an eight-week or 14-day line', (strip.match(/<svg class="px-spark"/g) || []).length >= 6)
 }
 

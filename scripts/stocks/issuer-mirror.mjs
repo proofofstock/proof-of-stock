@@ -103,7 +103,8 @@ export const MIRRORS = Object.freeze({
     // No historical state on Robinhood's RPC (checked 25.11), but 10M blocks a call: a waiting address is looked for
     // by reading every factory log again, a dozen calls for the whole chain.
     lookup: 'rescan', tokenTopic: false,
-    // No second public RPC is known for Robinhood Chain: none unless the host sets one.
+    // No second operator confirms the factory logs here (rpc_sources: 1) unless the host sets one. Other operators'
+    // public nodes exist (LISTING_CHECK_RPCS in evm/core/stocks/listing-chain-check.mjs); none is wired in as second.
     second: null, secondEnv: 'STP_VERIFY_RPC_ROBINHOOD',
     decode: (d) => ({ address: addr(word(d, 0)), name: str(d, parseInt(word(d, 1), 16)), symbol: str(d, parseInt(word(d, 2), 16)), decimals: null }),
   },

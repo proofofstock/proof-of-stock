@@ -127,6 +127,24 @@
       "find": "#sx-t-exam:checked ~ .sx-panels .t-exam,",
       "replace": "#sx-t-exam:checked ~ .sx-panels .t-exam, #sx-t-exam:checked ~ .sx-panels .t-server,",
       "expect": "FAIL full page at 1280: every System section shows its own blocks and none of another's"
+    },
+    {
+      "name": "every value under 14 bars is shown on a phone again",
+      "find": "~ li:nth-last-child(even) b { visibility: hidden; }",
+      "replace": "~ li:nth-last-child(even) b { visibility: visible; }",
+      "expect": "FAIL full page at 390: the values under the bars do not run into each other and sit on one line"
+    },
+    {
+      "name": "a tile keeps 1.3 line height and a row gap, and over 7 days runs past its bottom",
+      "find": ".sx-kpi { row-gap: 0; }\n.sx-kpi .sx-kl, .sx-kpi .sx-kc, .sx-kpi .sx-kf { line-height: 1.2; }\n.sx-kpi .px-spark { height: 20px; }\n",
+      "replace": "",
+      "expect": "FAIL full page at 1280: in every period no tile's content runs past its box"
+    },
+    {
+      "name": "the values left out under the bars are faded, not hidden: a screen reader still reads them",
+      "find": "li:nth-last-child(even) b { visibility: hidden; }",
+      "replace": "li:nth-last-child(even) b { opacity: 0; }",
+      "expect": "FAIL full page at 390: the values left out under the bars are out of the accessibility tree, the rest in it"
     }
   ]
 }

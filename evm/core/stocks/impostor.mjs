@@ -96,7 +96,7 @@ export const shownAscii = (s) => {
  */
 export const COMMON_WORD_TICKERS = Object.freeze(new Set([
   // listed tickers that are words or names (pre-merge audit 08.12, registry check 09.12)
-  'ball', 'beam', 'bill', 'bird', 'boot', 'bros', 'bull', 'cake', 'coin', 'coll', 'comp', 'cost', 'dash', 'dave', 'deck',
+  'ball', 'beam', 'bill', 'bird', 'boot', 'bros', 'bull', 'cake', 'coin', 'coll', 'comp', 'cost', 'dash', 'dave', 'deck', 'echo',
   'ever', 'figs', 'fizz', 'four', 'game', 'glue', 'halo', 'hims', 'hood', 'iron', 'iren', 'jack', 'kura', 'lite', 'love',
   'lulu', 'mane', 'mara', 'meta', 'next', 'olli', 'onto', 'open', 'path', 'peng', 'phat', 'pins', 'play', 'plug', 'poet',
   'pump', 'purr', 'quit', 'real', 'riot', 'root', 'sail', 'sana', 'sats', 'serv', 'shop', 'snap', 'snow', 'sofi', 'team',
@@ -108,6 +108,42 @@ export const COMMON_WORD_TICKERS = Object.freeze(new Set([
   'aave', 'avax', 'bonk', 'doge', 'link', 'pepe', 'shib', 'usdc', 'usdt', 'wbtc', 'weth']))
 export const distinctiveTicker = (t) => { const k = alnum(t || ''); return k.length >= 4 && !COMMON_WORD_TICKERS.has(k) }
 
+/**
+ * Word-like tickers that are also a company's or a product's brand (owner, 24.12): a token named only the brand still
+ * reads as the company, so isWordTicker never narrows these. Lower-case, letters and digits, all on COMMON_WORD_TICKERS.
+ */
+export const BRAND_WORD_TICKERS = Object.freeze(new Set(['uber', 'yeti', 'dave']))
+/** A letter outside ASCII left in the text after normalization (Cyrillic, Greek, CJK): such a field never narrows. */
+const nonAsciiLetter = (s) => /\p{L}/u.test(normalizeUntrusted(s).replace(/[\u0000-\u007f]/g, ''))
+/**
+ * Do the name and the symbol say only one ordinary word that is also the ticker ("Root"/ROOT, "Snap"/SNAP, "Vale"/VALE)?
+ * Then nothing in the token points at the share: a borrowed ticker, not a claim. Not one:
+ * - "compass"/COMP: the name is the company's and is not the ticker;
+ * - "Root, Inc."/ROOT, "Snap Inc."/SNAP: the name AS WRITTEN is compared, so a corporate ending keeps the claim;
+ * - a name or symbol with a letter outside ASCII ("ROOT" written with Cyrillic O, U+041E): fails closed, a confusable copy stays a case;
+ * - a brand (BRAND_WORD_TICKERS: "Uber"/UBER).
+ * @param {unknown} symbol  the token's symbol
+ * @param {unknown} name    the token's name as written (never companyName(): it drops "Inc.")
+ * @param {unknown} ticker  the listed stock's ticker
+ * @returns {boolean}
+ */
+export const isWordTicker = (symbol, name, ticker) => {
+  const t = alnum(ticker)
+  if (!t || nonAsciiLetter(symbol) || nonAsciiLetter(name)) return false
+  return alnum(symbol) === t && alnum(name) === t && COMMON_WORD_TICKERS.has(t) && !BRAND_WORD_TICKERS.has(t)
+}
+/**
+ * Does the address start like the issuer's own tokens? The start /verify reports as issuer_like_address on Base
+ * (verify.mjs ISSUER_ADDRESS_PREFIX: `0xb2` and FULL_PREFIX_ZEROS zero hex digits, held equal by impostor.test.mjs).
+ * Read on ANY chain, on purpose: a token elsewhere ground to Coinbase's start is posing just the same, and a check by
+ * chain would let the case archive (which knows no registry chain in goneReason) disagree with the list.
+ * Reaching it takes about 2^88 tries, so a token outside the list on it was made to pass for the issuer's: an ordinary
+ * word in its name and symbol is then no excuse (ECHO/ECHO on such an address, 24.12). Read here, not imported from
+ * verify.mjs: that module imports this one.
+ * @param {unknown} address
+ * @returns {boolean}
+ */
+export const startsLikeIssuer = (address) => vanityZeros(address) >= FULL_PREFIX_ZEROS
 export const isMultiWord = (own) => /[\s-]/.test(own)
 /** Shorter than this, a ticker or name inside a longer symbol is too likely by chance to count as backing. */
 export const BACKING_MIN = Object.freeze({ ticker: 3, name: 4 })
@@ -185,10 +221,14 @@ function nameHits (identity, recs) {
   // share. A name of two words or more ("Marvell Technology") is distinctive enough alone. See symbolBacksName().
   // Every record of that company counts (share classes collapse to one name: Alphabet Class A and C); the one the
   // symbol backs is named, else the first.
+  // ⚠ v5 (24.12): a one-word name that IS its own ticker, and an ordinary word ("Root"/ROOT, "Snap"/SNAP, "Vale"/VALE):
+  // both fields say one word, so nothing in them points at the share (isWordTicker, the same word list as name_and_symbol
+  // below). Not on an address that starts like the issuer's own (startsLikeIssuer): there the word is part of the pose.
+  const posing = startsLikeIssuer(identity?.address)
   const own = companyName(identity.name)
   if (own.length >= COMPANY_NAME_MIN) {
     const same = recs.filter((x) => registryCompany(x) === own)
-    const r = isMultiWord(own) ? same[0] : same.find((x) => symbolBacksName(sym, own, x))
+    const r = isMultiWord(own) ? same[0] : same.find((x) => symbolBacksName(sym, own, x) && (posing || !isWordTicker(identity.symbol, identity.name, tickerOf(x))))
     if (r) hits.push(hit('registry_name', r))
   }
   // Both fields are the stock's own (name_and_symbol, 08.12). Each field, letters and digits only and the corporate ending
@@ -207,7 +247,9 @@ function nameHits (identity, recs) {
       const { tickerAlnum: tk, companyAlnum: co } = recordKeys(x)
       if (symKey !== tk && symKey !== co) return false
       const names = [nameKey, nameRaw].filter(Boolean)
-      return (co && names.includes(co)) || (distinctiveTicker(tk) && names.includes(tk))
+      // A company name that is itself the ordinary-word ticker ("Root" for Root, Inc.) is the same borrowed word as above;
+      // on an issuer-like address an ordinary word as both fields counts, as a distinctive ticker does.
+      return (co && names.includes(co) && (posing || !isWordTicker(identity.symbol, identity.name, tk))) || ((distinctiveTicker(tk) || (posing && COMMON_WORD_TICKERS.has(tk))) && names.includes(tk))
     })
     if (both) hits.push(hit('name_and_symbol', both))
   }

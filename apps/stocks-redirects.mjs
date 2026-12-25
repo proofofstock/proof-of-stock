@@ -3,7 +3,7 @@
 // A link somebody else wrote with a trailing slash (/scan/), in other letters (/Scan) or to the old file name
 // (/index.html) used to end in a 404. Each now answers one 301, in one hop, to the page's own address, query kept:
 //   - the pages without a slash (/scan, /impostors, /now, ...): /scan/ and /Scan/ both go to /scan;
-//   - the two folders (/docs/, /guides/): /Docs and /GUIDES/ go to the folder, the slash added;
+//   - the folders (/docs/, /guides/, /articles/): /Docs and /GUIDES/ go to the folder, the slash added;
 //   - /index.html goes home, and /terminal (with or without the slash) goes to the home's terminal, /#terminal: the
 //     terminal has no page of its own (owner, 19.12), but a link to /terminal should not be a dead end.
 // Only these known paths move. /api, /api/... and /mcp are never touched: a client that joins a base URL with a slash
@@ -17,7 +17,7 @@ export const SLASHLESS_PAGES = Object.freeze([
 ])
 
 /** The folders, whose address ends in a slash. */
-export const FOLDER_PAGES = Object.freeze(['/docs/', '/guides/'])
+export const FOLDER_PAGES = Object.freeze(['/docs/', '/guides/', '/articles/'])
 
 /** Where the home's terminal lives. */
 export const TERMINAL_TARGET = '/#terminal'

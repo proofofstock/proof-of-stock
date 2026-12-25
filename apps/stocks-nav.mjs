@@ -1,9 +1,10 @@
 // apps/stocks-nav.mjs: the bar at the top of every page the site renders, and the footer at the bottom of every page.
 //
-// The bar (owner, 09.12: nine tabs were too many): the logo, which is the way home, then five tabs (Now, Impostors,
-// Demo Agent, Docs, Pricing since 23.12) and one primary button on the right, "Connect your agent", which opens the one-click MCP install on
-// the landing (#mcp: Claude, Cursor, VS Code, LM Studio). Methodology, Proofs and the API reference are reached from
-// Docs; Status and History from the footer, whose four columns (Product, Developers, Trust, Company) and bottom line
+// The bar (owner, 09.12: nine tabs were too many): the logo, which is the way home, then four tabs (the home cut, owner
+// 24.12: Demo Agent, Look-alikes, Docs, Pricing; Now moved to the footer) and two buttons on the right, "Scan a wallet"
+// and "Connect your agent", which opens the one-click MCP install on the landing (#mcp: Claude, Cursor, VS Code, LM
+// Studio). On the landing the bar's Connect button stands aside while the hero's own one is on screen (siteBar below).
+// Methodology, Proofs and the API reference are reached from Docs; Status and History from the footer, whose four columns (Product, Developers, Trust, Company) and bottom line
 // are the same on every page. Every old address still answers: only the links moved.
 //
 // One function writes the bar for the landing (apps/stocks-web/index.html, through its <!--site-bar--> placeholder)
@@ -18,15 +19,15 @@ import { SECURITY_PAGE_ON } from './stocks-security-page.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-/** The tabs, in order (owner, 09.12). No Home tab: the logo is the way home. */
+/** The tabs, in order (owner, 09.12; the home cut, 24.12). No Home tab: the logo is the way home. Now, every issuer token
+ * against the chain, is in the footer since 24.12: it is for people, and the site speaks to agents first. */
 export const TABS = Object.freeze([
-  // Every issuer token against the chain, as facts with their time (owner, 07.12: the site as an app for people).
-  Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
-  // The look-alikes of the issuers' tokens, ranked and dated: the case archive and its history are under it.
-  Object.freeze({ id: 'impostors', label: 'Impostors', href: 'impostors' }),
   // An agent buying through the guard, live (owner, 25.11). "Demo Agent", never a bare "Demo": alone it reads as if
   // the product itself were a demo.
   Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
+  // The look-alikes of the issuers' tokens, ranked and dated: the case archive and its history are under it. Called
+  // Look-alikes since 24.12 (owner); the address stays /impostors.
+  Object.freeze({ id: 'impostors', label: 'Look-alikes', href: 'impostors' }),
   // Docs carries what were tabs until 09.12: How we check (the methodology), Proofs and the API reference.
   Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
   // What costs what (owner, 23.12: in the bar and the footer). The footer keeps it under Company, as Product keeps Now.
@@ -80,11 +81,15 @@ export function siteScan ({ current, root = './' }) {
  */
 export function siteBar ({ current, root = './', extra = '' }) {
   // On /scan there is no scan entry, so on a phone the tabs take its place too (no-scan).
+  // On the landing the hero has its own "Connect your agent" (owner, 24.12: shown twice on the first screen). The bar's
+  // keeps its place and is drawn as written; app.js (laterCta) hides it, by visibility only so nothing moves, while the
+  // hero's button is on screen or below it, and shows it once that one has scrolled up out of view. No script: it shows.
+  const later = current === 'home'
   return `<header class="site-bar${extra ? ' has-extra' : ''}${current === SCAN.id ? ' no-scan' : ''}">
     <a class="site-brand" href="${esc(root)}" aria-label="Proof of Stock, home"><span class="site-logo" aria-hidden="true"></span><span class="site-name">Proof of Stock</span></a>
     ${siteTabs({ current, root })}${extra ? `\n    <div class="site-extra">${extra}</div>` : ''}
     ${siteScan({ current, root }) || '<!-- no scan entry: this page is the scan -->'}
-    <a class="site-cta" href="${esc(root + CTA.href)}"><span aria-hidden="true">+</span> ${esc(CTA.label)}</a>
+    <a class="site-cta${later ? ' site-cta-later" id="site-cta' : ''}" href="${esc(root + CTA.href)}"><span aria-hidden="true">+</span> ${esc(CTA.label)}</a>
   </header>`
 }
 
@@ -97,12 +102,16 @@ export function siteBar ({ current, root = './', extra = '' }) {
 export const FOOT_COLUMNS = Object.freeze([
   Object.freeze({ label: 'Product', links: Object.freeze([
     Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
-    Object.freeze({ id: 'impostors', label: 'Impostors', href: 'impostors' }),
+    Object.freeze({ id: 'impostors', label: 'Look-alikes', href: 'impostors' }),
     Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
+    // The wallet scan, the bar's button (SCAN), named here too so the landing's footer row can take it by id.
+    Object.freeze({ id: 'scan', label: SCAN.label, href: SCAN.href }),
     // The check on the home page: the terminal where a person pastes an address or a ticker.
     Object.freeze({ id: 'check', label: 'Check a token', href: '#terminal' }),
     // Short answers to the questions people type about tokenized stocks (search work, 17.12): apps/stocks-guides.mjs.
     Object.freeze({ id: 'guides', label: 'Guides', href: 'guides/' }),
+    // Longer, dated pieces (apps/stocks-articles.mjs).
+    Object.freeze({ id: 'articles', label: 'Articles', href: 'articles/' }),
   ]) }),
   Object.freeze({ label: 'Developers', links: Object.freeze([
     // On a wide screen this column runs in two, filled down the first and then down the second (owner, 22.12: filled
@@ -162,25 +171,22 @@ const OUTSIDE = /^https:\/\//
 const footHref = (root, href) => (/^(https:|mailto:)/.test(href) ? href : root + href)
 
 /**
- * The four columns. On the landing (`landing: true`) Status carries the live dot that app.js colours and the exam
- * link's placeholder right after it (apps/stocks-exam.mjs), a plain row like Status; every other page gets the plain link.
- * @param {object} [p]
- * @param {string} [p.root]
- * @param {boolean} [p.landing]
- */
-/**
  * A rendered page with the footer's Security link taken out. Each server instance applies it to its own HTML answers
  * when its docs map has no security.md, the same source its /security route answers from (outside review of #696), so
  * one instance's state never changes another's footer.
  */
 export const withoutSecurityLink = (html) => String(html).replace(/<a class="sf-link" href="[^"]*security">Security<\/a>/g, '')
 
-export function siteFootCols ({ root = './', landing = false, security = SECURITY_PAGE_ON } = {}) {
-  // /security only where SECURITY.md is there to serve it: a tree without the file answers 404 there.
-  const shown = (l) => l.id !== 'security' || security
+/**
+ * The four columns, on every page but the landing (whose one row is apps/stocks-landing-foot.mjs).
+ * @param {{ root?: string, security?: boolean, here?: string }} [p]  here: the id of a link that is this page, left out
+ */
+export function siteFootCols ({ root = './', security = SECURITY_PAGE_ON, here } = {}) {
+  // /security only where SECURITY.md is there to serve it: a tree without the file answers 404 there. A page does not
+  // link to itself where its link was added with the home cut (the scan, 24.12).
+  const shown = (l) => (l.id !== 'security' || security) && l.id !== here
   return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.filter(shown).map((l) => {
     const out = OUTSIDE.test(l.href) ? ' target="_blank" rel="me noopener noreferrer"' : ''
-    if (landing && l.id === 'status') return `<a class="sf-link" href="${esc(footHref(root, l.href))}" id="foot-status"><span class="foot-dot" aria-hidden="true"></span>${esc(l.label)}</a><!--exam-->`
     return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${out}${l.title ? ` title="${esc(l.title)}"` : ''}>${esc(l.label)}</a>`
   }).join('')}</nav>`).join('')}</div>`
 }
@@ -193,7 +199,8 @@ export const siteFootLine = () => `<span class="sf-copy">${esc(FOOT_LINE)}</span
  * (apps/stocks-web/index.html, <!--site-foot-cols-->) around its lead and its icons.
  * @param {object} [p]
  * @param {string} [p.root]
+ * @param {string} [p.here]  the id of the footer link that is this page, left out (/scan: 'scan')
  */
-export function siteFoot ({ root = './' } = {}) {
-  return `<footer class="site-foot">${siteFootCols({ root })}<div class="sf-bottom">${siteFootLine()}</div></footer>`
+export function siteFoot ({ root = './', here } = {}) {
+  return `<footer class="site-foot">${siteFootCols({ root, here })}<div class="sf-bottom">${siteFootLine()}</div></footer>`
 }

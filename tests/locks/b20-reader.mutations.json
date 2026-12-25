@@ -56,8 +56,8 @@
     },
     {
       "name": "a failed chunk is not tried again",
-      "find": "      for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt++) {",
-      "replace": "      for (let attempt = 0; attempt <= 0; attempt++) {",
+      "find": "    for (let attempt = 0; attempt <= CHUNK_RETRIES; attempt++) {",
+      "replace": "    for (let attempt = 0; attempt <= 0; attempt++) {",
       "expect": "FAIL a chunk that fails once is tried again"
     },
     {
@@ -155,6 +155,12 @@
       "find": "      if (j && typeof j.epoch === 'string' && /^[0-9a-f]{16}$/.test(j.epoch)) epoch = j.epoch",
       "replace": "",
       "expect": "FAIL the epoch is kept across a restart"
+    },
+    {
+      "name": "a split is not counted",
+      "find": "onSplit: () => { counters.chunk_splits++ } }",
+      "replace": "onSplit: () => {} }",
+      "expect": "FAIL a chunk refused for its size is read in halves, and the split is counted"
     }
   ]
 }

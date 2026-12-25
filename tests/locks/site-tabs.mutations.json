@@ -10,7 +10,7 @@
       "name": "no tab is marked as the current page",
       "find": "${t.id === current ? ' aria-current=\"page\"' : ''}",
       "replace": "",
-      "expect": "FAIL with now current, exactly that one tab is marked"
+      "expect": "FAIL with demo current, exactly that one tab is marked"
     },
     {
       "name": "tab links ignore where the page sits, so they break two folders down in the docs",
@@ -26,9 +26,9 @@
     },
     {
       "name": "the tab reads a bare Demo",
-      "find": "  Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),\n  // Docs carries",
-      "replace": "  Object.freeze({ id: 'demo', label: 'Demo', href: 'demo' }),\n  // Docs carries",
-      "expect": "FAIL five tabs in the owner's order"
+      "find": "  Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),\n  // The look-alikes",
+      "replace": "  Object.freeze({ id: 'demo', label: 'Demo', href: 'demo' }),\n  // The look-alikes",
+      "expect": "FAIL four tabs in the owner's order"
     },
     {
       "name": "a docs page is put back under a tab of its own",

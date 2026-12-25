@@ -135,14 +135,14 @@ export const CHECKS = Object.freeze({
     await b.js(`document.getElementById('dm-run').click()`)
     await b.until(`[...document.querySelectorAll('#dm-log li')].some((x) => /simulated buy|Dry run|could not be made|Could not check|stops/i.test(x.textContent))`, 60000)
     await b.until(`!document.getElementById('dm-run').disabled`, 60000)
-    await sleep(500)
+    await b.settle(500)
     const log = await b.js(`document.getElementById('dm-log').innerText`)
     const cards = await b.js(CARDS)
     // When the agent stopped, the reason it was given, as the trader view shows it ("could not be read (the RPC answered
     // HTTP 429)", say): the line an alert needs to tell a node's outage from our own.
     let why = ''
     if (/STOPPED|Could not check/i.test(log) || cards.some(([w]) => w === 'Stopped' || w === 'Unverified')) {
-      await b.js(`document.querySelector('.dm-view[data-view="trader"]')?.click()`); await sleep(300)
+      await b.js(`document.querySelector('.dm-view[data-view="trader"]')?.click()`); await b.settle(300)
       // The guard's reason code too (its "reason" field, whose value may sit on the line after the label: 17.12, a node a
       // block behind showed as sequencer_unknown, and nothing here said so).
       const lines = (await b.js(`document.getElementById('dm-log').innerText`)).split('\n').map((l) => l.trim()).filter(Boolean)
@@ -189,14 +189,18 @@ export const CHECKS = Object.freeze({
       const url = site + p
       await b.width(w)
       if (!await b.open(url, ready)) { out.push({ name: N.fits(p, w), url, ok: false, detail: `the page did not come up with ${what}: ` + await b.js(SCREEN) }); continue }
-      await sleep(800)
+      await b.settle(800)
       const m = await b.js(OVERFLOW)
       out.push({ name: N.fits(p, w), url, ok: m.page <= Math.min(m.window, w) + 1 && m.n === 0, detail: `page ${m.page} px in ${Math.min(m.window, w)}; ${m.out.join(', ')}` })
     }
     await b.width(1280)
     return out
   },
-  // The exam chip on the landing: there, filled and shown (hidden means the page had no fresh exam result).
+  // The exam chip on the landing: there, filled and shown (hidden means the page had no fresh exam result). Since the
+  // home cut (owner, 24.12) the "chip" is a line in the hero card's Proof (#hero-ev .ev-exam), which stays closed: the
+  // line is read by its hidden attribute and its figure, not by being drawn. A card with no live answer has no Proof
+  // line, so a landing without the live $100 answer is red here too, saying so: a red exam check can mean there is no
+  // live card, not only no fresh exam. A card that arrives later (motion.js) has its line filled at once (pos:card).
   // ⚠ The chip hides when api/exam is refused: it is a metered call, and the checks before this one (the site's reads,
   // the Demo Agent, the terminal, the overflow pages) spend the runner's free minute, so a run that came here straight
   // after them got HTTP 402 and a hidden chip while the exam was fresh (found 19.12: red on every run since 17.12, green
@@ -205,8 +209,8 @@ export const CHECKS = Object.freeze({
   async exam (b, site) {
     const url = site + '/'
     const READY = `!!document.getElementById('cmd')`
-    const SHOWN = `(() => { const e = document.getElementById('exam-chip'); return !!e && !e.hidden && e.offsetParent !== null && /\\d/.test(e.textContent) })()`
-    const TEXT = `(() => { const e = document.getElementById('exam-chip'); return e ? (e.hidden ? 'hidden: ' : '') + e.textContent.trim() : 'no #exam-chip' })()`
+    const SHOWN = `(() => { const e = document.querySelector('#hero-ev .ev-exam'); return !!e && !e.hidden && /\\d/.test(e.textContent) })()`
+    const TEXT = `(() => { const e = document.querySelector('#hero-ev .ev-exam'); return e ? (e.hidden ? 'hidden: ' : '') + e.textContent.trim() : (document.querySelector('#hero-ev.ev-none') ? 'no exam line: the hero card has no live answer' : 'no #hero-ev .ev-exam') })()`
     let waited = false
     for (let attempt = 0; ; attempt++) {
       if (!await b.open(url, READY)) return [{ name: N.exam, url, ok: false, detail: 'the landing did not come up: ' + await b.js(SCREEN) }]
@@ -235,7 +239,19 @@ export const CHECK_NAMES = Object.freeze(Object.keys(CHECKS))
 const CANDIDATES = [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/opt/google/chrome/chrome',
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean)
 
-async function driver ({ block = [] } = {}) {
+// waitCapMs / settleCapMs: the most any one wait, and any pause for a page to settle, may take. Unset (the canary, on the
+// live site and on the host) every wait is the one written at its check. Set only by scripts/canary-browser.test.mjs,
+// whose made-up pages on the loopback come up at once and whose red cases wait for what never comes: there each full
+// wait was spent for nothing, under every mutation of every lock on this file. A browser's first page gets at least
+// FIRST_OPEN_MIN_MS even under a cap: a cold Chrome on a busy runner is slow to its first load.
+export const FIRST_OPEN_MIN_MS = 8000
+/** The wait a check asked for, under the cap if one is set (0: none, the wait as written). */
+export const capWait = (capMs) => (ms, { first = false } = {}) => capMs > 0 ? Math.min(ms, first ? Math.max(capMs, FIRST_OPEN_MIN_MS) : capMs) : ms
+/** The pause for a page to settle, under the cap if one is set (0: none, the pause as written). */
+export const settleWait = (capMs) => (ms) => capMs > 0 ? Math.min(ms, capMs) : ms
+async function driver ({ block = [], waitCapMs = 0, settleCapMs = 0 } = {}) {
+  const cap = capWait(waitCapMs), settleFor = settleWait(settleCapMs)
+  let opened = false
   const bin = CANDIDATES.find((p) => { try { return fs.statSync(p).isFile() } catch (_) { return false } })
   if (!bin) throw new Error('no Chrome found (set CHROME_BIN)')
   let profile = null, proc = null, ws = null, nextId = 1
@@ -273,7 +289,8 @@ async function driver ({ block = [] } = {}) {
   if (!launched.ok) throw launched.error || new Error('the browser did not start (' + (launched.skipped ? 'the launcher skipped it' : 'no reason') + ')')
   const send = (method, params = {}) => new Promise((resolve, reject) => { const id = nextId++; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })) })
   const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text); return r.result.value }
-  const until = async (expr, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await js(expr)) return true } catch (_) {} await sleep(200) } return false }
+  const waitFor = async (expr, ms) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await js(expr)) return true } catch (_) {} await sleep(200) } return false }
+  const until = (expr, ms = 15000) => waitFor(expr, cap(ms))
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable')
   await send('Network.enable')
   // CANARY_BLOCK=mainnet.base.org: the browser refuses that host, to see a check go red the way it would in an outage.
@@ -284,16 +301,20 @@ async function driver ({ block = [] } = {}) {
   const key = (type, k, code, vk) => send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && k === 'Enter' ? { text: '\r' } : {}) })
   return {
     js, until,
+    // The waits this driver comes out at, for scripts/canary-browser.test.mjs to read (outside review of #704).
+    waits: Object.freeze({ cap, settle: settleFor }),
+    settle: (ms) => sleep(settleFor(ms)),
     // The new document, not the old one still on screen (outside review of #568): the load event of the frame this
     // navigation started (its loaderId), then the page's own sign that it is ready.
     async open (url, ready, ms = 20000) {
+      ms = cap(ms, { first: !opened }); opened = true
       errors.length = 0; refused.length = 0
       const nav = await send('Page.navigate', { url })
       if (nav.errorText) return false
       const t = Date.now()
       while (Date.now() - t < ms && loaded !== nav.loaderId) await sleep(50)
       if (loaded !== nav.loaderId) return false
-      return until(`document.readyState === 'complete' && (${ready})`, Math.max(1000, ms - (Date.now() - t)))
+      return waitFor(`document.readyState === 'complete' && (${ready})`, Math.max(1000, ms - (Date.now() - t)))
     },
     async width (w) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: w < 600 ? 844 : 900, screenWidth: w, screenHeight: w < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: w < 600 }) },
     async type (text) { for (const ch of text) await send('Input.insertText', { text: ch }) },
@@ -306,11 +327,12 @@ async function driver ({ block = [] } = {}) {
   }
 }
 
-export async function runBrowserCanary ({ names = CHECK_NAMES, site = SITE, block = [], log = console.log, annotate = !!process.env.GITHUB_ACTIONS } = {}) {
+export async function runBrowserCanary ({ names = CHECK_NAMES, site = SITE, block = [], log = console.log, annotate = !!process.env.GITHUB_ACTIONS, inspect = null, waitCapMs = 0, settleCapMs = 0 } = {}) {
   const results = []
   let b = null
   try {
-    b = await driver({ block })
+    b = await driver({ block, waitCapMs, settleCapMs })
+    if (inspect) inspect(b) // the test's look at the driver, before any check runs
     await b.width(1280)
     for (const n of names) {
       try { results.push(...await CHECKS[n](b, site)) } catch (e) { results.push({ name: `${n}: the check ran to its end`, url: site, ok: false, detail: String(e && e.message || e) }) }

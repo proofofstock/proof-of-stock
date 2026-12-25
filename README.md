@@ -53,6 +53,7 @@ short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release
 | 2026-11-28 | 0.10.1 | proofofstock.com is the site; proofofstock.xyz keeps answering machine paths; guard 0.4.0 asks .com by default |
 | 2026-11-28 | 0.10.0 | `simulate_buy`, a dry run of a buy before spending; the issuer's B20 transfer rules on Base; list locks: a listed record needs the issuer's factory on chain; a kill switch off our host; `/tokenlist.json` and `/denylist.json`; the agent test; pool depth on every passport; the Demo Agent at `/demo`; alerts when npm or the MCP registry lag behind |
 | 2026-12-07 | 0.11.0 | Robinhood Chain pool mid and token pause, guard 0.4.1 refuses another issuer's token, methodology written from the code, the new mark |
+| 2026-12-24 | 0.12.0 | Pricing page and passes, impostor digest, scan by the dollar, guard alerts, one page edge |
 
 </details>
 

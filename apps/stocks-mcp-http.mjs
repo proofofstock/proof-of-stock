@@ -244,7 +244,8 @@ const COVERAGE_NOTES = [
 //   note saying no verdict, or an answer from a last good copy (list_stale) is no verdict, whatever else the answer says.
 //   One rule with the answer's code (evm/core/stocks/answer-codes.mjs).
 export const noVerdictOf = noVerdict
-/** The listed codes short of buy_ok, most careful first: ask_again_later before check_before_buy. */
+/** The listed codes short of issuer_listed, most careful first: ask_again_later before check_before_buy. No listed code
+ *  is buy_ok (24.12): issuer_listed asks for check_before_buy too, and only check_before_buy's buy_allowed is buy_ok. */
 export const LISTED_CAUTION = Object.freeze(['list_stale', 'cannot_tell', 'issuer_listed_off_hours'])
 /** The code of a batch whose results are all listed: issuer_listed only when every one is; fails closed. */
 export function batchListedCode (listed) {
@@ -710,7 +711,7 @@ export function createMcpHttp (data) {
           // The batch's code is its most careful answer: any address without a verdict makes it cannot_tell.
           // An all-listed batch is as careful as its most careful listed result (answer-code audit, 14.12): issuer_listed
           // only when every listed result is, else the first of LISTED_CAUTION any result has, else cannot_tell (review
-          // of #528: never buy_ok by default).
+          // of #528: never issuer_listed by default; and no listed batch is buy_ok, issuer_listed is check_before_buy).
           untold.length || noVerd.length ? 'cannot_tell' : imp.length ? 'imitates' : rest ? 'not_listed' : batchListedCode(listed))
       }
       if (name === 'list_recent_impostors') {

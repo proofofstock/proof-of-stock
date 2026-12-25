@@ -219,7 +219,7 @@ check('listStale true with no list stale: R3', ruleFault('base', { ...clone(unkn
 console.log('T12 the enum pairs (R4 to R6)')
 // The pairs that sign, written out as the standard publishes them, and NOT computed from the tables the code uses: a
 // change to answer-codes.mjs or CODE_VERDICTS that lets a new pair sign makes this red.
-const ALLOWED = new Set(('issuer_listed/buy_ok/listed issuer_listed_off_hours/check_before_buy/listed list_stale/ask_again_later/unknown ' +
+const ALLOWED = new Set(('issuer_listed/check_before_buy/listed issuer_listed_off_hours/check_before_buy/listed list_stale/ask_again_later/unknown ' +
   'imitates/do_not_buy/impostor not_listed/do_not_buy/not_listed cannot_tell/ask_again_later/unknown buy_allowed/buy_ok/listed ' +
   'buy_denied/do_not_buy/listed buy_denied/do_not_buy/not_listed buy_denied/do_not_buy/impostor buy_unknown/ask_again_later/listed ' +
   'buy_unknown/ask_again_later/unknown buy_unverified/ask_human/listed buy_unverified/ask_human/unknown').split(' '))

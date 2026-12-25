@@ -25,10 +25,22 @@
       "expect": "FAIL a co-issuer list that is not fresh makes the chain's sum \"?\""
     },
     {
-      "name": "the tokens with prices go back after the first list",
-      "find": "join(' and ') + ' on ' + CHAIN_LABEL[c] +\n    (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} with prices)` : '')",
-      "replace": "join(' and ').replace(/^(\\S+ \\S+)/, (x) => x + (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} with prices)` : '')) + ' on ' + CHAIN_LABEL[c]",
+      "name": "the tracked tokens go back after the first list",
+      "find": "join(' and ') + ' on ' + CHAIN_LABEL[c] +\n    (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} tracked${st[c].readings_priced != null ? `, ${st[c].readings_priced} with a usable gap now` : ''})` : '')",
+      "replace": "join(' and ').replace(/^(\\S+ \\S+)/, (x) => x + (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} tracked${st[c].readings_priced != null ? `, ${st[c].readings_priced} with a usable gap now` : ''})` : '')) + ' on ' + CHAIN_LABEL[c]",
       "expect": "FAIL the wide greeting names all four lists"
+    },
+    {
+      "name": "the greeting calls the tracked tokens priced again",
+      "find": "` (${st[c].readings_tokens} tracked${st[c].readings_priced != null ? `, ${st[c].readings_priced} with a usable gap now` : ''})`",
+      "replace": "` (${st[c].readings_tokens} with prices)`",
+      "expect": "FAIL the wide greeting names all four lists"
+    },
+    {
+      "name": "a missing usable count is guessed as the tracked one",
+      "find": "${st[c].readings_priced != null ? `, ${st[c].readings_priced} with a usable gap now` : ''}",
+      "replace": "${`, ${st[c].readings_priced ?? st[c].readings_tokens} with a usable gap now`}",
+      "expect": "FAIL a status without readings_priced says the tracked count alone"
     },
     {
       "name": "the status bar lists only the chain's own issuer",

@@ -414,11 +414,15 @@ function lookalikeRule (sim, input) {
  * cut to what the halt and the multiplier rules read. The passport's `reference` and `issuer` are the recorder's last
  * reading, up to READING_STALE_S old: a halt or a pending multiplier the list shows now must not wait for the next run.
  * Null for no record.
+ * @param {any} rec  a registry record, or anything else
+ * @returns {{ address: string, halted: boolean|null, reference_kind: string|null, multiplier: number|null, multiplier_pending: number|null, multiplier_pending_none: boolean }|null}
  */
 export function currentOf (rec) {
   if (!rec || typeof rec !== 'object' || typeof rec.address !== 'string') return null
   const ref = rec.reference && typeof rec.reference === 'object' ? rec.reference : null
-  return { address: rec.address.toLowerCase(), halted: ref ? ref.halted ?? null : null, reference_kind: ref ? ref.kind ?? null : null, multiplier: rec.multiplier ?? null, multiplier_pending: rec.multiplier_pending ?? null }
+  // multiplier_pending_none: the record said "none pending" in the issuer's own words (registries.mjs: Robinhood's
+  // empty string). Anything else, a missing field included, is not that word; kept out of the answer.
+  return { address: rec.address.toLowerCase(), halted: ref ? ref.halted ?? null : null, reference_kind: ref ? ref.kind ?? null : null, multiplier: rec.multiplier ?? null, multiplier_pending: rec.multiplier_pending ?? null, multiplier_pending_none: rec.multiplier_pending_none === true }
 }
 /**
  * Halted, from both sources: the list now (`current`) and the last reading (the passport). Either one saying halted is
@@ -751,6 +755,9 @@ function multiplierRule (passport, chain, current) {
   if (cur.multiplier == null || iss.multiplier == null) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })
   // Coinbase's list carries the multiplier but no pending one (evm/core/stocks/registries.mjs): held, and named.
   if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported', evidence: { ...ev, note: 'the issuer\'s list publishes no pending multiplier' } })
+  // Robinhood's list says "none pending" with an empty pendingMultiplier. A record without that word (the field missing,
+  // null, a junk value num() drops) is no evidence that none is coming: unknown, failing closed.
+  if (cur.multiplier_pending == null && cur.multiplier_pending_none !== true) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })
   return r('multiplier_not_pending', true, { value: null, evidence: ev })
 }
 /**

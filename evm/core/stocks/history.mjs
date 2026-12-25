@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { companyName, isMultiWord, symbolBacksTicker } from './impostor.mjs'
+import { companyName, isMultiWord, symbolBacksTicker, isWordTicker, startsLikeIssuer } from './impostor.mjs'
 
 export const HISTORY_DIR = 'history'
 // v2 (11.11.2026): the symbol and name are compared after untrusted-text.mjs normalizeUntrusted() (NFKC, invisible
@@ -25,9 +25,15 @@ export const HISTORY_DIR = 'history'
 // had changed.
 // v4 (08.12.2026): a token whose name AND symbol are both a listed stock's ticker or company name (name_and_symbol) is
 // a case. Only widens: every v3 case still holds under v4, so nothing closes because of it.
-export const CASE_RULE_VERSION = 'impostor-strong-v4' // evm/core/stocks/impostor.mjs resemblance(), strong kinds only
+// v5 (24.12.2026): a name and a symbol that are one ordinary word equal to the ticker ("Root"/ROOT) are a borrowed ticker,
+// not a case (impostor.mjs isWordTicker), and 'echo' joins the word list. Not on an address that starts like the issuer's
+// own (impostor.mjs startsLikeIssuer): there an ordinary word in both fields is a case, as a distinctive ticker is.
+// Cases it no longer holds close as 'rule_narrowed'.
+export const CASE_RULE_VERSION = 'impostor-strong-v5' // evm/core/stocks/impostor.mjs resemblance(), strong kinds only
 /** The rule versions under which a one-word registry_name held without a backing symbol. */
 export const RULE_NARROWED_FROM = Object.freeze(['impostor-strong-v1', 'impostor-strong-v2'])
+/** The rule versions under which a one-word name equal to its ticker, an ordinary word, was a case. */
+export const WORD_TICKER_NARROWED_FROM = Object.freeze(['impostor-strong-v1', 'impostor-strong-v2', 'impostor-strong-v3', 'impostor-strong-v4'])
 export const BACKFILL_SOURCE = 'first_seen_at from our collector history (static day files), archived when the case archive began'
 
 const day = (ms) => new Date(ms).toISOString().slice(0, 10)
@@ -106,6 +112,10 @@ export const goneReason = (prev, registry) => {
     const own = companyName(prev.name)
     if (!isMultiWord(own) && !symbolBacksTicker(prev.symbol, own, prev.ticker)) return 'rule_narrowed'
   }
+  // v5: an ordinary word as both name and symbol, equal to the ticker, opened under an older rule. Never on an address
+  // that starts like the issuer's: v5 still holds those, so one that closes did so for another reason.
+  if (prev && ['registry_name', 'name_and_symbol'].includes(prev.kind) && WORD_TICKER_NARROWED_FROM.includes(prev.rule_version) &&
+    !startsLikeIssuer(prev.address) && isWordTicker(prev.symbol, prev.name, prev.ticker)) return 'rule_narrowed'
   return 'no_longer_matches'
 }
 

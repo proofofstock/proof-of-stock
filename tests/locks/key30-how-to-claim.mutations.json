@@ -1,0 +1,22 @@
+{
+  "_finding": "Coordinator audit 25.12: the key30 402's how_to_use said the claim gets the paid answer again from any address; the route answers 409 not_received until the key is confirmed (X-POS-Key-Received) or reissued (X-POS-Reissue: 1).",
+  "target": "apps/stocks-key-sale.mjs",
+  "runner": [
+    "node",
+    "apps/key-sale.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the how-to says the claim gets the paid answer again from any address",
+      "find": "with it you may ask again from any address; without it, only from the network address it was first sent from. Asking again never shows the key again: until you confirm you have it (the same payment and claim, with the key in X-POS-Key-Received) the answer is 409 not_received, and a new key comes only with X-POS-Reissue: 1, signed for by the paying wallet: the first ask answers 401 with a message to sign (personal_sign), then ask again with X-POS-Reissue-Nonce and X-POS-Reissue-Signature. A reissue works only before the receipt is confirmed; after it, the answer is 409 already_shown.",
+      "replace": "with it the paid answer comes again from any address; without it, only from the network address it was first sent from.",
+      "expect": "FAIL ...and it says asking again gets 409 not_received"
+    },
+    {
+      "name": "the how-to drops that a reissue is signed for by the paying wallet and ends at confirmation",
+      "find": ", signed for by the paying wallet: the first ask answers 401 with a message to sign (personal_sign), then ask again with X-POS-Reissue-Nonce and X-POS-Reissue-Signature. A reissue works only before the receipt is confirmed; after it, the answer is 409 already_shown.'",
+      "replace": ".'",
+      "expect": "FAIL ...and it says asking again gets 409 not_received"
+    }
+  ]
+}

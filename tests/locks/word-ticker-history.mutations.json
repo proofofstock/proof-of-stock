@@ -1,0 +1,34 @@
+{
+  "_finding": "Audit 24.12, rule v5: a Root/ROOT case opened under v4 closes because our rule narrowed, not because the token changed. Said as 'rule_narrowed', never 'no_longer_matches', and never for a case on an address that starts like the issuer's own, which v5 still holds.",
+  "target": "evm/core/stocks/history.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/history.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a v4 word-ticker case closes as if the token changed",
+      "find": "    !startsLikeIssuer(prev.address) && isWordTicker(prev.symbol, prev.name, prev.ticker)) return 'rule_narrowed'",
+      "replace": "    false) return 'rule_narrowed'",
+      "expect": "FAIL a Root/ROOT case from v4 closes as rule_narrowed"
+    },
+    {
+      "name": "a case on an issuer-like address is blamed on the narrowing",
+      "find": "    !startsLikeIssuer(prev.address) && isWordTicker(",
+      "replace": "    isWordTicker(",
+      "expect": "FAIL ...one on an address that starts like the issuer's is not blamed on the narrowing"
+    },
+    {
+      "name": "the rule version stays v4",
+      "find": "export const CASE_RULE_VERSION = 'impostor-strong-v5'",
+      "replace": "export const CASE_RULE_VERSION = 'impostor-strong-v4'",
+      "expect": "FAIL ...the same case under the current rule closes as no longer matching"
+    },
+    {
+      "name": "the case's name loses its corporate ending",
+      "find": "isWordTicker(prev.symbol, prev.name, prev.ticker)) return 'rule_narrowed'",
+      "replace": "isWordTicker(prev.symbol, companyName(prev.name), prev.ticker)) return 'rule_narrowed'",
+      "expect": "FAIL ...\"Root, Inc.\"/ROOT is not blamed on the narrowing"
+    }
+  ]
+}

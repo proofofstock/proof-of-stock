@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 25.12: the live simulate_buy probe runs on every other stp-health pass (about every 30 minutes), not every pass, to spend fewer paid node calls. These are the conditions that keep it from running every pass, and from skipping twice in a row.",
+  "target": "scripts/stocks/probe-cadence.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-probe.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the probe runs every pass",
+      "find": "  return now - lastRunAt >= everyMs\n",
+      "replace": "  return true\n",
+      "expect": "FAIL the pass after a run skips it"
+    },
+    {
+      "name": "the gap is a whole 30 minutes, so a late pass pushes the run to the third",
+      "find": "export const PROBE_EVERY_MS = 25 * 60e3",
+      "replace": "export const PROBE_EVERY_MS = 30 * 60e3",
+      "expect": "FAIL a pass that starts late still runs on the second pass, not the third"
+    },
+    {
+      "name": "a kept time in the future reads as just ran",
+      "find": "  if (lastRunAt > now) return true\n",
+      "replace": "",
+      "expect": "FAIL a clock that stepped back runs it"
+    },
+    {
+      "name": "no kept time never runs it",
+      "find": "  if (typeof lastRunAt !== 'number' || !Number.isFinite(lastRunAt)) return true\n",
+      "replace": "  if (typeof lastRunAt !== 'number' || !Number.isFinite(lastRunAt)) return false\n",
+      "expect": "FAIL no run kept (a first pass, a lost state file): it runs"
+    }
+  ]
+}

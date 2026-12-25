@@ -59,7 +59,7 @@ const HTTP_ONLY = new Set([
   '`${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`', // /api/history/cases, older events without a partner key
   "'the history series is sold with paid passes, which are not enabled on this server'", "'the series could not be read; no credits were spent'",
   "'POST one JSON-RPC message; this server offers no SSE stream'", "'POST the arguments as a JSON body, with nothing in the URL'",
-  "'method not allowed'", "'not found'", "'the picture is not ready; try again in a minute'", "'no such page'", "'no such guide'", "'internal error'", // HTTP framing
+  "'method not allowed'", "'not found'", "'the picture is not ready; try again in a minute'", "'no such page'", "'no such guide'", "'no such article'", "'internal error'", // HTTP framing
   '`the ${t.missing.join(\' and \')} issuer list has not been read in the last ${REGISTRY_FRESH_S / 60} minutes; no token list is given from an old copy`',
   "'the token list failed its own schema check and is withheld'", '`the ${unread.join(\' and \')} list of flags could not be checked against the issuer list right now`',
   "'the list failed its own check and is withheld'", "'no list with this hash: neither read recently nor in the archive'", // /tokenlist, /denylist, /lists

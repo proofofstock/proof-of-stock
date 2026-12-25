@@ -66,7 +66,9 @@ console.log('decisions fail closed')
     ['nothing at all', null, false, 'cannot_tell'],
   ]
   for (const [what, x, listed, want] of cases) check(`${what}: ${want}`, decisionCodeOf(x || undefined, listed) === want, decisionCodeOf(x || undefined, listed))
-  check('buy_ok only for issuer_listed among the identity codes, and only it in the regular session', IDENTITY_CODES.filter((c) => ACTION_OF[c] === 'buy_ok').join() === 'issuer_listed' && ACTION_OF.issuer_listed_off_hours === 'check_before_buy')
+  // The issuer's list says whose contract it is, never that the trade is fine (audit 24.12, owner's variant A).
+  check('no identity code carries buy_ok: issuer_listed and issuer_listed_off_hours both ask for check_before_buy', IDENTITY_CODES.every((c) => ACTION_OF[c] !== 'buy_ok') && ACTION_OF.issuer_listed === 'check_before_buy' && ACTION_OF.issuer_listed_off_hours === 'check_before_buy')
+  check('buy_ok comes with buy_allowed and with no other code', Object.keys(ACTION_OF).filter((c) => ACTION_OF[c] === 'buy_ok').join() === 'buy_allowed', Object.keys(ACTION_OF).filter((c) => ACTION_OF[c] === 'buy_ok'))
   check('noVerdict is the same rule', noVerdict(DEF) === false && noVerdict({}) === true && noVerdict(undefined) === true)
 }
 

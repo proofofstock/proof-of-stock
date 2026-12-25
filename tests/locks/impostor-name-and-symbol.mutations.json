@@ -14,7 +14,7 @@
     },
     {
       "name": "the symbol alone is enough (the borrowed ticker becomes a claim)",
-      "find": "      return (co && names.includes(co)) || (distinctiveTicker(tk) && names.includes(tk))",
+      "find": "      return (co && names.includes(co) && (posing || !isWordTicker(identity.symbol, identity.name, tk))) || ((distinctiveTicker(tk) || (posing && COMMON_WORD_TICKERS.has(tk))) && names.includes(tk))",
       "replace": "      return true",
       "expect": "FAIL a name of its own with the ticker as symbol stays a borrowed ticker"
     },
@@ -44,7 +44,7 @@
     },
     {
       "name": "a name that is only a word-like ticker counts (COIN/\"Coin\" published)",
-      "find": "(distinctiveTicker(tk) && names.includes(tk))",
+      "find": "((distinctiveTicker(tk) || (posing && COMMON_WORD_TICKERS.has(tk))) && names.includes(tk))",
       "replace": "(names.includes(tk))",
       "expect": "FAIL \"Coin\"/COIN stays a borrowed ticker, never published"
     },

@@ -19,13 +19,15 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
-import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
+import { chromeEnv, closeBrowser, killOnExit, BROWSER_SPAWN } from './browser-teardown.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 import { GUIDES } from './stocks-guides.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
-  failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : ''))
+  failed++; const l = '  FAIL ' + label + (detail ? ': ' + detail : ''); console.log(l)
+  stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -149,7 +151,7 @@ let profile = null, proc = null, ws = null, nextId = 1
 const pending = new Map(), handlers = []
 async function connect () {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-term-chrome-'))
-  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile) })
+  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile), ...BROWSER_SPAWN })
   let exited = null
   proc.on('exit', (c) => { exited = c }); proc.on('error', (e) => { exited = String(e) })
   const file = path.join(profile, 'DevToolsActivePort')
@@ -166,6 +168,9 @@ async function connect () {
     else if (msg.method) for (const h of handlers) h(msg)
   }
 }
+// A run ended there or by a signal, with the browser still up, takes the browser and its helpers with it, and its profile
+// and short /tmp scratch (apps/browser-teardown.mjs killOnExit). After dropBrowser this finds nothing left to do.
+killOnExit(() => [proc, profile])
 const dropBrowser = async () => {
   try { ws && ws.close() } catch (_) {}
   ws = null

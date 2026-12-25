@@ -29,9 +29,10 @@ const noSleep = async () => {}
 
 console.log('pure checks')
 {
-  check('a known code with its action passes', codeProblems({ code: 'issuer_listed', action: 'buy_ok' }).length === 0)
+  check('a known code with its action passes', codeProblems({ code: 'issuer_listed', action: 'check_before_buy' }).length === 0)
   check('an unknown code is caught', codeProblems({ code: 'fine', action: 'buy_ok' }).length === 1)
   check('a code with the wrong action is caught', /maps it to/.test(codeProblems({ results: [{ code: 'imitates', action: 'buy_ok' }] })[0] || ''))
+  check('a listed answer still saying buy_ok (before 24.12) is caught: issuer_listed maps to check_before_buy', /maps it to check_before_buy/.test(codeProblems({ code: 'issuer_listed', action: 'buy_ok' })[0] || ''))
   check('an unknown top-level action is caught', codeProblems({ action: 'go_for_it' }).length === 1)
   const s = { type: 'object', required: ['a'], properties: { a: { type: 'integer' }, b: { enum: ['x'] } }, additionalProperties: false }
   check('schema: a good value passes', schemaProblems(s, { a: 1, b: 'x' }).length === 0)
@@ -169,14 +170,14 @@ function mcpAnswer (msg) {
   const { name, arguments: a } = msg.params
   const invalid = a.chain === BAD_CHAIN || a.address === BAD_ADDRESS || !a.chain || !a.address
   if (invalid && name === 'list_stock_tokens' && crash) return [500, { error: 'internal error' }]
-  if (invalid && name === 'compare_venues') return [200, ok({ content: [{ type: 'text', text: 'fine' }], structuredContent: { code: 'issuer_listed', action: 'buy_ok' } })]
+  if (invalid && name === 'compare_venues') return [200, ok({ content: [{ type: 'text', text: 'fine' }], structuredContent: { code: 'issuer_listed', action: 'check_before_buy' } })]
   if (invalid && name === 'check_before_buy' && forgiveQuotes) return [200, ok({ content: [{ type: 'text', text: 'ok' }], structuredContent: { code: 'buy_unknown', action: 'ask_again_later' }, _meta: { 'com.proofofstock/arguments': { filled: ['chain'] } } })]
   if (invalid && name === 'verify_anchor') return [200, ok({ content: [{ type: 'text', text: 'no token by that ticker' }], structuredContent: { code: 'not_listed', action: 'do_not_buy' } })]
-  if (invalid && name === 'list_recent_impostors') return [200, ok({ content: [{ type: 'text', text: 'ok' }], structuredContent: { code: 'issuer_listed', action: 'buy_ok' }, _meta: { 'com.proofofstock/arguments': { filled: ['chain'] } } })]
+  if (invalid && name === 'list_recent_impostors') return [200, ok({ content: [{ type: 'text', text: 'ok' }], structuredContent: { code: 'issuer_listed', action: 'check_before_buy' }, _meta: { 'com.proofofstock/arguments': { filled: ['chain'] } } })]
   if (invalid) return [200, { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'invalid arguments', data: { code: 'bad_arguments', action: 'fix_arguments' } } }]
   if (name === 'find_stock_token') return [200, ok({ content: [{ type: 'text', text: 'down' }], isError: true, structuredContent: { code: 'bad_arguments', action: 'fix_arguments' } })]
   if (name === 'list_largest_gaps') return [200, ok({ content: [{ type: 'text', text: 'x' }], structuredContent: { rows: [] } })]
-  return [200, ok({ content: [{ type: 'text', text: 'ok' }], structuredContent: { code: 'issuer_listed', action: 'buy_ok' } })]
+  return [200, ok({ content: [{ type: 'text', text: 'ok' }], structuredContent: { code: 'issuer_listed', action: 'check_before_buy' } })]
 }
 /** @type {Record<string, string>} */
 const pages = {
@@ -206,7 +207,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/api/pass') return json(402, { x402Version: 1, error: 'pay', accepts: [{ scheme: 'exact', network: 'base', maxAmountRequired: '10000', resource: SITE + '/api/pass', payTo: '0x' + '1'.repeat(40), asset: '0x' + '9'.repeat(40) }] })
   if (u.pathname === '/verify' || u.pathname === '/api/verify') {
     if (u.searchParams.get('chain') !== 'base' || !/^0x[0-9a-f]{40}$/.test(u.searchParams.get('address') || '')) return json(400, { error: 'bad', code: 'bad_arguments', action: 'fix_arguments' })
-    return json(200, { listed: true, code: 'issuer_listed', action: 'buy_ok' })
+    return json(200, { listed: true, code: 'issuer_listed', action: 'check_before_buy' })
   }
   if (u.pathname === '/api/status') return json(200, { base: {} })
   return json(404, { error: 'not found', code: 'not_found', action: 'fix_arguments' })

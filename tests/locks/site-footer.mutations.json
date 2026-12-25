@@ -55,10 +55,10 @@
       "expect": "FAIL the footer's bottom line"
     },
     {
-      "name": "the landing's Status loses the exam chip's place",
-      "find": "${esc(l.label)}</a><!--exam-->`",
-      "replace": "${esc(l.label)}</a>`",
-      "expect": "FAIL on the landing, Status carries the live dot"
+      "name": "an exam placeholder comes back into the footer",
+      "find": "${esc(l.label)}</a>`",
+      "replace": "${esc(l.label)}</a><!--exam-->`",
+      "expect": "FAIL on the landing, Status carries the live dot and nothing after it"
     },
     {
       "name": "MCP tools is dropped from the footer",
@@ -83,6 +83,12 @@
       "find": "href: '.well-known/security.txt' }",
       "replace": "href: 'security.txt' }",
       "expect": "FAIL every page the logo, a tab or a footer link opens answers 200"
+    },
+    {
+      "name": "/scan links itself in its footer",
+      "find": "  const shown = (l) => (l.id !== 'security' || security) && l.id !== here\n",
+      "replace": "  const shown = (l) => (l.id !== 'security' || security)\n",
+      "expect": "FAIL /stocks/scan: its footer does not link /scan"
     }
   ]
 }

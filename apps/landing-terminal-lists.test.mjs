@@ -32,8 +32,8 @@ const T = new Function(`const ISSUER_LABEL = ${table('ISSUER_LABEL')}\nconst CHA
 
 /** @param {boolean} [fresh] */
 const st = (fresh = true) => ({
-  base: { registry_records: 1200, readings_tokens: 300, co_lists: [{ issuer: 'dinari', count: 450, fresh }] },
-  robinhood: { registry_records: 210, readings_tokens: 150, co_lists: [{ issuer: 'ondo', count: 12, fresh: true }] },
+  base: { registry_records: 1200, readings_tokens: 300, readings_priced: 20, co_lists: [{ issuer: 'dinari', count: 450, fresh }] },
+  robinhood: { registry_records: 210, readings_tokens: 150, readings_priced: 40, co_lists: [{ issuer: 'ondo', count: 12, fresh: true }] },
 })
 // The same lists as the server hands the card (issuerLists): one entry per list, records counted.
 const cardLists = [
@@ -44,8 +44,11 @@ const card = tokensTileOf(/** @type {any} */ (cardLists)).n
 
 const s = st()
 const wide = `${T.listsGreeting(s, 'base')} · ${T.listsGreeting(s, 'robinhood')}`
-check('the wide greeting names all four lists, each with its count', wide === 'Coinbase 1200 and Dinari 450 on Base (300 with prices) · Robinhood 210 and Ondo 12 on Robinhood Chain (150 with prices)', wide)
-check('...and says the tokens with prices after the chain, not after one list', !/\d \(\d+ with prices\) and /.test(wide), wide)
+check('the wide greeting names all four lists, each with its count', wide === 'Coinbase 1200 and Dinari 450 on Base (300 tracked, 20 with a usable gap now) · Robinhood 210 and Ondo 12 on Robinhood Chain (150 tracked, 40 with a usable gap now)', wide)
+check('...and says the tracked tokens after the chain, not after one list', !/\d \(\d+ tracked[^)]*\) and /.test(wide), wide)
+check('...and never calls the tracked tokens "with prices" (site audit, 24.12: that was the tracked count)', !/with prices/.test(wide) && !/with prices/.test(block), wide)
+const noPriced = { base: { ...s.base, readings_priced: null } }
+check('a status without readings_priced says the tracked count alone, never a guessed usable count', T.listsGreeting(noPriced, 'base') === 'Coinbase 1200 and Dinari 450 on Base (300 tracked)', T.listsGreeting(noPriced, 'base'))
 const sum = (/** @type {string} */ x) => Number(x.replace(/,/g, ''))
 const narrow = [T.listsCounted(s.base), T.listsCounted(s.robinhood)]
 check('the narrow greeting\'s two sums add up to the card\'s issuer tokens', card === 1872 && sum(narrow[0]) + sum(narrow[1]) === card && narrow[0] === '1,650' && narrow[1] === '222', narrow.join(' + ') + ' vs ' + card)

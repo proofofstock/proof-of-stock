@@ -73,12 +73,6 @@
       "expect": "FAIL ...the last line says it is our own server's ask"
     },
     {
-      "name": "a dollar sign in the answer rewrites the page",
-      "find": "return String(html).replace(EXAMPLE_SLOT, () => cardHtml)",
-      "replace": "return String(html).replace(EXAMPLE_SLOT, cardHtml)",
-      "expect": "FAIL with an answer the block takes that place"
-    },
-    {
       "name": "the proof no longer says the dry run is not in it",
       "find": "  if (!sim) return slot('<b>not in this example</b>",
       "replace": "  if (!sim) return ''\n  if (0) return slot('<b>not in this example</b>",

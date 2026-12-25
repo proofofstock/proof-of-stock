@@ -1,5 +1,5 @@
 {
-  "_finding": "08.12: the terminal is short until it is used; a focus, a command or a chip opens it once, and the page follows the growth so the prompt or the chip stays under the pointer.",
+  "_finding": "08.12: the terminal is short until it is used; a focus, a command or a chip opens it once, and the page follows the growth so the prompt or the chip stays under the pointer. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now.",
   "target": "apps/stocks-web/app.js",
   "runner": [
     "node",
@@ -91,10 +91,10 @@
       "expect": "FAIL the chips and the terminal's own keys are the near ones"
     },
     {
-      "name": "the strip's items lose their words",
-      "find": " title: `${r.symbol} on ${c === 'base' ? 'Base' : 'Robinhood Chain'}: on-chain price vs the issuer's. Opens its passport.`,",
-      "replace": "",
-      "expect": "FAIL every item says its token and its chain in full"
+      "name": "the strip's script comes back",
+      "find": "  // (The running tape of gaps left the landing",
+      "replace": "  function tape () { return document.getElementById('tape') }\n  // (The running tape of gaps left the landing",
+      "expect": "FAIL it is gone, from the page, the styles and the script"
     },
     {
       "name": "the window is made short again when it is cleared",

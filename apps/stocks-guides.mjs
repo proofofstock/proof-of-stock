@@ -28,7 +28,7 @@ import { guideTermId } from './stocks-seo.mjs'
 export { GUIDES }
 
 /** The site's words under every guide: the same as the ticker pages'. */
-export const GUIDE_DISCLAIMER = 'Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says what to do with a token.'
+export const GUIDE_DISCLAIMER = 'Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says whether a stock is a good buy.'
 
 /** The guides index's own head. */
 export const GUIDES_INDEX = Object.freeze({

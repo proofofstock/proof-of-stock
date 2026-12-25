@@ -215,7 +215,7 @@ console.log('the fold: every fragment in [Unreleased], what the next release wil
   check('the release\'s section equals the fold\'s [Unreleased], with fragments, with fragments alone, and with [Unreleased] alone', same(cl, frags) && same('## [Unreleased]\n\n## [1.0.0] - 2026-11-01\n', [frags[0]]) && same(cl, []) && same('# C\n\n## [Unreleased]\n\n### Added\n- x\n', frags))
   const fp = foldPlan()
   const real = fileOfRoot('CHANGELOG.md')
-  check('...and on this repository\'s own CHANGELOG.md and changelog.d/, as the next release would cut them', (() => { try { return same(real, fp.fragments.map((name) => ({ name, text: fileOfRoot(FRAGMENTS + '/' + name) }))) } catch (e) { return false } })())
+  check('...and on this repository\'s own CHANGELOG.md and changelog.d/, as the next release would cut them', (() => { if (!fp.fragments.length && !notesOf(real, 'Unreleased').trim()) return true /* just after a release: nothing waits, nothing to cut */; try { return same(real, fp.fragments.map((name) => ({ name, text: fileOfRoot(FRAGMENTS + '/' + name) }))) } catch (e) { return false } })())
   check('...every fragment\'s entries in the folded [Unreleased]', fp.fragments.every((name) => Object.values(parseEntries(fileOfRoot(FRAGMENTS + '/' + name), name)).flat().every((e) => notesOf(fp.changelog, 'Unreleased').includes(e))))
   check('...and folding this repository a second time changes nothing', (() => { try { return foldUnreleased(fp.changelog, fp.fragments.map((name) => ({ name, text: fileOfRoot(FRAGMENTS + '/' + name) }))) === fp.changelog } catch (e) { return false } })())
 

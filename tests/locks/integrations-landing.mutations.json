@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "the landing leaves the trust strip out",
-      "find": "landingBoard()), landingStrip()),",
-      "replace": "landingBoard()), null),",
-      "expect": "FAIL GET /api/status/agents counts both programs; the agents cell, which shows those that ran a check, says that count is counting"
+      "find": "strip.html), strip.line), landingHeroCard()))",
+      "replace": "null), strip.line), landingHeroCard()))",
+      "expect": "FAIL with the agent counter off, /status says a dash with its reason; the landing draws no agents cell, and its checks still count"
     }
   ]
 }

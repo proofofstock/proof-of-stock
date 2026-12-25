@@ -87,7 +87,9 @@ node scripts/verdict-check.mjs /tmp/sv.json --expect-chain robinhood --allow-tes
 rm /tmp/sv.json
 ```
 
-Exit 0 with `valid` (5 if the token's answer is not `buy_ok`: pick a listed one). Without `--allow-test-keys` the same statement is exit 3 (`test_stage`): every key served in
+Exit 5 with `valid (exit 5)` and "its action is check_before_buy": since 24.12 a listed `/verify` answer is `issuer_listed`,
+which asks for check_before_buy and never allows a buy (an off-list one is 5 with `do_not_buy`). Exit 0 needs a signed
+check_before_buy answer that allowed the buy (`buy_allowed`). Without `--allow-test-keys` the same statement is exit 3 (`test_stage`): every key served in
 this release is a test key. A statement holds no secret, but keep the example in the owner's notes, not in git.
 
 A Base listed answer is refused with `coverage_not_definite` while Dinari's list is unread: that is the rule, not a

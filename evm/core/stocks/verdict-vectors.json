@@ -29,7 +29,7 @@
         "message": {
           "verdict": "listed",
           "code": "issuer_listed",
-          "action": "buy_ok",
+          "action": "check_before_buy",
           "token": "0xabababababababababababababababababababab",
           "blockNumber": "40000000",
           "blockHash": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
@@ -57,11 +57,11 @@
           "requestNonce": "0x0000000000000000000000000000000000000000000000000000000000000000",
           "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
         },
-        "signature": "0xe9df6faf5db079cdf1c2285ef69058d85634f5a97fbc55fe79d9e95a75930a2129a256c7b5958fe711b8a1b34e0052f2930509f993eda1e278c8442761d629561b"
+        "signature": "0xa13c3f8dfb6566feff29680f98567514b71e64c7c993ea8c30da1ff008b0b10229ccecce1c62c7def2ed1b09ac65b5257bdca2c1528fb92f74187195b8dcad5b1b"
       },
       "domainSeparator": "0xbfa486efd09b2cba6e25add3ea7bec576c7cc9f6d76d76b4d8a61c0456485604",
-      "hashStruct": "0x2e642f9fa61002dda87700c631912b3992d672d812c869a5479ffbe113e9453d",
-      "digest": "0xe82bfc76c626bb6972972f143be8f6b26ac2fef73065c4b4a424dfe8871ff1ac",
+      "hashStruct": "0x06f69de32cf5843166c9963bf0e072a0945cce182430db98b6f4115841f6b41b",
+      "digest": "0x1d06e88396329f774a1d3498c8bbd8a25b837faf50223f7093d541092bb61027",
       "signer": "0x83155a2dad2d712a7e8bc31481b2adb57ca0aeec",
       "nowS": "1800000000",
       "expect": {

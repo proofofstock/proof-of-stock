@@ -108,11 +108,14 @@ check('no code may deny without the lists today: the exception waits for a code 
 }
 check('a code that is not signable is refused with every pair', ['name_match', 'simulation_only', 'payment_required'].every((c) => verdicts.every((v) => actions.every((a) => !pairAllowed(v, a, c)))))
 check('names outside the tables are refused, never defaulted', !pairAllowed('LISTED', 'allow', 'issuer_listed') && !pairAllowed('listed', 'yes', 'issuer_listed') && !pairAllowed('listed', 'allow', '__proto__'))
+// The signed action is about the token's identity: allow says "this contract is the stock", which a listed verdict
+// earns. Since 24.12 the two listed identity codes ask the agent for check_before_buy (the list says nothing about price,
+// size or liquidity), and they still sign allow; no other code that is not buy_ok signs allow.
 check('the signed action agrees with the answer\'s own action: a code an agent may act on as buy_ok signs allow, a do_not_buy signs deny', SIGNABLE.every((c) => {
   const signed = CODE_RULES[c].actions[0]
   if (ACTION_OF[c] === 'buy_ok') return signed === 'allow'
   if (ACTION_OF[c] === 'do_not_buy') return signed === 'deny'
-  return signed !== 'allow' || c === 'issuer_listed_off_hours'
+  return signed !== 'allow' || c === 'issuer_listed' || c === 'issuer_listed_off_hours'
 }))
 check('the definite verdicts are the three the standard names', DEFINITE_VERDICTS.join() === 'listed,not_listed,impostor')
 

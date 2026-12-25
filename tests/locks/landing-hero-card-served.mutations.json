@@ -7,20 +7,20 @@
   "mutations": [
     {
       "name": "the card is built from any answer, not the one held",
-      "find": "return held && exampleBody && exampleBody.html === held ? heroCardHtml(exampleBody.body, { also: hideRh ? null : issuerLists() }) : null",
-      "replace": "return exampleBody ? heroCardHtml(exampleBody.body, { also: hideRh ? null : issuerLists() }) : null",
+      "find": "return held && exampleBody && exampleBody.html === held ? heroCardHtml(exampleBody.body, { also: hideRh ? null : issuerLists(), exam: examOn }) : null",
+      "replace": "return exampleBody ? heroCardHtml(exampleBody.body, { also: hideRh ? null : issuerLists(), exam: examOn }) : null",
       "expect": "FAIL the card is built only from the body the held $100 block was made from"
     },
     {
       "name": "the page leaves the card out",
-      "find": "Buffer.from(withHeroCard(withExample(",
-      "replace": "Buffer.from(((h) => h)(withExample(",
+      "find": "Buffer.from(withHeroCard(withLookLine(",
+      "replace": "Buffer.from(((h) => h)(withLookLine(",
       "expect": "FAIL with the example on, the hero shows the card"
     },
     {
       "name": "the card names Robinhood Chain while the page hides it",
-      "find": "{ also: hideRh ? null : issuerLists() }",
-      "replace": "{ also: issuerLists() }",
+      "find": "{ also: hideRh ? null : issuerLists(), exam: examOn }",
+      "replace": "{ also: issuerLists(), exam: examOn }",
       "expect": "FAIL while the landing hides Robinhood Chain (no-rh)"
     }
   ]

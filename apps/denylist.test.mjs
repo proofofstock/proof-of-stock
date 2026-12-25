@@ -137,7 +137,12 @@ console.log('an address the issuer has since listed (outside security report, 08
   for (const [c, items] of [['base', [
     { address: A, symbol: 'NEWc', name: 'Newly Listed', kind: 'registry_name', ticker: 'NEW', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: recent },
     { address: a(4), symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: LISTED, first_seen_at: recent },
-  ]], ['robinhood', []]]) {
+  ]], ['robinhood', [
+    // Two the free file leaves out, so in_window is not the list's length: a flag first seen before the window, and a kind
+    // the file does not publish (review of #767).
+    { address: a(7), symbol: 'TSLA', name: 'Tesla', kind: 'registry_symbol', ticker: 'TSLA', registry_symbol: 'TSLA', registry_address: R, first_seen_at: '2026-10-01T00:00:00Z' },
+    { address: a(8), symbol: 'TSLA', name: 'x', kind: 'ticker', ticker: 'TSLA', registry_symbol: 'TSLA', registry_address: R, first_seen_at: recent },
+  ]]]) {
     fs.mkdirSync(path.join(roots[c], 'stock-peg'), { recursive: true })
     fs.writeFileSync(path.join(roots[c], 'stock-peg', 'impostors.json'), JSON.stringify({ generated_at: '2026-11-27T06:00:00Z', chain: c, counts: {}, items }))
   }
@@ -152,6 +157,11 @@ console.log('an address the issuer has since listed (outside security report, 08
   const d = await (await fetch(`${base}/denylist.json`)).json()
   check('the denylist does not name the issuer\'s own contract', Array.isArray(d.entries) && !d.entries.some((e) => e.address === A), JSON.stringify(d.entries?.map((e) => e.address)))
   check('the denylist still names the open look-alike, and counts only what it names', d.entries?.some((e) => e.address === a(4)) && d.sources?.base?.count === 1)
+  // Site audit, 24.12: /status named every open flag as the file's size. lookalike_feed.in_window is the file's own count.
+  const st = await (await fetch(`${base}/api/status`)).json()
+  check('/api/status lookalike_feed.in_window, summed over the chains, is the length of the file\'s entries', Number.isInteger(st.base?.lookalike_feed?.in_window) && Number.isInteger(st.robinhood?.lookalike_feed?.in_window) && st.base.lookalike_feed.in_window + st.robinhood.lookalike_feed.in_window === d.entries.length && st.base.lookalike_feed.in_window === d.sources.base.count && st.robinhood.lookalike_feed.in_window === d.sources.robinhood.count, JSON.stringify([st.base?.lookalike_feed, st.robinhood?.lookalike_feed, d.entries?.length]))
+  check('...and it leaves out what the file leaves out: a flag older than the window, a kind it does not publish', st.robinhood.lookalike_feed.items === 2 && st.robinhood.lookalike_feed.in_window === 0, JSON.stringify(st.robinhood?.lookalike_feed))
+  check('lookalike_feed.listed is the file\'s own listed count: the published kinds, of any age', st.robinhood.lookalike_feed.listed === 1 && st.robinhood.lookalike_feed.listed === d.sources.robinhood.listed && st.base.lookalike_feed.listed === d.sources.base.listed, JSON.stringify([st.robinhood?.lookalike_feed, d.sources]))
   const api = await (await fetch(`${base}/api/impostors?chain=base`)).json()
   check('/api/impostors does not name the issuer\'s own contract', Array.isArray(api.chains?.base?.items) && !api.chains.base.items.some((i) => i.address === A) && api.chains.base.items.some((i) => i.address === a(4)), JSON.stringify(api).slice(0, 300))
   const m = await mcp('list_recent_impostors', { chain: 'base' })

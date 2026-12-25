@@ -3,7 +3,7 @@
   "name": "com.proofofstock/proof-of-stock",
   "title": "Proof of Stock",
   "description": "Pre-trade layer for agents. check_before_buy: issuer proof, quote, dry-run. Base, Robinhood Chain",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "websiteUrl": "https://proofofstock.com",
   "icons": [
     {

@@ -1,5 +1,6 @@
 // scripts/stocks/simulate-probe.mjs: does simulate_buy, and check_before_buy over it, still answer? Asked from stp-health
-// every 15 minutes (scripts/stocks/health-check.mjs), on the host, against the site itself (owner, 05.12.2026: it broke
+// (scripts/stocks/health-check.mjs) on every other pass, about every 30 minutes (probe-cadence.mjs: 25 minutes or more
+// since the last run, kept in the state file as `last_run_at`; owner, 25.12), on the host, against the site itself (owner, 05.12.2026: it broke
 // several times in a week, a crash on chain=constructor among them, and the host noticed none of it; the analytics, read by
 // hand, did).
 //
@@ -20,6 +21,7 @@
 //
 // Alerts, like the outside canary's (canaryChecks): a call that failed PROBE_FAILED_IN_A_ROW runs in a row is an alert,
 // told at once; the first run it passes again clears it. One failed run says nothing either way: it can be the network.
+// Runs, not stp-health passes: with a run about every 30 minutes, a broken simulate_buy is told about an hour later.
 // A source line that did not answer as many runs in a row is an alert of its own, and so is the deep token unquoted.
 //
 // ⚠ COUNTS AND REASONS ONLY. No answer body, no summary sentence, no number from an answer goes into a message, the
@@ -31,6 +33,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { OUTCOMES, REFUSALS, QUOTE_RESULTS, QUOTE_SOURCES, QUOTE_REASONS, SIMULATE_UNITS } from '../../evm/core/stocks/simulate.mjs'
 import { DECISIONS, UNKNOWN_REASONS, FAIL_REASONS, decisionOf } from '../../evm/core/stocks/check-before-buy.mjs'
+import { PROBE_APART_MIN, lastRunOf } from './probe-cadence.mjs'
+export { probeDue, PROBE_EVERY_MS, PROBE_APART_MIN } from './probe-cadence.mjs'
 
 /** The calls of one run, in order. A deep token per chain, by its issuer ticker: resolved by the site as an agent would.
  * The check goes after the simulate of its chain, whose resolved address it is asked with. */
@@ -184,8 +188,10 @@ export async function runProbe ({ site, key = null, fetchImpl = fetch, sleep = (
 export const probeStateFile = (env = process.env) => env.STP_PROBE_STATE || path.join(path.dirname(env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json'), 'probe.json')
 
 /**
- * The state: { calls: { name: { fails, why } }, sources: { 'chain:source': { silent } }, faults: faultChecks' state }.
- * Anything malformed starts over.
+ * The state: { calls: { name: { fails, why } }, sources: { 'chain:source': { silent } }, faults: faultChecks' state,
+ * last_run_at: the last run's time in ms (probe-cadence.mjs), only when one is kept }. Anything malformed starts over.
+ * @param {string} file
+ * @returns {{ calls: object, sources: object, quotes: object, faults: object, last_run_at?: number }}
  */
 export function readProbeState (file) {
   let j
@@ -195,7 +201,8 @@ export function readProbeState (file) {
   if (isObj(j) && isObj(j.calls)) for (const [k, v] of Object.entries(j.calls)) if (isObj(v) && Number.isInteger(v.fails) && v.fails >= 0) calls[k] = { fails: v.fails, why: typeof v.why === 'string' ? v.why.slice(0, 40) : null }
   if (isObj(j) && isObj(j.sources)) for (const [k, v] of Object.entries(j.sources)) if (isObj(v) && Number.isInteger(v.silent) && v.silent >= 0) sources[k] = { silent: v.silent }
   if (isObj(j) && isObj(j.quotes)) for (const [k, v] of Object.entries(j.quotes)) if (isObj(v) && Number.isInteger(v.none) && v.none >= 0) quotes[k] = { none: v.none }
-  return { calls, sources, quotes, faults }
+  const last = isObj(j) ? lastRunOf(j.last_run_at) : null
+  return { calls, sources, quotes, faults, ...(last != null ? { last_run_at: last } : {}) }
 }
 export function writeProbeState (file, state) {
   try { fs.mkdirSync(path.dirname(file), { recursive: true }); const tmp = file + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 }); fs.renameSync(tmp, file); return true } catch (_) { return false }
@@ -230,7 +237,7 @@ export function probeChecks ({ results, state = { calls: {}, sources: {}, quotes
         const silent = line === 'silent' ? (state.sources[sk]?.silent || 0) + 1 : 0
         next.sources[sk] = { silent }
         if (silent === 0) checks.push({ key: 'probe-source:' + sk, bad: false, text: `${CHAIN_NAME[call.chain]}: the ${src} line answers simulate_buy again.` })
-        else if (silent >= inARow) checks.push({ key: 'probe-source:' + sk, bad: true, text: `${CHAIN_NAME[call.chain]}: the ${src} line has not answered simulate_buy for ${silent} checks in a row (15 min apart, an outage reason each time). Its quotes are missing from the answers until it does.` })
+        else if (silent >= inARow) checks.push({ key: 'probe-source:' + sk, bad: true, text: `${CHAIN_NAME[call.chain]}: the ${src} line has not answered simulate_buy for ${silent} checks in a row (about ${PROBE_APART_MIN} min apart, an outage reason each time). Its quotes are missing from the answers until it does.` })
       }
       const anySilent = Object.values(r.sources || {}).includes('silent')
       if (r.quoted === true) {
@@ -245,7 +252,7 @@ export function probeChecks ({ results, state = { calls: {}, sources: {}, quotes
     }
     const fails = (state.calls[r.name]?.fails || 0) + 1
     next.calls[r.name] = { fails, why: r.why }
-    if (fails >= inARow) checks.push({ key, bad: true, text: `${where} failed the live probe ${fails} times in a row (15 min apart), last: ${r.why}. Agents asking it get no usable answer: look at journalctl -u stp-web.service.` })
+    if (fails >= inARow) checks.push({ key, bad: true, text: `${where} failed the live probe ${fails} times in a row (about ${PROBE_APART_MIN} min apart), last: ${r.why}. Agents asking it get no usable answer: look at journalctl -u stp-web.service.` })
   }
   return { checks, state: next }
 }

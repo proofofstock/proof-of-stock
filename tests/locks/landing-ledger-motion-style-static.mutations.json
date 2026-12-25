@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Under reduced motion the stylesheet itself shows every part at once and lights no figure; no digits are laid over one; the colours are the theme's.",
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Under reduced motion the stylesheet itself shows every part at once and lights no figure; no digits are laid over one; the colours are the theme's. The home cut (owner, 24.12) took the block off the landing; its motion is the hero card's now, and the lock holds that.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "reduced motion still holds a row unseen",
-      "find": "@media (prefers-reduced-motion: reduce) { .cmp-wait-table .cmp-vs tbody tr { opacity: 1; } }\n",
-      "replace": "",
+      "find": ".ev-ok { color: var(--ok); display: inline-block; }",
+      "replace": "#hero-ev.ev-wait dd { opacity: 0; }\n.ev-ok { color: var(--ok); display: inline-block; }",
       "expect": "FAIL under reduced motion everything shows at once"
     },
     {
       "name": "a colour of its own",
-      "find": ".cmp-wait-table .cmp-vs tbody tr { opacity: 0; }",
-      "replace": ".cmp-wait-table .cmp-vs tbody tr { opacity: 0; color: #2a3f1a; }",
+      "find": ".cmp-vs th[scope=\"row\"] { font-weight: 400; }",
+      "replace": ".cmp-vs th[scope=\"row\"] { font-weight: 400; color: #2a3f1a; }",
       "expect": "FAIL its colours are the theme's"
     },
     {

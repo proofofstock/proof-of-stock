@@ -1,0 +1,46 @@
+{
+  "_finding": "The B20 reads' chunks were raised so the same reads at the same block take fewer calls; a node that later lowers its cap must degrade the read, not break it. A chunk refused for its size (HTTP 413, or gas or size words, never a rate limit) is read as two halves, each once, the answers whole and in order.",
+  "target": "apps/b20-chunks.mjs",
+  "runner": [
+    "node",
+    "apps/b20-chunks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a chunk refused for its size is not halved",
+      "find": "    if (!isSizeRefused(e) || part.length < 2) throw e",
+      "replace": "    throw e",
+      "expect": "FAIL an HTTP 413 on a 1000-call chunk: its halves are read"
+    },
+    {
+      "name": "the halves are halved again, down to a call at a time",
+      "find": "    const a = await run(part.slice(0, h))\n    const b = await run(part.slice(h))",
+      "replace": "    const a = await runSplitting(part.slice(0, h), run)\n    const b = await runSplitting(part.slice(h), run)",
+      "expect": "FAIL a half refused again fails the read, after one split"
+    },
+    {
+      "name": "the second half's answers are lost",
+      "find": "    return [...a, ...b]",
+      "replace": "    return [...a, ...a]",
+      "expect": "FAIL the halves join in order"
+    },
+    {
+      "name": "a rate limit is taken for a size refusal",
+      "find": "  return SIZE_WORDS.test(msg) && !RATE_WORDS.test(msg)",
+      "replace": "  return SIZE_WORDS.test(msg) || /limit/i.test(msg)",
+      "expect": "FAIL a rate limit is no size refusal"
+    },
+    {
+      "name": "the chunk goes back to 200 calls",
+      "find": "export const CHUNK = 1000",
+      "replace": "export const CHUNK = 200",
+      "expect": "FAIL a chunk is a thousand calls"
+    },
+    {
+      "name": "a per-second rate limit is taken for a size refusal",
+      "find": "|per second|requests? per/i",
+      "replace": "/i",
+      "expect": "FAIL a per-second limit is no size refusal"
+    }
+  ]
+}

@@ -50,7 +50,8 @@ const WIDTHS = [320, 360, 375, 390, 768, 1024, 1280, 1440, 1920]
 
 // ── the app, on the loopback, with no network of its own ────────────────────────────────────────────────────────────
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-overflow-'))
-// The landing's side-by-side holds a live answer here (16.12: the table and the proof must fit a 390 px phone, and since 23.12 the hero's card that shows its figures): a
+// The landing's hero card and the picture page's side-by-side (/compare-card; the home cut, owner 24.12, took it off the
+// landing) hold a live answer here (16.12: the table and the proof must fit a 390 px phone, and so must the card): a
 // synthetic one, with wide numbers and a long command, so the widest the block gets is what is measured.
 const WIDE = ledgerAnswer({
   amount_in: { usd: 1000000, asset: 'USDC' },
@@ -67,7 +68,7 @@ const found = async (paths, marker) => {
   return null
 }
 const PAGES = [
-  { name: 'the landing', url: await found(['/stocks/', '/'], /id="mcp-json"/), ready: `!!document.getElementById('mcp-json') && !!document.querySelector('.cmp-live')`, connect: true },
+  { name: 'the landing', url: await found(['/stocks/', '/'], /id="mcp-json"/), ready: `!!document.getElementById('mcp-json') && !!document.querySelector('#hero-ev:not(.ev-none) time')`, connect: true },
   { name: 'the docs home', url: await found(['/stocks/docs/', '/docs/'], /class="cats"/), ready: `!!document.querySelector('.cats')` },
   { name: 'a docs page with code', url: await found(['/stocks/docs/tutorials/connect-an-agent.md', '/docs/tutorials/connect-an-agent.md'], /<pre/), ready: `!!document.querySelector('main pre')` },
 ]
@@ -120,8 +121,10 @@ try {
   for (const p of PAGES) check(`the app serves ${p.name}`, p.url != null)
   // The first view starts the example's ask and does not wait; a later one carries the answer.
   let liveLedger = false
-  for (let i = 0; i < 50 && PAGES[0].url && !liveLedger; i++) { liveLedger = (await (await fetch(PAGES[0].url)).text()).includes('<span class="cmp-live">Live</span>'); if (!liveLedger) await sleep(50) }
-  check('the landing carries a live answer in its side-by-side, so the widths below measure the instruments too', liveLedger)
+  for (let i = 0; i < 50 && PAGES[0].url && !liveLedger; i++) { liveLedger = (await (await fetch(PAGES[0].url)).text()).includes('<aside class="ev" id="hero-ev"'); if (!liveLedger) await sleep(50) }
+  check('the landing carries a live answer in its hero card, so the widths below measure the instrument too', liveLedger)
+  const CARD_PAGE = await found(['/stocks/compare-card', '/compare-card'], /<span class="cmp-live">Live<\/span>/)
+  check('the picture page carries the side-by-side with the same answer', CARD_PAGE != null)
   const launched = await launchBrowser({ launch: connect, cleanup: dropBrowser })
   if (launched.skipped) { await dropBrowser(); await app.stop(); fs.rmSync(empty, { recursive: true, force: true }); console.log('\n0 passed, 0 failed'); process.exit(0) }
   if (!launched.ok) throw launched.error
@@ -149,39 +152,44 @@ try {
     }
   }
 
-  // The side-by-side at 390 px with its proof open and every chip opened whole: the longest hashes still wrap inside the screen. A chip opens
-  // from the keyboard too, and under reduced motion the Live dot stands still.
+  // The hero card at 390 px with its Proof open: the list's whole hash wraps inside the card and the screen, and a
+  // keyboard opens it.
   if (PAGES[0].url) {
-    console.log('the side-by-side at 390 px, proof open, chips open')
+    console.log('the hero card at 390 px, Proof open')
     await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
     await send('Page.navigate', { url: PAGES[0].url })
-    await until(`document.readyState === 'complete' && !!document.querySelector('.cmp-live')`)
-    // The proof is closed until asked for, and a keyboard opens it.
-    check('the proof starts closed', await js(`!document.querySelector('details.cmp-more').open`))
-    await js(`document.querySelector('details.cmp-more > summary').focus(); true`)
+    await until(`document.readyState === 'complete' && !!document.querySelector('#hero-ev details.ev-proof')`)
+    check('the card\'s Proof starts closed', await js(`!document.querySelector('#hero-ev details.ev-proof').open`))
+    await js(`document.querySelector('#hero-ev details.ev-proof > summary').focus(); true`)
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
     await sleep(100)
-    check('...and opens on Enter from the keyboard', await js(`document.querySelector('details.cmp-more').open === true`))
-    const n = await js(`(() => { const bs = [...document.querySelectorAll('.cmp-hash')]; bs.forEach((b) => b.setAttribute('aria-expanded', 'true')); return bs.length })()`)
-    await sleep(100)
+    check('...and opens on Enter from the keyboard', await js(`document.querySelector('#hero-ev details.ev-proof').open === true`))
     const m = await js(MEASURE)
-    check('every chip opened, the page is still as wide as the screen and nothing is past its edges', n >= 3 && m.inner === 390 && m.scrollWidth <= 390 && m.n === 0, JSON.stringify({ n, ...m }))
-    const box = await js(`(() => { const r = document.getElementById('compare').getBoundingClientRect(); return { l: r.left, r: r.right, w: document.documentElement.clientWidth } })()`)
-    check('...and the side-by-side itself sits inside it', box.l >= 0 && box.r <= box.w, JSON.stringify(box))
-    // The hero's card, the table and the proof each clip at their rounded edge, so what runs past one would be cut, not
-    // scrolled: nothing in them may.
-    const cut = await js(`(() => ['#hero-ev', '.cmp-vs', '.cmp-more'].flatMap((sel) => { const box = document.querySelector(sel); const L = box.getBoundingClientRect(); return [...box.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > L.right + 1 || r.left < L.left - 1) }).slice(0, 5).map((e) => sel + ' ' + e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + '/' + Math.round(L.right)) }))()`)
-    check('...and nothing in the hero\'s card, the table or the proof runs past its own edge, where it would be cut', cut.length === 0, cut.join(', '))
-    await js(`document.querySelectorAll('.cmp-hash').forEach((b) => b.setAttribute('aria-expanded', 'false')); document.querySelector('.cmp-hash').focus(); true`)
-    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' })
-    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
-    await sleep(100)
-    check('a chip reached by the keyboard opens on Enter', await js(`document.activeElement && document.activeElement.classList.contains('cmp-hash') && document.activeElement.getAttribute('aria-expanded') === 'true'`))
+    check('...open, the page is still as wide as the screen and nothing is past its edges', m.inner === 390 && m.scrollWidth <= 390 && m.n === 0, JSON.stringify(m))
+    const cut = await js(`(() => { const box = document.getElementById('hero-ev'); const L = box.getBoundingClientRect(); return [...box.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > L.right + 1 || r.left < L.left - 1) }).slice(0, 5).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + '/' + Math.round(L.right)) })()`)
+    check('...and nothing in the hero\'s card runs past its own edge, where it would be cut', cut.length === 0, cut.join(', '))
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await sleep(50)
-    check('under reduced motion the Live dot stands still', (await js(`getComputedStyle(document.querySelector('.cmp-live'), '::before').animationName`)) === 'none')
+    check('under reduced motion the card\'s Live dot stands still', (await js(`getComputedStyle(document.querySelector('#hero-ev .ev-live'), '::before').animationName`)) === 'none')
     await send('Emulation.setEmulatedMedia', { features: [] })
+  }
+
+  // The side-by-side left the landing with the home cut (owner, 24.12): no reader meets it on a phone any more, only the
+  // picture page, a fixed 1200 px frame a renderer photographs (scripts/og/render-card.sh). There, with the widest answer,
+  // the page is no wider than its frame and nothing in the table runs past the table's rounded edge, where it would be cut.
+  // (Its chips and proof are the renderer's, held in apps/landing-dry-run.test.mjs; the card's Proof is held above.)
+  if (CARD_PAGE) {
+    console.log('the side-by-side on the picture page')
+    await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 675, deviceScaleFactor: 1, mobile: false })
+    await send('Page.navigate', { url: CARD_PAGE })
+    await until(`document.readyState === 'complete' && !!document.querySelector('.cmp-live')`)
+    const m = await js(MEASURE)
+    check('the picture page is as wide as its frame, nothing past its edges', m.inner === 1200 && m.scrollWidth <= 1200 && m.n === 0, JSON.stringify(m))
+    const box = await js(`(() => { const r = document.getElementById('dry-live').getBoundingClientRect(); return { l: r.left, r: r.right, w: document.documentElement.clientWidth } })()`)
+    check('...and the side-by-side itself sits inside it', box.l >= 0 && box.r <= box.w, JSON.stringify(box))
+    const cut = await js(`(() => { const box = document.querySelector('.cmp-vs'); const L = box.getBoundingClientRect(); return [...box.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > L.right + 1 || r.left < L.left - 1) }).slice(0, 5).map((e) => e.tagName + '.' + e.className + ' ' + Math.round(e.getBoundingClientRect().right) + '/' + Math.round(L.right)) })()`)
+    check('...and nothing in the table runs past its own edge, where it would be cut', cut.length === 0, cut.join(', '))
   }
 
   // The copy buttons take the whole text, URL and all, though the URL now stands on a line of its own.

@@ -88,12 +88,12 @@ Compared byte for byte. A change of wording is a new domain `version`.
   "pos_verdict": 1,
   "domain": { "name": "Proof of Stock verdict", "version": "1", "chainId": 4663 },
   "message": {
-    "verdict": "listed", "code": "issuer_listed", "action": "buy_ok",
+    "verdict": "listed", "code": "buy_allowed", "action": "buy_ok",
     "token": "0x…", "blockNumber": "…", "blockHash": "0x…",
     "lists": [{ "issuer": "ondo", "listHash": "0x…", "readAt": "…", "stale": false },
               { "issuer": "robinhood", "listHash": "0x…", "readAt": "…", "stale": false }],
     "listStale": false, "coverageVerdict": "definite",
-    "policyHash": "0x00…", "engine": "0x…", "issuedAt": "…", "expiresAt": "…",
+    "policyHash": "0x…", "engine": "0x…", "issuedAt": "…", "expiresAt": "…",
     "keyId": "0x…", "requestNonce": "0x00…",
     "notice": "Signed by Proof of Stock: what we answered, not a certification, audit or advice. Verify the token address."
   },
@@ -101,6 +101,10 @@ Compared byte for byte. A change of wording is a new domain `version`.
 }
 ```
 
+- This one is a check_before_buy answer that allowed a buy: `buy_allowed` is the only code that carries `buy_ok`. A
+  `/verify` answer about a listed token is `issuer_listed` with `check_before_buy` and a zero `policyHash`: the issuer's
+  list says whose contract it is, not that the trade is fine, so it allows no buy (exit 5 below). Until 24.12.2026
+  `issuer_listed` carried `buy_ok`; a statement signed that way no longer verifies (`R6_code`).
 - In `message`, integers are decimal strings, never JSON numbers; hex is lower case with `0x`; enums are by name.
   `domain.chainId` is the one JSON number, as EIP-712 wallets and libraries give it.
 - An unknown name is invalid, never "other". An extra field anywhere is invalid; a missing field is invalid.
@@ -195,7 +199,8 @@ From [the repository](https://github.com/proofofstock/proof-of-stock); Node 20 o
 is never used. `--now <unix>` checks as of another time. A flag whose value is missing (an unset shell variable) is
 exit 4, never "no expectation".
 
-- Exit 0 is only ever a valid statement with `action = buy_ok`. A valid statement with any other action is exit 5, so
+- Exit 0 is only ever a valid statement with `action = buy_ok`, which only `buy_allowed` carries. A valid statement with
+  any other action, `issuer_listed` included, is exit 5, so
   a script that buys on exit 0 fails closed with no flag. `--expect-buy-ok` turns that 5 into 1 (`expect_buy_ok`).
 - `--expect-nonce`: the nonce you sent; a statement made for another request, or with none, is invalid
   (`expect_nonce`).

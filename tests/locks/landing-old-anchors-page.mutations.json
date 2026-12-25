@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the home cuts moved blocks off the landing, never deleted them. A link someone kept to an old place on the page (/#how, /#pay, /#seal) must still reach what it named: on the page, or on the page it moved to.",
+  "_finding": "16.12 (owner): the home cuts moved blocks off the landing, never deleted them. A link someone kept to an old place on the page (/#how, /#pay, /#seal) must still reach what it named: on the page, or on the page it moved to. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -20,8 +20,8 @@
     },
     {
       "name": "#how comes back as an element",
-      "find": "<section class=\"dry sec\" id=\"dry-run\"",
-      "replace": "<section class=\"dry sec\" id=\"dry-run\"><span id=\"how\"></span",
+      "find": "<p class=\"cut-line sec\" id=\"dry-run\">",
+      "replace": "<p class=\"cut-line sec\" id=\"dry-run\"><span id=\"how\"></span>",
       "expect": "FAIL #how and #checks are on no element"
     },
     {

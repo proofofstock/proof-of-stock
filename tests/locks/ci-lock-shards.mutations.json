@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the lock job's timeout goes back to 20",
-      "find": "timeout-minutes: 30",
-      "replace": "timeout-minutes: 20",
+      "find": "timeout-minutes: 30\n    strategy:",
+      "replace": "timeout-minutes: 20\n    strategy:",
       "expect": "FAIL this repository's CI gives a lock shard at least 30 minutes"
     },
     {

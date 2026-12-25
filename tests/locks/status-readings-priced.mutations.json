@@ -1,0 +1,28 @@
+{
+  "_finding": "24.12 (site audit): the terminal greeting called the tracked tokens \"with prices\". /api/status readings_priced is overview()'s own priced count over /api/overview's list and window, memoized per chain per minute because /api/status is uncached and polled (review of #767).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "readings_priced is the tracked count",
+      "find": "readings_priced: pricedNow(c, w.window),",
+      "replace": "readings_priced: w.window ? w.window.byToken.size : null,",
+      "expect": "FAIL readings_priced is /api/overview's priced, and not the tracked count"
+    },
+    {
+      "name": "readings_priced is computed on every read",
+      "find": "if (hit && hit.records === records && hit.window === window && hit.loadedAt === window.loaded_at && hit.minute === minute) return hit.v",
+      "replace": "if (false) return hit.v",
+      "expect": "FAIL two status reads in the same minute run overview() once per chain"
+    },
+    {
+      "name": "readings_priced never counts again",
+      "find": "if (hit && hit.records === records && hit.window === window && hit.loadedAt === window.loaded_at && hit.minute === minute) return hit.v",
+      "replace": "if (hit) return hit.v",
+      "expect": "FAIL ...and the next minute counts again"
+    }
+  ]
+}

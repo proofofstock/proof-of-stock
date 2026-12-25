@@ -9,9 +9,9 @@
 //     for a headless browser, a page opened at a link or a printed page;
 //   - nothing runs past the screen's edge and nothing shifts the layout as the page is scrolled through;
 //   - the hero (owner, 23.12: "the headline is squeezed"): at 1440 and 1920 the headline takes at most three lines; from
-//     1024 up each count's label stands on one line, all four of one height; at every width each count's number and
+//     1024 up each count's label stands on one line, all three of one height; at every width each count's number and
 //     label share a centre within 1 px, labels are 14 px and stand on one line at 768 and 360 too; a number is at least
-//     36 px from 1440 up, about 32 at 768 and about 26 on a phone, and from 1024 up the four stand in a band of at most
+//     36 px from 1440 up, about 32 at 768 and about 26 on a phone, and from 1024 up the three (owner, 24.12: the agents' count left the strip) stand in a band of at most
 //     940 px centred under the hero (owner, 24.12: "it looks silly, make it bigger on desktop"); "How we count" is 24 px
 //     tall at least, the kicker is one line from 768 and on a phone breaks before "Base" with no hanging dot (one line ending in
 //     "Base" while no-rh hides Robinhood Chain), and no dot
@@ -73,7 +73,7 @@ const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood:
 const { port } = await app.start(0, '127.0.0.1')
 const ORIGIN = `http://127.0.0.1:${port}`
 let LANDING = null
-for (const p of ['/stocks/', '/']) { const r = await fetch(ORIGIN + p, { headers: { accept: 'text/html' } }); if (r.status === 200 && /id="dry-live"/.test(await r.text())) { LANDING = ORIGIN + p; break } }
+for (const p of ['/stocks/', '/']) { const r = await fetch(ORIGIN + p, { headers: { accept: 'text/html' } }); if (r.status === 200 && /id="hero-ev"/.test(await r.text())) { LANDING = ORIGIN + p; break } }
 
 // ── the browser, driven over the DevTools protocol ──────────────────────────────────────────────────────────────────
 let profile = null, proc = null, ws = null, nextId = 1
@@ -126,12 +126,6 @@ const SPY = `(() => {
     new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { window.__cls += e.value; window.__shifts.push(e.value) } }).observe({ type: 'layout-shift', buffered: true })
   } catch (_) {}
 })()`
-// Where every box of the block is laid out, against the page: its layout box (offset*), which a transform does not move,
-// so a box caught mid-animation is measured where the layout put it. Any change is the layout moving.
-const BOXES = `(() => [...document.querySelectorAll('#dry-live .cmp-step, #dry-live .cmp-arrow, #dry-live .cmp-big, #dry-live .cmp-big small, #dry-live .cmp-cap, #dry-live .cmp-vs tbody tr, #dry-live .cmp-m')].map((e) => { let x = 0, y = 0; for (let p = e; p; p = p.offsetParent) { x += p.offsetLeft; y += p.offsetTop } return [x, y, e.offsetWidth, e.offsetHeight].join(',') }))()`
-// The figure's own text, without the digits laid over it.
-const OWN = (k) => `(() => { const v = document.querySelector('[data-roll="${k}"]'); return v ? [...v.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('') : null })()`
-const SHOW = `document.getElementById('dry-live').scrollIntoView({ block: 'start' }); true`
 
 // The landing's footer since 23.12 is one row of links (apps/stocks-landing-foot.mjs); the other pages keep the columns,
 // measured on their own pages. The row: no link wraps inside itself, and it takes at most two lines on a wide screen.
@@ -196,7 +190,7 @@ const MEASURE = `(() => {
     // the lead: the first line of text after the heading, in the section's group, within a short reach of it
     const lead = h ? [...document.querySelectorAll('.sec-lead, .seal-line')].some((l) => (h.compareDocumentPosition(l) & 4) && group.some((g) => g.contains(l)) && top(l) >= bot(h) - 1 && top(l) - bot(h) < 90) : false
     const after = getComputedStyle(s, '::after')
-    out.push({ name: (s.id || s.className).slice(0, 30), foot: s.tagName === 'FOOTER', gap: p ? Math.round(top(s) - bot(p)) : null, inner, where: where.slice(0, 80), eye: !!eye, order, lead,
+    out.push({ name: (s.id || s.className).slice(0, 30), foot: s.tagName === 'FOOTER', line: s.classList.contains('cut-line'), gap: p ? Math.round(top(s) - bot(p)) : null, inner, where: where.slice(0, 80), eye: !!eye, order, lead,
       divider: after.content !== 'none' && after.position === 'absolute' && after.height === '1px' && /linear-gradient\\(90deg, rgba\\(0, 0, 0, 0\\)/.test(after.backgroundImage) && /rgba\\(0, 0, 0, 0\\)\\)$/.test(after.backgroundImage) })
   })
   const W = document.documentElement.clientWidth, past = []
@@ -248,7 +242,10 @@ const HERO = `(() => {
   const text = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect() }
   const spill = [...document.querySelectorAll('#trust .ts-cell')].flatMap((c) => { const cb = c.getBoundingClientRect(); return [c.querySelector('.ts-n'), c.querySelector('.ts-label')].filter((e) => { const t = text(e); return t.left < cb.left - 1 || t.right > cb.right + 1 }).map((e) => e.className + ':' + e.textContent) })
   const inside = band.left >= -1 && band.right <= innerWidth + 1
-  return { numPx, strip, spill, inside, lines: Math.round(h1.getBoundingClientRect().height / lh), labels, heights, off, how: Math.round(how.height), hidRh, kNoRh, kRh, seps, labelPx, hero: Math.round(document.querySelector('.hero').getBoundingClientRect().height), sw: document.documentElement.scrollWidth, w: innerWidth }
+  // The card beside the headline, not under it: the hero is the page's wide column (owner, 23.12: "the headline is squeezed").
+  const h1r = h1.getBoundingClientRect(), evr = document.getElementById('hero-ev').getBoundingClientRect()
+  const beside = { ok: evr.left >= h1r.right - 1 && evr.top < h1r.bottom, hero: Math.round(heroBox.width), card: Math.round(evr.width), mcp: Math.round(document.getElementById('mcp').getBoundingClientRect().width) }
+  return { beside, numPx, strip, spill, inside, lines: Math.round(h1.getBoundingClientRect().height / lh), labels, heights, off, how: Math.round(how.height), hidRh, kNoRh, kRh, seps, labelPx, hero: Math.round(document.querySelector('.hero').getBoundingClientRect().height), sw: document.documentElement.scrollWidth, w: innerWidth }
 })()`
 const FONTS = `Promise.all([...document.fonts].map((f) => f.load().catch(() => null))).then(() => document.fonts.ready).then(() => true)`
 const SCROLL = `(async () => { const h = document.documentElement.scrollHeight; for (let y = 0; y <= h; y += Math.round(innerHeight * 0.6)) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 90)) } await new Promise((r) => setTimeout(r, 900)); scrollTo(0, 0); return true })()`
@@ -296,11 +293,12 @@ try {
     const m = await js(HERO)
     if (w >= 1440) {
       check(`${w}: the headline takes at most three lines`, m.lines >= 2 && m.lines <= 3, JSON.stringify(m))
+      check(`${w}: the card stands beside the headline, the hero as wide as the page's wide column`, m.beside.ok && Math.abs(m.beside.hero - m.beside.mcp) <= 1, JSON.stringify(m.beside))
     }
-    // The counts (lead, 23.12: "uneven, not centred"): every label one line and of one height where the four stand in a
+    // The counts (lead, 23.12: "uneven, not centred"): every label one line and of one height where the three stand in a
     // row; number and label on one centre line in each column, at every width; the link at least 24 px tall.
-    if (w >= 768 || w === 360) check(`${w}: each count's label stands on one line, all four of one height`, m.labels.length === 4 && m.labels.every((n) => n === 1) && new Set(m.heights).size === 1, JSON.stringify({ labels: m.labels, heights: m.heights }))
-    check(`${w}: each count's number and label share a centre, within 1 px`, m.off.length === 4 && m.off.every((d) => d <= 1), JSON.stringify(m.off))
+    if (w >= 768 || w === 360) check(`${w}: each count's label stands on one line, all three of one height`, m.labels.length === 3 && m.labels.every((n) => n === 1) && new Set(m.heights).size === 1, JSON.stringify({ labels: m.labels, heights: m.heights }))
+    check(`${w}: each count's number and label share a centre, within 1 px`, m.off.length === 3 && m.off.every((d) => d <= 1), JSON.stringify(m.off))
     check(`${w}: "How we count" is at least 24 px tall`, m.how >= 24, String(m.how))
     check(`${w}: the labels are 14 px`, m.labelPx === 14, String(m.labelPx))
     // Owner, 24.12: bigger on desktop. About 40 px from 1200 up, about 32 at 768, about 26 on a phone.
@@ -316,7 +314,7 @@ try {
   }
 
   // The strip as this server serves it, every cell a dash with "· not counted" (outside review of #757): at 700-800 px,
-  // where the four stand in a row in the least room, each longer label stays inside its own column: it may wrap there,
+  // where the three stand in a row in the least room, each longer label stays inside its own column: it may wrap there,
   // onto two lines at most, but never runs into its neighbour.
   for (const w of [700, 768, 800]) {
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -328,7 +326,7 @@ try {
       return [...document.querySelectorAll('#trust .ts-cell')].map((c) => { const l = c.querySelector('.ts-label'), cb = c.getBoundingClientRect(), t = text(l)
         return { label: l.textContent, off: c.classList.contains('ts-off'), spill: t.left < cb.left - 1 || t.right > cb.right + 1, lines: Math.round(l.getBoundingClientRect().height / parseFloat(getComputedStyle(l).lineHeight)) } })
     })()`)
-    check(`${w}: each "· not counted" label stays inside its own column, on two lines at most`, d.length === 4 && d.every((x) => x.off && !x.spill && x.lines <= 2), JSON.stringify(d))
+    check(`${w}: each "· not counted" label stays inside its own column, on two lines at most`, d.length === 3 && d.every((x) => x.off && !x.spill && x.lines <= 2), JSON.stringify(d))
   }
 
   // The counts' roll, on a page the server built with numbers in it (this server reads no list, so the served strip is
@@ -365,13 +363,13 @@ try {
       return until(`document.readyState === 'complete' && !!document.querySelector('#trust .ts-n[data-n]')`)
     }
     // On screen at load: a short roll from near the number to it.
-    check('the served page carries the four numbers', await open(1440, 900) && SERVED.length === 4)
+    check('the served page carries the three numbers', await open(1440, 900) && SERVED.length === 3)
     await sleep(1500)
     const r = await js(ROLL)
     const shown = r.roll.filter((x) => /^[\d,]+$/.test(x.text))
     const low = shown.filter((x) => Number(x.text.replace(/,/g, '')) < r.ns[x.i] * 0.85)
     const last = r.roll.length ? Math.max(...r.roll.map((x) => x.t)) : null, first = r.roll.length ? Math.min(...r.roll.map((x) => x.t)) : null
-    check('1440: the numbers still roll, each from near its number up to it', r.roll.length >= 8 && new Set(r.roll.map((x) => x.i)).size === 4, JSON.stringify(r.roll.slice(0, 6)))
+    check('1440: the numbers still roll, each from near its number up to it', r.roll.length >= 6 && new Set(r.roll.map((x) => x.i)).size === 3, JSON.stringify(r.roll.slice(0, 6)))
     check('1440: every number ends on the server\'s own text', JSON.stringify(r.texts) === JSON.stringify(SERVED), JSON.stringify({ texts: r.texts, SERVED }))
     check('1440: every number is final within 1 s of the load', last != null && r.load != null && last - r.load <= 1000, JSON.stringify({ load: r.load, last }))
     check('1440: no value under 85% of its number is ever shown', low.length === 0, JSON.stringify(low.slice(0, 4)))
@@ -407,7 +405,7 @@ try {
     const H = w < 768 ? 844 : 800
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: H, deviceScaleFactor: 1, mobile: w < 768 })
     await send('Page.navigate', { url: LANDING })
-    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live')`))) { check(`${w}: the landing loads`, false); continue }
+    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#mcp')`))) { check(`${w}: the landing loads`, false); continue }
     await js(FONTS)
     await sleep(150)
     const atLoad = await js(`[...document.querySelectorAll('.sec')].map((s) => ({ top: s.getBoundingClientRect().top, held: s.classList.contains('sec-wait') }))`)
@@ -421,8 +419,11 @@ try {
     const gap = Math.min(...between.map((s) => s.gap))
     const loose = secs.filter((s) => s.inner >= gap)
     check(`${w}: the gap between sections is larger than any gap inside one`, loose.length === 0, loose.map((s) => `${s.name}: ${s.inner} (${s.where})`).join(' | '))
-    const open = secs.filter((s) => !s.foot)
-    check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 5 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
+    // The home cut (owner, 24.12): the comparison and the look-alikes are one line each, a line and not a section: they
+    // take the gap and the divider, and open with no eyebrow and no heading of their own.
+    const lines = secs.filter((s) => s.line), open = secs.filter((s) => !s.foot && !s.line)
+    check(`${w}: the two lines of the home cut take the gap with no eyebrow and no heading`, lines.length === 2 && lines.every((s) => !s.eye && !s.order), lines.map((s) => `${s.name} eye:${s.eye}`).join(' | '))
+    check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 3 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
     check(`${w}: one quiet divider before each: a 1 px line fading at both ends`, secs.every((s) => s.divider), secs.filter((s) => !s.divider).map((s) => s.name).join())
     check(`${w}: scrolled through, every section has come in and none is held unseen`, await js(`!document.querySelector('.sec-wait') && [...document.querySelectorAll('.sec')].every((s) => getComputedStyle(s).opacity === '1')`))
     const anims = await js('window.__anims')
@@ -443,7 +444,7 @@ try {
     console.log(`${w} px`)
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false })
     await send('Page.navigate', { url: LANDING })
-    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live')`))) { check(`${w}: the landing loads`, false); continue }
+    if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#mcp')`))) { check(`${w}: the landing loads`, false); continue }
     await js(FONTS); await js(SCROLL); await sleep(200); footCheck(w, await js(FOOT_ROW))
   }
 
@@ -467,7 +468,7 @@ try {
     const BAND = `(() => { const s = document.getElementById('faq'); scrollTo(0, s.offsetTop - innerHeight * 1.05); return true })()`
     const faq = `(() => { const s = document.getElementById('faq'); return { held: s.classList.contains('sec-wait'), opacity: getComputedStyle(s).opacity, rose: window.__anims.filter((a) => a.el.split(' ').includes('faq')).length } })()`
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    const fresh = async (url = LANDING) => { await send('Page.navigate', { url: 'about:blank' }); await until(`location.href === 'about:blank'`); await send('Page.navigate', { url }); await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live')`); await sleep(150) }
+    const fresh = async (url = LANDING) => { await send('Page.navigate', { url: 'about:blank' }); await until(`location.href === 'about:blank'`); await send('Page.navigate', { url }); await until(`document.readyState === 'complete' && !!document.querySelector('#mcp')`); await sleep(150) }
     await fresh()
     await js(BAND); await sleep(250)
     const near = await js(faq)
@@ -489,6 +490,22 @@ try {
     await js(`(() => { const r = document.getElementById('mcp').getBoundingClientRect(); scrollTo(0, r.bottom + scrollY + 40); return true })()`); await sleep(250)
     const past = await js(mid)
     check('...and one the reader jumps past, above the screen, stands at once, without playing', band.held && !past.held && past.rose === 0, JSON.stringify({ band, past }))
+    // Owner, 16.12: on a phone, read at a reading pace, the $100 block never played. The block left with the home cut
+    // (24.12); the same wait holds every section, so a section read at a reading pace must play: the wait is counted only
+    // while some of it shows, and starts again on each scroll, so a reader who keeps scrolling, however slowly, gets it.
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
+    for (const pxs of [150, 60, 30]) {
+      await fresh()
+      const from = await js(`(() => { const r = document.getElementById('mcp').getBoundingClientRect(); const y = Math.max(0, r.top + scrollY - innerHeight * 1.4); scrollTo(0, y); return y })()`)
+      const to = await js(`Math.round(document.getElementById('mcp').getBoundingClientRect().top + scrollY - innerHeight * 0.66)`)
+      await sleep(120)
+      const STEP_MS = 50, step = pxs * STEP_MS / 1000
+      for (let y = from; y < to; y += step) { await js(`scrollTo(0, ${Math.round(y)}); true`); await sleep(STEP_MS) }
+      await sleep(1200)
+      const read = await js(mid)
+      check(`375 px at ${pxs} px/s: a section read at a reading pace plays, and ends as written`, read.rose > 0 && !read.held, JSON.stringify({ read, from, to }))
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await fresh()
     await js(BAND); await sleep(250)
     const before = await js(faq)
@@ -519,7 +536,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 768 })
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await send('Page.navigate', { url: LANDING })
-    await until(`document.readyState === 'complete' && !!document.querySelector('#dry-live')`)
+    await until(`document.readyState === 'complete' && !!document.querySelector('#mcp')`)
     await sleep(150)
     await js(`document.getElementById('faq').scrollIntoView(); true`)
     await sleep(100)

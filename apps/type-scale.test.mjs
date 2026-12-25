@@ -67,7 +67,7 @@ check('docs prose is the --fs-prose step, above body', /\.prose \{ --measure: [\
 check('...and the stylesheet says why', /\/\*[^*]*long reading[\s\S]*?\*\/\s*\.prose \{ --measure/.test(raws))
 
 console.log('two page widths')
-const widths = { 'style.css': ['.hero', '.term', '.board', '.faq', '.foot'], 'docs.css': ['.st-main', '.hs-main', '.ap-main', '.nw-main'], 'impostors.css': ['.ir'], 'demo.css': ['.dm-main'], 'lab.css': ['.lb-main'] }
+const widths = { 'style.css': ['.hero', '.term', '.cut-line', '.faq', '.foot'], 'docs.css': ['.st-main', '.hs-main', '.ap-main', '.nw-main'], 'impostors.css': ['.ir'], 'demo.css': ['.dm-main'], 'lab.css': ['.lb-main'] }
 const off = []
 for (const [f, sels] of Object.entries(widths)) {
   for (const s of sels) {
@@ -78,7 +78,7 @@ for (const [f, sels] of Object.entries(widths)) {
 check('every page column is --w-text or --w-wide', off.length === 0, off.join(','))
 check('the two widths are written once, in :root', /--w-text: \d+px;/.test(root) && /--w-wide: \d+px;/.test(root))
 check('the table pages take the wide one: /now and /token, /impostors, /api, /demo (24.12)', /\.nw-main \{ max-width: var\(--w-wide\)/.test(docs) && /\.ir \{[^}]*max-width: var\(--w-wide\)/.test(css['impostors.css']) && /\.ap-main \{ max-width: var\(--w-wide\)/.test(docs) && /\.dm-main \{ max-width: var\(--w-wide\)/.test(css['demo.css']))
-check('the text pages take the narrow one: /status, /history', /\.st-main \{ max-width: var\(--w-text\)/.test(docs) && /\.hs-main \{ max-width: var\(--w-text\)/.test(docs))
+check('the text pages take the narrow one below 761px (the wide column from there, apps/page-edges.test.mjs): /status, /history', /\.st-main \{ max-width: var\(--w-text\)/.test(docs) && /\.hs-main \{ max-width: var\(--w-text\)/.test(docs))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

@@ -29,6 +29,12 @@
       "find": "last_ok_at: b20.counters.last_ok_at, last_error",
       "replace": "last_ok_at: null, last_error",
       "expect": "FAIL /api/status says when the reader last read both RPCs"
+    },
+    {
+      "name": "the status route drops the split count",
+      "find": "reader: 'on', chunk_splits: b20.counters.chunk_splits || 0, ",
+      "replace": "reader: 'on', ",
+      "expect": "FAIL /api/status/b20 carries the count of chunks read in halves"
     }
   ]
 }

@@ -777,7 +777,7 @@ listed. `/verify` and MCP verify carry the same object, also when the list canno
 | `factory` | address | the factory read |
 | `checked_to_block` | integer | the last block read; a token created after it is not seen yet |
 | `as_of` | ISO time or null | when the mirror last read the chain |
-| `rpc_sources` | 1 or 2 | how many RPC operators read the factory's events: 2 on Base (a second operator confirms each creation by its receipt), 1 on Robinhood Chain, where no second public RPC is known |
+| `rpc_sources` | 1 or 2 | how many RPC operators read the factory's events: 2 on Base (a second operator confirms each creation by its receipt), 1 on Robinhood Chain, where no second operator is configured to confirm them (public nodes of other operators exist, and the listing check uses them) |
 | `known_limit` | string | only with `rpc_sources: 1`: no second operator confirms these events. A host can add one (`STP_VERIFY_RPC_ROBINHOOD`), and the answer then says 2 |
 | `block`, `tx`, `log_index` | only when `created` | the factory's event: anyone can find it on the explorer |
 

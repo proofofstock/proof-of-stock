@@ -61,7 +61,7 @@ The check is advisory and read-only.
 
    | Verdict | Meaning |
    |---|---|
-   | `ISSUER-LISTED` | This exact contract is on the issuer's list. |
+   | `ISSUER-LISTED` | This exact contract is on the issuer's list. It says nothing about price, size or liquidity: `check_before_buy` decides a purchase. |
    | `LOOK-ALIKE` | Not listed, and it imitates a listed stock. Say so, and name the issuer's own contract that the script printed. |
    | `DELISTED` | The issuer removed this contract from its list. It is no longer the issuer's token; never present it as one. |
    | `NOT ON THE ISSUER'S LIST` | It is not the issuer's token on that chain. It does not mean "scam": another issuer's genuine token would answer the same. |

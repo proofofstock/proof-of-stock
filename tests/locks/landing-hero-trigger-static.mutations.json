@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 16.12: the $100 block plays on 120 px of it or its share, whichever first, and coming close only holds it; read in the code (the browser lock landing-hero-trigger plays it at a reading pace on a phone).",
+  "_finding": "Owner, 16.12: the $100 block plays on 120 px of it or its share, whichever first, and coming close only holds it; read in the code (the browser lock landing-hero-trigger plays it at a reading pace on a phone). The home cut (owner, 24.12) took the block; its motion is the hero card's, which stands at the top and plays when the page opens, held by no observer.",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
@@ -7,22 +7,22 @@
   ],
   "mutations": [
     {
-      "name": "the table plays on its share only",
-      "find": "once(table, b, 'cmp-wait-table', [{ rootMargin: '0px 0px -' + SHOWN_PX + 'px 0px' }, { threshold: 0.15 }]",
-      "replace": "once(table, b, 'cmp-wait-table', [{ threshold: 0.15 }]",
-      "expect": "FAIL the $100 block plays once 120 px of it shows"
+      "name": "the card waits for an observer before it plays",
+      "find": "if (mayHold && stamp(first)) playCard(first)",
+      "replace": "if (mayHold && stamp(first)) once(first, first, 'sec-wait', [{ threshold: 0.15 }], false, function () { playCard(first) })",
+      "expect": "FAIL the $100 block is gone and nothing waits for it"
     },
     {
-      "name": "the pixels asked for grow with the block",
-      "find": "  var SHOWN_PX = 120\n",
-      "replace": "  var SHOWN_PX = 400\n",
-      "expect": "FAIL the $100 block plays once 120 px of it shows"
+      "name": "the card's first row comes late",
+      "find": "  var CARD_DELAY_MS = 250\n",
+      "replace": "  var CARD_DELAY_MS = 900\n",
+      "expect": "FAIL the $100 block is gone and nothing waits for it"
     },
     {
       "name": "only the first of its triggers is watched",
       "find": "    var seen = when.map(function (w) {",
       "replace": "    var seen = when.slice(0, 1).map(function (w) {",
-      "expect": "FAIL the $100 block plays once 120 px of it shows"
+      "expect": "FAIL the $100 block is gone and nothing waits for it"
     },
     {
       "name": "coming close starts the wait",

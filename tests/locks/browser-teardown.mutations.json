@@ -14,9 +14,75 @@
     },
     {
       "name": "the short scratch directory is left behind",
-      "find": "  const dirs = [profile, ...(shortScratch.has(profile) ? [shortScratch.get(profile)] : [])]",
+      "find": "  const dirs = [profile, ...(shortScratch.has(profile) ? [String(shortScratch.get(profile))] : [])]",
       "replace": "  const dirs = [profile]",
       "expect": "FAIL closing removes the profile and its short scratch directory"
+    },
+    {
+      "name": "an exit handler leaves the short scratch directory behind",
+      "find": "  const dirs = [profile, scratch].filter(Boolean)\n",
+      "replace": "  const dirs = [profile].filter(Boolean)\n",
+      "expect": "FAIL an exit handler kills a browser still running and every helper under it, its process group first"
+    },
+    {
+      "name": "an exit handler leaves the browser running",
+      "find": "  if (proc && proc.pid && proc.exitCode === null && proc.signalCode === null) {\n    if (platform === 'win32')",
+      "replace": "  if (false) {\n    if (platform === 'win32')",
+      "expect": "FAIL an exit handler kills a browser still running"
+    },
+    {
+      "name": "an exit handler kills the browser and not its helpers",
+      "find": "for (const pid of [proc.pid, ...tree])",
+      "replace": "for (const pid of [proc.pid])",
+      "expect": "FAIL an exit handler kills a browser still running and every helper under it"
+    },
+    {
+      "name": "on Windows taskkill takes the browser alone",
+      "find": "['/T', '/F', '/PID'",
+      "replace": "['/F', '/PID'",
+      "expect": "FAIL ...on Windows by taskkill of the whole tree"
+    },
+    {
+      "name": "a helper's own helpers are not found",
+      "find": "if (!seen.has(k)) { seen.add(k); out.push(k); q.push(k) }",
+      "replace": "if (!seen.has(k)) { seen.add(k); out.push(k) }",
+      "expect": "FAIL a process's descendants are its children and theirs"
+    },
+    {
+      "name": "the group kill signals the browser alone",
+      "find": "const killGroup = (pid, sig, kill) => { try { kill(-pid, sig);",
+      "replace": "const killGroup = (pid, sig, kill) => { try { kill(pid, sig);",
+      "expect": "FAIL an exit handler kills a browser still running and every helper under it, its process group first"
+    },
+    {
+      "name": "the browser leads no process group",
+      "find": "export const browserSpawn = (platform) => Object.freeze({ detached: platform !== 'win32' })",
+      "replace": "export const browserSpawn = (platform) => Object.freeze({ detached: false })",
+      "expect": "FAIL the browser leads a process group of its own"
+    },
+    {
+      "name": "a signal ends the run with the browser still up",
+      "find": "  for (const [sig, n] of /** @type {[string, number][]} */ ([['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]])) on.once(sig, () => { end(); exit(128 + n) })\n",
+      "replace": "",
+      "expect": "FAIL a suite's browser goes on exit and on SIGTERM"
+    },
+    {
+      "name": "closing a browser that crashed first leaves its helpers running",
+      "find": "    if (ours) killGroup(proc.pid, 'SIGKILL', kill)\n",
+      "replace": "",
+      "expect": "FAIL closing a browser that crashed first kills the helpers left in its process group"
+    },
+    {
+      "name": "a group whose number a newcomer took over is signalled anyway",
+      "find": "    if (pid === pgid) { if (!browserRunning) return false } else helper = true\n",
+      "replace": "    if (pid !== pgid) helper = true\n",
+      "expect": "FAIL ...and signals no group none of whose helpers lives, none whose number a new process took over"
+    },
+    {
+      "name": "exit leaves the browser up",
+      "find": "  on.on('exit', end)\n",
+      "replace": "",
+      "expect": "FAIL a suite's browser goes on exit and on SIGTERM"
     }
   ]
 }

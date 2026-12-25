@@ -88,7 +88,7 @@
       "name": "the block without an answer gains a figure",
       "find": "idle: 'the dollars you’d get back'",
       "replace": "idle: '$99 back'",
-      "expect": "FAIL the page carries the block the renderer gives without an answer"
+      "expect": "FAIL ...with no figure in it"
     },
     {
       "name": "the block gains the pay / get / sell-back row again",

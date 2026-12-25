@@ -230,7 +230,9 @@ console.log('the history archive')
   check('a bad event, since or chain is a 400', (await get('/stocks/api/history/cases?chain=base&event=x')).status === 400 && (await get('/stocks/api/history/cases?chain=base&since=nope')).status === 400 && (await get('/stocks/api/history/cases?chain=nope')).status === 400)
   const both = await (await get('/stocks/api/history/cases')).json()
   check('without a chain, every chain answers; an empty one says so', both.chains.base.count === 2 && both.chains.robinhood.count === 0)
-  // 21.11 a reader that runs no script saw "Loading the case archive." over an empty table (apps/stocks-board.mjs).
+  // 21.11 a reader that runs no script saw "Loading the case archive." over an empty table (apps/stocks-board.mjs). The
+  // home cut (owner, 24.12) took the board off the landing: one line with the strip's count links Look-alikes, and the
+  // week's cases are on /history, written into the page, which that report links.
   {
     // Here no Ondo list is ever read, so Robinhood's cases are withheld by the claim gate whatever the page hides. With
     // the co-issuer lists off, Robinhood answers an empty archive, and only the page's hidden chain keeps it off the board.
@@ -238,12 +240,13 @@ console.log('the history archive')
     const { port: np } = await noCo.start(0, '127.0.0.1')
     const page = await (await fetch(`http://127.0.0.1:${np}/stocks/`)).text()
     await noCo.stop()
-    const w = (page.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
-    check('the landing board leaves out the chain the page hides, even when that chain answers', w.includes('Open cases: 1 on Base. This week: 2 new events, 1 later listed by the issuer.'), w.slice(0, 300))
+    const w = (page.match(/<p class="cut-line cut-look sec" id="findings">[\s\S]*?<\/p>/) || [''])[0]
+    check('the landing\'s look-alikes line leaves out the chain the page hides, even when that chain answers', /on Base<\/span>, each with its evidence\./.test(w) && !/Robinhood/.test(w) && !/<section class="board|Open cases:/.test(page), w.slice(0, 300))
   }
   const landing = await (await get('/stocks/')).text()
-  const wall = (landing.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
-  check('the landing arrives with the week\'s cases written in, not "Loading"', (wall.match(/<tr class="click"/g) || []).length === 2 && wall.includes(`<code>${Y.slice(0, 6)}…${Y.slice(-4)}</code>`) && wall.includes('<td>AAPLc<span class="board-why">') && wall.includes('Open cases: 1 on Base. This week: 2 new events, 1 later listed by the issuer.') && !/Loading the case archive/.test(wall), wall.slice(0, 300))
+  const report = await (await get('/stocks/impostors')).text()
+  const archive = await (await get('/stocks/history?chain=base')).text()
+  check('the week\'s cases arrive written in, not "Loading": on /history, which the Look-alikes report the landing links leads to', !/<tr class="click"|board-rows|Loading the case archive/.test(landing) && /<p class="cut-line cut-look sec" id="findings">[^\n]*<a class="inline-link" href="impostors">/.test(landing) && /href="history"/.test(report) && archive.includes(Y) && (archive.match(/<li class="hs-row"/g) || []).length >= 2 && !/Loading the case archive/.test(archive))
   const ri = await (await get('/stocks/api/history/registry?chain=base')).json()
   check('the registry index has no bodies', ri.count === 1 && ri.snapshots[0].records === 1 && !('body' in ri.snapshots[0]) && !('row' in ri.snapshots[0]))
   const rd = await (await get('/stocks/api/history/registry?chain=base&date=2026-11-08')).json()
@@ -386,7 +389,9 @@ console.log('the history archive')
     const listedRow = (html.match(/<li class="hs-row"[^>]*>[^]*?class="hs-ev listed"[^]*?<\/li>/) || [''])[0]
     check('...but a token the issuer has listed since opens without one, and the warning never sits mid-sentence', /<a class="hs-plain" href="https:\/\/basescan\.org\/token\/0x[0-9a-f]{40}"/.test(listedRow) && !listedRow.includes('hs-warn') && /[a-z] &middot; <details class="hs-out">/.test(html), listedRow.slice(0, 300))
   }
-  check('the main page links to the history', /href="history"/.test(await (await get('/stocks/')).text()))
+  // The board, the landing's way to the history, left with the home cut (owner, 24.12): the landing links Look-alikes,
+  // whose report links the history beside its case archive.
+  check('the main page leads to the history: Look-alikes, whose report links it', /<a class="inline-link" href="impostors">See them on Look-alikes →<\/a>/.test(await (await get('/stocks/')).text()) && /<p><b>Case archive<\/b> <a href="history">History<\/a>/.test(await (await get('/stocks/impostors')).text()))
 }
 
 console.log('the api')
@@ -432,6 +437,8 @@ console.log('the api')
   check('a link with a junk address previews the site, and nothing from the link reaches the page', /<title>Proof of Stock: the pre-trade layer for AI agents buying tokenized stocks<\/title>/.test(plain) && !plain.includes('<script>'))
   const st = await (await get('/stocks/api/status')).json()
   check('status says what is held per chain', st.base.registry_records === 1 && st.base.readings_tokens === 1 && st.robinhood.readings_tokens === 0)
+  // Site audit, 24.12: the greeting said "with prices" of the tracked count. readings_priced is overview()'s own priced.
+  check('status readings_priced is /api/overview\'s priced, per chain, never a second count', st.base.readings_priced === ov.chains.base.priced && st.robinhood.readings_priced === ov.chains.robinhood.priced && Number.isInteger(st.base.readings_priced), JSON.stringify([st.base.readings_priced, st.robinhood.readings_priced, ov.chains.base.priced, ov.chains.robinhood.priced]))
   check('status says when the recorder last wrote, apart from when the server last read', st.base.newest_reading_at === '2026-11-08T13:45:00.000Z' && st.base.newest_reading_age_s === 900 && st.robinhood.newest_reading_at === null)
   const long = await (await get(`/stocks/api/passport?chain=base&address=${A}&hours=500`)).json()
   check('a public passport shows at most 24 h, whatever is asked', long.series.window_h === 24)
@@ -849,10 +856,10 @@ console.log('x402 v2 on the wire, and the pass as a route')
   check('a server without paid passes has no /api/pass and no /openapi.json', (await get('/stocks/api/pass')).status === 404 && (await get('/stocks/openapi.json')).status === 404)
 }
 
-// Who calls it, on the landing (owner, 22.11; since 09.12 the counts card in the hero, apps/stocks-trust-strip.mjs): the
-// AI agents cell is the general count of GET /api/status/agents, and an app that named itself and called a tool is its
-// small print.
-console.log('the landing says which apps called it')
+// Who calls it (owner, 22.11). From 09.12 the landing's counts card had an AI agents cell, the general count of GET
+// /api/status/agents with the apps that named themselves as its small print; the home cut (owner, 24.12) took that cell
+// off the landing, and /status says both, read through the card's own function.
+console.log('/status says which apps called it; the landing no longer does')
 {
   const adir = tempDir('stp-apps-')
   const today = new Date().toISOString().slice(0, 10)
@@ -862,26 +869,26 @@ console.log('the landing says which apps called it')
   const landOf = async (analytics) => {
     const appA = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, analytics, exam: { url: null } })
     const { port: pa } = await appA.start(0, '127.0.0.1')
-    try { return [await (await fetch(`http://127.0.0.1:${pa}/stocks/`)).text(), await (await fetch(`http://127.0.0.1:${pa}/stocks/api/status/agents`)).json()] } finally { await appA.stop() }
+    try { return [await (await fetch(`http://127.0.0.1:${pa}/stocks/`)).text(), await (await fetch(`http://127.0.0.1:${pa}/stocks/api/status/agents`)).json(), await (await fetch(`http://127.0.0.1:${pa}/stocks/status`, { headers: { accept: 'text/html' } })).text()] } finally { await appA.stop() }
   }
-  const [off] = await landOf({ enabled: false, dir: adir })
-  check('with the agent counter off, the agents cell is a dash with its reason; the checks still count', /^<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted \(the counter is off on this server\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(off, 'agents')) && /data-n="1">1<\/b><span class="ts-label" aria-hidden="true">checks<\/span>/.test(cellOf(off, 'checks')), cellOf(off, 'agents'))
+  const leadOf = (html) => (String(html).match(/<div class="st-lead"[^]*?<\/div>/) || [''])[0]
+  const [off, , offStatus] = await landOf({ enabled: false, dir: adir })
+  check('with the agent counter off, /status says a dash with its reason; the landing draws no agents cell, and its checks still count', /^<div class="st-lead"><b>\u2014<\/b><span>AI, bots: not counted \(the counter is off on this server\)<\/span><\/div>$/.test(leadOf(offStatus)) && cellOf(off, 'agents') === '' && /data-n="1">1<\/b><span class="ts-label" aria-hidden="true">checks<\/span>/.test(cellOf(off, 'checks')), leadOf(offStatus))
   // Two programs called today: the counter's own store, as the server's counter would have written it.
   const store = createAgentCount({ dir: path.join(adir, 'agents'), log: () => {} })
   store.add('203.0.113.7', 'cursor/1'); store.add('203.0.113.8', 'some-scanner/2')
-  const [land, api] = await landOf({ dir: adir, interfaces: () => ({}) })
+  const [land, api, st1] = await landOf({ dir: adir, interfaces: () => ({}) })
   // A store that began yesterday, with one program that ran a check: the check count has a whole day, so the cell shows
   // it, and the apps that named themselves (from today's hits) are its small print.
   fs.rmSync(path.join(adir, 'agents'), { recursive: true, force: true })
   const yday = createAgentCount({ dir: path.join(adir, 'agents'), now: () => Date.now() - 86400e3, log: () => {} })
   yday.add('203.0.113.7', 'cursor/1', true); yday.add('203.0.113.8', 'some-scanner/2')
-  const [land2, api2] = await landOf({ dir: adir, interfaces: () => ({}) })
+  const [land2, api2, st2] = await landOf({ dir: adir, interfaces: () => ({}) })
   fs.rmSync(adir, { recursive: true, force: true })
-  // The cell shows the programs that ran a check (outside review, 23.12): on the store's first day that count is still
-  // counting, so the cell is a dash that says so, never GET /api/status/agents's count of every program.
-  check('GET /api/status/agents counts both programs; the agents cell, which shows those that ran a check, says that count is counting', api.count === 2 && api.count_called_check === null && /^<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted \(which of them ran a check: counting since \d{4}-\d{2}-\d{2}\)\."><b class="ts-n">&mdash;<\/b>/.test(cellOf(land, 'agents')), JSON.stringify(api) + ' ' + cellOf(land, 'agents'))
-  check('with a whole day of checks the cell shows the GET /api/status/agents check count, every program in its title', api2.count === 2 && api2.count_called_check === 1 && /^<div class="ts-cell ts-agents" title="Programs ran a check [^"]*In all, 2 programs called our API or MCP[^"]*"><b class="ts-n" aria-hidden="true" data-n="1">1<\/b><span class="ts-label" aria-hidden="true">AI &amp; bots<\/span>/.test(cellOf(land2, 'agents')), JSON.stringify(api2) + ' ' + cellOf(land2, 'agents'))
-  check('...with what is counted, and the app that named itself and called a tool as its small print', cellOf(land2, 'agents').includes('catalogs and scanners') && /Of them, 1 app named itself, among them Cursor\."/.test(cellOf(land2, 'agents')), cellOf(land2, 'agents'))
+  // On the store's first day the check count is still counting: /status says so beside every program, never a number.
+  check('GET /api/status/agents counts both programs; /status says them, and that those that ran a check are still counting', api.count === 2 && api.count_called_check === null && / title="Programs that called our API or MCP in the last \d+ days?: [^"]*Which of them ran a check: counting since \d{4}-\d{2}-\d{2}\."><b>2<\/b>/.test(leadOf(st1)) && cellOf(land, 'agents') === '', JSON.stringify(api) + ' ' + leadOf(st1))
+  check('with a whole day of checks /status gives the GET /api/status/agents check count beside every program', api2.count === 2 && api2.count_called_check === 1 && / title="Programs that called our API or MCP in the last \d+ days?: AI agents, catalogs and scanners, [^"]* 1 of them ran a check; the rest connected or listed tools \(catalogs, scanners\)\."><b>2<\/b>/.test(leadOf(st2)) && cellOf(land2, 'agents') === '', JSON.stringify(api2) + ' ' + leadOf(st2))
+  check('...with what is counted, and the app that named itself and called a tool named under it; the landing names no app', /catalogs and scanners/.test(leadOf(st2)) && /Among them: Cursor\./.test(st2) && !/named (?:itself|themselves)|Among them/.test(land2), (st2.match(/<section class="st-use">[\s\S]{0,1500}/) || [''])[0])
 }
 
 // An address that starts like Coinbase's own (22.11, $BINT): /verify, the passport and MCP all say it is not the
@@ -1590,22 +1597,25 @@ console.log('verify and badge')
   await appG.stop()
 }
 {
-  // The landing's board of cases is of the page generation too (outside review of #748): a case the archive gained,
-  // read by the next refresh five seconds after the landing was built and in the same minute, is on the next landing.
+  // The landing's board of cases was of the page generation too (outside review of #748); its line (the home cut, owner
+  // 24.12) is: a look-alike the published list gained, read by the next refresh five seconds after the landing was built
+  // and in the same minute, is counted on the next landing.
   const root = path.join(tmp, 'board-root')
   fs.cpSync(baseRoot, root, { recursive: true })
+  const imp = (n) => JSON.stringify({ generated_at: '2026-11-08T13:00:00Z', chain: 'base', items: Array.from({ length: n }, (_, i) => ({ address: '0x' + (i + 1).toString(16).padStart(2, '0').repeat(20), symbol: 'NVDAc', name: 'x', kind: 'registry_symbol', ticker: 'NVDA', registry_symbol: 'NVDAc', registry_address: '0x' + 'aa'.repeat(20), first_seen_at: '2026-11-07T06:00:00Z' })) })
+  fs.writeFileSync(path.join(root, 'stock-peg', 'impostors.json'), imp(1))
   let t = NOW + 1e3
   const appB = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: root, robinhood: rhRoot }, fetchImpl, now: () => t, log: () => {} })
   const { port: pB } = await appB.start(0, '127.0.0.1')
-  const board = async () => ((await fetch(`http://127.0.0.1:${pB}/stocks/`).then((r) => r.text())).match(/<p class="board-counts" id="board-counts">([^<]*)<\/p>/) || [])[1] ?? null
+  const board = async () => ((await fetch(`http://127.0.0.1:${pB}/stocks/`).then((r) => r.text())).match(/<p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"><\/span><b>(\d+)<\/b>/) || [])[1] ?? null
+  await appB.refreshAll()
   const before = await board()
-  const Z = '0x' + 'e7'.repeat(20)
-  fs.appendFileSync(path.join(root, 'stock-peg', 'history', 'cases-2026-11-08.jsonl'), ev({ event: 'opened', at: '2026-11-08T11:00:00Z', source: 'observed', address: Z, symbol: 'NVDAc', first_seen_at: '2026-11-08T10:50:00Z', flagged_at: '2026-11-08T11:00:00Z' }) + '\n')
+  fs.writeFileSync(path.join(root, 'stock-peg', 'impostors.json'), imp(2))
   t = NOW + 5e3
   await appB.refreshAll()
   t = NOW + 6e3
   const after = await board()
-  check('a case the archive gained, read by a refresh: the landing board counts it at once', before !== null && after !== null && after !== before, `${before} → ${after}`)
+  check('a look-alike the published list gained, read by a refresh: the landing\'s line counts it at once', before === '1' && after === '2', `${before} → ${after}`)
   await appB.stop()
 }
 {
@@ -1628,6 +1638,33 @@ console.log('verify and badge')
   await page('/history')
   check('a list gone stale on the clock: the page built while it was fresh is built again, with no refresh', counts().miss === c0.miss + 1, JSON.stringify([c0, counts()]))
   await appF.stop()
+}
+console.log('/api/status readings_priced: overview()\'s priced, once a minute (site audit, 24.12; review of #767)')
+{
+  // Its own roots: two listed tokens, one priced reading and one with no premium, and a reading of a token the issuer
+  // does not list, so tracked (every token read) and priced (a usable gap now) differ.
+  const b3 = path.join(tmp, 'base3'), r3 = path.join(tmp, 'rh3'), A3 = '0x' + 'a3'.repeat(20), U3 = '0x' + 'b3'.repeat(20)
+  for (const d of [b3, r3]) fs.mkdirSync(path.join(d, 'stock-peg'), { recursive: true })
+  fs.writeFileSync(path.join(b3, 'stock-peg', 'stock-peg-2026-11-08.jsonl'), [peg(A, '2026-11-08T13:45:00Z', 0.0056), peg(A3, '2026-11-08T13:45:00Z', null), peg(U3, '2026-11-08T13:45:00Z', 0.01)].map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const fetch3 = async (url) => String(url).startsWith(COINBASE_URL)
+    ? { ok: true, status: 200, json: async () => ({ tokens: [{ contract_address: A, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1', nav_price: '180', nav_price_updated_at: '2026-11-06T21:00:00Z', total_supply: '5' }, { contract_address: A3, symbol: 'AAPLc', name: 'Apple', isin: 'US0378331005', multiplier: '1', nav_price: '200', nav_price_updated_at: '2026-11-06T21:00:00Z', total_supply: '5' }] }) }
+    : fetchImpl(url)
+  let t3 = NOW
+  const app9 = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: b3, robinhood: r3 }, fetchImpl: fetch3, now: () => t3, log: () => {} })
+  const { port: p9 } = await app9.start(0, '127.0.0.1')
+  const at9 = async (p) => (await fetch(`http://127.0.0.1:${p9}/stocks${p}`, { headers: { 'x-real-ip': '203.0.113.91' } })).json()
+  const ov9 = await at9('/api/overview')
+  const c0 = app9.pricedComputes()
+  const st9 = await at9('/api/status')
+  check('readings_priced is /api/overview\'s priced, and not the tracked count', st9.base.readings_priced === ov9.chains.base.priced && st9.base.readings_priced === 1 && st9.base.readings_tokens === 3, JSON.stringify([st9.base.readings_tokens, st9.base.readings_priced, ov9.chains.base.priced, ov9.chains.base.unpriced]))
+  const c1 = app9.pricedComputes()
+  t3 += 20e3 // the same minute
+  await at9('/api/status')
+  check('two status reads in the same minute run overview() once per chain', c1 > c0 && c1 - c0 <= 2 && app9.pricedComputes() === c1, JSON.stringify([c0, c1, app9.pricedComputes()]))
+  t3 += 60e3 // the next minute
+  const st9b = await at9('/api/status')
+  check('...and the next minute counts again', app9.pricedComputes() > c1 && st9b.base.readings_priced === 1, JSON.stringify([c1, app9.pricedComputes()]))
+  await app9.stop()
 }
 console.log('the Base and Robinhood matrix')
 {
@@ -2082,7 +2119,17 @@ console.log('source link')
   check('while the repository is private, no page links to it (no GitHub 404 for a visitor)', !hidden.home.includes('github.com/proofofstock') && !hidden.doc.includes('github.com/proofofstock') && !hidden.home.includes('<!--source-->'))
   const shown = await pages({ source: GH })
   check('once it is public, the footer and the docs link to the source', shown.home.includes(`href="${GH}"`) && shown.doc.includes(`href="${GH}"`))
-  check('...and the exam chip sits with the proof links right after Status, hidden until the page has a fresh result', /id="foot-status"[\s\S]{0,90}<a id="exam-chip" class="sf-link exam" href="https:\/\/github\.com\/proofofstock\/proof-of-stock\/tree\/exam" target="_blank" rel="noopener noreferrer" hidden>/.test(shown.home) && !hidden.home.includes('exam-chip') && !shown.home.includes('<!--exam-->'))
+  // The home cut (owner, 24.12): the exam left the footer for the hero card's Proof, hidden until the page has a fresh
+  // result, and only where the source is public (its reports live there).
+  const { ledgerAnswer } = await import('./landing-ledger.fixture.mjs')
+  const withCard = async (source) => {
+    const app = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: baseRoot, robinhood: rhRoot }, fetchImpl, log: () => {}, source, example: { enabled: true, run: async () => ({ status: 200, body: ledgerAnswer({ generated_at: new Date().toISOString() }) }) } })
+    const { port } = await app.start(0, '127.0.0.1')
+    try { await fetch(`http://127.0.0.1:${port}/stocks/`); await new Promise((r) => setTimeout(r, 150)); return await (await fetch(`http://127.0.0.1:${port}/stocks/`)).text() } finally { await app.stop() }
+  }
+  const [cardShown, cardHidden] = [await withCard(GH), await withCard(null)]
+  const proofOf = (h) => (h.match(/<details class="ev-proof">[\s\S]*?<\/details>/) || [''])[0]
+  check('...and the exam sits in the hero card\'s Proof, hidden until the page has a fresh result; never in the footer', /<span class="ev-exam" hidden> · <a href="https:\/\/github\.com\/proofofstock\/proof-of-stock\/tree\/exam" target="_blank" rel="noopener noreferrer">daily public exam <span class="ev-exam-n"><\/span><\/a><\/span>/.test(proofOf(cardShown)) && !/ev-exam|github\.com/.test(proofOf(cardHidden)) && proofOf(cardHidden) !== '' && ![shown.home, hidden.home, cardShown].some((h) => /exam-chip|<!--exam-->|sf-link exam/.test(h)), proofOf(cardShown).slice(0, 300))
   {
     // The bottom of every page: X, Telegram, GitHub, in that order and nothing after them (owner, 12.11). The landing
     // adds the Telegram bot between Telegram and GitHub (owner, 23.11); the docs show the profiles only.

@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. The glow on a changed figure sits out of the flow, a held part keeps its room, so nothing shifts; under reduced motion everything shows at once.",
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. The glow on a changed figure sits out of the flow, a held part keeps its room, so nothing shifts; under reduced motion everything shows at once. The home cut (owner, 24.12) took the block off the landing; its motion is the hero card's now, and the lock holds that.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -7,10 +7,16 @@
   ],
   "mutations": [
     {
-      "name": "a held part takes no room until it plays",
-      "find": ".cmp-wait-table .cmp-vs tbody tr { opacity: 0; }",
-      "replace": ".cmp-wait-table .cmp-vs tbody tr { display: none; }",
-      "expect": "FAIL 390: every box of the block ends where it started"
+      "name": "a row grows into its room as it plays",
+      "find": ".ev-ok { color: var(--ok); display: inline-block; }",
+      "replace": "@keyframes ev-grow { from { padding-top: 20px; } }\n#hero-ev dl dd { animation: ev-grow 1.6s backwards; }\n.ev-ok { color: var(--ok); display: inline-block; }",
+      "expect": "FAIL 390: every box of the card ends where it started"
+    },
+    {
+      "name": "the tick is an inline box again, so its pop is never drawn",
+      "find": ".ev-ok { color: var(--ok); display: inline-block; }",
+      "replace": ".ev-ok { color: var(--ok); }",
+      "expect": "FAIL ...and the tick is drawn as a box that takes the pop"
     }
   ]
 }

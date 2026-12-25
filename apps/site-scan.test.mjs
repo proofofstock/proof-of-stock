@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { createStocksWeb, SECURITY_HEADERS, sharedResource } from './stocks-web.mjs'
-import { EXAM_CHIP_HTML } from './stocks-exam.mjs'
+import { heroCardHtml } from './stocks-hero-card.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -102,7 +102,10 @@ console.log('the accessibility tree')
   const chipOn = /\.dm-chip\[aria-pressed="true"\] span \{ color: (#[0-9a-f]{6}); \}/.exec(demoCss)?.[1]
   check('a chosen stock chip\'s ticker reads at 4.5:1 on the accent', !!chipOn && contrast(chipOn, v('accent')) >= 4.5, `${chipOn}`)
   check('a link inside a lede is underlined, not told apart by colour alone', /\nbody\.dx \.ap-sec-lede a, body\.dx \.ap-params a \{[^}]*text-decoration: underline/.test(docsCss) && /\nbody\.dx a \{ text-decoration: none; \}/.test(docsCss))
-  check('the exam chip is named by what it shows; the sentence is its description', /el\.title = said\n\s*el\.removeAttribute\('aria-label'\)/.test(app) && !/el\.setAttribute\('aria-label', said\)/.test(app) && EXAM_CHIP_HTML.includes('<span class="exam-k">Exam</span> <span class="exam-n">· <span class="exam-s"></span></span>'))
+  // Since the home cut (owner, 24.12) the exam is a line in the hero card's Proof, no longer a footer chip: its link is
+  // named by the words on it, and the sentence is only its title.
+  const examLine = (heroCardHtml({ generated_at: '2030-01-02T07:08:00.000Z', verdict: { listed: true } }, { exam: true }) || '').match(/<span class="ev-exam"[\s\S]*?<\/a><\/span>/)?.[0] || ''
+  check('the exam line is named by what it shows; the sentence is its description', /now\.title = `Daily public exam/.test(app) && !/setAttribute\('aria-label'/.test((app.match(/async function examProof \(\) \{[\s\S]*?\n {2}\}\n/) || [''])[0]) && /<a [^>]*>daily public exam <span class="ev-exam-n"><\/span><\/a>/.test(examLine) && !/aria-label/.test(examLine))
 }
 
 console.log('nginx')

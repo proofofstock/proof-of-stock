@@ -25,7 +25,9 @@ The receipt holds:
 node scripts/receipt-check.mjs receipt.json
 ```
 
-From [the repository](https://github.com/proofofstock/proof-of-stock); Node 20 or newer, no dependencies. It checks:
+From [the repository](https://github.com/proofofstock/proof-of-stock); Node 20 or newer. Run `npm ci` first: the script checks
+Stamp signatures with `@noble/hashes` and `@noble/curves` (through `evm/core/stocks/stamp-eip712.mjs`), and imports
+them for a plain receipt too. It checks:
 
 1. **where the list is served from:** a receipt that names a list anywhere but this site fails here, before anything
    is fetched. Without that check the whole exercise is circular: anyone could write a receipt saying `listed`, serve

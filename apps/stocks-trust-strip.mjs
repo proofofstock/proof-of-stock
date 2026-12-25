@@ -1,6 +1,12 @@
 // @ts-check
-// apps/stocks-trust-strip.mjs: the front page's four counts, one compact card in the hero under the agent wire, the
+// apps/stocks-trust-strip.mjs: the front page's counts, one compact card in the hero under the agent wire, the
 // "trust strip" (owner, 09.12: a number and two to four words each, one "How we count"; the detail in a title).
+//
+// THREE CELLS SINCE THE HOME CUT (owner, 24.12): checks answered, issuer tokens and open look-alikes. The agents tile
+// (2 below) is still worked out here, because /status shows it as its lead through this same function, but the strip
+// no longer draws it. While the page hides Robinhood Chain (index.html <body class="no-rh">) the look-alike cell counts
+// only the chains the page shows (trustStripOf's lookalikeChains), and the one line under the connect section that names
+// the look-alikes says that same number (lookLineHtml below): one figure, said twice, never two.
 //
 // Each cell is one number the server already holds, written into the landing when it is built: the browser fetches
 // nothing for them, and a small script in app.js only rolls briefly up to the number already in the markup (from 88%
@@ -37,7 +43,6 @@
 // A number on screen is one read within its freshness limit; the strip's one green dot, beside "How we count", stands
 // only while all four are such numbers.
 
-import { namesPhrase } from './stocks-status.mjs'
 import { AGENT_DEFINITION } from './stocks-agent-count.mjs'
 import { ISSUERS } from '../evm/core/stocks/issuers.mjs'
 
@@ -74,9 +79,11 @@ const count = (v) => Number.isInteger(v) && /** @type {number} */ (v) >= 0
  * @param {IssuerList[]} [p.lists]       every issuer list held (records null: not fresh)
  * @param {ImpostorList[]} [p.impostors] every chain's published look-alike list: { chain, items } or { chain, error }
  * @param {string}   p.today       YYYY-MM-DD (UTC)
+ * @param {string[] | null} [p.lookalikeChains]  the chains whose look-alikes are counted (the chains the page shows);
+ *   null or absent: every chain given
  * @returns {Tile[]}
  */
-export function trustStripOf ({ days = [], usage = null, agents = null, lists = [], impostors = [], today }) {
+export function trustStripOf ({ days = [], usage = null, agents = null, lists = [], impostors = [], today, lookalikeChains = null }) {
   const withData = (Array.isArray(days) ? days : []).filter((d) => d && d.summary && /^\d{4}-\d{2}-\d{2}$/.test(String(d.day)))
   const newest = withData.length ? withData[withData.length - 1].day : null
   const ageDays = newest ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${newest}T00:00:00Z`)) / 86400e3) : Infinity
@@ -110,7 +117,7 @@ export function trustStripOf ({ days = [], usage = null, agents = null, lists = 
       }
     : { key: 'agents', n: null, reason: a.count == null && typeof a.reason === 'string' && a.reason ? a.reason : 'not counted right now' }
   const tokens = tokensTileOf(lists)
-  const ims = Array.isArray(impostors) ? impostors.filter(Boolean) : []
+  const ims = (Array.isArray(impostors) ? impostors.filter(Boolean) : []).filter((i) => !Array.isArray(lookalikeChains) || lookalikeChains.includes(i.chain))
   const impOk = ims.length > 0 && ims.every((i) => count(i.items) && !i.error)
   const per = ims.map((i) => ({ chain: i.chain, n: Number(i.items) }))
   /** @type {Tile} */
@@ -138,8 +145,8 @@ export function calledCheckOf (a) {
 }
 
 /**
- * The sentence on checks in /status's title (owner, 11.12). The front card shows the check count as its number since
- * 23.12 (checkedCell below).
+ * The sentence on checks in /status's title (owner, 11.12). The front card drew the check count as its agents cell from
+ * 23.12 until the home cut (24.12), which took that cell off the page.
  * @param {CalledCheck | null | undefined} c
  * @param {number} days
  */
@@ -194,68 +201,66 @@ function spanText (s) {
 }
 
 /** What each cell is, in the words its title and hidden line use: "checks: not counted (...)". */
-const TILE_NAME = Object.freeze({ checks: 'checks', agents: 'AI, bots that checked', tokens: 'issuer tokens', lookalikes: 'open look-alikes' })
+const TILE_NAME = Object.freeze({ checks: 'checks', tokens: 'issuer tokens', lookalikes: 'open look-alikes' })
 /** The short label under each number (owner and lead, 23.12: "it looks uneven, not centred"): one or two words, so
- * every label stands on one line wherever the four stand in a row. No window in it (owner, 14.12) and no sums: what it
+ * every label stands on one line wherever the cells stand in a row. No window in it (owner, 14.12) and no sums: what it
  * counts, over which window, which lists and which chains, is in the cell's title, its hidden line and on /status
  * ("How we count"); the label says nothing those do not. */
-const TILE_LABEL = Object.freeze({ checks: 'checks', agents: 'AI & bots', tokens: 'issuer tokens', lookalikes: 'look-alikes' })
-
-/**
- * The agents cell shows the programs that ran a check (outside review, 23.12). Its number and title, or null with why
- * when that count cannot be shown: the dash then says so.
- * @param {Tile} t
- * @returns {{ n: number, atLeast: boolean, said: string } | { n: null, reason: string }}
- */
-function checkedCell (t) {
-  const c = t.checked
-  if (!c) return { n: null, reason: 'which of them ran a check is not counted on this server' }
-  if (c.n == null) return { n: null, reason: c.since ? `which of them ran a check: counting since ${c.since}` : String(c.reason || 'not counted right now') }
-  const cdays = Number(c.days)
-  const tdays = Number(t.days)
-  const window = t.whole ? `in the last ${tdays} days` : `in the ${tdays} day${tdays === 1 ? '' : 's'} counted so far${t.since ? ` (since ${t.since})` : ''}`
-  const checkWindow = cdays >= tdays ? window : `in the ${cdays} day${cdays === 1 ? '' : 's'} checks have been counted${c.since ? ` (since ${c.since})` : ''}`
-  const named = t.named == null ? '' : ` Of them, ${fmt(t.named)} app${t.named === 1 ? '' : 's'} named ${t.named === 1 ? 'itself' : 'themselves'}${t.known && t.known.length ? `, among them ${namesPhrase(t.known)}` : ''}.`
-  const said = `${c.atLeast ? 'At least this many programs' : 'Programs'} ran a check ${checkWindow}: called a check tool over MCP or a check route of the API, counted once per address and user agent; our own monitors left out. ` +
-    `In all, ${t.atLeast ? 'at least ' : ''}${fmt(t.n)} program${t.n === 1 ? '' : 's'} called our API or MCP ${window}: AI agents, catalogs and scanners; the others connected or listed tools${cdays < tdays ? ', or came before checks were counted' : ''}.${named}`
-  return { n: c.n, atLeast: c.atLeast === true, said }
-}
+const TILE_LABEL = Object.freeze({ checks: 'checks', tokens: 'issuer tokens', lookalikes: 'look-alikes' })
+/** The cells the strip draws, in order (owner, 24.12: the agents cell left the home page; /status keeps the count). */
+export const STRIP_KEYS = Object.freeze(/** @type {const} */ (['checks', 'tokens', 'lookalikes']))
 
 /**
  * One cell of the card (owner, 09.12: compact, a number and two to four words; the detail is on /status and in the
  * cell's title, and whole for a screen reader in a hidden line). A source not read gives a dash and "not counted".
- * @param {Tile} t
+ * @param {Tile & { key: 'checks' | 'tokens' | 'lookalikes' }} t
  */
 function cellHtml (t) {
-  // The agents cell: the programs that ran a check, or a dash with why (outside review, 23.12).
-  const cc = t.key === 'agents' && t.n != null ? checkedCell(t) : null
-  if (t.n == null || (cc && cc.n == null)) {
-    const why = `${TILE_NAME[t.key]}: not counted (${cc && cc.n == null ? cc.reason : t.reason}).`
+  if (t.n == null) {
+    const why = `${TILE_NAME[t.key]}: not counted (${t.reason}).`
     return `<div class="ts-cell ts-${t.key} ts-off" title="${esc(why)}"><b class="ts-n">${DASH}</b><span class="ts-label" aria-hidden="true">${esc(TILE_LABEL[t.key])} · not counted</span><span class="ts-sr">${esc(why)}</span></div>`
   }
   const short = TILE_LABEL[t.key]
-  const said = cc && cc.n != null ? cc.said : /** @type {Record<string, string>} */ ({
+  const said = ({
     checks: `MCP tool calls and API checks answered ${spanText(t.span)}, from our own request logs: not on chain.`,
     tokens: `Tokens on the issuers' own lists, every chain: ${listsPhrase(t.lists || [])}, each read within its freshness limit. A stock on two lists is two tokens.`,
     lookalikes: `Open look-alikes on our published lists, as published now, not all-time: ${andList((t.per || []).map((p) => `${fmt(p.n)} on ${chainName(p.chain)}`))}.`,
   })[t.key]
-  const n = cc && cc.n != null ? cc.n : t.n
   // A capped day makes the count a floor: "+" beside the number, "at least" in its title.
-  const shown = `${fmt(n)}${(cc && cc.n != null ? cc.atLeast : t.atLeast) ? '+' : ''}`
+  const shown = `${fmt(t.n)}${t.atLeast ? '+' : ''}`
   // The number on screen is hidden from a screen reader (outside review of #757): app.js rolls its digits, and the
   // hidden line after it already says the whole figure, so a reader never hears a partial number, nor the figure twice.
-  return `<div class="ts-cell ts-${t.key}" title="${esc(said)}"><b class="ts-n" aria-hidden="true" data-n="${n}">${esc(shown)}</b><span class="ts-label" aria-hidden="true">${esc(short)}</span><span class="ts-sr">${esc(shown)}: ${esc(said)}</span></div>`
+  return `<div class="ts-cell ts-${t.key}" title="${esc(said)}"><b class="ts-n" aria-hidden="true" data-n="${t.n}">${esc(shown)}</b><span class="ts-label" aria-hidden="true">${esc(short)}</span><span class="ts-sr">${esc(shown)}: ${esc(said)}</span></div>`
 }
 
-/** A tile that shows a number (not a dash). @param {Tile} t */
-const live = (t) => t.n != null && !(t.key === 'agents' && checkedCell(t).n == null)
-/** The card, whole: replaces the placeholder in index.html. One "How we count" for all four, to /status, on its own
- * centred line under them; beside it one green dot for the whole strip, only while every number is one read within its
- * freshness limit (lead, 23.12: one dot per column sat at four heights and said nothing more).
+/** The tiles the strip draws, in STRIP_KEYS order: the agents tile, given or not, is never one of them. @param {Tile[]} tiles */
+const drawn = (tiles) => /** @type {(Tile & { key: 'checks' | 'tokens' | 'lookalikes' })[]} */ (STRIP_KEYS.map((k) => tiles.find((t) => t && t.key === k)).filter(Boolean))
+/** The card, whole: replaces the placeholder in index.html. One "How we count" for all its cells, to /status, on its own
+ * centred line under them; beside it one green dot for the whole strip, only while every number it draws is one read
+ * within its freshness limit (lead, 23.12: one dot per column sat at four heights and said nothing more).
  * @param {Tile[]} tiles */
 export function trustStripHtml (tiles) {
-  const dot = tiles.length > 0 && tiles.every(live) ? '<span class="ts-dot" title="Every number here was read within its freshness limit" aria-hidden="true"></span>' : ''
-  return `<div class="trust" id="trust" role="group" aria-label="Proof of Stock in numbers"><div class="ts-grid">${tiles.map(cellHtml).join('')}</div><p class="ts-foot">${dot}<a class="ts-how" href="status">How we count</a></p></div><!--/trust-->`
+  const cells = drawn(tiles)
+  const dot = cells.length > 0 && cells.every((t) => t.n != null) ? '<span class="ts-dot" title="Every number here was read within its freshness limit" aria-hidden="true"></span>' : ''
+  return `<div class="trust" id="trust" role="group" aria-label="Proof of Stock in numbers"><div class="ts-grid">${cells.map(cellHtml).join('')}</div><p class="ts-foot">${dot}<a class="ts-how" href="status">How we count</a></p></div><!--/trust-->`
+}
+
+/** Between these two marks in index.html stands the look-alikes line (the home cut, owner 24.12). */
+export const LOOK_LINE_SLOT = /<!--look-line-->[\s\S]*?<!--\/look-line-->/
+/**
+ * The line that stands where the look-alike board was: the strip's own look-alike figure, on the chains it counts, and
+ * the way to them. Null while that tile has no number: the page then keeps its line with no figure.
+ * @param {Tile[]} tiles  trustStripOf's tiles
+ * @returns {string | null}
+ */
+export function lookLineHtml (tiles) {
+  const t = (Array.isArray(tiles) ? tiles : []).find((x) => x && x.key === 'lookalikes')
+  if (!t || t.n == null || !Array.isArray(t.chains) || !t.chains.length) return null
+  return `<!--look-line--><p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"></span><b>${esc(fmt(t.n))}</b> open look-alike${t.n === 1 ? '' : 's'} on ${esc(andList(t.chains.map(chainName)))}, each with its evidence. <a class="inline-link" href="impostors">See them on Look-alikes →</a></p><!--/look-line-->`
+}
+/** @param {unknown} html @param {string | null | undefined} lineHtml */
+export function withLookLine (html, lineHtml) {
+  return lineHtml ? String(html).replace(LOOK_LINE_SLOT, () => lineHtml) : String(html)
 }
 
 /** The placeholder in index.html, replaced whole up to its closing marker. It already shows a dash in each cell. */

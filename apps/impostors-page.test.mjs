@@ -400,7 +400,8 @@ console.log('the site links to it')
 {
   const index = read('./stocks-web/index.html')
   // Since 09.12 the report is a tab in the bar on every page (apps/site-tabs.test.mjs), so the footer no longer repeats it.
-  check('the bar and the look-alike board link the report', TABS.some((t) => t.id === 'impostors' && t.href === 'impostors') && /<a class="inline-link" href="impostors">All on Impostors, and how we flag them →<\/a>/.test(index))
+  // The landing's board is one line since the home cut (owner, 24.12); the tab reads Look-alikes, its address unchanged.
+  check('the bar and the landing\'s look-alikes line link the report', TABS.some((t) => t.id === 'impostors' && t.href === 'impostors' && t.label === 'Look-alikes') && /<a class="inline-link" href="impostors">See them on Look-alikes →<\/a>/.test(index))
   check('the script asks nothing of the network and connects no wallet', !/fetch\(|XMLHttpRequest|window\.ethereum/.test(read('./stocks-web/impostors.js')))
 }
 

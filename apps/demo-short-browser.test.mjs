@@ -191,7 +191,7 @@ try {
   check('...then one unlisted', shown[4] && shown[4].a === addr(0x31) && /\bgrey\b/.test(shown[4].cls), JSON.stringify(shown[4]))
   const more = await js(`(() => { const b = document.querySelector('#dm-log .dm-more'); const l = document.getElementById(b.getAttribute('aria-controls')); return { text: b.textContent, tag: b.tagName, type: b.type, expanded: b.getAttribute('aria-expanded'), controls: !!l && l.classList.contains('dm-cands') } })()`)
   const hiddenFake = rows.filter((r) => r.hidden && /\bbad\b/.test(r.cls)).length, hiddenGrey = rows.filter((r) => r.hidden && /\bgrey\b/.test(r.cls)).length
-  check('the button counts the hidden rows by kind, and they add up', more.text === `+13 more: ${hiddenFake} fake, ${hiddenGrey} unlisted` && hiddenFake === 11 && hiddenGrey === 2, JSON.stringify(more))
+  check('the button counts the hidden rows by kind, and they add up', more.text === `+13 more: ${hiddenFake} look-alikes, ${hiddenGrey} unlisted` && hiddenFake === 11 && hiddenGrey === 2, JSON.stringify(more))
   check('...a real button, collapsed, that names the list it controls', more.tag === 'BUTTON' && more.type === 'button' && more.expanded === 'false' && more.controls, JSON.stringify(more))
   check('the card still counts the whole list', /^18 tokens on Base call themselves CRCL\. Which one is real\?/.test(await js(`[...document.querySelectorAll('#dm-log p')].map((p) => p.textContent).find((t) => /call themselves/.test(t)) || ''`)))
   await shoot('demo-short-375-collapsed.png', 375)

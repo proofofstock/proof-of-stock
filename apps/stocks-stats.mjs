@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { REAL_BUYERS_NOTE } from './stocks-impostor-buyers.mjs'
 import { SCAN_SOURCES, SCAN_CHAINS_KEPT, SCAN_OUTCOMES } from './wallet-scan-log.mjs'
-import { esc, num, fullNum, shortNum, spark, kpiParts, card, help, listBox, tableBox, viewCard, perPeriod, PERIODS } from './stats-parts.mjs'
+import { esc, num, fullNum, shortNum, spark, kpiParts, card, help, listBox, tableBox, viewCard, perPeriod, PERIODS, DEFAULT_PERIOD } from './stats-parts.mjs'
 import { agentTrendBlocks } from './stats-agent-trend.mjs'
 
 /** @typedef {import('./stats-parts.mjs').Period} Period */
@@ -506,11 +506,13 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     else if (p === 'd7') {
       const a = avg(f, fullOf(windowOf('d7', today))), b = avg(f, fullOf(Array.from({ length: 7 }, (_, i) => dayMinus(today, 13 - i))))
       change = a != null && b != null ? arrow(Math.round((a - b) * 10) / 10, 'a day vs the 7 before') : 'no 7 days before to compare'
-    } else { const a = avg(f, fullOf(windowOf('d14', today))); change = a != null ? `${fullNum(a)} a full day on average` : 'no full day' }
-    // Over 7 and 14 days the sum takes in today as far as it has gone (review of #743): the tile says so.
-    const sofar = !single(p) && byDay.has(today) ? 'incl. today so far · ' : ''
+    } else { const a = avg(f, fullOf(windowOf('d14', today))); change = a != null ? `avg ${fullNum(a)} a full day` : 'no full day' }
+    // Over 7 and 14 days the sum takes in today as far as it has gone (review of #743): the tile's tag says so. In the
+    // tag, not the bottom line: the page opens on 14 days (owner, 24.12), and a tile of 112 px on a phone has room for
+    // one line that wraps, which the tag already is.
+    const sofar = !single(p) && byDay.has(today) ? ' incl. today' : ''
     const line = spark(days.map((d) => (d.summary ? num(f(d.summary)) : null)), sparkLabel, { partial: byDay.has(today) && days[days.length - 1]?.day === today })
-    return kpiParts({ label, tag: single(p) ? PERIOD_WORD[p] : `${PERIOD_WORD[p]}, ${unit}-days`, value, change, line, foot: ss.length ? sofar + foot(p, ss) : '' })
+    return kpiParts({ label, tag: single(p) ? PERIOD_WORD[p] : `${PERIOD_WORD[p]}${sofar}, ${unit}-days`, value, change, line, foot: ss.length ? foot(p, ss) : '' })
   })}</div>`
   const avgPeople = avg((s) => s.people, fullDays.map((d) => d.summary))
   const tiles = [
@@ -795,7 +797,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
 </head>
 <body class="dx sx">
   <main class="sx-main">
-    ${PERIODS.map(([id], i) => `<input class="sx-r sr" type="radio" name="sx-per" id="sx-per-${id}"${i === 0 ? ' checked' : ''}>`).join('')}
+    ${PERIODS.map(([id]) => `<input class="sx-r sr" type="radio" name="sx-per" id="sx-per-${id}"${id === DEFAULT_PERIOD ? ' checked' : ''}>`).join('')}
     ${[...TABS, ...SYSTEM.filter(([k]) => k !== 'system')].map(([id], i) => `<input class="sx-r sr" type="radio" name="sx-tab" id="sx-t-${id}"${i === 0 ? ' checked' : ''}>`).join('')}
     <header class="sx-head">
       <h1>Stats · <a href="./">Proof of Stock</a></h1>

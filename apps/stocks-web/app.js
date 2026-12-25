@@ -169,8 +169,8 @@
 
   // Lookups (find, passport, verify) are kept for a minute, in flight too: switching chains back and forth, or clicking
   // a tab twice, repeats the same question, and the answer cannot change faster than the data does (lists every 5 min,
-  // prices every 15). It spares the server and the visitor's rate limit (owner, 12.11). Status, the tape and the board
-  // are not kept: they are the live view.
+  // prices every 15). It spares the server and the visitor's rate limit (owner, 12.11). Status and the exam are not
+  // kept: they are the live view.
   const LOOKUP = /^api\/(find|passport|verify)\?/
   const kept = new Map()
   const KEEP_MS = 60e3, KEEP_MAX = 40
@@ -1036,22 +1036,29 @@
   const EXAM_MAX_AGE_S = 36 * 3600
   const shortDay = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
   const fresh = (e) => e && typeof e.age_s === 'number' && e.age_s <= EXAM_MAX_AGE_S
-  async function examChip () {
-    const el = $('#exam-chip')
+  // The exam's figure in the hero card's Proof (the home cut, owner 24.12: it was a chip in the footer). The card carries
+  // the link and a hidden place for the figure (apps/stocks-hero-card.mjs); it shows only while a report is fresh. A card
+  // motion.js puts in later carries the figure over from the one it replaces; a card that had no place for it (the
+  // fallback before the first answer) is asked again when motion.js says a new card is in (the pos:card event).
+  /**
+   * Fills the exam's figure into the hero card's Proof from our own api/exam, or keeps it hidden when no report is fresh.
+   * @returns {Promise<void>}
+   */
+  async function examProof () {
+    const el = $('#hero-ev .ev-exam')
     if (!el) return
     let e = null
     try { e = await api('api/exam') } catch (_) { /* hidden below */ }
-    if (!fresh(e)) { el.hidden = true; return }
-    // Green when nothing failed and every token got an answer; refusals of new listings the site holds until checked on
-    // chain are the site answering as designed, so they are named ("· 11 held") and do not turn the chip amber.
+    // The card may have been renewed while the exam was asked for: write into the one on the page now.
+    const now = $('#hero-ev .ev-exam') || el
+    if (!fresh(e)) { now.hidden = true; return }
+    // Plain when nothing failed and every token got an answer; refusals of new listings the site holds until checked on
+    // chain are the site answering as designed, so they are named ("· 11 held") and do not mark it amber (miss).
     const ok = e.clean === true || (e.failures_total === 0 && e.passed === e.total)
-    el.querySelector('.exam-s').textContent = e.passed + '/' + e.total + (e.held > 0 ? ' \u00b7 ' + e.held + ' held' : '')
-    el.classList.toggle('miss', !ok)
-    const said = `Daily public exam, ${shortDay(e.day)} (${e.day}): ${e.total} tokens with answers known from the issuers, ${e.failures_total} failure${e.failures_total === 1 ? '' : 's'}${e.metrics.refused ? `, ${e.metrics.refused} refused` : ''}. Opens the reports on GitHub.`
-    // Its name is what it shows (Exam 12/12); the sentence is its description, so the name holds the words on it.
-    el.title = said
-    el.removeAttribute('aria-label')
-    el.hidden = false
+    now.querySelector('.ev-exam-n').textContent = e.passed + '/' + e.total + (e.held > 0 ? ' \u00b7 ' + e.held + ' held' : '')
+    now.classList.toggle('miss', !ok)
+    now.title = `Daily public exam, ${shortDay(e.day)} (${e.day}): ${e.total} tokens with answers known from the issuers, ${e.failures_total} failure${e.failures_total === 1 ? '' : 's'}${e.metrics.refused ? `, ${e.metrics.refused} refused` : ''}. Opens the reports on GitHub.`
+    now.hidden = false
   }
   async function examView (input) {
     const out = block(input)
@@ -1083,60 +1090,7 @@
   }
 
   // ---------- the landing around the terminal ----------
-  // The live tape: every priced issuer token on both chains, furthest from its reference first, coloured by the size of
-  // the gap. The list is doubled so the CSS loop is seamless; a click opens that passport in the terminal.
-  // The tape: two identical groups moved left by exactly one group's width, so the loop has no seam; the speed is a
-  // constant number of pixels per second whatever the content; values are refreshed every minute IN PLACE, so the motion
-  // never restarts. Measured before: a -50% shift of a run with a leading pad jumped a few pixels on every loop, and the
-  // data never changed after the page loaded.
-  const TAPE_PX_PER_S = 42
-  let tapeKeys = ''
-  const tapeKey = ({ c, r }) => c + ':' + r.address
-  function tapeItem ({ c, r }) {
-    return h('button', { type: 'button', class: 'tape-item', 'data-key': tapeKey({ c, r }), title: `${r.symbol} on ${c === 'base' ? 'Base' : 'Robinhood Chain'}: on-chain price vs the issuer's. Opens its passport.`, onclick: () => { toTerminal(); passport(c, r.address, r.symbol) } },
-      h('b', null, r.symbol), h('span', { class: 'v ' + sign(r.premium) }, pct(r.premium)), h('span', { class: 'faint' }, ' ' + (c === 'base' ? 'base' : 'rh')))
-  }
-  async function tape () {
-    const el = $('#tape')
-    if (!el) return
-    let items
-    try {
-      const o = await api('api/overview')
-      items = []
-      for (const [c, b] of Object.entries(o.chains)) for (const r of b.rows) items.push({ c, r })
-      // Base first, then Robinhood; within each, furthest from the reference first.
-      items.sort((x, y) => (x.c === 'base' ? 0 : 1) - (y.c === 'base' ? 0 : 1) || Math.abs(y.r.premium) - Math.abs(x.r.premium))
-      items = items.slice(0, 24)
-    } catch (_) { if (!tapeKeys) el.replaceChildren(h('span', { class: 'faint' }, 'live tape unavailable')); return }
-    if (!items.length) { if (!tapeKeys) el.replaceChildren(h('span', { class: 'faint' }, 'no priced readings yet')); return }
-    const keys = items.map(tapeKey).sort().join('|')
-    if (keys === tapeKeys) {
-      // Same tokens: change only the numbers, and flash the ones that moved.
-      for (const it of items) {
-        for (const node of el.querySelectorAll(`[data-key="${tapeKey(it)}"] .v`)) {
-          const text = pct(it.r.premium)
-          if (node.textContent !== text) { node.textContent = text; node.className = 'v ' + sign(it.r.premium) + ' tick'; setTimeout(() => node.classList.remove('tick'), 900) }
-        }
-      }
-      return
-    }
-    // A new set: rebuild, keeping where the motion was so the tape does not jump back to the start.
-    const anim = el.getAnimations ? el.getAnimations()[0] : null
-    const at = anim && anim.currentTime != null ? anim.currentTime / (anim.effect.getTiming().duration || 1) : 0
-    // A group at least as wide as the visible track, repeating the items if there are few, so no gap ever shows.
-    let reps = 1
-    const group = () => h('div', { class: 'tape-group' }, Array.from({ length: reps }, () => items.map(tapeItem)).flat())
-    el.replaceChildren(group(), group())
-    const track = el.parentElement.getBoundingClientRect().width
-    const one = el.firstElementChild.getBoundingClientRect().width
-    if (one > 0 && one < track) { reps = Math.ceil(track / one); el.replaceChildren(group(), group()) }
-    tapeKeys = keys
-    const w = el.firstElementChild.getBoundingClientRect().width
-    const dur = Math.max(8, w / TAPE_PX_PER_S)
-    el.style.animationDuration = dur.toFixed(1) + 's'
-    const a2 = el.getAnimations ? el.getAnimations()[0] : null
-    if (a2 && at) a2.currentTime = (at % 1) * dur * 1000
-  }
+  // (The running tape of gaps left the landing with the home cut, owner 24.12: /now shows them all.)
   // Until it is used the terminal is short: its title bar, one line and the prompt (owner, 08.12). A focus, a press, a
   // command or a chip opens it to its full height, once; it never closes again. Opening adds several hundred pixels
   // under the prompt's old place, so with hold the page is scrolled by what the window grows, frame by frame, for as
@@ -1238,52 +1192,7 @@
     }
     status(st)
   }
-  // The wall of findings (spec 4): the newest cases of the last 7 days from /api/history/cases, both chains, our misses
-  // included. A token's own symbol is its creator's text: it goes into a table cell as text (h() never parses HTML),
-  // never into a sentence, a title or a label. No links out, no deployer: the board must not advertise a fake.
-  const BOARD_STATUS = { opened: 'open', listed: 'later listed by the issuer: we were early or wrong', gone: 'closed', kind_changed: 'kind changed' }
-  const WITHHELD_STATUS = { listed_now: 'an issuer lists it now: we were early or wrong', lists_not_read: 'not checked now: an issuer list was not read' }
-  const GONE_WHY = { imitated_left_list: 'closed: the stock it copied left the issuer\'s list', no_longer_matches: 'closed: no longer copies a listed stock', rule_narrowed: 'closed: our name rule was narrowed; the token did not change' }
-  async function findingsBoard () {
-    const rows = $('#board-rows'), counts = $('#board-counts'), empty = $('#board-empty')
-    if (!rows) return
-    let r
-    try { r = await api('api/history/cases?limit=24') } catch (_) { counts.textContent = 'The case archive could not be read right now.'; return }
-    // A page that hides Robinhood Chain (index.html <body class="no-rh">) shows the board for Base alone; the terminal
-    // still answers for both.
-    const hideRh = document.body.classList.contains('no-rh')
-    const per = Object.entries(r.chains || {}).filter(([c, v]) => v && !v.error && !(hideRh && c === 'robinhood'))
-    if (!per.length) { counts.textContent = 'The case archive could not be read right now.'; return }
-    const ev = per.flatMap(([c, v]) => (v.events || []).map((e) => ({ ...e, chain: c }))).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 24)
-    const open = per.map(([c, v]) => `${v.counts?.open === null ? 'not checked now' : v.counts?.open ?? 0} on ${CHAIN_LABEL[c] || c}`).join(', ')
-    const week = per.reduce((n, [, v]) => n + (v.count || 0), 0)
-    const missed = ev.filter((e) => e.event === 'listed').length
-    counts.textContent = `Open cases: ${open}. This week: ${week} new event${week === 1 ? '' : 's'}${missed ? `, ${missed} later listed by the issuer` : ''}.`
-    // The empty-state sentence is written here, never in the page: a reader that does not run scripts (a search engine,
-    // an agent, a judge's crawler) read a hidden "No new look-alikes" as a claim while the board was full (21.11).
-    empty.textContent = ev.length ? '' : 'No new look-alikes flagged in the last 7 days.'
-    empty.hidden = ev.length > 0
-    rows.closest('.board-wrap').hidden = ev.length === 0 // no empty table head over the empty-state line
-    // The freshest three, as the server writes them (apps/stocks-board.mjs BOARD_SHOWN); every case is on Impostors.
-    rows.replaceChildren(...ev.slice(0, 3).map((e) => {
-      // The time of this event (the board is sorted by it); a close or a listing also says when the token was flagged.
-      const since = e.event === 'opened' || !e.flagged_at ? null : h('span', { class: 'board-why' }, 'flagged ' + age(Math.round((Date.now() - Date.parse(e.flagged_at)) / 1000)))
-      const tr = h('tr', { class: e.event === 'gone' ? 'click closed' : 'click', tabindex: '0' },
-        h('td', null, CHAIN_LABEL[e.chain] || e.chain),
-        // Two contracts with the same symbol and name read as one row twice (09.12, two $GILD rows): each row also
-        // names its contract, shortened as the server's board does (apps/stocks-board.mjs shortAddress).
-        h('td', null, h('code', null, e.symbol || '?'), e.name ? h('span', { class: 'board-name' }, String(e.name).replace(/\s+/g, ' ').slice(0, 28)) : null,
-          /^0x[0-9a-fA-F]{40}$/.test(String(e.address)) ? h('span', { class: 'board-addr' }, e.address.slice(0, 6) + '…' + e.address.slice(-4)) : null),
-        h('td', null, e.imitates_symbol || (e.kind === 'issuer_name_suffix' ? "the issuer's naming" : '?'),
-          h('span', { class: 'board-why' }, e.kind === 'registry_name' ? 'by name' : e.kind === 'ticker' ? 'by ticker' : e.kind === 'registry_symbol' ? 'by symbol' : e.kind === 'name_and_symbol' ? 'by name and symbol' : e.kind === 'issuer_name_suffix' ? 'by naming' : '')),
-        h('td', null, age(Math.round((Date.now() - Date.parse(e.at)) / 1000)), since),
-        h('td', { class: e.event === 'listed' || e.withheld === 'listed_now' ? 'warn' : '' }, WITHHELD_STATUS[e.withheld] || (e.event === 'gone' && GONE_WHY[e.gone_reason]) || BOARD_STATUS[e.event] || e.event))
-      const open = () => { act('board', 'open'); toTerminal(); passport(e.chain, e.address, e.address) }
-      tr.addEventListener('click', open)
-      tr.addEventListener('keydown', (k) => { if (k.key === 'Enter') open() })
-      return tr
-    }))
-  }
+  // (The board of look-alikes left the landing with the home cut, owner 24.12: one line links /impostors.)
 
   // The terminal's status bar: one short, unbreakable part per chain ("base 338 listed · price 15m ago"), so the bar keeps
   // to one line where it fits and a narrow screen stacks whole parts. The full sentence stays for screen readers and as
@@ -1298,10 +1207,11 @@
     .concat((v && Array.isArray(v.co_lists) ? v.co_lists : []).filter(Boolean).map((l) => ({ who: ISSUER_LABEL[l.issuer] || String(l.issuer), n: l.fresh && Number.isInteger(l.count) ? l.count : null })))
   // Their sum, or '?' while any of them is not read: never a partial sum that looks like a total.
   const listsSum = (ls) => (ls.every((l) => l.n != null) ? ls.reduce((a, l) => a + l.n, 0).toLocaleString('en-US') : '?')
-  // The greeting's part for one chain: "Coinbase 569 and Dinari 494 on Base (247 with prices)". The tokens with prices
-  // are the chain's price readings, said after the chain, not taken for one list's.
+  // The greeting's part for one chain: "Coinbase <n> and Dinari <n> on Base (<t> tracked, <p> with a usable gap now)".
+  // Tracked is the chain's price readings, said after the chain, not taken for one list's; the usable gaps are
+  // /api/status readings_priced, overview()'s own priced count (site audit, 24.12: the old words passed the tracked count off as priced).
   const listsGreeting = (st, c) => listsOn(c, st[c]).map((l) => `${l.who} ${l.n ?? '?'}`).join(' and ') + ' on ' + CHAIN_LABEL[c] +
-    (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} with prices)` : '')
+    (st[c]?.readings_tokens != null ? ` (${st[c].readings_tokens} tracked${st[c].readings_priced != null ? `, ${st[c].readings_priced} with a usable gap now` : ''})` : '')
   // A chain's lists summed, for the short greeting: every list on it, or '?' while one is not read.
   const listsCounted = (v) => listsSum(listsOn(null, v))
   // The status bar's sentence for one chain, for screen readers and as its title.
@@ -1396,12 +1306,11 @@
         setTimeout(() => { copy.textContent = label }, 1600)
       })
     }
-    tape()
-    setInterval(() => { if (!document.hidden) tape() }, 60e3)
-    findingsBoard()
-    setInterval(() => { if (!document.hidden) findingsBoard() }, 5 * 60e3)
-    examChip()
-    setInterval(() => { if (!document.hidden) examChip() }, 30 * 60e3)
+    examProof()
+    setInterval(() => { if (!document.hidden) examProof() }, 30 * 60e3)
+    // A fresh card (motion.js) with a hidden exam line, as the first live card after the fallback is: fill it now, not at
+    // the next half hour.
+    document.addEventListener('pos:card', () => { const x = $('#hero-ev .ev-exam'); if (x && x.hidden) examProof() })
     loading = true
     if (!('ontouchstart' in window)) input.focus({ preventScroll: true })
     loading = false
@@ -1518,15 +1427,17 @@
 // ---------- jumps to a section ----------
 // A link to /#mcp, #faq or any other id on the landing lands with the section right under the site bar (owner, 30.11:
 // "#mcp does not take you where it should"). The browser's own jump happens before the script has drawn the blocks
-// above (the tape, the board of findings), and they then grow by a screen or more; a smooth scroll aims at
+// above (the terminal opening, the fonts), and they can then grow; a smooth scroll aims at
 // where the section was when it started. So: every jump is measured against the bar, and while the page is still being
 // drawn the target is put back under it each time the page changes height, until the reader scrolls, taps or types
 // themselves, or a few seconds pass. A link on the page to a section here is handled the same way, from the first click.
 ;(function () {
   function landingAnchors(win, opts) {
-    // Old links to sections that are now pages of their own (home cuts, 16.12; hero C, 23.12). A stub on the page may keep
-    // the old id and name the page in data-moved (none does now); an id the page no longer has is sent on from here:
-    // #how to how it works, #checks to what we check (the methodology), #pay to how to pay.
+    // Old links to sections that are now pages of their own (home cuts, 16.12; hero C, 23.12; 24.12). A stub on the page
+    // keeps the old id and names the page in data-moved (#pay, and the methodology's old questions since 24.12); an id
+    // the page no longer has is sent on from here: #how to how it works, #checks to what we check (the methodology), #pay
+    // to how to pay. The other ids the home cut took (#dry-run, #compare, #dry-live, #tape, #findings…) stay on the page
+    // as empty anchors where their blocks stood, and land there.
     const MOVED = { how: 'docs/explanation/how-it-works.md', checks: 'docs/explanation/methodology.md', pay: 'docs/how-to/pay-per-call.md' }
     const o = Object.assign({ settleMs: 10000, gap: 12 }, opts)
     const doc = win.document, root = doc.documentElement
@@ -1619,6 +1530,34 @@
     return { go, offset, target }
   }
   landingAnchors(window)
+})()
+
+// ---------- the bar's Connect button on the landing ----------
+// The hero has its own "Connect your agent" (owner, 24.12: the first screen showed it twice). The bar's (#site-cta,
+// apps/stocks-nav.mjs) keeps its place in the bar and is hidden by visibility only, so nothing moves, while the hero's
+// (#hero-cta) is on screen or below it; once that one has scrolled up out of view, the bar's shows. Hidden, it is out of
+// the tab order and the accessibility tree. Without script, or without IntersectionObserver, it simply shows.
+;(function () {
+  /**
+   * Shows the bar's Connect only once the hero's own has scrolled above the screen.
+   * @param {Window} win
+   * @returns {boolean} false when the page has no such pair of buttons or no IntersectionObserver (the button then shows)
+   */
+  function laterCta(win) {
+    const doc = win.document
+    const top = doc.getElementById('site-cta'), hero = doc.getElementById('hero-cta')
+    if (!top || !hero || !win.IntersectionObserver) return false
+    const show = (on) => {
+      top.classList.toggle('is-off', !on)
+      if (on) { top.removeAttribute('aria-hidden'); top.removeAttribute('tabindex') } else { top.setAttribute('aria-hidden', 'true'); top.setAttribute('tabindex', '-1') }
+    }
+    // Shown only once the hero's button is above the screen: the first answer is read now, not at the observer's first word.
+    const passed = (r) => r.bottom <= 0
+    show(passed(hero.getBoundingClientRect()))
+    new win.IntersectionObserver((es) => { const e = es[es.length - 1]; show(!e.isIntersecting && passed(e.boundingClientRect)) }).observe(hero)
+    return true
+  }
+  laterCta(window)
 })()
 
 // ---------- the trust strip's count-up ----------

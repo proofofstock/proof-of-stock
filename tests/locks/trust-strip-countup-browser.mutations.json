@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 24.12: the counts' roll from zero showed 2,959 / 7 / 165 / 775 for 23,268 / 54 / 1,294 / 6,093 for seconds, so a quick look or a screenshot read wrong numbers. The owner chose a fast roll: at most about 700 ms, from 85-90% of the number; final at once under reduced motion, with the strip off screen at load, and without script. Measured in a real browser on a page served with numbers in it.",
+  "_finding": "Owner, 24.12: the counts' roll from zero showed 2,959 / 7 / 165 / 775 for 23,268 / 54 / 1,294 / 6,093 for seconds, so a quick look or a screenshot read wrong numbers. The owner chose a fast roll: at most about 700 ms, from 85-90% of the number; final at once under reduced motion, with the strip off screen at load, and without script. Measured in a real browser on a page served with numbers in it. timeoutMs: since the home cut (24.12) apps/landing-rhythm-browser.test.mjs also scrolls a phone at reading pace (150, 60 and 30 px/s), about a minute more than the runner's default 120 s allows.",
   "target": "apps/stocks-web/app.js",
   "runner": [
     "node",
@@ -18,5 +18,6 @@
       "replace": "    const fmt = (n) => n.toLocaleString('en-US')",
       "expect": "FAIL under reduced motion the numbers stand at once"
     }
-  ]
+  ],
+  "timeoutMs": 420000
 }

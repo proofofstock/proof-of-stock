@@ -1,11 +1,12 @@
-// apps/trust-strip.test.mjs: the four counts in the landing's hero (apps/stocks-trust-strip.mjs). Pins what each
-// tile counts, the window it says, the dash and reason when a source cannot be read, that the page carries only dashes
+// apps/trust-strip.test.mjs: the counts in the landing's hero (apps/stocks-trust-strip.mjs): four tiles worked out, three
+// drawn since the home cut (owner, 24.12: checks, issuer tokens, look-alikes; the agents tile is /status's), and the
+// look-alikes line under the connect section, which says the strip's own look-alike figure. Pins what each tile counts, the window it says, the dash and reason when a source cannot be read, that the page carries only dashes
 // until the server writes the numbers in, that the browser fetches nothing for them, and that the count-up is off
 // under prefers-reduced-motion. All fixtures are synthetic: no number here is a real one.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { trustStripOf, trustStripHtml, withTrustStrip, STRIP_PLACEHOLDER, WINDOW_DAYS, STALE_DAYS } from './stocks-trust-strip.mjs'
+import { trustStripOf, trustStripHtml, withTrustStrip, STRIP_PLACEHOLDER, WINDOW_DAYS, STALE_DAYS, STRIP_KEYS, lookLineHtml, withLookLine, LOOK_LINE_SLOT, calledCheckOf, calledCheckText } from './stocks-trust-strip.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
@@ -47,40 +48,47 @@ console.log('what each tile counts')
   const html = trustStripHtml(t)
   const label = (k) => ((html.match(new RegExp(`ts-${k}"[^>]*>[^]*?<span class="ts-label" aria-hidden="true">([^]*?)</span><span class="ts-sr">`)) || [])[1] || '').replace(/<[^>]+>/g, '')
   const said = (k) => ((html.match(new RegExp(`ts-${k}"[^>]*>[^]*?<span class="ts-sr">([^<]*)</span>`)) || [])[1] || '').replace(/&#39;/g, "'")
-  const keys = ['checks', 'agents', 'tokens', 'lookalikes']
+  const keys = ['checks', 'tokens', 'lookalikes']
+  // The home cut (owner, 24.12): three cells, in this order; the agents tile, worked out above for /status, is not drawn.
+  const cellKeys = [...html.matchAll(/<div class="ts-cell ts-([a-z]+)/g)].map((m) => m[1])
+  check('the strip draws three cells, in order: checks, issuer tokens, look-alikes; never the agents tile it was given', cellKeys.join() === 'checks,tokens,lookalikes' && STRIP_KEYS.join() === cellKeys.join() && !/ts-agents|AI &amp; bots|AI, bots|ran a check/.test(html), cellKeys.join())
   check('compact: each number has a label of one to four words (owner, 09.12)', keys.every((k) => { const n = label(k).split(/\s+/).filter(Boolean).length; return n >= 1 && n <= 4 }), keys.map(label).join(' | '))
-  // Outside review, 23.12: each label says what it counts: the programs that ran a check, and how many lists and chains a sum is over.
-  check('the labels, short, one line each, no window and no sum on screen (owner, 14.12; lead, 23.12): "checks", "AI & bots", "issuer tokens", "look-alikes"', label('checks') === 'checks' && label('agents') === 'AI &amp; bots' && label('tokens') === 'issuer tokens' && label('lookalikes') === 'look-alikes', keys.map(label).join(' | '))
+  // Outside review, 23.12: each label says what it counts, and how many lists and chains a sum is over in the title.
+  check('the labels, short, one line each, no window and no sum on screen (owner, 14.12; lead, 23.12): "checks", "issuer tokens", "look-alikes"', label('checks') === 'checks' && label('tokens') === 'issuer tokens' && label('lookalikes') === 'look-alikes', keys.map(label).join(' | '))
   const oneEach = trustStripHtml(trustStripOf({ lists: [fresh[0]], impostors: [imps[0]], today: '2026-11-30' }))
   check('...and what each sums stays in its title: the lists by name and count, each chain\'s own look-alike count', /ts-tokens" title="Tokens on the issuers&#39; own lists, every chain: [^"]*\(/.test(html) && /ts-lookalikes" title="Open look-alikes on our published lists, as published now, not all-time: [^"]* on /.test(html) && oneEach.includes('aria-hidden="true">issuer tokens</span>'), oneEach)
-  check('no paragraph of prose on the card: the detail is in each cell\'s title and a hidden line; one line under the four holds the link', (html.match(/<p[ >]/g) || []).length === 1 && /<p class="ts-foot">(?:<span class="ts-dot"[^>]*><\/span>)?<a class="ts-how" href="status">How we count<\/a><\/p><\/div><!--\/trust-->$/.test(html) && (html.match(/ title="/g) || []).length === 4 + (html.includes('class="ts-dot"') ? 1 : 0) && (html.match(/class="ts-sr"/g) || []).length === 4)
+  check('no paragraph of prose on the card: the detail is in each cell\'s title and a hidden line; one line under the three holds the link', (html.match(/<p[ >]/g) || []).length === 1 && /<p class="ts-foot">(?:<span class="ts-dot"[^>]*><\/span>)?<a class="ts-how" href="status">How we count<\/a><\/p><\/div><!--\/trust-->$/.test(html) && (html.match(/ title="/g) || []).length === 3 + (html.includes('class="ts-dot"') ? 1 : 0) && (html.match(/class="ts-sr"/g) || []).length === 3)
   check('one "How we count" for the whole card, to /status, and no other link', (html.match(/<a /g) || []).length === 1 && html.includes('<a class="ts-how" href="status">How we count</a>'))
   check('the detail says the window and that checks are our own logs', said('checks') === '123: MCP tool calls and API checks answered in the last 30 days, from our own request logs: not on chain.', said('checks'))
-  check('...the agents\' title: the programs that ran a check and what a check is, then every program that called, with the window, and as small print the apps that named themselves', said('agents') === '9: Programs ran a check in the last 30 days: called a check tool over MCP or a check route of the API, counted once per address and user agent; our own monitors left out. In all, 42 programs called our API or MCP in the last 30 days: AI agents, catalogs and scanners; the others connected or listed tools. Of them, 7 apps named themselves, among them Claude Code and Cursor.', said('agents'))
+  // The agents' sentence (what a check is, every program, the apps that named themselves) left the card with its cell:
+  // /status says it (apps/status-blocks.test.mjs), and no copy of it stays on the card to drift from /status's.
   const one = trustStripHtml(trustStripOf({ days: dayList(30), usage: usage({ apps: 1, apps_known: [] }), agents: ag({ count: 1, count_called_check: 1 }), lists: fresh, impostors: imps, today: '2026-11-30' }))
-  check('...one app is one app, one program one program, and no names are said when none is known', one.includes('Of them, 1 app named itself.') && one.includes('In all, 1 program called') && !one.includes('among them'))
   const noUsage = trustStripHtml(trustStripOf({ days: [], usage: null, agents: ag(), lists: fresh, impostors: imps, today: '2026-11-30' }))
-  check('...with no daily summary the agents are still counted, without the small print', /ts-agents" title="Programs ran a check in the last 30 days: [^"]*In all, 42 programs called our API or MCP in the last 30 days: AI agents, catalogs and scanners; the others connected or listed tools\."><b class="ts-n" aria-hidden="true" data-n="9">9<\/b>/.test(noUsage) && !/named/.test(noUsage), noUsage)
+  check('...nor any of its words: no program, app or name of an app is said on the card, whatever the agents tile holds', [html, one, noUsage].every((h) => !/programs? (ran|called)|named (itself|themselves)|Claude Code|Cursor|data-n="9"|data-n="42"/.test(h)), noUsage)
   check('tokens are tokens, not stocks; look-alikes are the list now, not all-time', said('tokens').includes('A stock on two lists is two tokens.') && said('lookalikes').includes('as published now, not all-time'))
   check('...the tokens\' title names every list summed, by chain, each with its own count', said('tokens').startsWith("23: Tokens on the issuers' own lists, every chain: Coinbase's (11) and Dinari's (4) on Base, Robinhood's (6) and Ondo's (2) on Robinhood Chain,"), said('tokens'))
   check('...the look-alikes\' title gives each chain\'s own count', said('lookalikes') === '5: Open look-alikes on our published lists, as published now, not all-time: 3 on Base and 2 on Robinhood Chain.', said('lookalikes'))
-  check('a number read within its limit has its own value to count up to; the strip has one green dot, beside "How we count", while all four are live', /<b class="ts-n" aria-hidden="true" data-n="123">123<\/b><span class="ts-label" aria-hidden="true">checks<\/span>/.test(html) && (html.match(/class="ts-dot"/g) || []).length === 1 && /<p class="ts-foot"><span class="ts-dot" title="Every number here was read within its freshness limit" aria-hidden="true"><\/span><a class="ts-how"/.test(html))
+  check('a number read within its limit has its own value to count up to; the strip has one green dot, beside "How we count", while all three are live', /<b class="ts-n" aria-hidden="true" data-n="123">123<\/b><span class="ts-label" aria-hidden="true">checks<\/span>/.test(html) && (html.match(/class="ts-dot"/g) || []).length === 1 && /<p class="ts-foot"><span class="ts-dot" title="Every number here was read within its freshness limit" aria-hidden="true"><\/span><a class="ts-how"/.test(html))
   // Outside review of #757: the rolling number is hidden from a screen reader; the hidden line says the whole figure.
   const live = [...html.matchAll(/<b class="ts-n"([^>]*)>([^<]*)<\/b><span class="ts-label"[^>]*>[^<]*<\/span><span class="ts-sr">([^<]*)<\/span>/g)].filter((m) => /data-n=/.test(m[1]))
-  check('a screen reader never hears the rolling number: it is aria-hidden, and the hidden line starts with the whole figure', live.length === 4 && live.every((m) => /aria-hidden="true"/.test(m[1]) && m[3].startsWith(m[2] + ': ')), JSON.stringify(live.map((m) => [m[1], m[2], m[3].slice(0, 20)])))
-  // Review nit, 23.12: the agents tile has a count of every program but none of the checkers; it shows a dash, so the
-  // strip is not all live and loses its dot, though the tile itself holds a number.
+  check('a screen reader never hears the rolling number: it is aria-hidden, and the hidden line starts with the whole figure', live.length === 3 && live.every((m) => /aria-hidden="true"/.test(m[1]) && m[3].startsWith(m[2] + ': ')), JSON.stringify(live.map((m) => [m[1], m[2], m[3].slice(0, 20)])))
+  // Review nit, 23.12: an agents tile with no checkers cost the strip its dot. The agents tile is not drawn since the home
+  // cut, so the dot is the three drawn cells' alone: no agent count, or one with no checkers, takes it away; a drawn dash does.
   const noChecked = trustStripOf({ days: dayList(30), usage: usage(), agents: ag({ count_called_check: null, called_check_reason: 'the checks could not be read' }), lists: fresh, impostors: imps, today: '2026-11-30' })
-  const noCheckedHtml = trustStripHtml(noChecked)
-  check('...an agents tile with a count but no checked count: a dash on screen, and the strip loses its one dot', tile(noChecked, 'agents').n === 42 && /ts-agents ts-off"/.test(noCheckedHtml) && !noCheckedHtml.includes('class="ts-dot"') && ['checks', 'tokens', 'lookalikes'].every((k) => tile(noChecked, k).n != null), noCheckedHtml)
+  const noAgents = trustStripOf({ days: dayList(30), usage: usage(), agents: null, lists: fresh, impostors: imps, today: '2026-11-30' })
+  const oneDash = trustStripOf({ days: dayList(30), usage: usage(), agents: ag(), lists: withList(0, { records: null }), impostors: imps, today: '2026-11-30' })
+  check('...the dot stands on the three drawn cells alone: an agents tile with no checkers, or none at all, keeps it; one drawn dash loses it', tile(noChecked, 'agents').n === 42 && trustStripHtml(noChecked).includes('class="ts-dot"') && tile(noAgents, 'agents').n === null && trustStripHtml(noAgents).includes('class="ts-dot"') && !trustStripHtml(oneDash).includes('class="ts-dot"'), trustStripHtml(noChecked))
   const big = trustStripHtml(trustStripOf({ days: dayList(30), usage: usage({ tool_calls: 1200, api_checks: 34 }), lists: fresh, impostors: imps, today: '2026-11-30' }))
   check('thousands are grouped on screen; data-n stays a bare integer', big.includes('data-n="1234">1,234</b>'))
   const evil = trustStripHtml(trustStripOf({ days: dayList(30), usage: usage({ apps_known: ['<img src=x>', 'A"B'] }), agents: ag({ definition: '<b>x</b>' }), lists: fresh, impostors: imps, today: '2026-11-30' }))
-  check('every word from outside is escaped, in the title and the hidden line', !evil.includes('<img') && evil.includes('&lt;img src=x&gt;') && evil.includes('A&quot;B') && !evil.includes('<b>x</b>'))
-  const floor = trustStripHtml(trustStripOf({ days: dayList(30), usage: usage(), agents: ag({ at_least: true }), lists: fresh, impostors: imps, today: '2026-11-30' }))
-  check('a capped day makes the whole count a floor: "at least" in the title', floor.includes('data-n="9">9</b>') && floor.includes('In all, at least 42 programs called our API or MCP in the last 30 days:'), floor)
-  const floorChecked = trustStripHtml(trustStripOf({ agents: ag({ called_check_at_least: true }), today: '2026-11-30' }))
-  check('...and a capped check count: "9+" on screen, "at least" in the title, data-n the bare number', floorChecked.includes('data-n="9">9+</b>') && floorChecked.includes('title="At least this many programs ran a check in the last 30 days:'), floorChecked)
+  // Words from outside reached the card through the agents' title (app names, the definition); since the home cut none
+  // does: the card holds none of them, raw or escaped. /status escapes them where it says them (status-blocks).
+  check('no word from outside reaches the card: not raw, not escaped', !evil.includes('<img') && !evil.includes('&lt;img') && !evil.includes('A&quot;B') && !evil.includes('<b>x</b>') && !evil.includes('&lt;b&gt;'))
+  const evilTokens = trustStripHtml(trustStripOf({ lists: [{ chain: 'base', issuer: '<img src=x>', records: 2, error: null }], impostors: [{ chain: 'base"x', items: 1 }], today: '2026-11-30' }))
+  check('...and what the card does say from its sources is escaped, in the title and the hidden line', !/<img|base"x/.test(evilTokens) && evilTokens.includes('&lt;img src=x&gt;') && evilTokens.includes('base&quot;x'))
+  // A capped day makes a count a floor: "+" on screen, data-n the bare number. The checks tile is the one drawn that can be.
+  const floorChecks = trustStripOf({ days: dayList(30), usage: usage(), agents: ag({ at_least: true, called_check_at_least: true }), lists: fresh, impostors: imps, today: '2026-11-30' })
+  check('a capped agent count stays a floor on its tile, for /status, and puts nothing on the card', tile(floorChecks, 'agents').atLeast === true && tile(floorChecks, 'agents').checked.atLeast === true && !/9\+|42\+|at least/i.test(trustStripHtml(floorChecks)))
 }
 
 console.log('the window, when the counts do not cover it')
@@ -89,10 +97,10 @@ console.log('the window, when the counts do not cover it')
   const t = trustStripOf({ days, usage: usage({ days_with_data: 28 }), lists: fresh, impostors: imps, today: '2026-11-30' })
   const h = text(trustStripHtml(t))
   check('the title says the real number of days with counts, never "30 days"; the label says no window', h.includes('checks answered in the last 28 days we have counts for') && !/\b\d+ d\b|last 30 days/.test(h), h)
+  // The agent store's own window is the tile's, which /status says (its days, since when); the card says none of it.
   const young = trustStripOf({ days: dayList(30), usage: usage(), agents: ag({ days_counted: 12, since: '2026-11-19' }), lists: fresh, impostors: imps, today: '2026-11-30' })
-  const yh = trustStripHtml(young)
-  check('a young agent store says its days and since when in the title, not in the label', !/\b\d+ d\b/.test(text(yh)) && yh.includes('title="Programs ran a check in the 12 days counted so far (since 2026-11-19):') && yh.includes('programs called our API or MCP in the 12 days counted so far (since 2026-11-19):'), yh)
-  check('...one day is one day, and a store older than the window says 30', trustStripHtml(trustStripOf({ agents: ag({ days_counted: 1, since: '2026-11-30', called_check_days: 1 }), today: '2026-11-30' })).includes('in the 1 day counted so far (since 2026-11-30)') && trustStripHtml(trustStripOf({ agents: ag({ days_counted: 45 }), today: '2026-11-30' })).includes('title="Programs ran a check in the last 30 days:'))
+  check('a young agent store keeps its days and since when on its tile, for /status, and the card says neither', tile(young, 'agents').days === 12 && tile(young, 'agents').since === '2026-11-19' && tile(young, 'agents').whole === false && !/2026-11-19|12 days/.test(trustStripHtml(young)), JSON.stringify(tile(young, 'agents')))
+  check('...one day is one day, and a store older than the window says 30', tile(trustStripOf({ agents: ag({ days_counted: 1, since: '2026-11-30', called_check_days: 1 }), today: '2026-11-30' }), 'agents').days === 1 && tile(trustStripOf({ agents: ag({ days_counted: 45 }), today: '2026-11-30' }), 'agents').days === 30)
   check('...and one day is one day', text(trustStripHtml(trustStripOf({ days: dayList(1), usage: usage({ days: 30, days_with_data: 1 }), lists: fresh, impostors: imps, today: '2026-11-30' }))).includes('in the last 1 day we have counts for'))
   check('the window is the agreed one', WINDOW_DAYS === 30 && STALE_DAYS === 2)
 }
@@ -122,7 +130,7 @@ console.log('a source that cannot be read gives a dash and why, never a number')
   check('one chain\'s published list refused: look-alikes not published right now', off(refused, 'lookalikes') && tile(refused, 'lookalikes').reason === 'not published right now')
   check('no lists at all is no number either', off(trustStripOf({ days: dayList(30), usage: usage(), lists: [], impostors: [], today: '2026-11-30' }), 'tokens') && off(trustStripOf({ today: '2026-11-30' }), 'lookalikes'))
   const h = trustStripHtml(stale.map((x, i) => i < 2 ? x : refused[i]))
-  check('a dash tile (and the strip loses its one dot): no data-n, "not counted" on screen and the reason in its title', /<div class="ts-cell ts-checks ts-off" title="checks: not counted \(not counted right now\)\."><b class="ts-n">&mdash;<\/b><span class="ts-label" aria-hidden="true">checks · not counted<\/span>/.test(h) && /ts-agents ts-off" title="AI, bots that checked: not counted \(not counted right now\)\."><b class="ts-n">&mdash;<\/b><span class="ts-label" aria-hidden="true">AI &amp; bots · not counted<\/span>/.test(h) && /ts-lookalikes ts-off" title="open look-alikes: not counted \(not published right now\)/.test(h) && (h.match(/data-n=/g) || []).length === 1 && (h.match(/class="ts-dot"/g) || []).length === 0, h)
+  check('a dash tile (and the strip loses its one dot): no data-n, "not counted" on screen and the reason in its title', /<div class="ts-cell ts-checks ts-off" title="checks: not counted \(not counted right now\)\."><b class="ts-n">&mdash;<\/b><span class="ts-label" aria-hidden="true">checks · not counted<\/span>/.test(h) && !/ts-agents/.test(h) && /ts-lookalikes ts-off" title="open look-alikes: not counted \(not published right now\)/.test(h) && (h.match(/data-n=/g) || []).length === 1 && (h.match(/class="ts-dot"/g) || []).length === 0, h)
   check('a count that is not a whole number is not shown', off(trustStripOf({ days: dayList(30), usage: usage({ tool_calls: 1.5 }), lists: fresh, impostors: imps, today: '2026-11-30' }), 'checks'))
 }
 
@@ -133,8 +141,8 @@ console.log('the page as written, and the server writing into it')
   // Hero C (23.12): the evidence card stands beside the headline, and the counts run in one row under both.
   check('the card is in the hero, once, in a full row under the headline and the evidence card (owner, 23.12)', strip && index.split('class="trust"').length === 2 && hero.includes(strip) && /<div class="hero-grid">[\s\S]*<\/aside><!--\/hero-ev-->\n {4}<\/div>\n[\s\S]*?<div class="trust"/.test(hero), hero.slice(0, 120))
   check('...after the hero\'s text and its card, so on a phone it comes under both', hero.indexOf('<p class="hero-run">') < hero.indexOf('<div class="trust"') && hero.indexOf('id="hero-ev"') < hero.indexOf('<div class="trust"'))
-  check('...with a dash in each of its four cells and no number at all', (strip.match(/class="ts-cell /g) || []).length === 4 && (strip.match(/<b class="ts-n">&mdash;<\/b>/g) || []).length === 4 && !/\d/.test(text(strip)) && !/data-n=/.test(strip), text(strip))
-  check('...the agents cell among them, and the old agents line is gone from the page: one place for one number', strip.includes('<div class="ts-cell ts-agents ts-off" title="AI, bots that checked: not counted on this copy of the page.">') && !/agents-30d|agents-line|ts-apps/.test(index))
+  check('...with a dash in each of its three cells and no number at all', (strip.match(/class="ts-cell /g) || []).length === 3 && (strip.match(/<b class="ts-n">&mdash;<\/b>/g) || []).length === 3 && !/\d/.test(text(strip)) && !/data-n=/.test(strip), text(strip))
+  check('...the same three as the server draws, and no agents cell or agents line on the page: /status holds that number', [...strip.matchAll(/<div class="ts-cell ts-([a-z]+)/g)].map((m) => m[1]).join() === STRIP_KEYS.join() && !/ts-agents|AI &amp; bots|agents-30d|agents-line|ts-apps/.test(index))
   const built = trustStripHtml(trustStripOf({ days: dayList(30), usage: usage(), agents: ag(), lists: fresh, impostors: imps, today: '2026-11-30' }))
   check('the server\'s card replaces it whole; with none, the page is unchanged', withTrustStrip(index, built).includes(built) && !withTrustStrip(index, built).includes('title="checks: not counted on this copy') && withTrustStrip(index, built).split('class="trust"').length === 2 && withTrustStrip(index, null) === index)
   check('no inline script on the card', !/<script/.test(strip) && !/<script/.test(built) && !/ on[a-z]+=/.test(built))
@@ -144,7 +152,8 @@ console.log('the page as written, and the server writing into it')
   check('...counts once, to the number already in the markup, and ends on that very text', /io\.unobserve\(e\.target\)/.test(count) && /getAttribute\('data-n'\)/.test(count) && /: final$/m.test(count))
   check('...holds the width of the final number, so nothing around it moves', /minWidth = final\.length \+ 'ch'/.test(count) && /\.ts-n \{[^}]*tabular-nums/.test(css))
   check('four equal columns, number and label on one centre line, a thin line between two, each label on one line; "How we count" centred on its own line, 24 px tall at least; the strip padded the same above and below', /\.ts-cell \{ display: flex; flex-direction: column; align-items: center;[^}]*text-align: center;/.test(css) && /\.ts-cell \+ \.ts-cell \{ border-left: 1px solid var\(--line\); \}/.test(css) && /\.ts-label \{[^}]*white-space: nowrap; \}/.test(css) && /\.ts-foot \{ display: flex; justify-content: center;/.test(css) && /\.ts-how \{ display: inline-flex; align-items: center; min-height: 24px;/.test(css) && /\n\.trust \{[^}]*padding: 24px 0;/.test(css))
-  check('one row of four, two by two on a phone, where a label may wrap', /\.ts-grid \{[^}]*grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/.test(css) && /@media \(max-width: 699px\) \{\n {2}\.ts-grid \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[^}]*\}\n {2}\.ts-cell:nth-child\(2n\+1\) \{ border-left: 0; \}\n {2}\.ts-label \{ white-space: normal; \}/.test(css))
+  // Three cells (the home cut, owner 24.12) stay one row on a phone too, closer set, where a label may wrap.
+  check('one row of three, on a phone too, closer set, where a label may wrap', /\.ts-grid \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/.test(css) && /@media \(max-width: 699px\) \{\n {2}\.ts-cell \{ padding: 4px 6px; \}\n {2}\.ts-label \{ white-space: normal; \}/.test(css) && !/ts-cell:nth-child\(2n\+1\)|repeat\(4, minmax|repeat\(2, minmax\(0, 1fr\)\)/.test(css.slice(css.indexOf('.ts-grid'), css.indexOf('.ts-grid') + 3000)))
   check('the old right column is gone: no .hero-side and no wire in the sheet', !/\.hero-side\b|\.wire\b/.test(css))
   check('the card\'s sizes come from the type scale, never a pixel font size', !/\.(?:ts-[a-z]+|trust) \{[^}]*font(?:-size)?:[^;}]*\d+px/.test(css) && /\.ts-label \{[^}]*var\(--fs-md\)/.test(css))
   // Owner, 24.12: "it looks silly, make it bigger on desktop". A number about 26 px on a phone and 40 px from 1200 up,
@@ -194,10 +203,12 @@ console.log('served')
   const strip = (page.match(STRIP_PLACEHOLDER) || [''])[0]
   check('the served landing carries the strip the server built, not the placeholder', strip && !strip.includes('not counted on this copy'), strip.slice(0, 300))
   check('tokens: every chain\'s own list, Robinhood\'s too while the page hides that chain (coordinator, 09.12)', /ts-tokens" title="Tokens on the issuers&#39; own lists, every chain: Coinbase&#39;s \(2\) on Base, Robinhood&#39;s \(1\) on Robinhood Chain,[^"]*"><b class="ts-n" aria-hidden="true" data-n="3">3<\/b><span class="ts-label" aria-hidden="true">issuer tokens<\/span>/.test(strip), strip)
-  check('look-alikes: the published list of every chain, each with its own count', /ts-lookalikes" title="Open look-alikes on our published lists, as published now, not all-time: 2 on Base and 0 on Robinhood Chain\."><b class="ts-n" aria-hidden="true" data-n="2">2<\/b><span class="ts-label" aria-hidden="true">look-alikes<\/span>/.test(strip), strip)
+  // While the page hides Robinhood Chain (<body class="no-rh">), the cell and the line count Base's alone (owner, 24.12).
+  check('look-alikes, while the page hides Robinhood Chain: Base\'s published list alone, said so', /<body class="no-rh">/.test(page) && /ts-lookalikes" title="Open look-alikes on our published lists, as published now, not all-time: 2 on Base\."><b class="ts-n" aria-hidden="true" data-n="2">2<\/b><span class="ts-label" aria-hidden="true">look-alikes<\/span>/.test(strip), strip)
+  const line = (page.match(LOOK_LINE_SLOT) || [''])[0]
+  check('...and the look-alikes line under the connect section says the very same figure, on Base', /<p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"><\/span><b>2<\/b> open look-alikes on Base, each with its evidence\. <a class="inline-link" href="impostors">See them on Look-alikes →<\/a><\/p>/.test(line) && page.split(' id="findings"').length === 2, line)
   check('a first day with no checks shows 0 over the one day counted, not 30', /ts-checks" title="MCP tool calls and API checks answered in the last 1 day we have counts for[^"]*"><b class="ts-n" aria-hidden="true" data-n="0">0<\/b><span class="ts-label" aria-hidden="true">checks<\/span>/.test(strip), strip)
-  check('no agent counted yet: the agents cell is a dash with the count\'s own reason', /ts-agents ts-off" title="AI, bots that checked: not counted \(no day has been counted yet\)\."/.test(strip), strip)
-  check('...and the page has no agents line of its own beside the card', !/agents-30d/.test(page) && page.split('class="ts-cell ts-agents').length === 2)
+  check('no agent counted yet: the card draws no agents cell, dash or number, and the page no agents line', !/ts-agents|agents-30d|AI, bots/.test(page) && (strip.match(/class="ts-cell /g) || []).length === 3, strip)
   // A co-issuer's list on Base, read by a stand-in reader: it is summed into the tokens and named in the title.
   const dinari = async () => [{ address: '0x' + 'd1'.repeat(20), symbol: 'NVDA.d', name: 'NVDA', ticker: 'NVDA' }, { address: '0x' + 'd2'.repeat(20), symbol: 'AMD.d', name: 'AMD', ticker: 'AMD' }]
   const withCo = (( await landing(createStocksWeb({ ...opts, coIssuers: { readers: { dinari } }, fetchImpl })) ).match(STRIP_PLACEHOLDER) || [''])[0]
@@ -206,31 +217,40 @@ console.log('served')
   const coDown = (( await landing(createStocksWeb({ ...opts, coIssuers: { readers: { dinari: failing } }, fetchImpl })) ).match(STRIP_PLACEHOLDER) || [''])[0]
   check('...and a co-issuer\'s list not read makes the tokens a dash, never the sum without it', /ts-tokens ts-off" title="issuer tokens: not counted \(list not read right now\)\."/.test(coDown), coDown)
   up = false
-  const down = (( await landing(createStocksWeb({ ...opts, fetchImpl })) ).match(STRIP_PLACEHOLDER) || [''])[0]
+  const downPage = await landing(createStocksWeb({ ...opts, fetchImpl }))
+  const down = (downPage.match(STRIP_PLACEHOLDER) || [''])[0]
   check('issuer lists not read: tokens and look-alikes are dashes, "not counted", with their reasons in the title', /ts-tokens ts-off" title="issuer tokens: not counted \(list not read right now\)\."><b class="ts-n">&mdash;<\/b><span class="ts-label" aria-hidden="true">issuer tokens · not counted/.test(down) && /ts-lookalikes ts-off" title="open look-alikes: not counted \(not published right now\)\."/.test(down), down)
+  const downLine = (downPage.match(LOOK_LINE_SLOT) || [''])[0]
+  check('...and the look-alikes line then keeps the page\'s own words, with no figure: never a number the strip has not', /<p class="cut-line cut-look sec" id="findings">[^]*?Open look-alikes<span class="base-only"> on Base<\/span>, each with its evidence\./.test(downLine) && !/<b>\d/.test(downLine), downLine)
   fs.rmSync(root, { recursive: true, force: true })
 }
 
-// Owner, 11.12: how many of the agents ran a check. Until 23.12 only in the title; an outside review of the live page
-// (23.12) read the larger count of every program as agents checking, so the number on screen is now this one.
-console.log('ran a check: the number on screen, every program in the title')
+// Owner, 11.12: how many of the agents ran a check. On the card from 23.12 until the home cut (owner, 24.12); now only
+// /status says it, through calledCheckOf and calledCheckText here, so the reading of the count itself stays pinned.
+console.log('ran a check: read here, said on /status')
 {
-  const cell = (over) => (trustStripHtml(trustStripOf({ agents: ag(over), today: '2026-11-30' })).match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0]
-  const title = (h) => ((h.match(/ title="([^"]*)"/) || [])[1] || '').replace(/&#39;/g, "'")
-  const sr = (h) => ((h.match(/<span class="ts-sr">([^<]*)<\/span>/) || [])[1] || '').replace(/&#39;/g, "'")
-  const ready = cell({})
-  check('the number on screen is the programs that ran a check, labelled so', ready.includes('data-n="9">9</b>') && !/data-n="42"/.test(ready) && /aria-hidden="true">AI &amp; bots<\/span>/.test(ready), ready)
-  check('...the title says what a check is, and gives every program that called beside it, with what the rest did', title(ready) === 'Programs ran a check in the last 30 days: called a check tool over MCP or a check route of the API, counted once per address and user agent; our own monitors left out. In all, 42 programs called our API or MCP in the last 30 days: AI agents, catalogs and scanners; the others connected or listed tools.', title(ready))
-  check('...a screen reader hears the number and the same sentence', sr(ready) === '9: ' + title(ready), sr(ready))
-  const fewer = cell({ count_called_check: 1, called_check_days: 3, called_check_since: '2026-11-28', called_check_at_least: true })
-  check('checks counted over fewer days than the count say their days and since when, and do not call the rest discovery', title(fewer).startsWith('At least this many programs ran a check in the 3 days checks have been counted (since 2026-11-28):') && title(fewer).includes('the others connected or listed tools, or came before checks were counted.') && fewer.includes('data-n="1">1+</b>'), title(fewer))
-  const young = cell({ count_called_check: null, called_check_reason: 'counting since 2026-11-30', called_check_since: '2026-11-30' })
-  check('before the checks have a whole day: a dash, "counting since <date>", and no number', title(young) === 'AI, bots that checked: not counted (which of them ran a check: counting since 2026-11-30).' && !/data-n=/.test(young), title(young))
-  const broken = cell({ count_called_check: null, called_check_reason: 'the checks could not be read' })
-  check('...a check count that cannot be read is a dash that says why', title(broken) === 'AI, bots that checked: not counted (the checks could not be read).' && !/data-n=/.test(broken), title(broken))
-  check('...more checkers than programs, a fraction, a string or no days is no number', [{ count_called_check: 43, called_check_days: 30 }, { count_called_check: 2.5, called_check_days: 30 }, { count_called_check: '9', called_check_days: 30 }, { count_called_check: 9, called_check_days: 0 }].every((o) => /ts-agents ts-off" title="AI, bots that checked: not counted/.test(cell(o))))
-  const older = (trustStripHtml(trustStripOf({ agents: { count: 42, window_days: 30, days_counted: 30, since: '2026-11-01', last_day: '2026-11-30' }, today: '2026-11-30' })).match(/<div class="ts-cell ts-agents[^]*?<\/span><\/div>/) || [''])[0]
-  check('...an older server with no such field: a dash, never the count of every program under this label', /ts-agents ts-off" title="AI, bots that checked: not counted \(which of them ran a check is not counted on this server\)\."/.test(older) && !/data-n=/.test(older), older)
+  const c = (over) => calledCheckOf(ag(over))
+  check('a ready count is the programs that ran a check, over its own days, and a floor when capped', JSON.stringify(c({})) === JSON.stringify({ n: 9, days: 30, since: '2026-11-01', atLeast: false }) && c({ called_check_at_least: true }).atLeast === true)
+  check('...said on /status beside every program, with what the rest did', calledCheckText(c({}), 30) === ' 9 of them ran a check; the rest connected or listed tools (catalogs, scanners).')
+  check('checks counted over fewer days than the count say their days and since when, and do not call the rest discovery', calledCheckText(c({ count_called_check: 1, called_check_days: 3, called_check_since: '2026-11-28', called_check_at_least: true }), 30) === ' at least 1 of them ran a check in the 3 days checks have been counted (since 2026-11-28); the others connected or listed tools, or came before that.')
+  check('before the checks have a whole day: "counting since <date>", and no number', JSON.stringify(c({ count_called_check: null, called_check_reason: 'counting since 2026-11-30', called_check_since: '2026-11-30' })) === JSON.stringify({ n: null, since: '2026-11-30' }) && calledCheckText(c({ count_called_check: null, called_check_reason: 'counting since 2026-11-30', called_check_since: '2026-11-30' }), 30) === ' Which of them ran a check: counting since 2026-11-30.')
+  check('...a check count that cannot be read is no number, and says why', c({ count_called_check: null, called_check_reason: 'the checks could not be read' }).n === null && calledCheckText(c({ count_called_check: null, called_check_reason: 'the checks could not be read' }), 30) === ' Which of them ran a check: not counted (the checks could not be read).')
+  check('...more checkers than programs, a fraction, a string or no days is no number', [{ count_called_check: 43, called_check_days: 30 }, { count_called_check: 2.5, called_check_days: 30 }, { count_called_check: '9', called_check_days: 30 }, { count_called_check: 9, called_check_days: 0 }].every((o) => c(o).n === null))
+  check('...an older server with no such field: nothing to say, never the count of every program', calledCheckOf({ count: 42, window_days: 30, days_counted: 30, since: '2026-11-01', last_day: '2026-11-30' }) === null && calledCheckText(null, 30) === '')
+}
+
+console.log('the look-alikes line (the home cut, owner 24.12)')
+{
+  const both = trustStripOf({ impostors: imps, today: '2026-11-30' })
+  const base = trustStripOf({ impostors: imps, today: '2026-11-30', lookalikeChains: ['base'] })
+  check('trustStripOf counts every chain given, or only the chains the page shows', tile(both, 'lookalikes').n === 5 && tile(base, 'lookalikes').n === 3 && JSON.stringify(tile(base, 'lookalikes').per) === JSON.stringify([{ chain: 'base', n: 3 }]))
+  check('...and a refused list on a chain the page hides does not dash the shown chain\'s count', tile(trustStripOf({ impostors: [{ chain: 'base', items: 3 }, { chain: 'robinhood', error: 'stale' }], today: '2026-11-30', lookalikeChains: ['base'] }), 'lookalikes').n === 3)
+  check('the line says the strip\'s figure on the chains it counts, links Look-alikes, and keeps #findings and #board-title', lookLineHtml(base) === '<!--look-line--><p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"></span><b>3</b> open look-alikes on Base, each with its evidence. <a class="inline-link" href="impostors">See them on Look-alikes →</a></p><!--/look-line-->', lookLineHtml(base))
+  check('...one is one, two chains are named both', /<b>1<\/b> open look-alike on Base,/.test(lookLineHtml(trustStripOf({ impostors: [{ chain: 'base', items: 1 }], today: '2026-11-30' })) || '') && /<b>5<\/b> open look-alikes on Base and Robinhood Chain,/.test(lookLineHtml(both) || ''))
+  check('...no figure, no line: the page keeps its own words', lookLineHtml(trustStripOf({ impostors: [{ chain: 'base', error: 'x' }], today: '2026-11-30' })) === null && lookLineHtml([]) === null && withLookLine(index, null) === index)
+  const slot = (index.match(LOOK_LINE_SLOT) || [''])[0]
+  check('the page as written: one slot, its line with no figure, after connecting an agent and before trust', index.split('<!--look-line-->').length === 2 && /id="findings"/.test(slot) && !/\d/.test(slot.replace(/<!--[^>]*-->/g, '')) && index.indexOf('<!--look-line-->') > index.indexOf('id="mcp"') && index.indexOf('<!--look-line-->') < index.indexOf('id="faq"'))
+  check('...the server\'s line replaces it whole', withLookLine(index, lookLineHtml(base)).includes('<b>3</b> open look-alikes on Base') && withLookLine(index, lookLineHtml(base)).split(' id="findings"').length === 2)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

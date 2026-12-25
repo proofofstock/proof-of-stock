@@ -10,7 +10,7 @@
       "name": "the footer loses the Privacy link",
       "find": "    Object.freeze({ id: 'privacy', label: 'Privacy', href: 'privacy' }),\n",
       "replace": "",
-      "expect": "FAIL the footer links it"
+      "expect": "landing footer: no footer link \"privacy\""
     }
   ]
 }

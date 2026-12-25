@@ -59,7 +59,7 @@ export const STEPS = Object.freeze([
   ['You pick a stock', 'Circle, Tesla, SanDisk, NVIDIA, Apple, Amazon, or any company or ticker you type.'],
   ['The agent searches the market', 'Like anyone would: every token on Base whose name or symbol says that stock. Often there are several, and they look alike.'],
   ['Proof of Stock checks them all', 'One call for every token found: is it on the issuer\'s own list, or does it copy a token that is?'],
-  ['The fakes and the unknown are dropped', 'A copy of the issuer\'s symbol is a fake. A token simply not on the list may be another issuer\'s: the agent cannot vouch for it, so it skips it too.'],
+  ['The look-alikes and the unknown are dropped', 'A copy of the issuer\'s symbol is a look-alike. A token simply not on the list may be another issuer\'s: the agent cannot vouch for it, so it skips it too.'],
   ['The original', 'The one the issuer itself put on Base. The agent buys that one only, and reads its passport: still minted, not paused, the issuer\'s price.'],
   ['Proof of Stock simulates the buy', 'Its simulate_buy quotes that exact amount live, from Aerodrome\'s own pools or KyberSwap, whichever is fit for the size, and holds it to the issuer\'s price. The agent refuses a price more than 3% from the issuer\'s, or an answer for any other contract.'],
   ['A dry run, then the swap', 'Proof of Stock runs that very swap in a simulated block: it would go through, it would revert, or it cannot tell, and why. This page has no wallet, so the dry run is for an example address from Proof of Stock\'s docs, and no money moves. A live agent then swaps with its own wallet, at no more than 3% over the issuer\'s price. To buy yourself, open the token\'s passport in the terminal.'],
@@ -99,7 +99,7 @@ export function demoPage ({ version, assets }) {
     <section class="ap-hero dm-hero">
       <p class="ap-kicker">Demo Agent · live</p>
       <h1>Demo Agent <em>finds the real stock</em></h1>
-      <p class="ap-lede">Pick a stock. The agent searches Base the way anyone would and finds every token that carries the name. Proof of Stock tells the fakes from the issuer's original, and the agent goes for the original only: Proof of Stock simulates the buy, a live quote held to the issuer's price and a dry run of the swap. A live agent would then swap with its own wallet; here the swap is simulated and no money moves.</p>
+      <p class="ap-lede">Pick a stock. The agent searches Base the way anyone would and finds every token that carries the name. Proof of Stock tells the look-alikes from the issuer's original, and the agent goes for the original only: Proof of Stock simulates the buy, a live quote held to the issuer's price and a dry run of the swap. A live agent would then swap with its own wallet; here the swap is simulated and no money moves.</p>
       <p class="dm-glossary">New to this? Coinbase issues tokenized stocks on <b>Base</b>, its network; their tickers end in "c" (CRCLc is Circle). You pay in <b>USDC</b>, a digital dollar. Anyone can make a token with the same name, so the agent checks which one Coinbase issued.</p>
       <ul class="dm-promise" aria-label="What this page never does">
         <li><span class="i i-check" aria-hidden="true"></span>Never signs: the swap is simulated</li>

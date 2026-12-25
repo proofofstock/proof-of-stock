@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Transform and opacity only, CLS 0, the figures in the page never rewritten, the rows staggered, nothing for prefers-reduced-motion, and a fresh answer ticks only the figures that changed. Outside review, 23.12: no figure is counted up (mid-count the dollars back read as a loss that was not there); a changed figure is only lit.",
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Transform and opacity only, CLS 0, the figures in the page never rewritten, the rows staggered, nothing for prefers-reduced-motion, and a fresh answer ticks only the figures that changed. Outside review, 23.12: no figure is counted up (mid-count the dollars back read as a loss that was not there); a changed figure is only lit. The home cut (owner, 24.12) took the block off the landing; its motion is the hero card's now, and the lock holds that.",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
@@ -14,27 +14,45 @@
     },
     {
       "name": "a figure counts up again",
-      "find": "  function playTable (b) {\n",
-      "replace": "  function playTable (b) {\n    var v = b.querySelector('.cmp-us .cmp-num'); if (v && v.firstChild) v.firstChild.nodeValue = '0'\n",
-      "expect": "FAIL 390: it plays when scrolled to, and mid-way each figure in it is already the answer's"
+      "find": "  function playCard (card) {\n",
+      "replace": "  function playCard (card) {\n    var v = card.querySelectorAll('dd')[1]; if (v && v.firstChild) v.firstChild.nodeValue = '0'\n",
+      "expect": "FAIL 390: the card plays as the page opens, and mid-way each figure in it is already the answer's"
     },
     {
       "name": "a row animates a layout property",
-      "find": "play(tr, [{ opacity: 0, transform: 'translateY(4px)' }",
-      "replace": "play(tr, [{ opacity: 0, transform: 'translateY(4px)', marginTop: '6px' }",
+      "find": "play(el, [{ opacity: 0, transform: 'translateY(4px)' }",
+      "replace": "play(el, [{ opacity: 0, transform: 'translateY(4px)', marginTop: '6px' }",
       "expect": "FAIL 390: every keyframe moves transform or opacity, nothing else"
     },
     {
       "name": "the rows come in all at once",
-      "find": "{ opacity: 1, transform: 'none' }], i * ROW_GAP_MS, 260)",
-      "replace": "{ opacity: 1, transform: 'none' }], 0, 260)",
+      "find": "CARD_DELAY_MS + i * ROW_GAP_MS, 260)",
+      "replace": "CARD_DELAY_MS, 260)",
       "expect": "FAIL 390: the rows come in one after another"
     },
     {
-      "name": "a fresh block leaves the hero card as it was",
-      "find": "here.parentNode.replaceChild(document.importNode(card, true), here)",
-      "replace": "void here",
-      "expect": "FAIL the hero card is the fresh answer's too"
+      "name": "a fresh answer leaves the hero card as it was",
+      "find": "    old.parentNode.replaceChild(next, old)\n",
+      "replace": "    void next\n",
+      "expect": "FAIL a new time puts the fresh card in"
+    },
+    {
+      "name": "the card plays for a page opened at a link",
+      "find": "    window.scrollY === 0 && !location.hash\n",
+      "replace": "    window.scrollY === 0\n",
+      "expect": "FAIL a page opened at a link plays nothing on the card"
+    },
+    {
+      "name": "the fresh card drops the open Proof",
+      "find": "if (open && nextOpen && /** @type {HTMLDetailsElement} */ (open).open) nextOpen.setAttribute('open', '')",
+      "replace": "if (false) nextOpen.setAttribute('open', '')",
+      "expect": "FAIL ...its Proof still open, as the reader left it"
+    },
+    {
+      "name": "a card already painted has its rows blanked and played again",
+      "find": "    if (!paintedBefore) ticksAt = playRows(card)\n",
+      "replace": "    ticksAt = playRows(card)\n",
+      "expect": "FAIL a card drawn before motion.js runs keeps its rows"
     }
   ]
 }

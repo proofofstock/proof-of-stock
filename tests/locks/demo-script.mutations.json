@@ -19,10 +19,10 @@
       "expect": "FAIL it draws the examples' quote step"
     },
     {
-      "name": "a token off the issuer's list is shown as a fake",
+      "name": "a token off the issuer's list is shown as a look-alike",
       "find": "not_listed: { tone: 'grey', badge: () => 'Not on the issuer\\'s list' },",
-      "replace": "not_listed: { tone: 'bad', badge: () => 'Fake' },",
-      "expect": "FAIL every verdict is credited to Proof of Stock, and a token off the list is not called fake"
+      "replace": "not_listed: { tone: 'bad', badge: () => 'Look-alike' },",
+      "expect": "FAIL every verdict is credited to Proof of Stock, and a token off the list is not called a look-alike"
     },
     {
       "name": "the verdicts are not credited to Proof of Stock",

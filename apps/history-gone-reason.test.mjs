@@ -42,7 +42,10 @@ check('a close whose stock was still listed says it no longer copies one', of(N)
 const page = historyPage({ store, chains: ['base'], now: Date.now(), version: '0', assets: { css: 'a', docsCss: 'b' } })
 check('the history page names the reason, and never "left the list" on its own', page.includes('closed because HOGc left the Coinbase list') && page.includes('closed: it no longer copies a listed stock') && !page.includes('left the list<'))
 const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-check('the landing board shows the same reason', js.includes("imitated_left_list: 'closed: the stock it copied left the issuer\\'s list'") && js.includes("(e.event === 'gone' && GONE_WHY[e.gone_reason])"))
+// The landing's board said the same reason until the home cut (owner, 24.12) took the board off the page: no part of the
+// landing lists closed cases now, so none can show one without its reason. /history above is where they are said.
+const landing = fs.readFileSync(new URL('./stocks-web/index.html', import.meta.url), 'utf8')
+check('the landing lists no cases of its own, so no close is shown there without its reason', !/GONE_WHY|board-rows|findingsBoard/.test(js) && !/board-rows|board-table/.test(landing))
 fs.rmSync(root, { recursive: true, force: true })
 
 // The page lists the newest REGISTRY_SHOWN (5) registry snapshots; with more, it says how many and where the rest are (outside review,

@@ -440,7 +440,7 @@ ${versions.map(versionCard).join('\n')}
       <h2>Questions</h2>
 ${faq.map((f) => `      <h3>${esc(f.q)}</h3>\n      <p>${esc(f.a)}</p>`).join('\n')}
     </section>
-    <p class="nw-never">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says what to do with a token.</p>
+    <p class="nw-never">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says whether a stock is a good buy.</p>
     <p class="st-note">Data as of ${esc(utc(dataAt))} · page built ${esc(utc(now))} · for code: <a href="../api/find?q=${esc(encodeURIComponent(T))}">/api/find?q=${esc(T)}</a>, MCP <code>find_stock_token</code></p>
   </main>
   ${siteFoot({ root: '../' })}

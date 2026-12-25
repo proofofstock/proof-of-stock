@@ -30,7 +30,7 @@ console.log('the landing')
 {
   const html = read('./stocks-web/index.html')
   const go = (html.match(/<p class="hero-go">[\s\S]*?<\/p>/) || [''])[0]
-  check('the hero row has the bot beside "Connect your agent", after it', /class="hero-cta" href="#mcp">Connect your agent/.test(go) && go.indexOf('hero-cta') < go.indexOf('hero-tg') && /class="hero-tg" href="https:\/\/t\.me\/ProofofStockBot"/.test(go))
+  check('the hero row has the bot beside "Connect your agent", after it', /class="hero-cta" id="hero-cta" href="#mcp">Connect your agent/.test(go) && go.indexOf('hero-cta') < go.indexOf('hero-tg') && /class="hero-tg" href="https:\/\/t\.me\/ProofofStockBot"/.test(go))
   check('...in words a person reads, with the robot icon of the footer', /aria-label="Check a token in Telegram"/.test(go) && /<span class="i i-bot" aria-hidden="true"><\/span><span class="wide-only">Check a token in Telegram<\/span>/.test(go))
   check('...and on a phone a short name, so it stays beside the button', /<span class="tg-short" aria-hidden="true">Telegram bot<\/span><\/a>/.test(go))
   check('...as a text link: "Connect your agent" stays the one filled button', (go.match(/class="hero-cta"/g) || []).length === 1 && !/hero-tg[^"]*btn|class="btn/.test(go))

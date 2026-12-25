@@ -122,8 +122,8 @@ counted under the first network it called from that day.
 The page follows the owner's spec of 23.12 (kept outside the repository; stages 1 to 3 are built, the two-handle day
 range of stage 4 is not yet). From the top:
 
-- **The header**: the title, one period switch (Today, Yesterday, 7 days, 14 days), the build line, a "?" with what the
-  page keeps and the day's restarts, and links to /status and /history.
+- **The header**: the title, one period switch (Today, Yesterday, 7 days, 14 days; the page opens on 14 days), the
+  build line, a "?" with what the page keeps and the day's restarts, and links to /status and /history.
 - **The status line**: green with what it looked at ("recorder 2/2 ok · exam N/N passed · no 5xx today"), or each
   problem, and each problem is a link that opens its System section: a recorder chain that is not ok in the last hour
   (a stopped run, a slow one, a burst of 429s, no run) or whose last run found the chain unreadable; the exam's
@@ -149,13 +149,14 @@ Agents and the week's card of Product (two charts, then three lists), so nothing
 - **System**: the recorder's charts and tables, the exam, the server's tables and the chain reads, old MCP tool
   names, who is not counted.
 
-**The period.** Today, Yesterday, 7 days or 14 days. Today is never set against a whole yesterday: its tile says "day
-not finished" and draws no arrow, until the counter keeps hours. Yesterday is set against the day before, 7 days
-against the 7 before per full day; averages leave today out. Over 7 and 14 days a person counts once a day, so the
-tiles say person-days (agent-days). A day keeps only its top rows (pages and passports 15, countries and referrers 10,
-MCP calls 15, client and agent names 10), so a list says "top 15" for one day, and over several days the tops are
-added up and the list says "approximate". A chart shows the last 7 days for 7 days and the 14 kept for the rest; the
-history stays 14 days, and nothing new is collected for this layout.
+**The period.** Today, Yesterday, 7 days or 14 days; the page opens on 14 days (owner, 24.12). Today is never set
+against a whole yesterday: its tile says "day not finished" and draws no arrow, until the counter keeps hours.
+Yesterday is set against the day before, 7 days against the 7 before per full day; averages leave today out. Over 7
+and 14 days a person counts once a day, so the tiles say person-days (agent-days), and "incl. today" in their label
+while today is in the sum. A day keeps only its top rows (pages and passports 15, countries and referrers 10, MCP calls
+15, client and agent names 10), so a list says "top 15" for one day, and over several days the tops are added up and
+the list says "approximate". A chart shows the last 7 days for 7 days and the 14 kept for the rest; the history stays
+14 days, and nothing new is collected for this layout.
 
 **What scrolls.** Only lists and tables, each inside its own box: a list up to 280 px (176 px on Overview, so the
 Overview fits 1440x900), with every row and its count in the heading instead of "+N more"; a table up to 360 px with its
@@ -164,7 +165,8 @@ This replaces the rule of 11.12 that nothing scrolls inside a card. A block with
 tab and System section says what it left out and why, in one "No data" line. A card is as tall as its content.
 
 **Charts**: drawn on the server as inline SVG, a plot of 180 px (150 on a phone); a value under a bar is short (1.2k,
-123k) and its exact number shows on hover or a tap. **Sizes**: from 1280 px six tiles a row, two charts, three lists;
+123k) and its exact number shows on hover or a tap; on a phone a chart of 11 bars or more writes every other value,
+today's kept, so none runs into the next. **Sizes**: from 1280 px six tiles a row, two charts, three lists;
 from 700 px three tiles, one chart, two lists; below that two tiles and one column, the tabs one row that scrolls.
 Text is 12 px or more and 4.5:1 against the page in both colour schemes. The tabs, the period and every card's views
 are radio inputs and CSS: the page runs no script, and its CSP is unchanged. A card's views sit alone in their own

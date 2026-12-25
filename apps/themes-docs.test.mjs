@@ -49,7 +49,8 @@ console.log('the light theme')
       check(`${name}: --${fg} on the page is at least 4.5:1`, r >= 4.5, `${p[fg]} on ${p.ink}: ${r.toFixed(2)}`)
     }
   }
-  check('the terminal, its ticker and the chips stay a dark window on a light page', /.term, .tape, .term-try[^{]*\{ color-scheme: dark; --ink: #050608;/.test(css))
+  // (The running tape that once sat beside the terminal left the landing with the home cut, owner 24.12.)
+  check('the terminal and the chips stay a dark window on a light page', /\.term, \.term-try[^{]*\{ color-scheme: dark; --ink: #050608;/.test(css))
 }
 
 console.log('the docs in both themes')

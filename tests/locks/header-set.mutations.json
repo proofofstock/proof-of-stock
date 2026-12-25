@@ -8,15 +8,15 @@
   "mutations": [
     {
       "name": "the button is gone from the bar",
-      "find": "    <a class=\"site-cta\" href=\"${esc(root + CTA.href)}\"><span aria-hidden=\"true\">+</span> ${esc(CTA.label)}</a>\n",
+      "find": "    <a class=\"site-cta${later ? ' site-cta-later\" id=\"site-cta' : ''}\" href=\"${esc(root + CTA.href)}\"><span aria-hidden=\"true\">+</span> ${esc(CTA.label)}</a>\n",
       "replace": "",
       "expect": "FAIL every page has the same header set"
     },
     {
-      "name": "Impostors is dropped from the tabs",
-      "find": "tokens, ranked and dated: the case archive and its history are under it.\n  Object.freeze({ id: 'impostors', label: 'Impostors', href: 'impostors' }),\n",
-      "replace": "tokens, ranked and dated: the case archive and its history are under it.\n",
-      "expect": "FAIL five tabs in the owner's order"
+      "name": "Look-alikes is dropped from the tabs",
+      "find": "the address stays /impostors.\n  Object.freeze({ id: 'impostors', label: 'Look-alikes', href: 'impostors' }),\n",
+      "replace": "the address stays /impostors.\n",
+      "expect": "FAIL four tabs in the owner's order"
     },
     {
       "name": "Impostors is dropped from the bar on the pages, the list of tabs left as it is",

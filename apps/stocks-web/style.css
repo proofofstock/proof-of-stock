@@ -57,8 +57,8 @@ body:not(.no-rh) .base-only { display: none !important; }
   --fs-display: clamp(2.5rem, 7vw, 4rem);       /* 40-64px: the ticker on an impostor case */
   --fs-stat: clamp(1.625rem, 1.11rem + 1.852vw, 2.5rem); /* 26-40px: the counts under the home hero, 32 at 768 */
   /* Page widths: two, by what the page holds. */
-  --w-text: 980px;          /* text pages: /status, /history; the landing's blocks on a phone */
-  --w-wide: 1120px;         /* pages built round a table or cards: /now, /token, /impostors, /api, /agent-test, /lab, /demo, /pricing; the landing from 761px */
+  --w-text: 980px;          /* text pages on a phone: /status, /history; the landing's blocks on a phone */
+  --w-wide: 1120px;         /* pages built round a table or cards: /now, /token, /impostors, /api, /agent-test, /lab, /demo, /pricing; the landing, /status, /history and /scan from 761px */
   --gutter: 24px;           /* the side padding inside a --w-wide column, from 761px: its content runs --w-wide less two gutters */
 }
 @media (max-width: 760px) {
@@ -357,12 +357,6 @@ a.btn { text-decoration: none; display: inline-block; }
 .hint button.key:hover, .hint button.key:hover kbd { color: var(--accent-hi); }
 .hint button.key:hover kbd { border-color: var(--accent-hi); }
 .hint button.key:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; border-radius: 4px; }
-/* The public exam, graded like a test paper: "exam 12 Nov [bar] 592/592". Quiet like the rest of the bar; the bar is the
-   share answered right, green when full, amber when not. Hidden until a report from the last 36 h is read. */
-/* The exam sits with the proof links beside Status, not in the terminal's status bar: it is not terminal state. */
-.exam .exam-s { font-variant-numeric: tabular-nums; }
-.exam.miss .foot-dot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
-.exam:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 .field .v.warn { color: var(--warn); }
 .field .v .tr-restricted, .field .v .tr-paused { color: var(--warn); }
 .field .v .tr-unknown { color: var(--dim); }
@@ -411,7 +405,6 @@ a.btn { text-decoration: none; display: inline-block; }
 }
 @media (prefers-reduced-motion: reduce) {
   .term { transition: none; }
-  .exam .exam-bar i { transition: none; }
   .addr-copy.done .addr-text { animation: none; }
   .block { animation: none; }
   .typing::after { animation: none; }
@@ -462,6 +455,10 @@ a.btn { text-decoration: none; display: inline-block; }
   white-space: nowrap; text-decoration: none; box-shadow: 0 6px 22px rgba(0, 82, 255, .3); transition: filter .15s, transform .15s; }
 .site-cta:hover { filter: brightness(1.12); transform: translateY(-1px); }
 .site-cta:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+/* On the landing the bar's Connect button stands aside while the hero's own is on screen (app.js laterCta, owner 24.12):
+   hidden by visibility, so it keeps its place and nothing moves; drawn as written without the script. */
+.site-cta-later { transition: opacity .2s ease, visibility .2s, filter .15s, transform .15s; }
+.site-cta-later.is-off { visibility: hidden; opacity: 0; pointer-events: none; }
 /* The wallet scan (apps/stocks-nav.mjs siteScan, owner 17.12): an action, not a sixth tab. A dark pill with a live radar
    mark and a rim that runs from Base blue to the verdicts' green, quieter than the solid call beside it and louder than
    the tabs. Its words shorten to "Scan" where the bar is tight; the link's name stays "Scan a wallet". */
@@ -519,10 +516,10 @@ a.btn { text-decoration: none; display: inline-block; }
 /* The narrowest phones: the logo alone says home (its link keeps the name for a screen reader). */
 /* On /scan the bar has no scan entry: on a phone the tabs take the whole row (measured from 320px, 23.12). */
 @media (max-width: 560px) { .site-bar.no-scan, .site-bar.no-scan.has-extra { grid-template-areas: "brand cta cta" "tabs tabs tabs" "extra extra extra"; } }
-/* One row just over 900px with five tabs (23.12): the tabs a little closer, and beside the docs search box closer still. */
-@media (max-width: 1000px) and (min-width: 901px) { .site-tab { padding: 9px 9px; } }
+/* One row just over 900px: the four tabs of the home cut (24.12) fit at their own padding; beside the docs search box
+   they sit closer (with five, 23.12, they had to sit closer everywhere there). */
 @media (max-width: 1280px) and (min-width: 1101px) { .site-bar.has-extra .site-tab { padding: 9px 8px; } .site-bar.has-extra .site-extra .dx-search { width: 200px; } }
-/* Five tabs since 23.12 (Pricing): at 420px and under the scan keeps its radar alone (its link keeps the name) and the tabs sit closer; at 370px
+/* Four tabs since the home cut (24.12; five from 23.12): at 420px and under the scan keeps its radar alone (its link keeps the name) and the tabs sit closer; at 370px
    and under the smaller type; at 340px and under no gap between them (measured in a browser from 320px, 23.12). */
 @media (max-width: 420px) { .site-scan-short { display: none; } .site-tab, .site-scan { padding: 8px 5px; } }
 @media (max-width: 370px) { .site-tab, .site-scan { font-size: var(--fs-sm); } }
@@ -538,8 +535,6 @@ a.btn { text-decoration: none; display: inline-block; }
 .sf-head { margin: 0 0 2px; color: var(--dim); font: 600 var(--fs-xs)/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
 .sf-link { display: inline-flex; align-items: center; gap: 7px; color: var(--faint); text-decoration: none; overflow-wrap: anywhere; transition: color .15s; }
 .sf-link:hover, .sf-link:focus-visible { color: var(--text); outline: none; text-decoration: underline; }
-.sf-link.exam[hidden] { display: none; }
-.exam .exam-n { color: var(--faint); opacity: .75; font-size: var(--fs-xs); }
 .sf-bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 26px; padding-top: 14px; border-top: 1px dashed var(--line); color: var(--faint); font: var(--fs-xs)/1.5 var(--sans); }
 .sf-copy { color: var(--faint); white-space: nowrap; }
 @media (max-width: 900px) { .sf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -547,28 +542,7 @@ a.btn { text-decoration: none; display: inline-block; }
 @media (prefers-reduced-motion: reduce) { .sf-link { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .site-tab, .site-cta { transition: none; } .site-cta:hover { transform: none; } }
 
-/* the live tape: under the terminal (owner, 22.11: the top of the page is the tabs now). A band the width of the
-   window above it, not sticky: a click on a token still scrolls up to the terminal and opens its passport. */
-.tape { max-width: var(--w-text); margin: 24px auto 0; display: flex; align-items: center; height: 40px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #06080c; font-size: var(--fs-sm); }
-.tape-track { overflow: hidden; flex: 1; position: relative; contain: layout paint; }
-/* The edge fades are overlays on a still layer, not a mask on the moving one: a mask over a moving layer is repainted every frame. */
-.tape-track::before, .tape-track::after { content: ''; position: absolute; top: 0; bottom: 0; width: 36px; z-index: 1; pointer-events: none; }
-.tape-track::before { left: 0; background: linear-gradient(90deg, #06080c, transparent); }
-.tape-track::after { right: 0; background: linear-gradient(270deg, #06080c, transparent); }
-.tape-run { display: inline-flex; white-space: nowrap; animation: tape 60s linear infinite; will-change: transform; backface-visibility: hidden; }
-/* Each group ends with the same gap that separates its items, so two groups side by side are one seamless period. */
-.tape-group { display: inline-flex; gap: 28px; padding-right: 28px; flex: none; }
-.tape-item .v { transition: color .3s; }
-.tape-item .v.tick { animation: tape-tick .9s ease-out; }
-@keyframes tape-tick { 0% { background: color-mix(in srgb, var(--accent-hi) 28%, transparent); border-radius: 3px; } 100% { background: transparent; } }
-.tape:hover .tape-run { animation-play-state: paused; }
-/* With no label on its left the strip's one-line message (no readings, or the feed unreachable) would start under the
-   left fade: it stands still, clear of it. */
-.tape-run:has(> .faint) { animation: none; padding-left: 40px; }
-@keyframes tape { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
-.tape-item { background: transparent; border: 0; padding: 0; color: var(--dim); font: inherit; }
-.tape-item b { color: var(--text); font-weight: 600; margin-right: 6px; }
-.tape-item:hover b { color: var(--accent-hi); }
+
 
 /* hero */
 /* The hero takes the wide column (owner, 23.12: in the text column the headline ran to four short lines beside the card,
@@ -629,7 +603,9 @@ a.btn { text-decoration: none; display: inline-block; }
   box-shadow: 0 20px 50px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .04); overflow: hidden; font: var(--fs-sm)/1.5 var(--mono); }
 .ev-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 11px 16px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: var(--fs-2xs); letter-spacing: .06em; text-transform: uppercase; }
 .ev-live { display: inline-flex; align-items: center; gap: 7px; color: var(--ok); }
-.ev-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent); }
+.ev-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 22%, transparent); animation: cmp-pulse 2s ease-in-out infinite; }
+/* The live dot pulses as the comparison's "Live" did before the home cut (owner, 24.12); never for reduced motion. */
+@media (prefers-reduced-motion: reduce) { .ev-live::before { animation: none; } }
 .ev-q { margin: 0; padding: 14px 16px 4px; color: var(--text); font: 700 var(--fs-lg)/1.25 var(--sans); }
 .ev-q small { display: block; margin-top: 4px; font: var(--fs-xs)/1.4 var(--mono); color: var(--dim); }
 .ev dl { margin: 0; padding: 4px 16px 8px; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 16px; }
@@ -637,7 +613,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .ev dt { color: var(--faint); }
 .ev dd { margin: 0; text-align: right; color: var(--text); overflow-wrap: anywhere; }
 .ev dd em { display: block; font-style: normal; font-size: var(--fs-2xs); color: var(--dim); }
-.ev-ok { color: var(--ok); } .ev-no { color: var(--bad); } .ev-some { color: var(--warn); }
+.faq-more { font: var(--fs-body)/1.6 var(--sans); color: var(--faint); margin: 16px 4px 0; } /* the one line to the questions the home page used to answer */
+.ev-ok { color: var(--ok); display: inline-block; } /* inline-block: an inline box takes no transform, and the tick pops by one */ .ev-no { color: var(--bad); } .ev-some { color: var(--warn); }
 .ev-verdict { display: flex; align-items: center; gap: 8px; margin: 4px 16px 12px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--ok) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); color: var(--ok); font: 600 var(--fs-md)/1.3 var(--sans); }
 .ev-verdict-warn { background: color-mix(in srgb, var(--warn) 10%, transparent); border-color: color-mix(in srgb, var(--warn) 40%, transparent); color: var(--warn); }
@@ -646,6 +623,14 @@ a.btn { text-decoration: none; display: inline-block; }
 .ev-foot { margin: 0; padding: 0 16px 14px; color: var(--faint); font-size: var(--fs-2xs); }
 .ev-foot a { color: var(--accent-hi); }
 .ev-none .ev-q { padding-bottom: 12px; }
+/* The card's proof, folded at its foot since the home cut (owner, 24.12): the list's hash, the block, the daily exam. */
+.ev-proof { margin: 0 16px 14px; border-top: 1px dashed var(--line); padding-top: 8px; font-size: var(--fs-2xs); color: var(--faint); }
+.ev-proof summary { cursor: pointer; color: var(--dim); font-family: var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.ev-proof summary:hover, .ev-proof summary:focus-visible { color: var(--accent-hi); }
+.ev-proof p { margin: 6px 0 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.ev-proof code { font: inherit; color: var(--dim); }
+.ev-proof a { color: var(--accent-hi); }
+.ev-exam.miss a { color: var(--warn); }
 /* Past the age the server would drop it (data-stale), an open page's card is no longer called live, and dims. */
 .ev-old { display: none; }
 .ev.ev-stale .ev-live { display: none; }
@@ -659,25 +644,19 @@ a.btn { text-decoration: none; display: inline-block; }
 /* A jump to #mcp, #faq or #findings, and the terminal's scrollIntoView, stop below the sticky site bar (60px and its border).
    The fallback without the script: app.js (landingAnchors) measures the bar, which is taller where its tabs wrap, writes
    the same padding inline and jumps again once the blocks above have been drawn. */
-html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings keep their own 80px */
-@media (max-width: 760px) { html:has(.tape) { scroll-padding-top: 12px; } } /* the bar is not sticky on a phone */
+html:has(#terminal) { scroll-padding-top: 72px; } /* the landing only: docs headings keep their own 80px */
+@media (max-width: 760px) { html:has(#terminal) { scroll-padding-top: 12px; } } /* the bar is not sticky on a phone */
 /* Smooth only once the page has loaded (docs.js sets .smooth-jumps): smooth on html also turned the browser's own jump
    to a link's #section into an animation, aimed where the section was before the page finished drawing (30.11). The
    landing's links are moved by app.js, which animates a click itself and lands a fresh link at once. */
 @media (prefers-reduced-motion: no-preference) { html.smooth-jumps { scroll-behavior: smooth; } }
 
 /* sections */
-.tape + .term { margin-top: 12px; }
 .term:focus:not(:focus-visible) { outline: none; }
 /* The hero's line under the headline, and the live $100 example first under the hero (owner, 23.12). */
 .hero-run { max-width: 54ch; margin: 0 0 24px; font: 500 var(--fs-lg)/1.45 var(--sans); color: var(--text); }
-.dry { max-width: var(--w-text); margin: 64px auto 0; }
-.dry-head h2 { font: 700 var(--fs-h2)/1.25 var(--sans); margin: 0 0 18px; max-width: 34ch; }
-.dry-foot { margin: 14px 0 0; font: var(--fs-body)/1.6 var(--sans); color: var(--dim); }
-.dry-foot b { color: var(--text); }
-.dry-foot .inline-link { margin-left: 6px; white-space: nowrap; }
 .dry-cmd { margin: 0; padding: 10px 12px; background: var(--glass-2); border: 1px solid var(--line); border-radius: 8px; font: var(--fs-sm)/1.6 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 700px) { .dry { margin-top: 40px; } .dry-head h2 { font-size: var(--fs-h3); } .hero-run { font-size: var(--fs-h4); } }
+@media (max-width: 700px) { .hero-run { font-size: var(--fs-h4); } }
 .cmp { margin-top: 12px; min-width: 0; }
 /* The side-by-side (prototype v2 of 16.12), in three layers: what you pay, get and sell straight back; seven plain
    questions, a typical scanner's answer beside ours; and the proof, collapsed. It holds the live answer when the server
@@ -695,10 +674,8 @@ html:has(.tape) { scroll-padding-top: 72px; } /* the landing only: docs headings
 .cmp-live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: cmp-pulse 2s ease-in-out infinite; }
 @keyframes cmp-pulse { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .cmp-live::before { animation: none; } }
-/* What motion.js moves (owner, 16.12): the table is whole as written; the script plays it once, on transform and
-   opacity only. Until it plays, a row still below the screen is held unseen by .cmp-wait-table. */
-.cmp-wait-table .cmp-vs tbody tr { opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .cmp-wait-table .cmp-vs tbody tr { opacity: 1; } }
+/* The table is whole as written and nothing moves it: it is the picture page's since the home cut (owner, 24.12), and
+   its motion went to the hero card (motion.js). */
 .cmp-vs { width: 100%; margin-top: 18px; border: 1px solid var(--line); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; table-layout: fixed; }
 .cmp-vs th, .cmp-vs td { padding: 10px 18px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; font: var(--fs-body)/1.4 var(--sans); color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 .cmp-vs thead th { border-top: 0; padding-top: 14px; padding-bottom: 14px; }
@@ -807,13 +784,7 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .agents h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0 0 12px; }
 .agents p { font: var(--fs-body)/1.65 var(--sans); color: var(--dim); margin: 0 0 10px; }
 .agents { max-width: var(--w-text); margin: 64px auto 0; }
-.agents .agent-points { margin-top: 16px; }
 .agents code { color: var(--accent-hi); font-size: var(--fs-code); }
-.agents .agent-points { list-style: none; margin: 0 0 10px; padding: 0; font: var(--fs-body)/1.6 var(--sans); color: var(--dim); display: grid; gap: 4px; }
-.agents .agent-points b { color: var(--text); font-weight: 600; }
-.agents .agent-tools summary { cursor: pointer; color: var(--dim); font: var(--fs-md)/1.6 var(--sans); }
-.agents .agent-tools summary:hover, .agents .agent-tools summary:focus-visible { color: var(--accent-hi); }
-.agents .agent-tools p { margin: 6px 0 0; font-size: var(--fs-body); }
 .code, .ctab-p { background: var(--glass); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 /* Connecting an agent, one client at a time (owner, 23.12): four radios, each before its label's panel, and CSS alone
    shows the chosen one; no script. The radios stay in the page for the keyboard (arrow keys move between them) and are
@@ -837,8 +808,8 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .ctab-p .install-alt { color: var(--faint); font-size: var(--fs-code); }
 .ctab-p .install-alt:hover { color: var(--accent-hi); }
 @media (max-width: 420px) { .ctab-list label { padding: 9px 11px; } }
-.agent-pay { margin: 14px 0 0; font: var(--fs-sm)/1.55 var(--sans); color: var(--dim); }
 .agent-feeds { font: var(--fs-sm)/1.6 var(--sans); color: var(--faint); margin: 14px 0 0; }
+.agent-feeds .inline-link { font-size: var(--fs-body); }
 .code-head { display: flex; justify-content: space-between; align-items: center; padding: 5px 10px; border-bottom: 1px solid var(--line); color: var(--faint); font-size: var(--fs-code); }
 .code .code-head:not(:first-child) { border-top: 1px solid var(--line); }
 /* The guard's own mark: our emblem inside a shield, where the package is installed, and the link to what it does.
@@ -861,38 +832,8 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .code .install-alt:hover { color: var(--accent-hi); }
 /* The footer: brand and navigation on one row, the note, then rights, legal and the release. Links are quiet chips in
    the page's own style, not underlined text. */
-/* The wall of findings: the cases of the week, in the site's table style. */
 /* Read aloud and by agents, never drawn. */
 .vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.board { max-width: var(--w-text); margin: 56px auto 0; }
-.board-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px 18px; flex-wrap: wrap; }
-.board-head h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
-.board-counts { margin: 0; color: var(--dim); font: var(--fs-sm)/1.5 var(--mono); }
-/* The week's cases scroll inside their own frame, with the thin bar the terminal uses, so the list can be long
-   without pushing the page down. The head stays put while the rows move under it. */
-.board-wrap { margin-top: 12px; overflow: auto; max-height: 340px; border: 1px solid var(--line); border-radius: 10px; background: var(--glass-2); overscroll-behavior: contain; }
-.board-table { width: 100%; min-width: 620px; border-collapse: collapse; font: var(--fs-table)/1.4 var(--mono); }
-.board-table thead th { position: sticky; top: 0; z-index: 1; background: var(--glass-2); box-shadow: inset 0 -1px 0 var(--line); }
-.board-table code { font: inherit; color: var(--text); }
-/* What the token calls itself, and what it matched on. The name is its creator's text: shown dim, cut, never read
-   as a word of ours (the note under the table says so). Most of these copy the company name, not the ticker. */
-.board-name { display: block; color: var(--faint); font-size: var(--fs-xs); margin-top: 2px; }
-.board-addr { display: block; color: var(--faint); font: var(--fs-2xs) var(--mono); margin-top: 2px; }
-.board-why { display: block; color: var(--faint); font-size: var(--fs-xs); margin-top: 2px; }
-/* A closed case is history, not a live flag: dimmed, whatever the width (the status column is off screen on a phone). */
-.board tr.closed td { opacity: .5; }
-.board tr.closed td code { text-decoration: line-through; }
-.board-table td:nth-child(4) { white-space: nowrap; }
-.board-table th { text-align: left; color: var(--faint); font-weight: 400; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.board-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--dim); }
-.board-table tr:last-child td { border-bottom: 0; }
-.board-table tr.click { cursor: pointer; }
-.board-table tr.click:hover td, .board-table tr.click:focus-visible td { color: var(--text); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.board-table tr.click:focus-visible { outline: 1px solid var(--accent-hi); }
-.board-table td.warn { color: var(--warn); }
-.board-empty { margin: 12px 0 0; color: var(--dim); }
-.board-note { margin: 10px 0 0; color: var(--faint); font-size: var(--fs-sm); }
-.board-note a { color: var(--dim); border-bottom: 1px dotted currentColor; text-decoration: none; }
 .foot { max-width: var(--w-text); margin: 56px auto 0; padding: 20px 0 14px; border-top: 1px solid var(--line); color: var(--faint); font: var(--fs-sm)/1.6 var(--sans); }
 .foot a { color: inherit; text-decoration: none; }
 .foot-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -924,7 +865,6 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .qa summary:hover, .qa summary:focus-visible { color: var(--accent-hi); outline: none; }
 .qa p { font: var(--fs-body)/1.65 var(--sans); color: var(--dim); margin: 0; padding: 0 4px 18px; max-width: 76ch; }
 .qa p.qa-link { margin-top: -10px; color: var(--faint); }
-.faq-more { font: var(--fs-body)/1.6 var(--sans); color: var(--faint); margin: 16px 4px 0; }
 @media (prefers-reduced-motion: reduce) { .qa summary::after { transition: none; } }
 
 @media (max-width: 860px) {
@@ -936,7 +876,6 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
      does not get: the sentence it leaves behind is still a whole sentence (owner, 15.11). */
   .wide-only { display: none; }
   body { padding: 0 12px 16px; }
-  .tape { margin-top: 18px; height: 38px; }
   .hero { padding: 36px 2px 22px; }
   .lede { font-size: var(--fs-body); }
   .term { height: 78vh; height: 78dvh; border-radius: 10px; border: 1px solid var(--line); min-height: 420px; }
@@ -945,8 +884,6 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 }
 @media (prefers-reduced-motion: reduce) {
   .bg-glow { animation: none; }
-  .tape-run { animation: none; }
-  .tape-track { overflow-x: auto; }
 }
 .inline-link { color: var(--accent-hi); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent-hi) 40%, transparent); }
 .inline-link:hover { border-bottom-color: var(--accent-hi); }
@@ -993,7 +930,7 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 @media (prefers-color-scheme: light) {
   :root { color-scheme: light; --ink: #f4f6f9; --glass: #ffffff; --glass-2: #eef1f6; --line: #d6dce6; --text: #10131a; --dim: #455066; --faint: #586174;
     --accent-hi: #0047e0; --ok: #0f7d45; --bad: #c62828; --warn: #8f5a00; --base: #0047e0; --rh: #0f7d45; }
-  .term, .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608; --glass: #0b0d12; --glass-2: #121620; --line: #1d2433; --text: #f2f4f8; --dim: #8b94a8; --faint: #788194;
+  .term, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608; --glass: #0b0d12; --glass-2: #121620; --line: #1d2433; --text: #f2f4f8; --dim: #8b94a8; --faint: #788194;
     --accent-hi: #4d8bff; --ok: #4fd18b; --bad: #ff6b6b; --warn: #f5b544; --base: #4d8bff; --rh: #4fd18b; color: var(--text); }
   .term-try .faint { color: #586174; }
   .site-bar { background: color-mix(in srgb, #ffffff 88%, transparent); }
@@ -1014,7 +951,7 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
    the digits. The detail is in each cell's title and, whole, in a hidden line for a screen reader. */
 .trust { display: flex; flex-direction: column; gap: 14px; max-width: 940px; margin: 0 auto; padding: 24px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .hero .trust { margin-top: 38px; }
-.ts-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ts-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .ts-cell { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; padding: 4px 14px; text-align: center; cursor: default; }
 .ts-cell + .ts-cell { border-left: 1px solid var(--line); }
 .ts-n { display: block; font: 600 var(--fs-stat)/1.1 var(--mono); letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
@@ -1025,12 +962,12 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 .ts-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ts-how { display: inline-flex; align-items: center; min-height: 24px; font: var(--fs-2xs)/1.4 var(--sans); color: var(--faint); text-decoration: underline; text-underline-offset: 2px; }
 .ts-how:hover, .ts-how:focus-visible { color: var(--text); }
-/* A count not read says "· not counted" after its label (outside review of #757): at 14 px that is wider than a column
-   of four below about 900 px, so there it may wrap, in balanced lines, instead of running into its neighbour. */
-@media (max-width: 899px) { .ts-off .ts-label { white-space: normal; text-wrap: balance; } }
+/* A count not read says "· not counted" after its label (outside review of #757). With four columns that wrapped below
+   about 900 px and needed a rule of its own; three (the home cut, owner 24.12) leave each label room on one line, which
+   apps/landing-rhythm-browser.test.mjs measures at 700-800 px. */
+/* Three counts since the home cut (owner, 24.12): they stay in one row on a phone, closer together. */
 @media (max-width: 699px) {
-  .ts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 18px; }
-  .ts-cell:nth-child(2n+1) { border-left: 0; }
+  .ts-cell { padding: 4px 6px; }
   .ts-label { white-space: normal; }
 }
 /* Spec C (apps/stocks-gap-badge.mjs): a badge beside a gap measured against the issuer's last close. */
@@ -1038,21 +975,26 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 
 /* Section rhythm (owner, 16.12: the blocks "run on like a train, with no transitions"). One gap between top-level
    sections (.sec), clearly larger than any gap inside one, which stay tight. Each opens the same way: a small mono
-   eyebrow numbered by a counter, its heading, a one-line lead. Between two, one quiet divider: a line that fades at both
+   eyebrow (unnumbered since the home cut, owner 24.12: "01 ·" was noise on a first look), its heading, a one-line lead. Between two, one quiet divider: a line that fades at both
    ends, halfway down the gap. motion.js fades each one in once as it enters view (.sec-wait holds it unseen until then;
    without the script, or for prefers-reduced-motion, it is never added). Theme colours only. */
 :root { --sec-gap: 120px; }
-body { counter-reset: sec; }
 .sec { position: relative; margin-top: var(--sec-gap); }
 .sec::after { content: ""; position: absolute; left: 0; right: 0; top: calc(var(--sec-gap) / -2); height: 1px; background: linear-gradient(90deg, transparent, var(--line) 22%, var(--line) 78%, transparent); pointer-events: none; }
 .sec-head { max-width: var(--w-text); margin-left: auto; margin-right: auto; }
 .sec-eye { margin: 0 0 10px; font: 500 var(--fs-2xs)/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-hi); }
-.sec-eye::before { counter-increment: sec; content: counter(sec, decimal-leading-zero) " · "; color: var(--faint); }
 .sec-head h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
 .sec-lead { margin: 8px 0 0; max-width: 64ch; font: var(--fs-body)/1.55 var(--sans); color: var(--dim); }
-.dry-head .sec-lead { margin: -10px 0 18px; }
-.board .sec-lead { margin-top: 4px; }
-.sec-head + .tape { margin-top: 22px; }
+/* The home cut (owner, 24.12): a block that said again what the card or a page says is one centred line (.cut-line):
+   the comparison's, and the look-alikes' with their count. The ids of what left stay on the page as empty anchors
+   (.old-anchor), so an old link lands where its block stood. */
+.cut-line { max-width: var(--w-text); margin-left: auto; margin-right: auto; text-align: center; font: 600 var(--fs-lg)/1.45 var(--sans); color: var(--text); text-wrap: balance; }
+.cut-look { font: var(--fs-body)/1.6 var(--sans); color: var(--dim); }
+.cut-look b { color: var(--text); font-weight: 600; }
+.cut-look .inline-link { white-space: nowrap; margin-left: 4px; }
+.old-anchor { display: block; width: 0; height: 0; overflow: hidden; }
+/* The terminal close under its head, where the ticker (22 + 12 px) stood until the home cut; #tape's anchor is between. */
+.sec-head + .old-anchor + .term { margin-top: 20px; }
 .sec-wait { opacity: 0; }
 @media (max-width: 760px) { :root { --sec-gap: 68px; } .sec-head h2 { font-size: var(--fs-h3); } }
 @media (prefers-reduced-motion: reduce) { .sec-wait { opacity: 1; } }
@@ -1097,7 +1039,7 @@ body { counter-reset: sec; }
    body's own 16px gutter is inside 100%, so 100% less 16px is the window less 48px. The counts strip (.trust) keeps its
    own narrower centred band. A phone keeps the text column. */
 @media (min-width: 761px) {
-  body > header.hero, body > footer.site-foot.foot, body > .sec, body > .tape, body > main.term, body > .term-try, body > .term-line {
+  body > header.hero, body > footer.site-foot.foot, body > .sec, body > main.term, body > .term-try, body > .term-line {
     width: calc(100% - 2 * var(--gutter) + 2 * var(--page-pad)); max-width: calc(var(--w-wide) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }
   body > .term-try, body > .term-line { padding-left: 0; padding-right: 0; }
 }

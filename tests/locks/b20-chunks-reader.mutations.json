@@ -1,0 +1,28 @@
+{
+  "_finding": "multicallAt's side of the size fallback (apps/b20-chunks.mjs): a gas or size error is told apart from any other RPC error by one fixed word, never the provider's text, and a chunk refused for its size is not asked again whole before it is halved.",
+  "target": "apps/b20-reader.mjs",
+  "runner": [
+    "node",
+    "apps/b20-chunks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a gas error is a plain rpc_error, so it is never halved",
+      "find": "  if (j && j.error && sizeRefusal(null, j.error)) throw fail('rpc_error', [hostOf(url), 'size'].filter(Boolean).join(':'))",
+      "replace": "",
+      "expect": "FAIL a gas error on a 1000-call chunk: its halves are read"
+    },
+    {
+      "name": "a chunk refused for its size is asked again whole first",
+      "find": "        if (isSizeRefused(e)) throw e",
+      "replace": "",
+      "expect": "FAIL a chunk refused for its size is not asked again whole"
+    },
+    {
+      "name": "the chunk size is not the module's",
+      "find": "chunksOf(calls, chunk)",
+      "replace": "chunksOf(calls, 200)",
+      "expect": "FAIL 2,500 calls are three eth_calls"
+    }
+  ]
+}

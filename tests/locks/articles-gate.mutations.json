@@ -1,0 +1,40 @@
+{
+  "_finding": "The articles gate (25.12): an article that waits for code is held until the code is in, by the site and by the public export.",
+  "target": "apps/stocks-articles-gate.mjs",
+  "runner": [
+    "node",
+    "apps/articles-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the requirement no longer reads the code",
+      "find": "(ACTION_OF).issuer_listed === 'check_before_buy',",
+      "replace": "(ACTION_OF).issuer_listed !== 'no_such_action',",
+      "expect": "FAIL the requirement of the pull request that makes a listed token ask for check_before_buy is met exactly when the code says so"
+    },
+    {
+      "name": "the export gate names nothing",
+      "find": "    return Boolean(req) && !met(req)\n",
+      "replace": "    return false\n",
+      "expect": "FAIL the export gate names the files whose requirement is unmet, and one whose requirement is unknown, never the others"
+    },
+    {
+      "name": "the word-ticker requirement no longer reads the code",
+      "find": "return typeof w === 'function' && w('Root', 'Root', 'ROOT') === true && w('Root, Inc.', 'ROOT', 'ROOT') === false",
+      "replace": "return true",
+      "expect": "FAIL the requirement of the pull request that makes an ordinary-word ticker no claim is met exactly when the code has that rule"
+    },
+    {
+      "name": "an unknown requirement counts as met",
+      "find": "  if (!Object.hasOwn(table, key)) return false\n",
+      "replace": "  if (!Object.hasOwn(table, key)) return true\n",
+      "expect": "FAIL a requirement whose check throws is closed, not met and not a crash"
+    },
+    {
+      "name": "a check that throws is let through",
+      "find": "  try { return table[key].met() === true } catch { return false }",
+      "replace": "  try { return table[key].met() === true } catch { return true }",
+      "expect": "FAIL a requirement whose check throws is closed, not met and not a crash"
+    }
+  ]
+}

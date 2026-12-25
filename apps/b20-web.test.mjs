@@ -127,6 +127,7 @@ console.log('the status path for health-check')
   const st = await get('/api/status/b20')
   st.json = { base: { b20: st.json } }
   const tk = st.json.base.b20.tokens
+  check('/api/status/b20 carries the count of chunks read in halves, a number only', st.json.base.b20.chunk_splits === 0)
   check('/api/status carries base.b20 with its reader on and each trusted token\'s baseline', st.status === 200 && st.json.base.b20.reader === 'on' && tk[PAU]?.paused === true && tk[OK]?.policies?.receiver === '9' && tk[OK]?.answers?.['ordinary_wallet|receiver'] === false && !(NEW in tk) && !('b20' in st0.json.robinhood))
   // PAU is unpaused on chain; the next cycle's baseline says it, for health-check to diff against its own copy.
   chain.tokens[PAU].paused = false

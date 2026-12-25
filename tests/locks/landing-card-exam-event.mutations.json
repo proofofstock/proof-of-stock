@@ -1,0 +1,16 @@
+{
+  "_finding": "Outside review of #777: after motion.js put a live card in place of the fallback (which has no exam line to carry over), the exam figure stayed hidden until app.js's next half-hourly ask. motion.js now says so with a pos:card event and app.js asks api/exam once for that card.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/landing-ledger-motion.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "app.js no longer listens for a fresh card",
+      "find": "    document.addEventListener('pos:card', () => { const x = $('#hero-ev .ev-exam'); if (x && x.hidden) examProof() })\n",
+      "replace": "",
+      "expect": "FAIL a live card in place of the fallback tells app.js"
+    }
+  ]
+}

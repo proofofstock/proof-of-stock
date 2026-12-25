@@ -10,7 +10,7 @@
       "name": "a listed answer carries no coverage verdict",
       "find": "    out.coverage_verdict = !issuers.length || stale === true ? 'none' : 'definite'\n",
       "replace": "",
-      "expect": "FAIL a listed answer carries coverage_verdict definite, the field buy_ok rests on"
+      "expect": "FAIL a listed answer carries coverage_verdict definite, the field issuer_listed rests on"
     },
     {
       "name": "a search across chains is never definite",

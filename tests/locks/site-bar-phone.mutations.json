@@ -38,13 +38,7 @@
       "expect": "FAIL 320 px, /stocks/: nothing wraps, spills or overlaps"
     },
     {
-      "name": "the tabs as wide as before Pricing just over 900px",
-      "find": "@media (max-width: 1000px) and (min-width: 901px) { .site-tab { padding: 9px 9px; } }",
-      "replace": "",
-      "expect": "FAIL every width from 320 to 1600 px"
-    },
-    {
-      "name": "the docs search box as wide as before beside five tabs",
+      "name": "the docs search box as wide as before beside four tabs",
       "find": " .site-bar.has-extra .site-extra .dx-search { width: 200px; } }",
       "replace": " }",
       "expect": "FAIL every width from 320 to 1600 px"
@@ -56,10 +50,10 @@
       "expect": "FAIL every width from 320 to 1600 px"
     },
     {
-      "name": "the word \"Scan\" kept on a 390px phone beside five tabs",
+      "name": "the word \"Scan\" kept on a phone beside four tabs",
       "find": "@media (max-width: 420px) { .site-scan-short { display: none; }",
       "replace": "@media (max-width: 1px) { .site-scan-short { display: none; }",
-      "expect": "FAIL 390 px, /stocks/: nothing wraps, spills or overlaps"
+      "expect": "FAIL 320 px, /stocks/: nothing wraps, spills or overlaps"
     }
   ]
 }

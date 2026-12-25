@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. The reveal is the shared motion utility: transform and opacity only, never for prefers-reduced-motion. Outside review of #569: a section is held unseen only just before it comes on screen, for 1.5 s at most, never for a program, a page opened at a link, or a printed page; and it fades in once.",
+  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. The reveal is the shared motion utility: transform and opacity only, never for prefers-reduced-motion. Outside review of #569: a section is held unseen only just before it comes on screen, for 1.5 s at most, never for a program, a page opened at a link, or a printed page; and it fades in once. timeoutMs: since the home cut (24.12) apps/landing-rhythm-browser.test.mjs also scrolls a phone at reading pace (150, 60 and 30 px/s), about a minute more than the runner's default 120 s allows.",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
@@ -84,5 +84,6 @@
       "replace": "      window.addEventListener('scroll', moved, { passive: true })\n      timer = window.setTimeout(function () { go(false) }, HOLD_MAX_MS)\n",
       "expect": "FAIL a section just below the screen is held, and stays held while none of it shows"
     }
-  ]
+  ],
+  "timeoutMs": 420000
 }

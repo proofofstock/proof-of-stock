@@ -24,12 +24,13 @@ export const DECISION_CODES = Object.freeze([...IDENTITY_CODES, 'name_match', 'b
  *  this request is paid (x402): buy a pass. */
 export const ERROR_CODES = Object.freeze(['bad_arguments', 'not_found', 'refused', 'rate_limited', 'unavailable', 'simulation_timeout', 'payment_unknown', 'pass_no_credits', 'payment_required'])
 export const ANSWER_CODES = Object.freeze([...DECISION_CODES, ...ERROR_CODES])
-/** What the agent should do, one closed list (owner's review, 12.12). buy_ok is as far as this answer goes: the issuer
- *  list names the token; check_before_buy decides the rest. */
+/** What the agent should do, one closed list (owner's review, 12.12). buy_ok comes only with buy_allowed, check_before_buy's
+ *  allow under the caller's policy. The issuer list says whose contract it is and nothing about price, size or
+ *  liquidity, so issuer_listed asks for check_before_buy (audit 24.12, owner's variant A; it was buy_ok before). */
 export const ACTIONS = Object.freeze(['buy_ok', 'do_not_buy', 'ask_again_later', 'do_not_pay_again', 'buy_pass', 'fix_arguments', 'check_before_buy', 'ask_human'])
 /** Each code to exactly one action. */
 export const ACTION_OF = Object.freeze({
-  issuer_listed: 'buy_ok', issuer_listed_off_hours: 'check_before_buy', list_stale: 'ask_again_later', imitates: 'do_not_buy', not_listed: 'do_not_buy', cannot_tell: 'ask_again_later',
+  issuer_listed: 'check_before_buy', issuer_listed_off_hours: 'check_before_buy', list_stale: 'ask_again_later', imitates: 'do_not_buy', not_listed: 'do_not_buy', cannot_tell: 'ask_again_later',
   name_match: 'check_before_buy', buy_allowed: 'buy_ok', buy_denied: 'do_not_buy', buy_unknown: 'ask_again_later', buy_unverified: 'ask_human', simulation_only: 'check_before_buy',
   bad_arguments: 'fix_arguments', not_found: 'fix_arguments', refused: 'fix_arguments', rate_limited: 'ask_again_later', unavailable: 'ask_again_later', simulation_timeout: 'ask_again_later',
   payment_unknown: 'do_not_pay_again', pass_no_credits: 'buy_pass', payment_required: 'buy_pass',
@@ -61,7 +62,7 @@ export const noVerdict = (x) => !x || x.coverage_verdict !== 'definite' || x.lis
 
 /**
  * The decision code of one answer about a token: `listed` is whether it is on the issuer list read.
- * ⚠ buy_ok IS EARNED, NEVER DEFAULTED (answer-code audit, 14.12): a listed answer is issuer_listed only with
+ * ⚠ issuer_listed IS EARNED, NEVER DEFAULTED (answer-code audit, 14.12): a listed answer is issuer_listed only with
  *   coverage_verdict 'definite' (the list read fresh, coverage.mjs) and the answer's own market block in the regular
  *   session. A last good copy is list_stale; no definite verdict is cannot_tell; outside the regular session, with the
  *   session unknown, or with no market block at all, issuer_listed_off_hours (check_before_buy reads the live gap).

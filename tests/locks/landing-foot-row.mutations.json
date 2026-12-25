@@ -7,14 +7,14 @@
   "mutations": [
     {
       "name": "a link appears twice in the row",
-      "find": "'record', 'status', 'pricing'",
-      "replace": "'record', 'status', 'docs', 'pricing'",
+      "find": "'record', 'status', 'security'",
+      "replace": "'record', 'status', 'docs', 'security'",
       "expect": "FAIL /stocks/: the footer is one row"
     },
     {
       "name": "Pricing leaves the row",
-      "find": "'status', 'pricing', 'integrators'",
-      "replace": "'status', 'integrators'",
+      "find": "'api', 'pricing', 'record'",
+      "replace": "'api', 'record'",
       "expect": "FAIL /stocks/: the footer is one row"
     },
     {
@@ -24,21 +24,21 @@
       "expect": "FAIL /stocks/: the footer is one row"
     },
     {
-      "name": "Guides leaves the row",
-      "find": "'demo', 'guides', 'docs'",
+      "name": "Scan a wallet leaves the row",
+      "find": "'demo', 'scan', 'docs'",
       "replace": "'demo', 'docs'",
       "expect": "FAIL /stocks/: the footer is one row"
     },
     {
-      "name": "Proofs leaves the row",
-      "find": "'api', 'proofs', 'record'",
-      "replace": "'api', 'record'",
+      "name": "Track record leaves the row",
+      "find": "'pricing', 'record', 'status'",
+      "replace": "'pricing', 'status'",
       "expect": "FAIL /stocks/: the footer is one row"
     },
     {
-      "name": "Integrators leaves the row",
-      "find": "'pricing', 'integrators', 'security'",
-      "replace": "'pricing', 'security'",
+      "name": "Now leaves the row",
+      "find": "['now', 'impostors'",
+      "replace": "['impostors'",
       "expect": "FAIL /stocks/: the footer is one row"
     },
     {

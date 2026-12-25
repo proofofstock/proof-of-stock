@@ -183,7 +183,7 @@ try {
   }
   check('the guard rules on the search\'s tokens', decided, page.slice(0, 300))
   check('...the issuer\'s own NVDAc is the original, read on Base too: no "Could not check"', /Original · Coinbase's list/.test(page) && !/Could not check/.test(page) && !/The check could not be made for every token/.test(page), page.slice(0, 400))
-  check('...the look-alike is called a fake', /Fake · copies/.test(page), page.slice(0, 400))
+  check('...the look-alike is called a look-alike', /Look-alike · copies/.test(page), page.slice(0, 400))
   check('the guard\'s own read of Base reached Base\'s RPC (it was let through the CSP)', rpcCalls > 0, JSON.stringify([...outside]))
   check('no CSP violation in the whole run, from the page\'s event or the browser\'s log', csp1.length === 0 && logged.length === 0, JSON.stringify([...csp1, ...logged]).slice(0, 400))
   check('...and every outside host the page reached is one the page names', [...outside.keys()].every((h) => ['api.geckoterminal.com', 'mainnet.base.org', 'api.coinbase.com', 'aggregator-api.kyberswap.com'].includes(h)), JSON.stringify([...outside]))

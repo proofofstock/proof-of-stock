@@ -127,13 +127,13 @@ export function usdWords (x) {
 const wallets = (n) => `${n.toLocaleString('en-US')} wallet${n === 1 ? '' : 's'}`
 
 /**
- * The two counts in words (11.12), or null when no wallet bought it (or nothing was read): "N wallets bought this fake;
+ * The two counts in words (11.12), or null when no wallet bought it (or nothing was read): "N wallets bought this look-alike;
  * of them, M likely real buyers paid $X". The dollars are the likely real buyers' only: what every wallet paid counts
  * round trips, and is not a loss. While the second count is not known yet, it says so, with no dollars.
  */
 export function boughtLine (b) {
   if (!b || !(b.buyers > 0)) return null
-  const head = `${wallets(b.buyers)} bought this fake`
+  const head = `${wallets(b.buyers)} bought this look-alike`
   if (b.likely_real_buyers == null) return `${head}; likely real buyers not counted yet`
   if (!(b.likely_real_buyers > 0)) return `${head}; of them, no likely real buyer`
   return `${head}; of them, ${b.likely_real_buyers.toLocaleString('en-US')} likely real buyer${b.likely_real_buyers === 1 ? '' : 's'} paid ${usdWords(b.likely_real_usd ?? 0)}`
@@ -142,7 +142,7 @@ export function boughtLine (b) {
 /** The same in a few words, for the case picture: the likely real buyers and their dollars when known. */
 export function boughtShort (b) {
   if (!b || !(b.buyers > 0)) return null
-  if (b.likely_real_buyers == null) return `${wallets(b.buyers)} bought this fake`
+  if (b.likely_real_buyers == null) return `${wallets(b.buyers)} bought this look-alike`
   if (!(b.likely_real_buyers > 0)) return `${wallets(b.buyers)} bought, none likely real`
   return `${b.likely_real_buyers.toLocaleString('en-US')} likely real buyer${b.likely_real_buyers === 1 ? '' : 's'} paid ${usdWords(b.likely_real_usd ?? 0)}`
 }

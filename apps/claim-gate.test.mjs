@@ -128,9 +128,14 @@ for (const listLocks of [true, false]) {
     const mp = await mcp('get_stock_passport', { chain: 'base', address: G })
     check(`A MCP get_stock_passport: no open case (listLocks ${listLocks})`, mp.sc?.case?.status === 'listed_now', JSON.stringify(mp.sc?.case))
     const home = await get('/')
-    check(`A control: the board shows the real look-alike as open (listLocks ${listLocks})`, /<td>open<\/td>\s*$/.test(boardRow(home.text, I) || ''), boardRow(home.text, I))
-    check(`A the board never shows the issuer's contract as open (listLocks ${listLocks})`, !/<td>open<\/td>\s*$/.test(boardRow(home.text, G) || '') && /an issuer lists it now/.test(boardRow(home.text, G) || ''), boardRow(home.text, G))
-    check(`A the board's open count is the real look-alike alone (listLocks ${listLocks})`, /Open cases: 1 on Base\./.test(home.text), (home.text.match(/Open cases: [^<]*/) || [''])[0])
+    // The board left the home page with the home cut (owner, 24.12); its open count is the strip's look-alike cell and the
+    // line under the connect section, both read through publishedImpostors, which asks the gate. The published list
+    // holds two (the real look-alike and the issuer's contract): only one may be said.
+    const look = (home.text.match(/<p class="cut-line cut-look sec" id="findings">[\s\S]*?<\/p>/) || [''])[0]
+    const cell = (home.text.match(/<div class="ts-cell ts-lookalikes[^"]*"[^>]*><b class="ts-n"[^>]*>([^<]*)<\/b>/) || [])[1]
+    check(`A control: the home page counts the real look-alike (listLocks ${listLocks})`, /<b>1<\/b> open look-alike on Base,/.test(look) && cell === '1', look)
+    check(`A the home page never counts the issuer's contract as a look-alike: not in the strip, not in the line (listLocks ${listLocks})`, !/<b>2<\/b>/.test(look) && cell !== '2' && !home.text.includes('data-n="2">2</b><span class="ts-label" aria-hidden="true">look-alikes'), look + ' / ' + cell)
+    check(`A ...and names no contract of either: no board rows are left (listLocks ${listLocks})`, boardRow(home.text, I) === null && boardRow(home.text, G) === null && !/Open cases: /.test(home.text))
     const hist = await get('/history?chain=base')
     check(`A control: /history warns under the real look-alike (listLocks ${listLocks})`, (historyRow(hist.text, I) || '').includes(WARN))
     check(`A /history: no look-alike warning under the issuer's contract (listLocks ${listLocks})`, historyRow(hist.text, G) != null && !historyRow(hist.text, G).includes(WARN) && /names it now/.test(historyRow(hist.text, G)), String(historyRow(hist.text, G)).slice(0, 300))

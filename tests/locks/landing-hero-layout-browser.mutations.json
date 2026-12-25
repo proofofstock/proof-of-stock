@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 23.12, at 1920x910: the headline ran to four short lines in the text column. In a real browser at 1440 and 1920 it must take at most three, and each count's label one line.",
+  "_finding": "Owner, 23.12, at 1920x910: the headline ran to four short lines in the text column. In a real browser at 1440 and 1920 it must take at most three, and each count's label one line. timeoutMs: since the home cut (24.12) apps/landing-rhythm-browser.test.mjs also scrolls a phone at reading pace (150, 60 and 30 px/s), about a minute more than the runner's default 120 s allows.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -8,9 +8,15 @@
   "mutations": [
     {
       "name": "the hero goes back to the text column",
-      "find": ".hero { position: relative; max-width: var(--w-wide);",
-      "replace": ".hero { position: relative; max-width: var(--w-text);",
+      "find": "max-width: calc(var(--w-wide) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }",
+      "replace": "max-width: var(--w-text); margin-left: auto; margin-right: auto; }",
       "expect": "FAIL 1440: the headline takes at most three lines"
+    },
+    {
+      "name": "the hero alone falls out of the wide column",
+      "find": "  body > header.hero, body > footer.site-foot.foot,",
+      "replace": "  body > footer.site-foot.foot,",
+      "expect": "FAIL 1440: the card stands beside the headline, the hero as wide as the page's wide column"
     },
     {
       "name": "the counts sit flush left in their columns",
@@ -47,12 +53,7 @@
       "find": " .no-rh .kicker-sep, .no-rh .kicker-chains { display: inline; } }",
       "replace": " }",
       "expect": "FAIL 390: while the page hides Robinhood Chain (as shipped), the kicker is one line"
-    },
-    {
-      "name": "a \"· not counted\" label runs into its neighbour at 700-800 px again (outside review of #757)",
-      "find": "@media (max-width: 899px) { .ts-off .ts-label { white-space: normal; text-wrap: balance; } }\n",
-      "replace": "",
-      "expect": "FAIL 700: each \"· not counted\" label stays inside its own column"
     }
-  ]
+  ],
+  "timeoutMs": 420000
 }

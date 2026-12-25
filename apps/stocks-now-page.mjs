@@ -18,6 +18,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { walletLinks, COINBASE_NOTE, ROBINHOOD_NO_LINK } from './stocks-wallet-links.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
+import { REFERENCE_LAG_OPEN_S } from '../evm/core/stocks/passport.mjs'
 import { gapMarkHtml, gapMarked, gapCaptionHtml } from './stocks-gap-badge.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -49,17 +50,23 @@ export function lookalikeCounts (items) {
 /** The market block a row's gap is measured under: its own reference time decides whether that is frozen. */
 const rowMarket = (r, now) => { const refAge = r.reference_age_s ?? null; return marketBlock(now, { referenceUpdatedAt: refAge != null ? new Date(now - refAge * 1000).toISOString() : null }) }
 
+/** The mark under an issuer price older than REFERENCE_LAG_OPEN_S while the US market is open. */
+const LAG_MARK = `<span class="nw-sub nw-lag" title="${esc(`The US market is open and the issuer's price is more than ${REFERENCE_LAG_OPEN_S / 60} minutes old`)}">not updated</span>`
+
 function rowOf (chain, r, { now, session, lookalikes }) {
   const address = String(r.address).toLowerCase()
   const refAge = r.reference_age_s ?? null
   const held = session !== 'regular' && refAge != null && refAge > HELD_S
+  // The passport's own line for reference_held_market_open: the two pages must never disagree about one token. The mark
+  // is a line of its own under the issuer price, so the widest price cell stays as wide as before (now-page.test.mjs).
+  const lagging = session === 'regular' && Number.isFinite(refAge) && refAge > REFERENCE_LAG_OPEN_S
   const seen = Date.parse(r.observed_at)
   const n = lookalikes ? lookalikes.get(address) || 0 : 0
   const link = `./?${encodeURIComponent(chain)}=${encodeURIComponent(r.symbol)}`
   return `<tr data-gap="${Math.abs(r.premium)}" data-depth="${Number.isFinite(r.liquidity_usd) ? r.liquidity_usd : 0}" data-ticker="${esc(r.symbol)}" data-time="${Number.isFinite(seen) ? seen : 0}">
   <td class="nw-tok"><a href="${esc(link)}"><b>${esc(r.symbol)}</b></a><span class="nw-addr" title="${esc(address)}">${esc(address.slice(0, 6) + '…' + address.slice(-4))}</span><span class="nw-tag ok">Issuer-listed</span></td>
   <td class="n nw-gap" data-label="Chain vs issuer"><span class="nw-pct">${esc(pct(r.premium))}</span>${gapMarkHtml(rowMarket(r, now))}</td>
-  <td class="n nw-px" data-label="On-chain price"><span class="nw-on">${esc(usd(r.dex_price_usd))}</span><span class="nw-sub">read <span class="nw-time" data-at="${Number.isFinite(seen) ? seen : ''}">${esc(ago(Number.isFinite(seen) ? (now - seen) / 1000 : null))}</span></span><span class="nw-sub nw-ref">issuer ${esc(usd(r.reference_price_usd))} · ${held ? 'held, ' : ''}${esc(ago(refAge))}</span></td>
+  <td class="n nw-px" data-label="On-chain price"><span class="nw-on">${esc(usd(r.dex_price_usd))}</span><span class="nw-sub">read <span class="nw-time" data-at="${Number.isFinite(seen) ? seen : ''}">${esc(ago(Number.isFinite(seen) ? (now - seen) / 1000 : null))}</span></span><span class="nw-sub nw-ref">issuer ${esc(usd(r.reference_price_usd))} · ${held ? 'held, ' : ''}${esc(ago(refAge))}</span>${lagging ? LAG_MARK : ''}</td>
   <td class="n" data-label="Pool depth">${esc(depth(r.liquidity_usd))}</td>
   <td class="nw-open" data-label="Open in">${openCell(chain, address)}</td>
   <td class="nw-look" data-label="Look-alikes">${lookCell(lookalikes, n, link)}</td>
@@ -92,7 +99,7 @@ function openCell (chain, address) {
 }
 
 const SESSION_WORDS = Object.freeze({
-  regular: 'The US market is open: the issuer\'s price moves with it.',
+  regular: 'The US market is open. An issuer updates its price in steps, not trade by trade: check its age in each row.',
   pre: 'The US market is in its pre-market session: the issuer\'s price may be the last close.',
   post: 'The US market is in its after-hours session: the issuer\'s price may be the last close.',
   closed: 'The US market is closed: the issuer\'s price is the last one it published, marked "held", while the chain trades on.',
@@ -119,6 +126,8 @@ export function nowPage ({ chains, market, impostors = {}, sources = {}, dexSour
     const notShown = o ? (o.unpriced || 0) + (o.stale || 0) : 0
     // The session once, for the table, and only when a row's gap is against a held price (its mark says which rows).
     const marked = rows.map((r) => rowMarket(r, now)).find(gapMarked)
+    // Rows whose issuer price is older than the passport's reference_held_market_open line, counted under the heading.
+    const lag = session === 'regular' ? rows.filter((r) => Number.isFinite(r.reference_age_s) && r.reference_age_s > REFERENCE_LAG_OPEN_S).length : 0
     const body = rows.length
       ? `<div class="nw-wrap"><table class="nw-table nw-now" data-sortable>${marked ? '\n  ' + gapCaptionHtml(marked.session) : ''}
   <thead><tr><th scope="col"><button type="button" data-sort="ticker">Token</button></th><th scope="col" class="n nw-gap-h" aria-sort="descending"><button type="button" data-sort="gap">Chain vs issuer</button></th><th scope="col" class="n"><span class="nw-th-t">On-chain price</span><span class="nw-sub"><span class="nw-th-t">issuer price under it · </span><button type="button" data-sort="time" title="Sort by when the on-chain price was read">Read</button></span></th><th scope="col" class="n"><button type="button" data-sort="depth">Pool depth</button></th><th scope="col" class="nw-nosort">Open in</th><th scope="col" class="nw-nosort" title="Contracts we flagged for copying this token's symbol or name">Look-alikes</th></tr></thead>
@@ -129,7 +138,7 @@ ${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
       : '<p class="nw-empty">No current reading on this chain right now.</p>'
     return `<section class="nw-chain${chain === 'robinhood' ? ' rh-only' : ''}" id="${esc(chain)}">
   <h2>${esc(CHAIN[chain] || chain)} <span class="nw-issuer">${esc(issuer)} tokens</span></h2>
-  <p class="nw-count">${rows.length} with a current price${o && o.listed != null ? ` of ${o.listed} on the issuer's list` : ''}${notShown ? `; not ranked: ${notShown} more, whose reading has no usable price or is old` : ''}. Readings up to ${esc(utc(o && o.newest_reading_at))}.</p>
+  <p class="nw-count">${rows.length} with a current price${o && o.listed != null ? ` of ${o.listed} on the issuer's list` : ''}${notShown ? `; not ranked: ${notShown} more, whose reading has no usable price or is old` : ''}. Readings up to ${esc(utc(o && o.newest_reading_at))}.${lag ? ` For ${lag} of ${rows.length}, the issuer's price is more than ${REFERENCE_LAG_OPEN_S / 60} minutes old: part of the gap may be the market moving since.` : ''}</p>
   ${body}
   ${rows.length ? `<p class="nw-wallet">${esc(chain === 'base' ? COINBASE_NOTE : ROBINHOOD_NO_LINK)}</p>` : ''}
   <p class="nw-source">Issuer list: <a href="${esc(sources[chain]?.registry || '#')}" rel="noopener">${esc(issuer)}</a>. Issuer price: ${esc(sources[chain]?.reference || '')}. On-chain price: ${esc(dexSource)}.</p>
@@ -156,7 +165,7 @@ ${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
     <p class="nw-lede">Each row is an issuer's own token, read from the issuer's list. The gap is the chain's price over the issuer's price for the same token: what the pools say against what the issuer says, at the times shown. It is not a price you can trade at, and a large one most often means the issuer's price is held while the market is closed.</p>
     <p class="nw-market">${esc(SESSION_WORDS[session] || 'The US market\'s session is unknown right now.')}</p>
     ${sections}
-    <p class="nw-never">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says what to do with a token.</p>
+    <p class="nw-never">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says whether a stock is a good buy.</p>
     <p class="st-note">Built ${esc(utc(new Date(now).toISOString()))} · refreshes every 5 minutes · for code: <a href="api/overview">/api/overview</a> and <a href="api/impostors">/api/impostors</a></p>
   </main>
   ${siteFoot()}

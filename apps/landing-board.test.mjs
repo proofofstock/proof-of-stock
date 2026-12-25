@@ -1,121 +1,56 @@
-// The landing's wall of findings arrives as HTML (apps/stocks-board.mjs), and it is the same board app.js draws.
-// 21.11 the outside review read "Loading the case archive." and an empty table: the board came only from the script, and
-// a reader that runs none (a search engine, an agent, a judge's AI helper) saw nothing where a browser saw 24 rows.
-// One cell differs on purpose: the page carries none of a creator's text (apps/untrusted-text.test.mjs), so before the
-// script runs the token cell is the contract's short address, and the script writes the symbol and name in as text.
+// apps/landing-board.test.mjs: the landing's wall of findings, and what stands in its place since the home cut (owner,
+// 24.12). Until then the board was written into the page by the server (apps/stocks-board.mjs, 22.11: a reader that runs
+// no script saw nothing where a browser saw 24 rows) and redrawn by app.js, its token cells the contract, never a
+// creator's text. The owner took it off the home page: it repeated Look-alikes (/impostors). One line stands in its place,
+// with the strip's own look-alike figure and the link; #findings and #board-title still land on it.
+//
+// What the board guarded, and where it is guarded now:
+//   - none of a creator's text on the home page: the line holds a count and fixed words only (below, and
+//     apps/untrusted-text.test.mjs on the served page);
+//   - a reader without scripts sees the finding: the server writes the line's figure into the page (below, and
+//     apps/trust-strip.test.mjs on the served page);
+//   - a page that hides Robinhood Chain says Base alone: the strip and the line count Base's list alone while no-rh is
+//     on (apps/trust-strip.test.mjs);
+//   - the issuer's contract never counted open: the count is read through the publication gate (apps/claim-gate.test.mjs);
+//   - every case one link away: the line links /impostors, whose own suite pins its rows (apps/impostors-page.test.mjs).
 // Run: node apps/landing-board.test.mjs
+// @ts-check
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { boardOf, withBoard, age, shortAddress, BOARD_LIMIT, BOARD_SHOWN, BOARD_EMPTY } from './stocks-board.mjs'
+import { trustStripOf, lookLineHtml, withLookLine, LOOK_LINE_SLOT } from './stocks-trust-strip.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const html = fs.readFileSync(path.join(HERE, 'stocks-web', 'index.html'), 'utf8')
-const js = fs.readFileSync(path.join(HERE, 'stocks-web', 'app.js'), 'utf8')
+const read = (/** @type {string} */ p) => fs.readFileSync(path.join(HERE, p), 'utf8')
+const html = read('stocks-web/index.html')
+const js = read('stocks-web/app.js')
+const css = read('stocks-web/style.css')
+const server = read('stocks-web.mjs')
 let passed = 0, failed = 0
+/** @param {string} name @param {unknown} ok @param {string} [detail] */
 const check = (name, ok, detail = '') => { if (ok) { passed++; console.log('  ok  ' + name) } else { failed++; console.log('  FAIL ' + name + (detail ? ' :: ' + detail : '')) } }
 
-const NOW = Date.parse('2026-11-22T12:00:00Z')
-const at = (h) => new Date(NOW - h * 3600e3).toISOString()
-const A = (n) => '0x' + String(n).padStart(40, '0')
-// Every label the board has, a creator's name that is markup, and more events than the board shows.
-const events = [
-  { event: 'opened', at: at(1), address: A(1), symbol: 'ANTc', name: 'Anthropic   Coinbase  Tokenized Stock Long', kind: 'registry_name', imitates_symbol: 'ANTc', flagged_at: at(1.5) },
-  { event: 'listed', at: at(2), address: A(2), symbol: 'NEWc', name: null, kind: 'registry_symbol', imitates_symbol: 'NEWc', flagged_at: at(30) },
-  { event: 'gone', at: at(3), address: A(3), symbol: '<img src=x onerror=alert(1)>', name: '"quoted" & <b>bold</b>', kind: 'ticker', imitates_symbol: 'NVDAc', gone_reason: 'imitated_left_list' },
-  { event: 'gone', at: at(4), address: A(4), symbol: null, name: null, kind: 'issuer_name_suffix', imitates_symbol: null, gone_reason: 'something_new' },
-  { event: 'kind_changed', at: at(50), address: A(5), symbol: "O'Brien", name: '', kind: 'mystery', imitates_symbol: null },
-  ...Array.from({ length: 30 }, (_, i) => ({ event: 'opened', at: at(60 + i), address: A(100 + i), symbol: 'X' + i, name: 'n' + i, kind: 'registry_symbol', imitates_symbol: 'AMDc', flagged_at: at(60 + i) })),
-]
-const cases = {
-  base: { chain: 'base', counts: { open: 93 }, count: 63, events: events.filter((_, i) => i % 2 === 0) },
-  robinhood: { chain: 'robinhood', counts: { open: 7 }, count: 10, events: events.filter((_, i) => i % 2 === 1) },
-}
-
-// ---- app.js's own findingsBoard, run on the same answer in a minimal DOM, serialised the way the server writes it ----
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
-const ser = (n) => (typeof n === 'string' ? esc(n) : `<${n.tag}${Object.entries(n.attrs).filter(([k, v]) => !(k === 'class' && v === '')).map(([k, v]) => ` ${k}="${esc(v)}"`).join('')}>${n.kids.map(ser).join('')}</${n.tag}>`)
-const h = (tag, attrs, ...kids) => ({ tag, attrs: Object.fromEntries(Object.entries(attrs || {}).filter(([, v]) => v != null && v !== false)), kids: kids.flat().filter((k) => k != null && k !== false).map((k) => (typeof k === 'object' ? k : String(k))), on: {}, addEventListener (t, f) { this.on[t] = f } })
-function clientBoard (answer, { hideRh }) {
-  const fnSrc = (js.match(/ {2}const BOARD_STATUS = [\s\S]*?\n {2}async function findingsBoard \(\) \{[\s\S]*?\n {2}\}\n/) || [''])[0]
-  const labelSrc = (js.match(/^ {2}const CHAIN_LABEL = .*$/m) || [''])[0]
-  const ageSrc = (js.match(/^ {2}const age = \(s\) => \{[\s\S]*?\n {2}\}\n/m) || [''])[0]
-  if (!fnSrc || !labelSrc || !ageSrc) return null
-  const wrap = { hidden: null }
-  const el = { '#board-rows': { kids: [], replaceChildren (...k) { this.kids = k }, closest: () => wrap }, '#board-counts': { textContent: '' }, '#board-empty': { textContent: '', hidden: null } }
-  const FixedDate = class extends Date { static now () { return NOW } }
-  const drawn = []
-  const run = new Function('$', 'h', 'api', 'document', 'act', 'toTerminal', 'passport', 'Date',
-    `${labelSrc}\n${ageSrc}\n${fnSrc}\nreturn findingsBoard()`)
-  const passportSpy = { fn: () => {} }
-  return run((s) => el[s], h, async () => answer, { body: { classList: { contains: (c) => c === 'no-rh' && hideRh } } }, () => {}, () => {}, (...a) => passportSpy.fn(...a), FixedDate)
-    .then(() => { for (const tr of el['#board-rows'].kids) { let to = null; passportSpy.fn = (c, a) => { to = { chain: c, address: a } }; tr.on.click(); drawn.push(to) } })
-    .then(() => ({ counts: el['#board-counts'].textContent, rows: el['#board-rows'].kids.map(ser), ev: drawn, empty: el['#board-empty'].textContent, wrapHidden: wrap.hidden }))
-}
-
-// A row with its token cell set aside: everything else must match the script's row exactly.
-const TOKEN_CELL = /^(<tr[^>]*><td>[^<]*<\/td>)<td>.*?<\/td>(<td>)/
-const withoutToken = (r) => r.replace(TOKEN_CELL, '$1<td>·</td>$2')
-const tokenCell = (r) => (r.match(/^<tr[^>]*><td>[^<]*<\/td>(<td>.*?<\/td>)<td>/) || [])[1]
-
-console.log('the server says the board the script draws')
-for (const hideRh of [false, true]) {
-  const server = boardOf(cases, { now: NOW, hideRh })
-  const client = await clientBoard({ chains: cases }, { hideRh })
-  check(`app.js's board can be run here (hideRh ${hideRh})`, client != null)
-  if (!client) continue
-  check(`...the same counts sentence (hideRh ${hideRh})`, server.counts === client.counts, JSON.stringify([server.counts, client.counts]))
-  check(`...the same rows, cell for cell (hideRh ${hideRh})`, server.rows.length === client.rows.length && client.rows.every((r) => TOKEN_CELL.test(r)) && server.rows.every((r, i) => withoutToken(r) === withoutToken(client.rows[i])),
-    server.rows.map((r, i) => (withoutToken(r) === withoutToken(client.rows[i] || '') ? '' : `#${i}\n  server ${r}\n  client ${client.rows[i]}`)).filter(Boolean)[0] || `${server.rows.length} vs ${client.rows.length}`)
-  check(`...and the token cell is the same contract the script's row opens, by its short address (hideRh ${hideRh})`, server.rows.every((r, i) => tokenCell(r) === `<td><code>${shortAddress(client.ev[i].address)}</code></td>`), server.rows.map(tokenCell).slice(0, 3).join(' '))
-}
+console.log('the board is gone, from the page, the server and the script')
 {
-  const server = boardOf(cases, { now: NOW })
-  // Owner, 16.12: the landing shows the freshest three; the counts still read the newest 24 events; every case is on Impostors.
-  check('the freshest three of the newest 24 events, newest first', BOARD_SHOWN === 3 && BOARD_LIMIT === 24 && server.rows.length === BOARD_SHOWN && server.rows[0].includes('0x0000…0001') && server.rows[1].includes('0x0000…0002'))
-  const said = server.rows.join('') + server.counts
-  check('none of a creator\'s text is in the page: no symbol, no name, escaped or not', !/<code>(?!0x[0-9a-f]{4}…[0-9a-f]{4}<)|img|onerror|quoted|bold|Brien|Anthropic|Tokenized|board-name/.test(said) && server.rows[2].includes('<td><code>0x0000…0003</code></td>'), server.rows[2])
-  check('...while what it copies, the issuer\'s own symbol, is said', server.rows[0].includes('<td>ANTc<span class="board-why">by name</span></td>') && server.rows[2].includes('<td>NVDAc<span class="board-why">by ticker</span></td>'))
-  check('the counts sentence names both chains and the misses', server.counts === 'Open cases: 93 on Base, 7 on Robinhood Chain. This week: 73 new events, 1 later listed by the issuer.', server.counts)
-  const base = boardOf(cases, { now: NOW, hideRh: true })
-  check('a page that hides Robinhood Chain shows the board for Base alone', base.counts === 'Open cases: 93 on Base. This week: 63 new events.' && !base.rows.join('').includes('Robinhood'), base.counts)
+  check('no board module is left, and the server imports none', !fs.existsSync(path.join(HERE, 'stocks-board.mjs')) && !/stocks-board\.mjs|boardOf|withBoard|landingBoard/.test(server))
+  check('no board markup on the page: no table, no rows, no counts, no empty line, no note', !/class="board|id="board-(rows|counts|empty)"|<table/.test(html))
+  check('no script draws one: no fetch of the case archive for it, no rows, no counts', !/findingsBoard|board-rows|board-counts|board-empty|BOARD_/.test(js))
+  check('no style is left for it', !/\.board[-\s{.,:]/.test(css))
 }
 
-console.log('the time column is the event time (owner, 27.11)')
+console.log('the line in its place')
 {
-  const now = Date.parse('2026-11-27T12:00:00Z')
-  const gone = { event: 'gone', at: '2026-11-26T12:00:00Z', flagged_at: '2026-11-19T12:00:00Z', address: '0x' + '1'.repeat(40), kind: 'registry_name', imitates_symbol: 'TRONc', gone_reason: 'rule_narrowed' }
-  const open = { event: 'opened', at: '2026-11-27T09:00:00Z', flagged_at: '2026-11-27T09:00:00Z', address: '0x' + '2'.repeat(40), kind: 'registry_symbol', imitates_symbol: 'HOODc' }
-  const b = boardOf({ base: { events: [gone, open], counts: { open: 1 }, count: 2 } }, { now })
-  check('a close shows when it closed, and under it when the token was flagged', b.rows[1].includes('<td>24 h ago<span class="board-why">flagged 8 days ago</span></td>'), b.rows[1])
-  check('...and is dimmed as history, not a live flag', b.rows[1].startsWith('<tr class="click closed"'))
-  check('an open case shows only its own time', b.rows[0].includes('<td>3 h ago</td>') && !b.rows[0].includes('closed'))
-  check('the header names the column after the event, not the flag', fs.readFileSync(new URL('./stocks-web/index.html', import.meta.url), 'utf8').includes('<th scope="col">when</th>'))
-}
-
-console.log('the page carries it')
-{
-  const page = withBoard(html, boardOf(cases, { now: NOW }))
-  const board = (page.match(/<section class="board sec"[\s\S]*?<\/section>/) || [''])[0]
-  check('the page is written with the rows, so a reader without scripts sees them', (board.match(/<tr class="click( closed)?"/g) || []).length === BOARD_SHOWN && !/Loading the case archive/.test(board))
-  check('...and every other case is one link away, on Impostors', /<p class="board-note">[^\n]*<a class="inline-link" href="impostors">All on Impostors, and how we flag them →<\/a><\/p>/.test(board))
-  check('...and the counts sentence in place of "Loading"', board.includes('<p class="board-counts" id="board-counts">Open cases: 93 on Base, 7 on Robinhood Chain.'))
-  check('...the token cells name contracts, and the script will write the names in', board.includes('<td><code>0x0000…0001</code></td>') && !board.includes('board-name"'))
-  check('...the empty-state line stays hidden and blank while there are rows', board.includes('<p class="board-empty" id="board-empty" hidden></p>') && !board.includes(BOARD_EMPTY))
-  check('...it still links nowhere outside the site', !/href="https?:/.test(board))
-  check('the markup it writes into is in index.html, so a renamed id cannot leave the board silently unwritten',
-    html.includes('<p class="board-counts" id="board-counts">Loading the case archive.</p>') && html.includes('<tbody id="board-rows"></tbody>') && html.includes('<p class="board-empty" id="board-empty" hidden></p>') && html.includes('<div class="board-wrap">'))
-  const empty = withBoard(html, boardOf({ base: { counts: { open: 4 }, count: 0, events: [] } }, { now: NOW }))
-  check('an empty week says so, with no empty table head over it', empty.includes(`<p class="board-empty" id="board-empty">${BOARD_EMPTY}</p>`) && empty.includes('<div class="board-wrap" hidden>'))
-  check('an archive that cannot be read leaves the page as it was, for the script to decide', withBoard(html, boardOf({ base: { error: 'unreadable' } }, { now: NOW })) === html && boardOf({}, { now: NOW }) === null)
-}
-
-console.log('the ages are said the way the script says them')
-{
-  const line = (js.match(/^ {2}const age = \(s\) => \{[\s\S]*?\n {2}\}\n/m) || [''])[0]
-  const clientAge = line ? new Function(line + '; return age')() : null
-  const probe = [null, 0, 89, 90, 5399, 5400, 172799, 172800, 9e6]
-  check('the same words at every boundary', clientAge && probe.every((s) => age(s) === clientAge(s)), probe.map((s) => `${s}: ${age(s)} / ${clientAge && clientAge(s)}`).join('; '))
+  const slot = (html.match(LOOK_LINE_SLOT) || [''])[0]
+  check('one line, after connecting an agent and before trust, as the board stood', html.split('<!--look-line-->').length === 2 && html.indexOf('<!--look-line-->') > html.indexOf('id="mcp"') && html.indexOf('<!--look-line-->') < html.indexOf('id="faq"'))
+  check('...keeping the board\'s ids, so an old link lands on it', /<p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"><\/span>/.test(slot) && html.split(' id="findings"').length === 2 && html.split(' id="board-title"').length === 2)
+  check('...as written, fixed words and the link to every case, no figure until the server writes one', /Open look-alikes<span class="base-only"> on Base<\/span>, each with its evidence\. <a class="inline-link" href="impostors">See them on Look-alikes →<\/a><\/p>/.test(slot) && !/\d/.test(slot.replace(/<!--[^>]*-->/g, '')))
+  // A creator's symbol and name are the only untrusted text a board row carried; the line has no place for one.
+  const tiles = trustStripOf({ impostors: [{ chain: 'base', items: 4 }, { chain: 'robinhood', items: 2 }], today: '2026-11-30', lookalikeChains: ['base'] })
+  const line = lookLineHtml(tiles) || ''
+  const words = line.replace(/<[^>]+>/g, '')
+  check('the server\'s line is the count and fixed words, nothing from a token', words === '4 open look-alikes on Base, each with its evidence. See them on Look-alikes →', words)
+  check('...a page without scripts reads it: the server writes it in, whole, in the slot', withLookLine(html, line).includes(line) && withLookLine(html, line).split('<!--look-line-->').length === 2 && /withLookLine\(/.test(server))
+  check('...and links nowhere outside the site', !/href="https?:/.test(line + slot))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

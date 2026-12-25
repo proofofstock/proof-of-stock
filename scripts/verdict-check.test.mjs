@@ -19,7 +19,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'verdict-check-'))
 try {
   const put = (name, j) => { const p = path.join(tmp, name); fs.writeFileSync(p, typeof j === 'string' ? j : JSON.stringify(j)); return p }
   const keys = put('keys.json', V.keys)
-  const v = V.vectors[0]
+  // The statement that allows a buy: since 24.12 only buy_allowed carries buy_ok (the first vector, issuer_listed, asks
+  // for check_before_buy and is checked below to exit 5).
+  const v = V.vectors.find((x) => x.statement.message.code === 'buy_allowed' && x.statement.message.action === 'buy_ok')
   const st = v.statement
   const now = v.nowS
   const cli = (...a) => spawnSync(process.execPath, [path.join(here, 'verdict-check.mjs'), ...a], { encoding: 'utf8' })
@@ -48,6 +50,9 @@ try {
     check(`${flag} with no value (at the end, empty as an unset shell variable gives it, or followed by a flag): exit 4, never a pass`, atEnd.status === 4 && empty.status === 4 && beforeFlag.status === 4 && /needs a value/.test(atEnd.stdout + empty.stdout + beforeFlag.stdout), [atEnd.status, empty.status, beforeFlag.status].join())
   }
   check('a flag given twice: exit 4', cli(put('m4.json', st), '--keys', keys, '--keys', keys, T).status === 4)
+  const listedOnly = V.vectors.find((x) => x.statement.message.code === 'issuer_listed')
+  const lo = cli(put('lo.json', listedOnly.statement), '--keys', keys, '--now', listedOnly.nowS, T)
+  check('an issuer_listed statement: valid, exit 5, never 0: the issuer\'s list alone allows no buy', listedOnly.statement.message.action === 'check_before_buy' && lo.status === 5 && /its action is check_before_buy/.test(lo.stdout), lo.stdout)
   const notBuy = V.vectors.find((x) => x.statement.message.action !== 'buy_ok')
   const nb = cli(put('nb.json', notBuy.statement), '--keys', keys, '--now', notBuy.nowS, T)
   check('a valid statement that does not allow a buy: exit 5, never 0, and it says the action', nb.status === 5 && /^valid \(exit 5\)/.test(nb.stdout) && /does not allow a buy: its action is /.test(nb.stdout), nb.stdout)

@@ -114,6 +114,8 @@ export function viewCard ({ id, title, sub = '', more = '', cls = '', top = '', 
 /** The page's periods: the day-by-day tiles, lists and charts follow the one chosen; weekly numbers never do. */
 export const PERIODS = /** @type {const} */ ([['today', 'Today'], ['yday', 'Yesterday'], ['d7', '7 days'], ['d14', '14 days']])
 /** @typedef {'today'|'yday'|'d7'|'d14'} Period */
+/** The period the page opens on (owner, 24.12): 14 days, the whole span the page reads. @type {Period} */
+export const DEFAULT_PERIOD = 'd14'
 
 /**
  * The same block once per period, each shown only while its period is chosen (CSS on the page's period radios).

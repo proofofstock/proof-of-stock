@@ -1,0 +1,34 @@
+{
+  "_finding": "Owner, 25.12: the probe runs on every other stp-health pass. health-check.mjs runs only on the host, so its wiring is read from its source: the gate, and the run time kept in the probe's state.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health-probe.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the probe runs every pass: the gate is dropped",
+      "find": "    if (status && probeDue({ lastRunAt: pst.last_run_at, now: probeAt })) {",
+      "replace": "    if (status) {",
+      "expect": "FAIL the probe runs while the site answers and it is due"
+    },
+    {
+      "name": "a run does not keep its time, so every pass runs it",
+      "find": "      probeState = { ...pc.state, faults: pst.faults, last_run_at: probeAt }",
+      "replace": "      probeState = { ...pc.state, faults: pst.faults }",
+      "expect": "FAIL a run keeps its time in the state"
+    },
+    {
+      "name": "a skipped pass stamps the run time, so the probe never runs again",
+      "find": "      if (results.some((r) => r.skipped)) notChecked.push('check_before_buy live (simulate_buy resolved no address for it)')\n    }\n",
+      "replace": "      if (results.some((r) => r.skipped)) notChecked.push('check_before_buy live (simulate_buy resolved no address for it)')\n    } else probeState = { ...pst, last_run_at: probeAt }\n",
+      "expect": "FAIL a skipped pass never stamps the run time"
+    },
+    {
+      "name": "the faults are told only on a pass that ran the probe",
+      "find": "  checks.push(...fc.checks)\n",
+      "replace": "  if (probeState !== pst) checks.push(...fc.checks)\n",
+      "expect": "FAIL the faults are told on every pass"
+    }
+  ]
+}

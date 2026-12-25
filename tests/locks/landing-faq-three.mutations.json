@@ -19,8 +19,8 @@
     },
     {
       "name": "the old questions lose their link",
-      "find": "href=\"docs/explanation/methodology.md#questions-the-home-page-used-to-answer\"",
-      "replace": "href=\"docs/\"",
+      "find": "<p class=\"faq-more\"><a class=\"inline-link\" href=\"docs/explanation/methodology.md#questions-the-home-page-used-to-answer\">",
+      "replace": "<p class=\"faq-more\"><a class=\"inline-link\" href=\"docs/explanation/methodology.md\">",
       "expect": "FAIL ...and the questions it no longer asks are a link away"
     },
     {

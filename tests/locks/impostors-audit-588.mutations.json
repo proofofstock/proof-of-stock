@@ -26,7 +26,7 @@
     },
     {
       "name": "listed counts every item, the bare-ticker flag the file never names included",
-      "find": "listed: pub[c].items.filter((i) => PUBLISHED_KINDS.includes(i?.kind)).length",
+      "find": "listed: listedCountOf(pub[c].items)",
       "replace": "listed: pub[c].items.length",
       "expect": "FAIL /denylist.json: the window only, the whole count beside it"
     },

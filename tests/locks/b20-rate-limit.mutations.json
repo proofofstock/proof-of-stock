@@ -26,8 +26,8 @@
     },
     {
       "name": "the cycle is not paced",
-      "find": "        if (pace) await pace(url)",
-      "replace": "        if (false) await pace(url)",
+      "find": "      if (pace) await pace(url)",
+      "replace": "      if (false) await pace(url)",
       "expect": "FAIL a paced cycle"
     },
     {
