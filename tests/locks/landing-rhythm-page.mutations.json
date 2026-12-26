@@ -25,10 +25,10 @@
       "expect": "FAIL nothing in the page is written held unseen"
     },
     {
-      "name": "the scanner line says more than the owner's words",
-      "find": "A scanner tells you what the token is. We tell you what your trade will do.</p>",
-      "replace": "A scanner tells you what the token is. We tell you what your trade will do, dry-run on chain.</p>",
-      "expect": "FAIL the scanner line is the owner's words"
+      "name": "the comparison's lead grows past what it is",
+      "find": "The card’s live answer beside a typical token scanner, on the same question.</p>",
+      "replace": "The card’s live answer beside a typical token scanner, read again about every 10 minutes.</p>",
+      "expect": "FAIL the comparison's lead names the card's answer beside a scanner"
     },
     {
       "name": "the check head promises a lookup the terminal does not take",
@@ -46,7 +46,7 @@
       "name": "a section is added out of order",
       "find": "  <section class=\"faq sec\"",
       "replace": "  <section class=\"why sec\"></section>\n  <section class=\"faq sec\"",
-      "expect": "FAIL the scanner line, three sections, the look-alikes line and the footer take it"
+      "expect": "FAIL the comparison, the terminal's head, connecting an agent, the look-alikes, trust and the footer take it"
     }
   ]
 }

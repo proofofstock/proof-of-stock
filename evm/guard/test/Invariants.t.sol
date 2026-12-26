@@ -10,7 +10,8 @@ import {
     MockPausableToken,
     MockB20Factory,
     MockB20Token,
-    MockDShareFactory
+    MockDShareFactory,
+    MockDShareBeacon
 } from "./mocks/Mocks.sol";
 
 /// Drives the guard with every role, the issuers' mocks and time, and records each break of the spec's invariants in
@@ -21,6 +22,7 @@ contract GuardHandler is Base {
     MockRHBeacon internal immutable beacon;
     MockB20Factory internal immutable b20;
     MockDShareFactory internal immutable ds;
+    MockDShareBeacon internal immutable dsBeacon;
     address internal immutable cbF;
 
     address[] public tokens; // listed and look-alikes alike
@@ -33,6 +35,7 @@ contract GuardHandler is Base {
     uint256 public widenedByWriter; // inv 1: a halter/guardian/role call turned some token ok
     uint256 public beatClearedMoreThanStale; // inv 1: a beat turned ok a token that was not ONLY stale
     uint256 public earlyCodeAccept; // inv 1: noteImplementation accepted code before the cooldown
+    uint256 public cooldownRestarted; // inv 7: an anchor or clear call moved the time of an identity its anchor proved
     uint256 public leaseShrank; // inv 3
     uint256 public grantedEarly; // inv 6
     uint256 public revokedStillActs; // inv 6
@@ -59,6 +62,7 @@ contract GuardHandler is Base {
         address[] memory actors_
     ) {
         (g, rhF, beacon, b20, ds, cbF) = (g_, rhF_, beacon_, b20_, ds_, cbF_);
+        dsBeacon = MockDShareBeacon(g_.DSHARE_BEACON());
         tokens = tokens_;
         rhIds = ids_;
         rhTargets = targets_;
@@ -230,27 +234,60 @@ contract GuardHandler is Base {
     }
 
     // ------------------------------------------------------------ permissionless calls
+    /// The time of every identity its stored anchor proves now, so an anchor call that moves one is caught.
+    function _provenTimes() internal view returns (uint64[] memory at) {
+        at = new uint64[](tokens.length);
+        for (uint256 i; i < tokens.length; ++i) {
+            (bool listed, uint8 issuer) = g.isIssuerToken(tokens[i]);
+            if (listed && issuer == g.anchoredIssuer(tokens[i])) at[i] = g.anchoredAt(tokens[i]);
+        }
+    }
+
+    function _noTimeMoved(uint64[] memory before) internal {
+        for (uint256 i; i < tokens.length; ++i) {
+            if (before[i] != 0 && g.anchoredAt(tokens[i]) != before[i]) cooldownRestarted++;
+        }
+        _leases();
+    }
+
     function anchorRobinhood(uint256 i, bytes32 raw, bool known) external {
         calls++;
         bytes32 id = known ? rhIds[i % rhIds.length] : raw;
+        uint64[] memory before = _provenTimes();
         try g.anchorRobinhood(id) {} catch {}
-        _leases();
+        _noTimeMoved(before);
     }
 
     function anchorCoinbase(uint256 t, uint256 s, bytes32 raw, bool known) external {
         calls++;
         bytes32 salt = known ? cbSalts[s % cbSalts.length] : raw;
+        uint64[] memory before = _provenTimes();
         try g.anchorCoinbase(_token(t), salt) {} catch {}
-        _leases();
+        _noTimeMoved(before);
     }
 
-    function noteImplementation() external {
+    function anchorDinari(uint256 t) external {
         calls++;
-        address acceptedBefore = g.acceptedImpl();
-        uint64 since = g.pendingSince();
-        address pending = g.pendingImpl();
-        g.noteImplementation();
-        if (g.acceptedImpl() != acceptedBefore) {
+        uint64[] memory before = _provenTimes();
+        try g.anchorDinari(_token(t)) {} catch {}
+        _noTimeMoved(before);
+    }
+
+    /// Clearing an anchor never takes the time of an identity its stored anchor proves (review of #784, blocker 1).
+    function clearAnchor(uint256 t) external {
+        calls++;
+        uint64[] memory before = _provenTimes();
+        try g.clearAnchor(_token(t)) {} catch {}
+        _noTimeMoved(before);
+    }
+
+    function noteImplementation(bool dinari) external {
+        calls++;
+        uint8 issuer = dinari ? 3 : 1;
+        (address acceptedBefore, address pending, uint64 since) = g.codeWatch(issuer);
+        g.noteImplementation(issuer);
+        (address acceptedAfter,,) = g.codeWatch(issuer);
+        if (acceptedAfter != acceptedBefore) {
             if (pending == address(0) || block.timestamp < uint256(since) + g.CODE_COOLDOWN()) earlyCodeAccept++;
         }
         _leases();
@@ -275,9 +312,11 @@ contract GuardHandler is Base {
         ds.set(_token(t), on);
     }
 
-    function issuerUpgradesBeacon(uint160 impl) external {
+    function issuerUpgradesBeacon(uint160 impl, bool dinari) external {
         calls++;
-        beacon.upgradeTo(address(uint160(bound(impl, 0x1000, 0x1010))));
+        address i = address(uint160(bound(impl, 0x1000, 0x1010)));
+        if (dinari) dsBeacon.upgradeTo(i);
+        else beacon.upgradeTo(i);
     }
 
     function issuerPause(uint256 t, bool p, bool viaBeacon) external {
@@ -293,11 +332,12 @@ contract GuardHandler is Base {
 
     function breakIssuer(uint256 which, bool b) external {
         calls++;
-        uint256 k = which % 4;
+        uint256 k = which % 5;
         if (k == 0) rhF.setBroken(b);
         else if (k == 1) beacon.setBroken(b);
         else if (k == 2) b20.setDerive(0, b);
-        else ds.setBroken(b);
+        else if (k == 3) ds.setBroken(b);
+        else dsBeacon.setBroken(b);
     }
 
     function passTime(uint32 secs) external {
@@ -429,6 +469,21 @@ contract GuardInvariants is Fixture {
     function invariant_roleTiming() public view {
         assertEq(handler.grantedEarly(), 0, "a role granted before its delay");
         assertEq(handler.revokedStillActs(), 0, "a revoked key acted");
+    }
+
+    /// 7. A listed token is ok only on the path it was anchored on, at least IDENTITY_COOLDOWN after that anchor; no
+    ///    anchor call moves the time of an identity its stored anchor proves (so nobody restarts a token's wait).
+    function invariant_newIdentitiesWait() public view {
+        assertEq(handler.cooldownRestarted(), 0, "an anchor call restarted a proven identity's cooldown");
+        for (uint256 i; i < tokenSet.length; ++i) {
+            address t = tokenSet[i];
+            (bool ok,,,) = guard.check(t, type(uint32).max);
+            if (!ok) continue;
+            (, uint8 issuer) = guard.isIssuerToken(t);
+            uint64 at = guard.anchoredAt(t);
+            assertEq(guard.anchoredIssuer(t), issuer, "ok on a path it was not anchored on");
+            assertTrue(at != 0 && block.timestamp >= uint256(at) + guard.IDENTITY_COOLDOWN(), "ok inside the cooldown");
+        }
     }
 
     /// The handler is actually exercised.

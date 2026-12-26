@@ -72,6 +72,10 @@ contract DeployTestnetTest is Base {
         assertTrue(listed && issuer == 3, "listed through the dinari stand-in");
         (bool ok, uint256 flags,,) = g.check(d.dshareToken, 30 minutes);
         assertFalse(ok, "no beat yet");
+        assertEq(flags, g.STALE() | g.NEW_IDENTITY(), "not beaten, not anchored yet");
+        g.anchorDinari(d.dshareToken); // anyone, after the deploy: it starts the test dShare's cooldown
+        vm.warp(block.timestamp + g.IDENTITY_COOLDOWN());
+        (ok, flags,,) = g.check(d.dshareToken, 30 minutes);
         assertEq(flags, g.STALE(), "stale only");
         // A token the stand-in did not create is not listed.
         TestnetDShare stranger = new TestnetDShare(address(this), "x", "X");

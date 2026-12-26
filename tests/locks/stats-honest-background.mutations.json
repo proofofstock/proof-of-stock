@@ -14,8 +14,8 @@
     },
     {
       "name": "the co-issuer lists awaited by the refresh",
-      "find": "    coLists.refresh().catch((e) => internal('co-issuers', e, null))",
-      "replace": "    await coLists.refresh().catch((e) => internal('co-issuers', e, null))",
+      "find": "    asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null))",
+      "replace": "    await asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null))",
       "expect": "FAIL the site starts and listens while GitHub and the file share never answer"
     }
   ]

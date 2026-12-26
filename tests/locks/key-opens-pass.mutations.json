@@ -50,8 +50,8 @@
     },
     {
       "name": "a refused key falls through to the 402 on the batch",
-      "find": "        if (big && keyRefused(req, res, cors, sentKey)) return\n        // A key opens the big batch as a pass does",
-      "replace": "        // A key opens the big batch as a pass does",
+      "find": "        if (keyRefused(req, res, cors, sentKey)) return\n        // The batch's own refusals",
+      "replace": "        // The batch's own refusals",
       "expect": "FAIL a revoked key"
     },
     {

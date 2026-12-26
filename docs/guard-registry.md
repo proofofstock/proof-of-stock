@@ -31,22 +31,37 @@ What a reader trusts when it calls `requireAcquirable(token)`:
      factory created it. The fork test (`POS_FORK=1`) checks the role admins, their holders, the implementation, and
      that every other function that writes refuses a stranger. It only catches a change when it runs; it is not yet
      scheduled.
-   - Base, Dinari: Dinari's own `DShareFactory.isTokenDShare(token)`, the check Dinari's order processor makes.
-2. **Anchoring is permissionless.** `anchorRobinhood(id)` and `anchorCoinbase(token, salt)` only record which key
-   proves a token; the whole proof (for Coinbase both `isB20Initialized` and the derivation) is checked again on every read.
-   Anyone can anchor; a wrong key cannot pass. An anchor whose proof no longer holds can be replaced by anyone with
-   one that holds; a valid anchor is never displaced. An anchor that fails does not hide Dinari's live answer.
-3. **The issuer's own switches are read live**: Robinhood's token and beacon `paused()`, B20 `isPaused(TRANSFER)` and
+   - Base, Dinari: Dinari's own `DShareFactory.isTokenDShare(token)`, the check Dinari's order processor makes, asked
+     on every read.
+2. **Anchoring is permissionless.** `anchorRobinhood(id)`, `anchorCoinbase(token, salt)` and `anchorDinari(token)`
+   only record which key proves a token and when (`anchoredAt`); the whole proof (for Coinbase both `isB20Initialized`
+   and the derivation, for Dinari `isTokenDShare`) is checked again on every read. Anyone can anchor; a wrong key cannot
+   pass. An anchor whose proof definitely no longer holds (the issuer's own read answered "no") can be replaced by
+   anyone with one that holds, or deleted by anyone with `clearAnchor(token)`; a valid anchor is never displaced, nor
+   one whose read failed (an outage or too little gas is not a "no"). An anchor that fails does not hide Dinari's live
+   answer.
+3. **A new identity waits a day after its anchor.** A token is acquirable only `IDENTITY_COOLDOWN` (24 hours) after
+   its stored anchor was written; until then it reads NEW_IDENTITY. This covers a token the pinned factory created a
+   block ago, a Robinhood id the factory remapped to a new token, and a dShare Dinari's factory started listing (a
+   dShare nobody has anchored reads NEW_IDENTITY however long it has been listed). A token that stays listed from its
+   anchor on is visible for that day before a guarded pool or vault takes it, and a halter can halt it in that day.
+   It does not hold for a token anchored and then hidden at once: see Known limits, and `clearAnchor` below. The time
+   is written only when an anchor is written, and an anchor is written only when no stored proof holds for the token
+   and none is unreadable, so nobody can restart a proven token's wait by anchoring it again. An anchor whose proof
+   definitely stopped holding is deleted by anyone with `clearAnchor`; a token that comes back after that waits again
+   from its new anchor. The cost: a real new listing waits a day before guarded acquisition. Tokens listed before a
+   deployment are anchored at deployment and wait their day before anyone reads the guard.
+4. **The issuer's own switches are read live**: Robinhood's token and beacon `paused()`, B20 `isPaused(TRANSFER)` and
    `isPaused(MINT)`, Dinari's `paused()`. A read that fails counts as paused. Every issuer read gets a fixed gas budget
    and only a reply of exactly one word is read, so an issuer contract that burns gas or answers a huge reply costs
    the caller that budget at most and reads as failed.
-4. **Our keys can only restrict.** A HALTER writes a lease (one token, one issuer, or all) that ends at most
+5. **Our keys can only restrict.** A HALTER writes a lease (one token, one issuer, or all) that ends at most
    `MAX_LEASE` (6 hours) after the write and can only be extended, never shortened or lifted: time lifts it. A HALTER
    that keeps renewing keeps a halt for as long as it holds the role; the guardian revokes it at once, and its last
    lease then ends within `MAX_LEASE`. A BEATER writes one timestamp; with no beat for `MAX_STALENESS` (30 minutes)
    every token reads STALE. So a stolen key can stop acquiring until the guardian acts and the last lease runs out,
    and can never make a token acquirable that the issuer does not vouch for.
-5. **Keys are managed by a guardian with a delay.** Granting a HALTER takes `GRANT_DELAY` (48 hours), a BEATER
+6. **Keys are managed by a guardian with a delay.** Granting a HALTER takes `GRANT_DELAY` (48 hours), a BEATER
    `BEATER_GRANT_DELAY` (6 hours: a beater can only keep the guard looking fresh, and a lost one must be replaceable
    before every token reads STALE for days). Anyone may execute a grant after its delay and within `GRANT_GRACE`
    (7 days) of it; after that the proposal lapses. A new proposal for a role replaces every proposal of that role
@@ -56,15 +71,56 @@ What a reader trusts when it calls `requireAcquirable(token)`:
    **Pins are probed at deployment.** The constructor reads one word from every function the guard will call on each
    pinned address (and refuses the deploy if any does not answer), and a B20 factory pin needs the policy registry pin
    and Coinbase's factory with it. A pin that cannot answer would read as "paused" or "not listed" forever.
-6. **Robinhood code changes are visible.** If the implementation behind Robinhood's token beacon differs from the
-   accepted one, every Robinhood token reads CODE_CHANGED (this is read live on every call). `noteImplementation()`
-   (anyone may call) accepts a new implementation once two of its sightings are `CODE_COOLDOWN` (24 hours) apart. It
-   polls: it cannot prove the code was in place for the whole 24 hours in between, so a halt runbook watches the
-   beacon's upgrade events as well.
-7. **The contract itself is immutable.** No proxy, no owner of the code, no identity setter.
+7. **Code changes are visible, for Robinhood and for Dinari.** Robinhood's stock tokens and Dinari's dShares are
+   beacon proxies: one key behind each beacon can replace every token's code in one transaction. Both beacons are
+   pinned (`RH_BEACON`, `DSHARE_BEACON`; a proxy's beacon slot cannot be read by another contract), and the code behind
+   each at deployment is the accepted code. If a beacon points at other code, every token of that issuer reads
+   CODE_CHANGED (read live on every call). `noteImplementation(issuer)` (anyone may call, issuer 1 or 3) accepts a new
+   implementation once two of its sightings are `CODE_COOLDOWN` (24 hours) apart. It polls: it cannot prove the code
+   was in place for the whole 24 hours in between, so a halt runbook watches the beacons' upgrade events as well.
+   Dinari's beacon is the one its `DShareFactory` names (`getDShareBeacon()`, the same address in its storage) and
+   every dShare of its set delegates through (read on Base on 25.12.2026; the fork test checks all three and pins its
+   implementation and owner, which on that day was a single account without code). The constructor refuses a pin the
+   factory does not name, and while the factory names another beacon or cannot be read every dShare reads
+   CODE_CHANGED: a beacon migration by Dinari means a new guard.
+8. **The contract itself is immutable.** No proxy, no owner of the code, no identity setter.
 
 What it does not claim: that the issuer is solvent, that the price is right, that a pool is deep. It answers one
-question: is this the issuer's token, and is acquiring it allowed right now.
+question: is this the issuer's token, and is acquiring it allowed right now. "Allowed right now" means identity, the
+issuer's pause, our halts and the beat, and nothing more: the contract holds no market hours, no stock split and no
+share multiplier. A consumer that must not buy while the market is closed or during a split reads that elsewhere, or
+relies on a halter writing a lease for it.
+
+### Known limits
+
+Each is a property of the design as deployed, written down so nobody reads more into the guard than it gives.
+
+- **No lasting refusal.** The only on-chain "no" for a token the issuer still vouches for is a halt lease, at most
+  `MAX_LEASE` (6 hours) long. A token the issuer's factory will not un-list (a Coinbase B20 is never un-created; a
+  look-alike made with a stolen key that outlived its first day) stays refused only while a halter keeps renewing the
+  lease. If the halter stops and the beater keeps beating, the token is acquirable again when the last lease ends.
+  This is deliberate: the guard has no admin key and no denylist a key of ours could set. Keeping a token refused is
+  an operations job, a renewal within every `MAX_LEASE` (test: `test_L1_aRefusalLastsOnlyAsLongAsItsLeases`).
+- **An anchored-then-hidden identity keeps its time until someone clears it.** When a stored anchor stops proving
+  its token (Robinhood's factory maps the id elsewhere, Dinari stops listing the dShare) and later proves it again,
+  the token is acquirable at once if nobody called `clearAnchor` in between: `check` only reads, so nothing records
+  the gap. This includes a token that was never acquirable: a stolen issuer key can map (or list) a token, anchor it
+  and hide it in one block, so it never shows NEW_IDENTITY, and bring it back acquirable a day later. `clearAnchor`
+  closes this for any token someone clears while it is hidden; nothing on chain forces a clear, so it is an
+  operations job (deployment/GUARD-OPS.md §6) (tests: `test_preAging_unclearedIsTheKnownLimit`,
+  `test_preAging_clearedComebackWaits`). What watches for it, on the testnet guard only: the health check
+  `posguard:anchors`, every 15 minutes, over every token the guard's own `Anchored` logs name since its deployment
+  block plus the tokens the deployment record names. It simulates `clearAnchor` for each and alerts on any that would
+  succeed. It reads the logs from one public node, a bounded number of ranges per pass; a pass where that node fails,
+  or one still catching up with the chain, is reported as not checked, not as an alert, so the window between a hide
+  and the next complete pass is not covered. There is no such watch on any
+  mainnet: there is no mainnet guard.
+- **Only the pinned beacons are watched.** The guard cannot read a token's own beacon slot. It watches the code behind
+  `RH_BEACON` and `DSHARE_BEACON`, and for Dinari also that the factory still names `DSHARE_BEACON` (another name, or
+  no answer, reads CODE_CHANGED). A token that delegates through some other beacon would have its code changes go
+  unseen.
+- **The issuer's keys stay the issuer's.** A stolen factory or beacon key still lists a token or changes code; the
+  guard holds a new anchor at NEW_IDENTITY and new code at CODE_CHANGED for a day, and leaves the halt to a halter.
 
 What a contract that reads it still has to cover: the guard gates the acquisition the contract makes, not claims
 on the stock that change hands afterwards. A vault's shares and an LP position in a hooked pool (the position NFT,
@@ -83,9 +139,10 @@ gates those transfers itself.
 | STALE | 2 | no beat within `maxAge` (capped at 30 minutes; 0 means a beat in this very block) |
 | HALTED | 4 | a token, issuer or global lease is running |
 | PAUSED | 8 | the issuer paused it, or its pause could not be read |
-| CODE_CHANGED | 16 | Robinhood's token code changed and is in its cooldown |
+| CODE_CHANGED | 16 | the code behind the issuer's beacon (Robinhood's, or Dinari's dShare beacon) changed and is in its cooldown, or the beacon cannot be read |
 | ZERO_ADDRESS | 32 | the zero address was asked |
 | IDENTITY_UNREADABLE | 64 | with NOT_LISTED: an issuer read that could prove the token failed (reverted, no code, a reply that is not one word). Unknown, not a definite "not the issuer's" |
+| NEW_IDENTITY | 128 | listed, but its stored anchor was written less than `IDENTITY_COOLDOWN` (24 hours) ago, or there is none (a dShare nobody has anchored, or one whose anchor was cleared); `anchoredAt(token)` tells when the wait ends |
 
 `recipientAllowed(token, account)` reads the issuer's rule for one recipient (Robinhood's blocklist, a B20 receiver
 policy). It is a fact about a buyer, not part of `check`. `known` is false where the issuer has no such rule here
@@ -102,7 +159,9 @@ never trap someone holding the stock. The examples follow it:
   own token transfer still does.
 - `src/examples/GuardedVault.sol`: an ERC-4626 vault. `deposit` and `mint` are checked, and refused for a receiver
   the issuer's rule blocks; `withdraw` and `redeem` never are, so a blocked or halted holder still exits. Previews
-  quote regardless. The guard covers entering the vault: shares are an ERC-20 of their own and move freely between
+  quote regardless. The limits follow the paths, as ERC-4626 asks: `maxWithdraw` and `maxRedeem` answer 0 while the
+  issuer pauses the stock or stops the vault sending it (an exit would revert in the issuer's transfer), never because
+  of a halt or a stale beat; `maxDeposit` and `maxMint` answer 0 whenever an entry would be refused. The guard covers entering the vault: shares are an ERC-20 of their own and move freely between
   holders, so a vault that must carry the issuer's recipient rule onto its shares gates share transfers itself.
 
 ## Tests
@@ -124,7 +183,9 @@ integrate it.
 
 > **Previous version, to be replaced.** The PosGuard address below runs the code from before the fixes of the full
 > outside review of 18 December 2026 (no pin probes, `isB20` rather than `isB20Initialized`, a 48-hour BEATER grant,
-> no `proposeRoles`). The trust statement above describes the fixed code, which is not yet deployed. A redeploy will
+> no `proposeRoles`), and from before the fixes of the audit of 25 December 2026 (no wait for a new identity, no
+> `anchorDinari` or `clearAnchor`, no watch of Dinari's beacon, six pins rather than seven). The trust statement above describes the
+> fixed code, which is not yet deployed; the redeploy needs the owner's key. A redeploy will
 > replace this address; the 14 days of beats and the drills run only on the new one, and "What this deployment shows"
 > below applies to the new one only. The tokens it lists are worthless test tokens, and it pins testnet stand-ins in place of the
 issuers' factories.
@@ -150,6 +211,7 @@ What is pinned:
 | B20 policy registry | the real precompile `0x8453000000000000000000000000000000000002` | the same |
 | Coinbase's factory | `TestnetB20Issuer`, a stand-in: Coinbase's factory is not on Base Sepolia | Coinbase's token factory |
 | Dinari's factory | `TestnetDShareFactory`, a stand-in: Dinari's factory is not on Base Sepolia | Dinari's DShareFactory |
+| Dinari's dShare beacon | `TestnetDShareBeacon`, a stand-in the factory stand-in creates (from the redeploy on; the test dShares do not delegate through it, it lets the code watch run) | `0x6Aa1BDa7e764BC62589E64F371A4022B80B3c72a` |
 | Robinhood | none (Robinhood Chain only) | none |
 
 The stand-ins (`src/testnet/TestnetIssuers.sol`) have one owner, the deployer, who plays the issuer: only it can
@@ -198,6 +260,8 @@ POS_FORK=1 forge test --match-contract BaseSepoliaLive     # the live deployment
   beaters, granted through the delays.
   Hot keys sit under systemd credentials, never in env files.
 - Pins per chain: Robinhood Chain gets the Robinhood factory and beacon; Base gets the B20 factory, the B20 policy
-  registry, Coinbase's factory and Dinari's factory.
+  registry, Coinbase's factory, Dinari's factory and Dinari's dShare beacon.
+- Every token listed at deployment anchored in the deployment's first hour, so its `IDENTITY_COOLDOWN` ends before
+  anyone reads the guard.
 - A beat job and a halt runbook before anyone reads the contract.
 - A v4 hook address mined for its flag bits.

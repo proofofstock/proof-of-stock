@@ -419,10 +419,10 @@ try {
     const gap = Math.min(...between.map((s) => s.gap))
     const loose = secs.filter((s) => s.inner >= gap)
     check(`${w}: the gap between sections is larger than any gap inside one`, loose.length === 0, loose.map((s) => `${s.name}: ${s.inner} (${s.where})`).join(' | '))
-    // The home cut (owner, 24.12): the comparison and the look-alikes are one line each, a line and not a section: they
-    // take the gap and the divider, and open with no eyebrow and no heading of their own.
+    // The home cut (owner, 24.12) made the comparison and the look-alikes one line each; the owner brought them back as
+    // sections (25.12): no line stands in for a section any more, and each opens as every other does.
     const lines = secs.filter((s) => s.line), open = secs.filter((s) => !s.foot && !s.line)
-    check(`${w}: the two lines of the home cut take the gap with no eyebrow and no heading`, lines.length === 2 && lines.every((s) => !s.eye && !s.order), lines.map((s) => `${s.name} eye:${s.eye}`).join(' | '))
+    check(`${w}: no line of the home cut is left: the comparison and the look-alikes are sections again`, lines.length === 0 && open.some((s) => s.name === 'dry-run') && open.some((s) => s.name === 'findings'), lines.map((s) => s.name).join() + ' / ' + open.map((s) => s.name).join())
     check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 3 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
     check(`${w}: one quiet divider before each: a 1 px line fading at both ends`, secs.every((s) => s.divider), secs.filter((s) => !s.divider).map((s) => s.name).join())
     check(`${w}: scrolled through, every section has come in and none is held unseen`, await js(`!document.querySelector('.sec-wait') && [...document.querySelectorAll('.sec')].every((s) => getComputedStyle(s).opacity === '1')`))

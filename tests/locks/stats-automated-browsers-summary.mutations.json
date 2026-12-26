@@ -1,0 +1,58 @@
+{
+  "_finding": "Owner, 25.12: automated browsers are counted under Not people, apart, and in none of the people's numbers. Today's summary waits for the day to end on a visit that reported no time, and the same file read after midnight is reclassified (the summary cache keys on whether the day is over).",
+  "target": "scripts/stocks/analytics-report.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-automated-visits.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "automated browsers are counted as people again",
+      "find": "    else if ((r.kind === 'view' || r.kind === 'hide' || r.kind === 'act') && automated.has(r.visitor)) {",
+      "replace": "    else if (false) {",
+      "expect": "FAIL people are the readers only"
+    },
+    {
+      "name": "the class is not reported",
+      "find": "    automated_browsers: automated.size,",
+      "replace": "    automated_browsers: 0,",
+      "expect": "FAIL automated browsers are counted, by visitor-day"
+    },
+    {
+      "name": "the wave's countries are not kept",
+      "find": "    automated_countries: top(automatedCountries, 5),",
+      "replace": "    automated_countries: [],",
+      "expect": "FAIL ...with their countries, so the wave shows where it came from"
+    },
+    {
+      "name": "the wave's passive sections are counted as the people's actions",
+      "find": "    else if ((r.kind === 'view' || r.kind === 'hide' || r.kind === 'act') && automated.has(r.visitor)) {",
+      "replace": "    else if ((r.kind === 'view' || r.kind === 'hide') && automated.has(r.visitor)) {",
+      "expect": "FAIL ...nor the actions: a wave visitor's passive section is not counted"
+    },
+    {
+      "name": "automated browsers are counted again as browsers with no beacon",
+      "find": ".filter((v) => people.has(v) || automated.has(v)).length",
+      "replace": ".filter((v) => people.has(v)).length",
+      "expect": "FAIL \"no beacon\" is still the browser that ran no script, not the automated ones"
+    },
+    {
+      "name": "today is read as a finished day",
+      "find": "    const complete = day < today\n",
+      "replace": "    const complete = true\n",
+      "expect": "FAIL today: a visit with no reported time is still a person (the day is not over)"
+    },
+    {
+      "name": "the cache serves today's summary for the finished day",
+      "find": "    const stamp = `${st.size}:${st.mtimeMs}:${complete}`",
+      "replace": "    const stamp = `${st.size}:${st.mtimeMs}`",
+      "expect": "FAIL after midnight the same file is read as a finished day: that visit is an automated browser"
+    },
+    {
+      "name": "the markdown report leaves the class out",
+      "find": "automated browsers (the landing alone, from no link, nothing done, a short stay) ${s.automated_browsers ?? 0}",
+      "replace": "automated browsers ${s.automated_browsers ?? 0}",
+      "expect": "FAIL the markdown report says it under \"not counted as people\", with the countries"
+    }
+  ]
+}

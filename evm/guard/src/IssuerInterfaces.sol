@@ -18,6 +18,13 @@ interface IRHBeacon {
     function isBlocked(address account) external view returns (bool);
 }
 
+/// A beacon as PosGuard watches it: Robinhood's (above) and Dinari's dShare beacon, an OpenZeppelin UpgradeableBeacon at
+/// 0x6Aa1BDa7e764BC62589E64F371A4022B80B3c72a on Base (read 25.12: the DShareFactory's own dShareBeacon storage, and
+/// the ERC-1967 beacon slot of every dShare in its set; its owner is an account without code).
+interface IBeacon {
+    function implementation() external view returns (address);
+}
+
 /// A Robinhood stock token (BeaconProxy) or a Dinari dShare: both answer paused().
 interface IPausable {
     function paused() external view returns (bool);
@@ -49,4 +56,7 @@ interface IB20PolicyRegistry {
 /// Base: Dinari's DShareFactory (0xbce6410a175a1c9b1a25d38d7e1a900f8393bc4d).
 interface IDShareFactory {
     function isTokenDShare(address token) external view returns (bool);
+    /// The beacon every dShare the factory creates delegates through (read 25.12 on Base: 0x6Aa1...c72a, the pin).
+    /// Not getWrappedDShareBeacon(): that is the wrapped dShares' beacon, which answers implementation() too.
+    function getDShareBeacon() external view returns (address);
 }

@@ -110,6 +110,9 @@ try {
   check('its description is unique in the sitemap', new Set(pages.map((p) => p.description)).size === pages.length, pages.map((p) => p.description).filter((t, i, a) => a.indexOf(t) !== i).join(' | '))
   check('og:title and og:description say the same', pages.every((p) => p.ogTitle === p.title && p.ogDescription === p.description), bad((p) => p.ogTitle === p.title && p.ogDescription === p.description))
   check('its canonical link is its own sitemap URL, without a query', pages.every((p) => p.canonical === p.loc && !p.canonical.includes('?')), bad((p) => p.canonical === p.loc))
+  // Public text never says "checker" (owner rule, 09.12): the whole served page, text and attributes, any case. Before
+  // 25.12 only a section's title and description were read, and /stats carried the word in its labels for weeks.
+  check('no page in the sitemap says "checker", anywhere in its HTML, in any case', pages.every((p) => !/checker/i.test(p.html)), pages.filter((p) => /checker/i.test(p.html)).map((p) => `${p.loc.slice(SITE.length) || '/'}: ${(p.html.match(/.{0,50}checker.{0,50}/i) || [''])[0]}`).join(' | '))
 
   console.log('the site\'s sections')
   const sections = pages.slice(0, MAIN_SECTIONS.length)

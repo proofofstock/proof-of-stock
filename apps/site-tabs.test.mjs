@@ -118,11 +118,11 @@ console.log('the landing: the bar\'s Connect waits until the hero\'s own has scr
 console.log('the landing: the bar on top, the terminal, the install the button opens')
 {
   check('the landing has one placeholder for the bar, right after the background and before the hero', /<div class="bg"[^\n]*\n  <!--site-bar-->\n\n  <header class="hero">/.test(html) && html.split('<!--site-bar-->').length === 2)
-  // The home cut (owner, 24.12): the ticker repeated /now and left the page; its #tape stays, empty, where it stood, and no
-  // script fills it.
-  const tape = html.indexOf('<span class="old-anchor" id="tape"></span>'), cut = html.indexOf('id="dry-run"'), term = html.indexOf('id="terminal"'), agents = html.indexOf('<section class="agents sec"')
-  check('the ticker is gone; its #tape stays where it stood: under the line that replaced the comparison, above the terminal', !html.includes('class="tape') && tape > cut && cut > 0 && tape < term && term < agents, `cut ${cut}, tape ${tape}, terminal ${term}, agents ${agents}`)
-  check('...and no script writes into it', !/\$\('#tape'\)|getElementById\('tape'\)|function tape \(/.test(read('./stocks-web/app.js')))
+  // The home cut (owner, 24.12) took the ticker; it is back as a thin band since 25.12, where it stood: under the
+  // comparison, above the terminal. motion.js loops it; app.js writes nothing into it.
+  const tape = html.indexOf('<!--tape-->'), cut = html.indexOf('id="dry-run"'), term = html.indexOf('id="terminal"'), agents = html.indexOf('<section class="agents sec"')
+  check('the tape stands where the ticker stood: under the comparison, above the terminal', html.split('<!--tape-->').length === 2 && tape > cut && cut > 0 && tape < term && term < agents, `cut ${cut}, tape ${tape}, terminal ${term}, agents ${agents}`)
+  check('...and app.js writes nothing into it', !/\$\('#tape'\)|getElementById\('tape'\)|function tape \(/.test(read('./stocks-web/app.js')))
   check('Robinhood Chain stays hidden on the landing', /<body class="no-rh">/.test(html))
   check('the one-click install the button opens is on the landing, once', html.split(' id="mcp"').length === 2)
   // Owner, 23.11: out of beta. Neither the landing's footer nor a docs page's header says beta any more.
@@ -228,7 +228,7 @@ try {
   const FEEDS = new Set(['/stocks/tokenlist.json', '/stocks/denylist.json'])
   check('every page the logo, a tab or a footer link opens answers 200 (a data feed: 503, its list not read here)', [...opened].every(([u, s]) => FEEDS.has(u) ? s === 503 : s === 200) && [...FEEDS].every((u) => opened.has(u)), JSON.stringify(Object.fromEntries(opened)))
   const landing = await (await get('/stocks/')).text()
-  check('the served landing: the bar before the hero, no ticker, the terminal, and the #mcp install the button opens', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && !landing.includes('class="tape') && landing.indexOf('<header class="hero">') < landing.indexOf('id="terminal"') && / id="mcp"/.test(landing))
+  check('the served landing: the bar before the hero, the tape over the terminal, and the #mcp install the button opens', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && landing.split('<!--tape-->').length === 2 && landing.indexOf('<!--tape-->') < landing.indexOf('id="terminal"') && landing.indexOf('<header class="hero">') < landing.indexOf('id="terminal"') && / id="mcp"/.test(landing))
   check('the anchors the footer points at on the landing are there: the check (#terminal) and the install (#mcp)', FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => l.href.startsWith('#')).every((l) => landing.includes(` id="${l.href.slice(1)}"`)))
   check('the served landing has no footer placeholder left', !/<!--site-foot-(cols|line)-->/.test(landing))
   // The home cut (owner, 24.12): the landing's row is twelve links. Every other link the columns hold is on every docs

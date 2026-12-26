@@ -86,7 +86,7 @@
     },
     {
       "name": "an events answer is not confirmed",
-      "find": "agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false, why, firstFromAny: true })",
+      "find": "agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false, why, firstFromAny: true, alone: aloneFor(chain, node, ctx) })",
       "replace": "upgradeEvents(chain, node, watched, from, block)",
       "expect": "FAIL a free node that hides an upgrade event"
     },
@@ -104,7 +104,7 @@
     },
     {
       "name": "a single free node's events answer refused",
-      "find": "    if (answers.length === 1 && !hostConfirms && others.length > 0 && others.every((n) => n.host)) {",
+      "find": "    if (answers.length === 1 && !hostConfirms && others.some((n) => n.host) && (others.every((n) => n.host) || alone)) {",
       "replace": "    if (false) {",
       "expect": "FAIL ...an events cycle with nothing to read: the free node's logs alone"
     },
@@ -128,8 +128,8 @@
     },
     {
       "name": "one free node alone is taken with no other node",
-      "find": "others.length > 0 && others.every((n) => n.host)",
-      "replace": "others.every((n) => n.host)",
+      "find": "others.some((n) => n.host) && (others.every((n) => n.host) || alone)",
+      "replace": "(others.every((n) => n.host) || alone)",
       "expect": "FAIL one free node, the host's node unset"
     }
   ]

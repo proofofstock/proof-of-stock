@@ -112,7 +112,8 @@ console.log('the figures')
   // The fake payment module below runs passes at the key's rate, as the configured module does on the host; the server
   // logs an ALERT when they differ (stocks-web.mjs), since the sentence does not equate them.
   const webSrc = read('./stocks-web.mjs')
-  check('the batch and History resolve the key once and hand it to limitGate', (webSrc.match(/keyRead: sentKey/g) || []).length === 2 && /const pk = keyRead !== undefined \? keyRead : signals\.keys\.fromRequest\(req\)/.test(webSrc))
+  // Three hand-offs: the batch's limit, the batch's early refusal that the gate must answer (refuseEarly), History's limit.
+  check('the batch and History resolve the key once and hand it to limitGate', (webSrc.match(/keyRead: sentKey/g) || []).length === 3 && /const pk = keyRead !== undefined \? keyRead : signals\.keys\.fromRequest\(req\)/.test(webSrc))
   // Reached only by two requests of one key at once whose answers are built side by side: a test server answers them
   // one by one, so the branch is pinned by its source.
   check('a key window running out mid-answer has its own words, never a pass\'s', /if \(!seriesBudget\.take\(key, until\(\), q\.cost\)\) return opener\s*\?\s*send\(res, 429, \{ error: KEY_SERIES_SPENT/.test(read('./stocks-web.mjs')) && !/pass/i.test(KEY_SERIES_SPENT), KEY_SERIES_SPENT)

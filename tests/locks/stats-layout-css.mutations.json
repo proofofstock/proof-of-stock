@@ -130,21 +130,39 @@
     },
     {
       "name": "every value under 14 bars is shown on a phone again",
-      "find": "~ li:nth-last-child(even) b { visibility: hidden; }",
-      "replace": "~ li:nth-last-child(even) b { visibility: visible; }",
+      "find": "~ li:nth-last-child(even) b { clip-path: inset(50%); }",
+      "replace": "~ li:nth-last-child(even) b { clip-path: none; }",
       "expect": "FAIL full page at 390: the values under the bars do not run into each other and sit on one line"
     },
     {
-      "name": "a tile keeps 1.3 line height and a row gap, and over 7 days runs past its bottom",
-      "find": ".sx-kpi { row-gap: 0; }\n.sx-kpi .sx-kl, .sx-kpi .sx-kc, .sx-kpi .sx-kf { line-height: 1.2; }\n.sx-kpi .px-spark { height: 20px; }\n",
-      "replace": "",
+      "name": "every other value under 14 bars is hidden from a screen reader again",
+      "find": "~ li:nth-last-child(even) b { clip-path: inset(50%); }",
+      "replace": "~ li:nth-last-child(even) b { visibility: hidden; }",
+      "expect": "FAIL full page at 390: every value under the bars is in the accessibility tree, the ones out of sight too"
+    },
+    {
+      "name": "a tile's rows get a gap again and run past its bottom",
+      "find": ".sx-kpi { row-gap: 0; }\n",
+      "replace": ".sx-kpi { row-gap: 8px; }\n",
       "expect": "FAIL full page at 1280: in every period no tile's content runs past its box"
     },
     {
-      "name": "the values left out under the bars are faded, not hidden: a screen reader still reads them",
-      "find": "li:nth-last-child(even) b { visibility: hidden; }",
+      "name": "a tile keeps 1.3 line height, a row gap and a 24 px spark, and runs past its bottom on a narrow phone",
+      "find": ".sx-kpi { row-gap: 0; }\n.sx-kpi .sx-kl, .sx-kpi .sx-kc, .sx-kpi .sx-kf { line-height: 1.2; }\n.sx-kpi .px-spark { height: 20px; }\n",
+      "replace": "",
+      "expect": "FAIL full page at 360: in every period no tile's content runs past its box"
+    },
+    {
+      "name": "the header's \"?\" hangs from its button again and opens past a narrow phone's left edge",
+      "find": "  .sx-about { position: static; }\n",
+      "replace": "",
+      "expect": "FAIL full page at 360: the header's \"?\" opens on the screen, nothing past its edges"
+    },
+    {
+      "name": "the values left out under the bars are faded, not clipped: they run into the values shown",
+      "find": "li:nth-last-child(even) b { clip-path: inset(50%); }",
       "replace": "li:nth-last-child(even) b { opacity: 0; }",
-      "expect": "FAIL full page at 390: the values left out under the bars are out of the accessibility tree, the rest in it"
+      "expect": "FAIL full page at 390: the values under the bars do not run into each other and sit on one line"
     }
   ]
 }

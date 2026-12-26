@@ -1,0 +1,58 @@
+{
+  "_finding": "In a real browser (25.12): the comparison resolves row by row, the tape stops under the pointer, the look-alikes' counts roll and end whole, and a count ends on its own number, in its own ink.",
+  "target": "apps/stocks-web/motion.js",
+  "runner": [
+    "node",
+    "apps/landing-return-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "our column resolves all at once",
+      "find": "      var at = i * CMP_STEP_MS\n",
+      "replace": "      var at = 0\n",
+      "expect": "FAIL 375: the comparison plays as it comes into view"
+    },
+    {
+      "name": "a count's own ink never comes back",
+      "find": "      over.remove()\n      el.classList.remove('look-rolling')",
+      "replace": "      over.remove()",
+      "expect": "FAIL 375: ...their counts roll up"
+    },
+    {
+      "name": "the band keeps the scroll the keyboard left",
+      "find": "      window.requestAnimationFrame(function () { if (!tr.contains(document.activeElement)) tr.scrollLeft = 0 })\n",
+      "replace": "",
+      "expect": "FAIL 375: ...the focus gone, the loop runs again from its start, with no gap"
+    },
+    {
+      "name": "the pause button pauses nothing",
+      "find": "      band.classList.toggle('is-paused', paused)\n",
+      "replace": "",
+      "expect": "FAIL 375: ...a labelled button pauses it"
+    },
+    {
+      "name": "the page reads both chains again though it hides Robinhood Chain",
+      "find": "function shownChains () { return document.body.classList.contains('no-rh') ? ['base'] : ['base', 'robinhood'] }",
+      "replace": "function shownChains () { return ['base', 'robinhood'] }",
+      "expect": "FAIL the tape and the look-alikes, read again, ask for Base alone"
+    },
+    {
+      "name": "a block already drawn replays from blank",
+      "find": "return paintedBefore && r.top < window.innerHeight && r.bottom > 0 ? REPLAY_FROM : 0",
+      "replace": "return 0",
+      "expect": "FAIL the comparison and the look-alikes, on screen when a late script runs"
+    },
+    {
+      "name": "the pause button, inside the band, keeps the scroll the keyboard left in the track",
+      "find": "if (!track || (to && track.contains(to))) return",
+      "replace": "if (!track || (to && b.contains(to))) return",
+      "expect": "FAIL 375: ...Tab from the last item"
+    },
+    {
+      "name": "a window switch resets the scroll under the focused item",
+      "find": "if (!tr.contains(document.activeElement)) tr.scrollLeft = 0",
+      "replace": "tr.scrollLeft = 0",
+      "expect": "FAIL 375: ...a window switch"
+    }
+  ]
+}

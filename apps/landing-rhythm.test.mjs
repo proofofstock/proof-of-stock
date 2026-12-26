@@ -27,25 +27,22 @@ console.log('one gap between sections')
   check('every section takes it, after every section\'s own margin, so none keeps an old one', /\n\.sec \{ position: relative; margin-top: var\(--sec-gap\); \}/.test(block) && css.lastIndexOf('.sec {') > css.lastIndexOf('.faq {') && css.lastIndexOf('.sec {') > css.lastIndexOf('.foot {'))
   const secs = [...html.matchAll(/<(section|div|footer|p) class="((?:[^"]* )?sec(?: [^"]*)?)"/g)].map((m) => m[2])
   // 23.12 (hero C): the live example, the terminal, connecting an agent, the look-alikes, the trust questions, the footer.
-  // The home cut (owner, 24.12): the live example and the look-alikes are one line each, and take the gap as sections.
-  check('the scanner line, three sections, the look-alikes line and the footer take it (24.12), in the owner\'s order', JSON.stringify(secs) === JSON.stringify(['cut-line sec', 'sec sec-head', 'agents sec', 'cut-line cut-look sec', 'faq sec', 'site-foot foot sec']) && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
+  // The home cut (owner, 24.12) took the comparison and the look-alikes to a line each; both are short sections again
+  // since 25.12.
+  check('the comparison, the terminal\'s head, connecting an agent, the look-alikes, trust and the footer take it (25.12), in the owner\'s order', JSON.stringify(secs) === JSON.stringify(['dry sec', 'sec sec-head', 'agents sec', 'board sec', 'faq sec', 'site-foot foot sec']) && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
 }
 
 console.log('each section opens the same way')
 {
   // each .sec up to the next one: the section's group
-  // (the look-alikes line opens with the slot mark the server fills it by)
-  const starts = [...html.matchAll(/\n {2}(?:<!--look-line-->)?<(?:section|div|footer|p) class="(?:[^"]* )?sec[ "]/g)].map((m) => m.index)
-  const all = starts.map((s, i) => html.slice(s, starts[i + 1] ?? html.length))
-  // The two one-line blocks of the home cut are a line, not a section: no eyebrow, no heading, nothing but the line.
-  const lines = all.filter((g) => /^\n {2}(?:<!--look-line-->)?<p class="cut-line/.test(g))
-  check('the two lines of the home cut are each one paragraph, with no eyebrow and no heading of their own', lines.length === 2 && lines.every((g) => !/sec-eye|<h2/.test(g.slice(0, g.indexOf('</p>')))))
-  const groups = all.filter((g) => !lines.includes(g))
+  const starts = [...html.matchAll(/\n {2}<(?:section|div|footer|p) class="(?:[^"]* )?sec[ "]/g)].map((m) => m.index)
+  const groups = starts.map((s, i) => html.slice(s, starts[i + 1] ?? html.length).replace(/<!--[\s\S]*?-->/g, ''))
+  check('no one-line stand-in of the home cut is left', !/class="cut-line/.test(html))
   const open = groups.slice(0, -1)
-  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h2[ >]/.test(g))
-  check('an eyebrow, then the heading, in every section but the footer', open.length === 3 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
+  const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h2[ >]/.test(g.replace(/^\n {2}<section[^>]*>\s*(<div class="dry-head">)?/, '')))
+  check('an eyebrow, then the heading, in every section but the footer', open.length === 5 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
   // The trust section's lead is its one line on the seal.
-  check('...with a lead line after the heading (the look-alikes\' after their counts)', open.every((g) => /<\/h2>\s*(?:<p class="board-counts"[^\n]*<\/p>\s*<\/div>\s*)?<p class="(?:sec-lead|seal-line)"/.test(g)))
+  check('...with a lead line after the heading', open.every((g) => /<\/h2>\s*<p class="(?:sec-lead|seal-line)"/.test(g)), open.filter((g) => !/<\/h2>\s*<p class="(?:sec-lead|seal-line)"/.test(g)).map((g) => g.slice(0, 80)).join(' | '))
   // The home cut (owner, 24.12): the numbers ("01 ·") left; an eyebrow is its word alone.
   check('the eyebrows are not numbered, by a counter or by digits in the page, and screen readers skip them', [...html.matchAll(/<p class="sec-eye" aria-hidden="true">([^<]*)<\/p>/g)].every((m) => !/\d/.test(m[1])) && !/counter-reset: sec|counter-increment: sec|\.sec-eye::before/.test(css) && [...html.matchAll(/<p class="sec-eye"([^>]*)>/g)].every((m) => m[1] === ' aria-hidden="true"'))
 }
@@ -56,15 +53,17 @@ check('the footer draws no second line of its own', /\.site-foot\.sec \{[^}]*bor
 check('theme colours only', !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(block.split('/* The footer at about half')[0]))
 
 console.log('whole without script')
-check('nothing in the page is written held unseen', !/sec-wait|cmp-wait/.test(html))
+check('nothing in the page is written held unseen', !/sec-wait|cmp-wait|look-wait|is-loop/.test(html))
 check('only the script holds a section unseen, and only until it comes in', /\n\.sec-wait \{ opacity: 0; \}/.test(block) && /once\(sec, sec, 'sec-wait'/.test(code) && /holder\.classList\.remove\(cls\)/.test(code))
 // Outside review of #569: a held section must never stay blank for a reader the observer does not serve.
 check('nothing is held for a program, a page opened scrolled or at a link, or a printed page', /!navigator\.webdriver && !NOT_A_READER\.test\(navigator\.userAgent \|\| ''\) &&\n\s*window\.scrollY === 0 && !location\.hash/.test(code) && /var NOT_A_READER = \/[^/\n]*bot[^/\n]*crawl[^/\n]*headless[^/\n]*screenshot[^/\n]*\/i/.test(code) && /window\.addEventListener\('beforeprint', function \(\) \{ stands\.forEach\(function \(f\) \{ f\(\) \}\) \}\)/.test(code))
 check('...and never for long: held only once it is close, and let stand after at most 1.5 s of some of it showing with no scroll, or at once when passed by', /var HOLD_MAX_MS = (\d+)/.test(code) && Number(code.match(/var HOLD_MAX_MS = (\d+)/)[1]) <= 1500 && /var wait = function \(\) \{ window\.clearTimeout\(timer\); timer = window\.setTimeout\(function \(\) \{ go\(false\) \}, HOLD_MAX_MS\) \}/.test(code) && /if \(el\.getBoundingClientRect\(\)\.bottom < 0\) \{ go\(false\); return \}\n\s*if \(showing\) wait\(\)/.test(code) && /showing = es\.some\(function \(e\) \{ return e\.isIntersecting \}\)\n\s*if \(held && showing\) wait\(\)\n\s*\}, \{ threshold: 0 \}\)/.test(code) && /rootMargin: '0px 0px 15% 0px'/.test(code) && !/\n {4}holder\.classList\.add\(cls\)\n {4}var done/.test(code))
 // Owner, 16.12: on a phone, at a reading pace, the $100 block never played. The home cut (owner, 24.12) took the block;
-// its row-by-row motion is the hero card's now, which stands at the top and plays when the page opens, held by nothing.
+// the row-by-row motion is the hero card's, which stands at the top and plays when the page opens, held by nothing.
+// The short comparison back since 25.12 has a motion of its own (the scanner's column still, ours resolving), held by
+// the same once() as a section: from its first pixel on screen, never longer than HOLD_MAX_MS.
 // The wait for a held section is still counted from its first pixel on screen, not from coming close.
-check('the $100 block is gone and nothing waits for it; its motion plays on the hero card when the page opens, held by no observer', !/SHOWN_PX|cmp-wait|playTable|function arm/.test(code) && /var CARD_DELAY_MS = 250\n/.test(code) && /if \(mayHold && stamp\(first\)\) playCard\(first\)/.test(code) && !/once\([^)]*hero-ev/.test(code) && /var seen = when\.map\(/.test(code))
+check('the hero card plays when the page opens, held by no observer; the comparison and the look-alikes are held by once() alone', !/SHOWN_PX|playTable|function arm \(/.test(code) && /once\(table, b, 'cmp-wait'/.test(code) && /once\(look, look, 'look-wait'/.test(code) && /var CARD_DELAY_MS = 250\n/.test(code) && /if \(mayHold && stamp\(first\)\) playCard\(first\)/.test(code) && !/once\([^)]*hero-ev/.test(code) && /var seen = when\.map\(/.test(code))
 check('...and coming close only holds it: no wait is counted before it shows', /held = true\n\s*holder\.classList\.add\(cls\)\n\s*window\.addEventListener\('scroll', moved, \{ passive: true \}\)\n\s*\}, \{ rootMargin: '0px 0px 15% 0px' \}\)/.test(code))
 check('never for prefers-reduced-motion, in the script and in the stylesheet', /var mayHold = canMove && !still\.matches && /.test(code) && /function revealSections \(\) \{\n {4}if \(!mayHold\) return/.test(code) && /@media \(prefers-reduced-motion: reduce\) \{ \.sec-wait \{ opacity: 1; \} \}/.test(block))
 check('a section rises by transform and opacity only, 12-16 px', /play\(sec, \[\{ opacity: 0, transform: 'translateY\((1[2-6])px\)' \}, \{ opacity: 1, transform: 'none' \}\]/.test(code))
@@ -85,12 +84,12 @@ console.log('the new lines say only what the code does')
   const q = (s) => findAcross({ base: { records: [rec] } }, s).matches.map((m) => m.match_quality).join()
   check('"a ticker, a company name or a contract address": the search finds a share by its ticker and by its company\'s name, and the terminal takes an address',
     check1 === 'A ticker, a company name or a contract address: every answer names its source and time.' && q('TSLA') !== '' && q('Tesla') === 'name' && /placeholder="[^"]*0x address[^"]*"/.test(html), check1)
-  // The home cut (owner, 24.12): the comparison's lead left with it; what stays says only the difference, and the card
-  // above it is the example's own answer (NVDAc, $100, read again about every 10 minutes).
-  const cut = (html.match(/<p class="cut-line sec" id="dry-run">((?:<span[^>]*><\/span>)*)([^<]*)<\/p>/) || [])[2] || ''
+  // The comparison back since 25.12: its lead says only that it is the card's answer beside a scanner, on one question;
+  // the card above it is the example's own answer (NVDAc, $100). It names no cadence and no wallet: the card does.
+  const dry = lead('What the card above checks, and what a scanner misses')
   const ex = read('../apps/stocks-dry-run.mjs')
-  check('the scanner line is the owner\'s words, no more, and the card above it is still the example\'s own cadence and ask',
-    cut === 'A scanner tells you what the token is. We tell you what your trade will do.' && !lead('What the card above checks, and what a scanner misses') && /export const EXAMPLE_TTL_MS = 10 \* 60e3\n/.test(ex) && /export const EXAMPLE = Object\.freeze\(\{ chain: 'base', token: 'NVDAc', usd: 100 \}\)/.test(ex), cut)
+  check('the comparison\'s lead names the card\'s answer beside a scanner, on the same question, and the card is still the example\'s own ask',
+    dry === 'The card’s live answer beside a typical token scanner, on the same question.' && /export const EXAMPLE_TTL_MS = 10 \* 60e3\n/.test(ex) && /export const EXAMPLE = Object\.freeze\(\{ chain: 'base', token: 'NVDAc', usd: 100 \}\)/.test(ex), dry)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

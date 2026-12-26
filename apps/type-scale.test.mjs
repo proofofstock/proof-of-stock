@@ -67,7 +67,7 @@ check('docs prose is the --fs-prose step, above body', /\.prose \{ --measure: [\
 check('...and the stylesheet says why', /\/\*[^*]*long reading[\s\S]*?\*\/\s*\.prose \{ --measure/.test(raws))
 
 console.log('two page widths')
-const widths = { 'style.css': ['.hero', '.term', '.cut-line', '.faq', '.foot'], 'docs.css': ['.st-main', '.hs-main', '.ap-main', '.nw-main'], 'impostors.css': ['.ir'], 'demo.css': ['.dm-main'], 'lab.css': ['.lb-main'] }
+const widths = { 'style.css': ['.hero', '.term', '.dry', '.tape', '.board', '.faq', '.foot'], 'docs.css': ['.st-main', '.hs-main', '.ap-main', '.nw-main'], 'impostors.css': ['.ir'], 'demo.css': ['.dm-main'], 'lab.css': ['.lb-main'] }
 const off = []
 for (const [f, sels] of Object.entries(widths)) {
   for (const s of sels) {

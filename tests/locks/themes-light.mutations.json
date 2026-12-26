@@ -20,9 +20,9 @@
     },
     {
       "name": "the terminal turns light with the page",
-      "find": "  .term, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
-      "replace": "  .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
-      "expect": "FAIL the terminal and the chips stay a dark window on a light page"
+      "find": "  .term, .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
+      "replace": "  .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
+      "expect": "FAIL the terminal, the tape over it and the chips stay a dark window on a light page"
     }
   ]
 }

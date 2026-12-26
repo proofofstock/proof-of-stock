@@ -930,7 +930,7 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 @media (prefers-color-scheme: light) {
   :root { color-scheme: light; --ink: #f4f6f9; --glass: #ffffff; --glass-2: #eef1f6; --line: #d6dce6; --text: #10131a; --dim: #455066; --faint: #586174;
     --accent-hi: #0047e0; --ok: #0f7d45; --bad: #c62828; --warn: #8f5a00; --base: #0047e0; --rh: #0f7d45; }
-  .term, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608; --glass: #0b0d12; --glass-2: #121620; --line: #1d2433; --text: #f2f4f8; --dim: #8b94a8; --faint: #788194;
+  .term, .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608; --glass: #0b0d12; --glass-2: #121620; --line: #1d2433; --text: #f2f4f8; --dim: #8b94a8; --faint: #788194;
     --accent-hi: #4d8bff; --ok: #4fd18b; --bad: #ff6b6b; --warn: #f5b544; --base: #4d8bff; --rh: #4fd18b; color: var(--text); }
   .term-try .faint { color: #586174; }
   .site-bar { background: color-mix(in srgb, #ffffff 88%, transparent); }
@@ -973,6 +973,113 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 /* Spec C (apps/stocks-gap-badge.mjs): a badge beside a gap measured against the issuer's last close. */
 .mk-badge { display: inline-block; margin-left: 6px; padding: 0 6px; color: var(--warn); font: var(--fs-2xs)/1.6 var(--mono); border: 1px solid currentColor; border-radius: 999px; vertical-align: middle; white-space: nowrap; }
 
+/* The three blocks the home page took back on 25.12 (owner: "bring them back and refresh the motion"), each shorter than before the
+   cut of 24.12 and each whole as the server writes it; motion.js only moves them, on transform and opacity, once each
+   comes into view, and not at all under reduced motion. Nothing here changes a box's size when the motion runs or
+   ends: CLS stays 0 (apps/landing-return-browser.test.mjs).
+   1. The comparison under the hero: five rows, the scanner's column flat and grey, ours resolving row by row under a
+      highlight that moves down the table (.cmp-beam: drawn only, out of the layout and the accessibility tree). */
+.dry { max-width: var(--w-text); margin: 64px auto 0; }
+.dry-head h2 { font: 700 var(--fs-h2)/1.25 var(--sans); margin: 0; max-width: 34ch; }
+.dry-head .sec-lead { margin: 8px 0 16px; }
+@media (max-width: 700px) { .dry-head h2 { font-size: var(--fs-h3); } }
+.cmp-short .cmp-vs { margin-top: 12px; }
+.cmp-short .cmp-them .cmp-m, .cmp-short .cmp-them .cmp-w { color: var(--faint); }
+.cmp-short .cmp-take { margin-top: 14px; }
+.cmp-frame { position: relative; }
+.cmp-beam { position: absolute; left: 0; right: 0; top: 0; height: 1px; transform-origin: 0 0; pointer-events: none; opacity: 0; z-index: 1;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent-hi) 8%, transparent) 45%, color-mix(in srgb, var(--accent-hi) 20%, transparent)); }
+/* Held unseen until it plays (motion.js), only while it is still below the screen: our answers and the closing line. */
+.cmp-wait .cmp-us > *, .cmp-wait .cmp-take { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .cmp-wait .cmp-us > *, .cmp-wait .cmp-take { opacity: 1; } .cmp-beam { display: none; } }
+
+/* 2. The price tape, a thin band above the terminal. As written it is one still row that scrolls sideways; motion.js
+   doubles its group (the copy hidden from readers) and runs the pair left by exactly one group's width, so the loop
+   has no seam, at a constant speed, only while the band is on screen; paused under the pointer and by its button, and
+   stopped by the keyboard: an item focused, the band is the still row again, scrolled to it, its focus ring in view. */
+.tape { max-width: var(--w-text); margin: 18px auto 0; display: flex; align-items: center; height: 40px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #06080c; font: var(--fs-sm)/1.2 var(--mono); }
+.sec-head + .tape { margin-top: 20px; }
+.tape + .term { margin-top: 12px; }
+.tape-track { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; contain: paint; }
+.tape-track::-webkit-scrollbar { display: none; }
+.tape.is-loop .tape-track { overflow: hidden; contain: layout paint; }
+/* The edge fades are overlays on a still layer, not a mask on the moving one: a mask over a moving layer is repainted every frame. */
+.tape.is-loop .tape-track::before, .tape.is-loop .tape-track::after { content: ""; position: absolute; top: 0; bottom: 0; width: 32px; z-index: 1; pointer-events: none; }
+.tape.is-loop .tape-track::before { left: 0; background: linear-gradient(90deg, #06080c, transparent); }
+.tape.is-loop .tape-track::after { right: 0; background: linear-gradient(270deg, #06080c, transparent); }
+/* The margin is outside the run's width, so a shift of -50% is exactly one group and the loop has no seam. */
+.tape-run { display: inline-flex; flex: none; margin-left: 14px; white-space: nowrap; }
+.tape-group { display: inline-flex; gap: 26px; padding-right: 26px; flex: none; }
+.tape.is-loop .tape-run { animation: tape var(--tape-dur, 40s) linear infinite; animation-play-state: paused; will-change: transform; }
+.tape.is-loop.is-on .tape-run { animation-play-state: running; }
+.tape.is-loop .tape-track:hover .tape-run, .tape.is-loop.is-paused .tape-run { animation-play-state: paused; }
+/* The keyboard's focus only (:focus-visible): a click or a tap focuses an item too, and must not throw the band back
+   to its start under the pointer. The edge fades step aside, so a focused first or last item is not covered. */
+.tape.is-loop .tape-track:has(:focus-visible) .tape-run { animation: none; }
+.tape.is-loop .tape-track:has(:focus-visible) { overflow-x: auto; }
+.tape.is-loop .tape-track:has(:focus-visible)::before, .tape.is-loop .tape-track:has(:focus-visible)::after { display: none; }
+/* A browser without :has() drops the three rules above: there the focus stops the loop, a click included. */
+@supports not selector(:has(*)) { .tape.is-loop .tape-track:focus-within .tape-run { animation: none; } .tape.is-loop .tape-track:focus-within { overflow-x: auto; } }
+.tape-pause { flex: none; position: relative; width: 36px; height: 100%; padding: 0; border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--dim); cursor: pointer; }
+.tape-pause:hover, .tape-pause:focus-visible { color: var(--text); }
+.tape-pause:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: -3px; }
+.tape-pause::before, .tape-pause::after { content: ""; position: absolute; top: 50%; width: 3px; height: 11px; margin-top: -5.5px; background: currentColor; border-radius: 1px; }
+.tape-pause::before { left: 13px; } .tape-pause::after { left: 20px; }
+.tape-pause[aria-pressed="true"]::before { left: 14px; width: 0; height: 0; margin-top: -6px; background: none; border-radius: 0; border-style: solid; border-width: 6px 0 6px 10px; border-color: transparent transparent transparent currentColor; }
+.tape-pause[aria-pressed="true"]::after { display: none; }
+@keyframes tape { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-50%, 0, 0); } }
+.tape-item { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 2px; border-radius: 4px; color: var(--dim); text-decoration: none; }
+.tape-item b { color: var(--text); font-weight: 600; }
+.tape-item:hover b, .tape-item:focus-visible b { color: var(--accent-hi); }
+.tape-item:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 1px; }
+.tape-item .v { font-variant-numeric: tabular-nums; }
+/* Coloured by the size of the gap, not its direction (the sign says that): under 0.5%, to 2%, from 2%. */
+.tape-item.gap-s .v { color: var(--dim); } .tape-item.gap-m .v { color: var(--warn); } .tape-item.gap-l .v { color: var(--bad); }
+.tape-item .v.tick { animation: tape-tick .9s ease-out; }
+@keyframes tape-tick { 0% { background: color-mix(in srgb, var(--accent-hi) 28%, transparent); } 100% { background: transparent; } }
+.tape-ch { color: var(--faint); font-size: var(--fs-2xs); }
+.tape-empty { color: var(--faint); }
+.tape-empty a { color: var(--accent-hi); }
+@media (max-width: 860px) { .tape { margin-top: 16px; height: 38px; } .tape-group { gap: 20px; padding-right: 20px; } }
+@media (prefers-reduced-motion: reduce) { .tape.is-loop .tape-run { animation: none; } .tape.is-loop .tape-track { overflow-x: auto; } .tape-item .v.tick { animation: none; } .tape-pause { display: none; } }
+
+/* 3. This week's look-alikes, compact: the counts in one line, the freshest five in one framed list, what wallets
+   paid. motion.js slides the rows in, one after another, and rolls the numbers up once as the block comes into view. */
+.board { max-width: var(--w-text); margin: 56px auto 0; }
+.board h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
+.look { margin-top: 14px; }
+.look-sum { margin: 0 0 10px; font: var(--fs-sm)/1.5 var(--mono); color: var(--dim); }
+.look-n { position: relative; display: inline-block; white-space: nowrap; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* A rolling count (motion.js roll): its own text keeps its box with its ink hidden; the copy over it rolls. */
+.look-n.look-rolling { color: transparent; }
+.look-roll { position: absolute; left: 0; top: 0; color: var(--text); pointer-events: none; }
+.look-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--glass-2); overflow: hidden; }
+.look-row + .look-row { border-top: 1px solid var(--line); }
+.look-row a { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 18px; align-items: baseline; padding: 9px 14px; color: var(--dim); text-decoration: none; font: var(--fs-table)/1.4 var(--mono); }
+.look-row a:hover, .look-row a:focus-visible { color: var(--text); background: color-mix(in srgb, var(--accent) 8%, transparent); outline: none; }
+.look-row a:focus-visible { box-shadow: inset 0 0 0 1px var(--accent-hi); }
+/* One line each, cut short with an ellipsis rather than wrapped: a row read again (motion.js) is the same height
+   whatever it now says, so nothing below it moves. */
+.look-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.look-what b { color: var(--text); font-weight: 600; }
+.look-how { color: var(--faint); font-size: var(--fs-xs); margin-left: 4px; }
+.look-addr { font: inherit; font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; }
+.look-when { font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; text-align: right; }
+.look-empty { margin: 0; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 10px; color: var(--dim); font: var(--fs-sm)/1.5 var(--sans); }
+.look-paid { margin: 10px 2px 0; font: var(--fs-sm)/1.55 var(--sans); color: var(--dim); }
+.look-paid b { color: var(--text); font-weight: 600; }
+.board-note { margin: 8px 2px 0; color: var(--faint); font: var(--fs-sm)/1.55 var(--sans); }
+.board-note .inline-link { white-space: nowrap; }
+/* A phone: what it copies on the first line with the time, the contract under it. */
+@media (max-width: 560px) {
+  .look-row a { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 12px; }
+  .look-addr { grid-column: 1; grid-row: 2; }
+  .look-when { grid-column: 2; grid-row: 1; }
+}
+/* Held unseen until they slide in (motion.js), only while the block is still below the screen. */
+.look-wait .look-row { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .look-wait .look-row { opacity: 1; } }
+
 /* Section rhythm (owner, 16.12: the blocks "run on like a train, with no transitions"). One gap between top-level
    sections (.sec), clearly larger than any gap inside one, which stay tight. Each opens the same way: a small mono
    eyebrow (unnumbered since the home cut, owner 24.12: "01 ·" was noise on a first look), its heading, a one-line lead. Between two, one quiet divider: a line that fades at both
@@ -985,16 +1092,9 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 .sec-eye { margin: 0 0 10px; font: 500 var(--fs-2xs)/1.4 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-hi); }
 .sec-head h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
 .sec-lead { margin: 8px 0 0; max-width: 64ch; font: var(--fs-body)/1.55 var(--sans); color: var(--dim); }
-/* The home cut (owner, 24.12): a block that said again what the card or a page says is one centred line (.cut-line):
-   the comparison's, and the look-alikes' with their count. The ids of what left stay on the page as empty anchors
-   (.old-anchor), so an old link lands where its block stood. */
-.cut-line { max-width: var(--w-text); margin-left: auto; margin-right: auto; text-align: center; font: 600 var(--fs-lg)/1.45 var(--sans); color: var(--text); text-wrap: balance; }
-.cut-look { font: var(--fs-body)/1.6 var(--sans); color: var(--dim); }
-.cut-look b { color: var(--text); font-weight: 600; }
-.cut-look .inline-link { white-space: nowrap; margin-left: 4px; }
+/* An id kept for an old link whose block is now a page of its own (#pay, the methodology's old questions): an empty
+   anchor that app.js sends on (data-moved). */
 .old-anchor { display: block; width: 0; height: 0; overflow: hidden; }
-/* The terminal close under its head, where the ticker (22 + 12 px) stood until the home cut; #tape's anchor is between. */
-.sec-head + .old-anchor + .term { margin-top: 20px; }
 .sec-wait { opacity: 0; }
 @media (max-width: 760px) { :root { --sec-gap: 68px; } .sec-head h2 { font-size: var(--fs-h3); } }
 @media (prefers-reduced-motion: reduce) { .sec-wait { opacity: 1; } }
@@ -1039,7 +1139,7 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
    body's own 16px gutter is inside 100%, so 100% less 16px is the window less 48px. The counts strip (.trust) keeps its
    own narrower centred band. A phone keeps the text column. */
 @media (min-width: 761px) {
-  body > header.hero, body > footer.site-foot.foot, body > .sec, body > main.term, body > .term-try, body > .term-line {
+  body > header.hero, body > footer.site-foot.foot, body > .sec, body > main.term, body > .term-try, body > .term-line, body > .tape {
     width: calc(100% - 2 * var(--gutter) + 2 * var(--page-pad)); max-width: calc(var(--w-wide) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }
   body > .term-try, body > .term-line { padding-left: 0; padding-right: 0; }
 }

@@ -1,0 +1,40 @@
+{
+  "_finding": "stp-web's node calls are counted by source (apps/rpc-sources.mjs): the B20 reader, the code reader and the rest of the refresh each under its own name, our probes' requests under own-probes, every other request in stp-web's own line. Without the tags the hourly line cannot tell background, our probes and real traffic apart (24.12).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/rpc-usage-by-source.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the B20 cycle untagged",
+      "find": "    asService(RPC_SOURCE.b20, refreshB20).catch((e) => internal('b20', e, null)).finally(bumpPages)\n",
+      "replace": "    refreshB20().catch((e) => internal('b20', e, null)).finally(bumpPages)\n",
+      "expect": "FAIL a B20 cycle's node calls are counted under b20"
+    },
+    {
+      "name": "the code reader untagged",
+      "find": "    asService(RPC_SOURCE.code, refreshCode).catch((e) => internal('code', e, null)).finally(bumpPages)\n",
+      "replace": "    refreshCode().catch((e) => internal('code', e, null)).finally(bumpPages)\n",
+      "expect": "FAIL a code-reader cycle's node calls are counted under code-reader"
+    },
+    {
+      "name": "the co-issuer lists untagged",
+      "find": "    asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null)).finally(bumpPages)\n",
+      "replace": "    coLists.refresh().catch((e) => internal('co-issuers', e, null)).finally(bumpPages)\n",
+      "expect": "FAIL a co-issuer list's node calls are counted under co-lists"
+    },
+    {
+      "name": "the rest of the refresh in the requests' line",
+      "find": "function refreshAll () { return asService(RPC_SOURCE.refresh, refreshAllNow) }",
+      "replace": "function refreshAll () { return refreshAllNow() }",
+      "expect": "FAIL ...and no background call is in stp-web's own line"
+    },
+    {
+      "name": "our probes' requests counted as real traffic",
+      "find": "asRequestSource(req, () => route(req, res)).catch(",
+      "replace": "route(req, res).catch(",
+      "expect": "FAIL a probe-UA request's node calls are counted under own-probes, none in stp-web's line"
+    }
+  ]
+}

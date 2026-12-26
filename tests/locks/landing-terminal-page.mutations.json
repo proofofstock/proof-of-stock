@@ -19,16 +19,16 @@
       "expect": "FAIL it holds the title bar with the chain tabs, one line"
     },
     {
-      "name": "the strip comes back",
-      "find": "  <span class=\"old-anchor\" id=\"tape\"></span>",
-      "replace": "  <div class=\"tape\"><span class=\"old-anchor\" id=\"tape\"></span></div>",
-      "expect": "FAIL it is gone, from the page, the styles and the script"
+      "name": "the tape leaves the page again",
+      "find": "<!--tape--><div class=\"tape tape-none\"",
+      "replace": "<!--tapx--><div class=\"tapx tape-none\"",
+      "expect": "FAIL it is back, one band above the terminal"
     },
     {
       "name": "the old #tape is dropped",
-      "find": "  <span class=\"old-anchor\" id=\"tape\"></span>\n",
-      "replace": "",
-      "expect": "FAIL its #tape stays above the terminal, once, empty"
+      "find": "<div id=\"tape\" class=\"tape-run\">",
+      "replace": "<div class=\"tape-run\">",
+      "expect": "FAIL its #tape is on the band's run"
     },
     {
       "name": "a chip is put back into the hero",

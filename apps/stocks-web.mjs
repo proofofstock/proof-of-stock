@@ -50,6 +50,7 @@ import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
 import { createErrorReporter, releaseOf } from './error-report.mjs'
 import { createPaymentContext, routeOfPath, MCP_METHODS, MCP_TOOLS } from './payment-context.mjs'
 import { installRpcUsage, asService } from '../scripts/lib/rpc-usage.mjs'
+import { RPC_SOURCE, asRequestSource } from './rpc-sources.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import { validMirror, caughtUp as mirrorCaughtUp } from '../scripts/stocks/issuer-mirror.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL, DINARI_FACTORY, DINARI_EXPLORER } from '../evm/core/stocks/registries.mjs'
@@ -121,7 +122,8 @@ import { AGENT_REGISTRATION_PATH, AGENT_REGISTRATION_TEXT } from './erc8004.mjs'
 import { serverCard, servedCard, SERVER_CARD_PATHS, SERVER_CARD_HEADERS, SERVER_CARD_TYPE } from './mcp-server-card.mjs'
 import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf } from './stocks-status.mjs'
-import { trustStripOf, trustStripHtml, withTrustStrip, lookLineHtml, withLookLine, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
+import { trustStripOf, trustStripHtml, withTrustStrip, lookOpenOf, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
+import { tapeItemsOf, tapeHtml, lookRowsOf, lookHtml, paidHtml, newInWeek, withSlot, TAPE_SLOT, LOOK_SLOT } from './stocks-home-blocks.mjs'
 import { archiveAt } from './stocks-archive.mjs'
 import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
 import { createKey30Sessions, hasPayer, NO_PAYER_ERROR, SESSION_PATH as KEY30_SESSION_PATH, SESSION_MS as KEY30_SESSION_MS } from './stocks-key-session.mjs'
@@ -162,7 +164,7 @@ import { passBazaar, seriesBazaar, key30Bazaar, openApiOf } from './x402-discove
 import { createAgentTest, readJsonBody } from './stocks-agent-test.mjs'
 import { createSimulator, passOfferOf } from './stocks-simulate.mjs'
 import { heartbeatAnswer } from './health-heartbeat.mjs'
-import { createExample, exampleHtml, cardPage, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
+import { createExample, exampleHtml, cardPage, compareHtml, withCompare, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { heroCardHtml, withHeroCard } from './stocks-hero-card.mjs'
 import { landingFootRow } from './stocks-landing-foot.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
@@ -181,10 +183,10 @@ import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { parseInput as parseSimulate, unitsOf as simulateUnits, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, WALLET_IN_URL } from '../evm/core/stocks/simulate.mjs'
 import { resultPage, resultBadge, explainerPage } from './stocks-agent-test-page.mjs'
 import { createSignals } from './stocks-signals.mjs'
-import { impostorsPage, reportRows, reportSummary, reportMeta, reportHref, CHAIN_LABEL } from './stocks-impostors-page.mjs'
+import { impostorsPage, reportRows, reportSummary, reportMeta, reportHref, boughtSum, CHAIN_LABEL } from './stocks-impostors-page.mjs'
 import { caseCard, reportCard } from './stocks-impostor-card.mjs'
 import { createTokenCards, tokenVerdict, verdictAlt } from './stocks-token-card.mjs'
-import { BUYERS_FILE, buyerStatsOf, boughtTotals, boughtPublic } from './stocks-impostor-buyers.mjs'
+import { BUYERS_FILE, buyerStatsOf, boughtTotals, boughtPublic, boughtFew, boughtSumShown } from './stocks-impostor-buyers.mjs'
 import { PUBLIC_WINDOW_DAYS, KEY_WINDOW_DAYS, keyOnlyOf, BEYOND_KEY, publicWindow, inPublicWindow, publicItem, tallyOf } from './stocks-impostors-public.mjs'
 import { createListingHold } from './stocks-listing-hold.mjs'
 import { createSignedVerdicts, createBlockHashes, identityOfBody, signedAskOf, sinceOf as keySinceOf, KEYS_PATH, SIGNED_ENV, KEY_SINCE_ENV } from './signed-verdicts.mjs'
@@ -1429,7 +1431,10 @@ export function createStocksWeb ({
       exam: { summary: (() => { const r = exam.get(); return r.status === 200 ? r.body : null })(), reports: sourceUrl ? EXAM_REPORTS_URL : null }, signed: signedVerdicts.on })
   }
   function siteHistory () { try { return siteRecordOf({ days: timings.days(30), since: timings.since() }) } catch (_) { return null } }
-  async function refreshAll () {
+  // The cycle's node calls are counted by source (apps/rpc-sources.mjs): the B20 reader, the code reader and the
+  // co-issuer lists each under its own name, the rest of the cycle under `refresh`; none in the requests' line.
+  function refreshAll () { return asService(RPC_SOURCE.refresh, refreshAllNow) }
+  async function refreshAllNow () {
     // How long this cycle holds the event loop before its first await yields (/stats, Server panel): every part's
     // synchronous section runs back to back in this tick (history, series and the run log read their files with
     // readFileSync), and no request is answered meanwhile.
@@ -1447,11 +1452,11 @@ export function createStocksWeb ({
     // The B20 rules of the trusted Base records, after the list they read is in. Not awaited: a slow node must not hold
     // the start of the site or the next refresh; a cycle still running is not started twice (apps/b20-reader.mjs).
     // Each of these three changes what a page shows when it settles, so each moves the page generation then.
-    refreshB20().catch((e) => internal('b20', e, null)).finally(bumpPages)
+    asService(RPC_SOURCE.b20, refreshB20).catch((e) => internal('b20', e, null)).finally(bumpPages)
     // The code fingerprints of the same lists (apps/code-reader.mjs). Not awaited, for the same reason; never throws.
-    refreshCode().catch((e) => internal('code', e, null)).finally(bumpPages)
+    asService(RPC_SOURCE.code, refreshCode).catch((e) => internal('code', e, null)).finally(bumpPages)
     // Not awaited either: a slow file share must not hold the site; a list read recently is not read again.
-    coLists.refresh().catch((e) => internal('co-issuers', e, null)).finally(bumpPages)
+    asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null)).finally(bumpPages)
     // The signal feed, from what was just read (apps/stocks-signals.mjs): from memory, never throws; a page input too.
     signals.refresh()
     bumpPages()
@@ -1572,6 +1577,12 @@ export function createStocksWeb ({
     // The card's Proof names the daily public exam where this server reads one (examOn).
     try { return held && exampleBody && exampleBody.html === held ? heroCardHtml(exampleBody.body, { also: hideRh ? null : issuerLists(), exam: examOn }) : null } catch (e) { log(`[hero card] ${e.message}`); return null }
   }
+  /** The comparison under the hero (owner, 25.12), from the same kept answer as the card, on the same terms. */
+  function landingCompare () { return compareFor(liveExample.held()) }
+  /** @param {string | null} held */
+  function compareFor (held) {
+    try { return held && exampleBody && exampleBody.html === held ? compareHtml(exampleBody.body) : null } catch (e) { log(`[compare] ${e.message}`); return null }
+  }
   /** The ETag of the block /live-example last served, kept with the block it was worked out from. */
   let liveTag = { html: null, etag: null }
   const liveAsks = askCounter(LIVE_EXAMPLE_PER_MIN, 60e3, now)
@@ -1586,8 +1597,8 @@ export function createStocksWeb ({
   const USAGE_CACHE_MS = 5 * 60e3
   const STRIP_CACHE_MS = 60e3
   let usageCache = { at: -Infinity, v: null }
-  /** @type {{ at: number, gen?: string, html: string | null, line: string | null }} */
-  let stripCache = { at: -Infinity, html: null, line: null }
+  /** @type {{ at: number, gen?: string, html: string | null, look: string | null }} */
+  let stripCache = { at: -Infinity, html: null, look: null }
   function landingUsage () {
     if (now() - usageCache.at < USAGE_CACHE_MS) return usageCache.v
     let v = { days: [], usage: null }
@@ -1599,15 +1610,15 @@ export function createStocksWeb ({
     return v
   }
   /**
-   * The strip and the look-alikes line, built together from the same tiles, so the two say one figure. Kept within one
-   * page generation too, as the board it replaced was (outside review of #748): a look-alike list a refresh read is on
-   * the next landing, not up to STRIP_CACHE_MS later.
+   * The strip and the look-alike block (owner, 25.12), built together from the same tiles, so the two say one open
+   * figure. Kept within one page generation too, as the board before them was (outside review of #748): a look-alike
+   * list a refresh read is on the next landing, not up to STRIP_CACHE_MS later.
    */
   function landingStrip () {
     const fresh = now() - stripCache.at < STRIP_CACHE_MS && stripCache.gen === pageInputs()
     cacheSeen('front strip', fresh)
     if (fresh) return stripCache
-    let html = null, line = null
+    let html = null, look = null
     try {
       // Every issuer list we hold and every chain's published look-alikes, whether or not the page shows the chain
       // (coordinator, 09.12: the card summed Base's own list alone, under-stating what we check). A co-issuer list counts
@@ -1615,13 +1626,53 @@ export function createStocksWeb ({
       const chains = Object.keys(CHAINS)
       const impostors = chains.map((c) => { const p = publishedImpostors(c); return p.items ? { chain: c, items: p.items.length } : { chain: c, error: p.error || 'not published' } })
       // The look-alikes are counted on the chains the page shows (home cut, owner 24.12): Base alone while no-rh is on,
-      // the figure the line under the connect section repeats.
-      const tiles = trustStripOf({ ...landingUsage(), agents: landingAgents(), lists: issuerLists(), impostors, today: new Date(now()).toISOString().slice(0, 10), lookalikeChains: hideRh ? chains.filter((c) => c !== 'robinhood') : null })
+      // the figure the look-alike block repeats.
+      const tiles = trustStripOf({ ...landingUsage(), agents: landingAgents(), lists: issuerLists(), impostors, today: new Date(now()).toISOString().slice(0, 10), lookalikeChains: landingChains() })
       html = trustStripHtml(tiles)
-      line = lookLineHtml(tiles)
+      look = landingLook(lookOpenOf(tiles))
     } catch (e) { log(`[strip] ${e.message}`) }
-    stripCache = { at: now(), gen: pageInputs(), html, line }
+    stripCache = { at: now(), gen: pageInputs(), html, look }
     return stripCache
+  }
+  /** The chains the landing shows: Base alone while index.html's body carries no-rh (#169). */
+  function landingChains () { return Object.keys(CHAINS).filter((c) => !(hideRh && c === 'robinhood')) }
+  /**
+   * This week's look-alikes (owner, 25.12; apps/stocks-home-blocks.mjs): the freshest of the published lists' public
+   * window on the chains the page shows, the strip's open figure, and what wallets paid as /api/impostors publishes it
+   * (never per look-alike, never under 3 bought ones: boughtPublic, boughtSumShown). Null while a chain shown has no list
+   * that may be published: the page then keeps its own words, with no figure.
+   * @param {{ n: number, chains: string[] } | null} open
+   */
+  function landingLook (open) {
+    const shown = landingChains()
+    const per = shown.map((c) => ({ chain: c, pub: publishedImpostors(c) }))
+    if (per.some((x) => !x.pub.items)) return null
+    const t = now()
+    const { rows } = lookRowsOf(per.map((x) => ({ chain: x.chain, items: publicWindow(x.pub.items, { now: t }) })), { now: t })
+    // The week's count by the one rule /api/impostors answers it with (new_last_7_days), over each chain's whole list.
+    const week = per.reduce((s, x) => s + newInWeek(x.pub.items, t), 0)
+    const bought = per.map((x) => boughtPublic(boughtTotals(buyerStats.get(x.chain), x.pub.items.map((i) => i.address))))
+    const told = bought.every(Boolean) && !bought.some(boughtFew) && !bought.some((b) => b.fewer_than != null) && boughtSumShown(bought)
+    return lookHtml({ rows, week, open: open ? open.n : null, chains: shown, paid: told ? paidHtml(boughtSum(bought), shown) : null, now: t })
+  }
+  /**
+   * The price tape above the terminal (owner, 25.12; apps/stocks-home-blocks.mjs): the overview's rows on the chains the
+   * page shows, built at most once per page generation and STRIP_CACHE_MS, from memory (no ask). Null with no issuer list
+   * loaded: the page keeps its own still line.
+   */
+  /** @type {{ at: number, gen?: string, html: string | null }} */
+  let tapeCache = { at: -Infinity, html: null }
+  function landingTape () {
+    const fresh = now() - tapeCache.at < STRIP_CACHE_MS && tapeCache.gen === pageInputs()
+    cacheSeen('front tape', fresh)
+    if (fresh) return tapeCache.html
+    let html = null
+    try {
+      const { byChain } = loaded()
+      if (Object.keys(byChain).length) html = tapeHtml(tapeItemsOf(overview(byChain, { now: now(), staleS: OVERVIEW_STALE_S }), { shown: landingChains() }))
+    } catch (e) { log(`[tape] ${e.message}`) }
+    tapeCache = { at: now(), gen: pageInputs(), html }
+    return tapeCache.html
   }
 
   /**
@@ -1668,12 +1719,13 @@ export function createStocksWeb ({
     // of a contract nobody indexed, one per address that exists: not indexed.
     const jsonLd = named ? pageJsonLd({ site, url: canonical, title: meta.title, description: meta.description, logo: seo.logo }) : homeJsonLd({ site, version: appVersion, ...seo })
     // The session's banner (Spec C), from the server's clock: outside the regular session only.
-    // The hero's evidence card (apps/stocks-hero-card.mjs) is read from the held example's answer, never asked for on its
-    // own. The landing carries no side-by-side since the home cut (owner, 24.12), but a view still asks for the held
-    // block: html() may start the due ask, so the answer stays fresh, at no cost to the view.
+    // The hero's evidence card (apps/stocks-hero-card.mjs) and the comparison under it are read from the held example's
+    // answer, never asked for on their own: html() may start the due ask, so the answer stays fresh, at no cost to the view.
+    // The tape and this week's look-alikes (owner, 25.12) are built from memory, the look-alikes with the strip.
     liveExample.html()
     const strip = landingStrip()
-    return Buffer.from(withHeroCard(withLookLine(withTrustStrip(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), strip.html), strip.line), landingHeroCard()))
+    const page = withTrustStrip(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), strip.html)
+    return Buffer.from(withHeroCard(withCompare(withSlot(withSlot(page, LOOK_SLOT, strip.look), TAPE_SLOT, landingTape()), landingCompare()), landingHeroCard()))
   }
 
   // An address with no page (SEO T3, 22.12, apps/stocks-404-page.mjs): a browser gets a page with the way on, a program
@@ -3438,16 +3490,31 @@ export function createStocksWeb ({
   function answeredEarly (req, res, sub, url, units = 1) {
     const early = refusalBeforeGate(sub, url.searchParams, earlyCtx)
     if (!early) return false
+    if (!earlyAllowed(req, res, units)) return false
+    const body = early.decorate === 'verify_fix' ? bodyWithFix('verify_stock_tokens', 400, early.body)
+      : early.decorate === 'passport_next' ? withNextBody('get_stock_passport', { status: 400, body: early.body }, { chain: url.searchParams.get('chain') })
+        : early.body
+    send(res, 400, body, undefined, early.cors ? { 'access-control-allow-origin': '*' } : undefined)
+    return true
+  }
+
+  /**
+   * The charging rule of a refusal answered before the gate, shared by answeredEarly and /api/check_before_buy's unknown
+   * chain: false when the gate must answer first (a key it refuses, a malformed on-behalf-of header with a key), else
+   * true, after counting `units` on the free minute of a client with neither a key nor a live pass (never a 402, never a
+   * payment). A partner key is charged nothing and a pass holder's minute is not counted. The caller sends the 400.
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {number} units
+   * @returns {boolean}
+   */
+  function earlyAllowed (req, res, units) {
     const pk = signals.keys.fromRequest(req)
     if (pk && !pk.ok) return false
     const obo = pk && req.headers[OBO_HEADER] != null ? oboCheck(req.headers[OBO_HEADER]) : null
     if (obo && !obo.ok && obo.kind === 'form') return false
     if (obo && !obo.ok) res.setHeader(OBO_STATUS_HEADER, OBO_IGNORED)
     if (!pk) { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) limited(ip, units) }
-    const body = early.decorate === 'verify_fix' ? bodyWithFix('verify_stock_tokens', 400, early.body)
-      : early.decorate === 'passport_next' ? withNextBody('get_stock_passport', { status: 400, body: early.body }, { chain: url.searchParams.get('chain') })
-        : early.body
-    send(res, 400, body, undefined, early.cors ? { 'access-control-allow-origin': '*' } : undefined)
     return true
   }
 
@@ -3967,7 +4034,7 @@ export function createStocksWeb ({
     return send(res, 404, { error: 'not found' })
   }
 
-  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null })
+  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null, early: earlyAllowed })
 
   async function route (req, res) {
     let url
@@ -4317,26 +4384,32 @@ export function createStocksWeb ({
       // and a client without one is shown the pass's 402. The answer is the same verdict either way; only the size is
       // paid for, never the verdict.
       if (many != null) {
-        if (url.searchParams.get('address') != null) return send(res, 400, { error: 'give address or addresses, not both' }, undefined, cors)
-        const list = many.split(',').map((s) => s.trim()).filter(Boolean)
-        if (!list.length) return send(res, 400, { error: 'addresses needs at least one address' }, undefined, cors)
-        const big = list.length > MAX_VERIFY_BATCH
-        // A key sent and refused: its 401 or 403 before any 402 (keyRefused), never a pass it could not use.
+        // A key sent and refused: its 401 or 403 first (keyRefused), before any 400 or 402, whatever the batch's size, as
+        // on every route that answers before the gate; never a pass it could not use.
         const sentKey = signals.keys.fromRequest(req)
-        if (big && keyRefused(req, res, cors, sentKey)) return
+        if (keyRefused(req, res, cors, sentKey)) return
+        // The batch's own refusals come before passGate and the limit, and are charged as every refusal answered before
+        // the gate (earlyAllowed): nothing to a key, nothing on a pass, never a 402 or a payment; one unit of the free
+        // minute otherwise, so a client that sends only bad requests runs out of its minute. A request the gate must
+        // answer first (a malformed on-behalf-of header with a key) goes to it.
+        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey }))) return send(res, 400, body, undefined, cors) }
+        if (url.searchParams.get('address') != null) return refuseEarly({ error: 'give address or addresses, not both' })
+        const list = many.split(',').map((s) => s.trim()).filter(Boolean)
+        if (!list.length) return refuseEarly({ error: 'addresses needs at least one address' })
+        const big = list.length > MAX_VERIFY_BATCH
         // A key opens the big batch as a pass does (owner, 22.12), on a server with or without passes.
         const keyed = big ? keyOpening(req, sentKey) : null
-        if (big && (!(x402.enabled || keyed) || list.length > PAID_VERIFY_BATCH)) return send(res, 400, { error: x402.enabled || keyed ? `addresses takes at most ${PAID_VERIFY_BATCH} (more than ${MAX_VERIFY_BATCH} with a pass or a key)` : `addresses takes at most ${MAX_VERIFY_BATCH}` }, undefined, cors)
+        if (big && (!(x402.enabled || keyed) || list.length > PAID_VERIFY_BATCH)) return refuseEarly({ error: x402.enabled || keyed ? `addresses takes at most ${PAID_VERIFY_BATCH} (more than ${MAX_VERIFY_BATCH} with a pass or a key)` : `addresses takes at most ${MAX_VERIFY_BATCH}` })
         const bad = list.findIndex((a) => !/^0x[0-9a-fA-F]{40}$/.test(a))
-        if (bad >= 0) return send(res, 400, bodyWithFix('verify_stock_tokens', 400, { error: `addresses[${bad}] must be 0x followed by 40 hex characters` }), undefined, cors)
+        if (bad >= 0) return refuseEarly(bodyWithFix('verify_stock_tokens', 400, { error: `addresses[${bad}] must be 0x followed by 40 hex characters` }))
         // Every check that can refuse the request runs before passGate: a payment is never taken for an answer that
         // would then be a 400 (review, 19.11: chain=bogus with 51 addresses and X-PAYMENT bought a pass for nothing).
         const c = url.searchParams.get('chain')
-        if (!CHAINS[c]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` }, undefined, cors)
+        if (!CHAINS[c]) return refuseEarly({ error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })
         // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or
         // when this server does not sign (signing_off).
         const sa = signedAskOf(url.searchParams, signedVerdicts.on)
-        if (sa.error) return send(res, 400, sa.error, undefined, cors)
+        if (sa.error) return refuseEarly(sa.error)
         const signedAsk = sa.ask, nonce = sa.nonce
         if (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key` })) return
         if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return
@@ -4630,10 +4703,12 @@ export function createStocksWeb ({
     // so an unchanged block is a 304, and a cap per address, LIVE_EXAMPLE_PER_MIN, past which it is a 429.
     if (sub === '/live-example') {
       if (liveAsks.over(clientIp(req))) return send(res, 429, 'slow down a little', 'text/plain; charset=utf-8', { 'cache-control': 'no-store', 'retry-after': '60', 'x-robots-tag': 'noindex' })
-      // The block, and after it the hero's card made from the same answer, so an open page renews both (#746 review).
-      const block = liveExample.html()
-      const card = block ? heroCardFor(block) : null
-      const html = block && card ? block + '\n' + card : block
+      // The comparison, and after it the hero's card made from the same answer, so an open page renews both (#746 review;
+      // the comparison is the home page's short one since 25.12). Neither without the other.
+      const held = liveExample.html()
+      const block = held ? compareFor(held) : null
+      const card = block ? heroCardFor(held) : null
+      const html = block && card ? block + '\n' + card : null
       if (!html) return send(res, 204, '', 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=60', 'x-robots-tag': 'noindex' })
       if (liveTag.html !== html) liveTag = { html, etag: '"le-' + crypto.createHash('sha256').update(html).digest('hex').slice(0, 20) + '"' }
       const headers = { 'cache-control': 'public, max-age=60', etag: liveTag.etag, 'x-robots-tag': 'noindex' }
@@ -4893,7 +4968,6 @@ export function createStocksWeb ({
       if (chain && !CHAINS[chain]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })
       const limit = Math.min(BULK_MAX, Math.max(1, Number(url.searchParams.get('limit')) || 30))
       const t = now()
-      const week = t - BULK_WINDOW_DAYS * 86400e3
       const out = {}
       for (const c of Object.keys(CHAINS)) {
         if (chain && c !== chain) continue
@@ -4906,7 +4980,7 @@ export function createStocksWeb ({
         // published: the look-alikes this answer and the /impostors page show (after the issuer gate), where listed is
         // the list file's own count, which may still hold one its issuer has listed since (the weekly digest reads published).
         out[c] = items ? { generated_at: j.generated_at, counts: j.counts, listed: j.listed, published: items.length, note: j.note, untrusted_text: UNTRUSTED_TEXT_NOTE, bought: boughtPublic(boughtTotals(stats, items.map((i) => i.address))), bought_as_of: stats?.as_of ?? null,
-          new_last_7_days: items.filter((i) => { const f = Date.parse(String(i.first_seen_at)); return f >= week && f <= t }).length, window_days: PUBLIC_WINDOW_DAYS, in_window: recent.length,
+          new_last_7_days: newInWeek(items, t), window_days: PUBLIC_WINDOW_DAYS, in_window: recent.length,
           items: recent.slice(0, limit).map((i) => { const o = originalOf(c, i.registry_address); return { ...i, registry_address: o.listed_address, ...(o.listed_address_held ? { listed_address_held: o.listed_address_held } : {}) } }), older: keyOnlyOf(keySale()) } : { error }
       }
       // A chain whose list could not be checked is not cached (audit, 08.12, zA2); a checked list a minute, as /verify.
@@ -4965,7 +5039,9 @@ export function createStocksWeb ({
     const writeHead = res.writeHead
     res.writeHead = function (status, ...rest) { if (status >= 400) for (const [h] of tdm) this.removeHeader(h); return writeHead.call(this, status, ...rest) }
     res.once('finish', () => { try { const p = String(req.url || '').split('?')[0]; timings.request(routeGroup(p.startsWith(BASE_PATH + '/') ? p.slice(BASE_PATH.length) : p, res.statusCode), performance.now() - t0, res.statusCode, reasonOfFinished(res)) } catch (_) { /* a timing never breaks an answer */ } })
-    route(req, res).catch((e) => {
+    // A request from one of our own probes has its node calls counted under `own-probes`, every other one in stp-web's
+    // own line (apps/rpc-sources.mjs): the context follows every await of the handler, /mcp's included.
+    asRequestSource(req, () => route(req, res)).catch((e) => {
       log('[stocks-web] ' + (e && e.stack || e))
       // The path's template only (pathTemplate in apps/error-report.mjs), never the raw path or the query.
       let p = '/'
@@ -4983,15 +5059,15 @@ export function createStocksWeb ({
   return {
     server, refreshAll, x402,
     // The B20 reader's cycle, for the tests that run one on purpose; the timer runs it in refreshAll.
-    b20Refresh: () => refreshB20().finally(bumpPages),
+    b20Refresh: () => asService(RPC_SOURCE.b20, refreshB20).finally(bumpPages),
     // The code reader's cycle (apps/code-reader.mjs), for the tests; the timer runs it in refreshAll.
-    codeRefresh: () => refreshCode().finally(bumpPages),
+    codeRefresh: () => asService(RPC_SOURCE.code, refreshCode).finally(bumpPages),
     codeStatus: () => (codeOn ? codeReader.status() : null),
     /** Turn the code reader (code_fingerprint) on or off. Only the running service calls it; a test passes code.enabled. */
     code (on) { codeOn = on === true },
     examRefresh: (force) => exam.refresh(force),
     // The co-issuer lists (apps/stocks-co-issuers.mjs), for the tests that wait for a read refreshAll does not await.
-    coRefresh: () => coLists.refresh().finally(bumpPages),
+    coRefresh: () => asService(RPC_SOURCE.coLists, () => coLists.refresh()).finally(bumpPages),
     // The new-listing hold's chain checks under way (apps/stocks-listing-hold.mjs), for the tests that wait for them.
     holdSettled: () => listingHold.settled(),
     // How many Impostor Report case pages are held built, for the test that they are cached and bounded.

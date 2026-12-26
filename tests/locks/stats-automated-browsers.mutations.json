@@ -1,0 +1,106 @@
+{
+  "_finding": "Owner, 25.12: a wave of programs driving real browsers ran the page's script, so each counted as a person and the day's People jumped several-fold. The rule (apps/stocks-automated-visits.mjs): the landing alone, from no link, no recorded action, a stay under the threshold, classified once the visit's data is complete. Any sign of a reader keeps a visitor a person, and the country is never a reason. Dropping a condition, or inverting the rule, must be caught.",
+  "target": "apps/stocks-automated-visits.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-automated-visits.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the rule is inverted",
+      "find": "  if (!t.beacon || t.otherPage || t.referred || t.tagged || t.acted) return false\n  return t.hides ? t.visible < AUTOMATED_DWELL_S : complete",
+      "replace": "  if (!t.beacon || t.otherPage || t.referred || t.tagged || t.acted) return true\n  return t.hides ? t.visible >= AUTOMATED_DWELL_S : !complete",
+      "expect": "FAIL a wave visitor (the landing alone, no Referer, no utm, no recorded action, 3 s) is an automated browser"
+    },
+    {
+      "name": "a second page no longer saves a person",
+      "find": "if (!t.beacon || t.otherPage || t.referred",
+      "replace": "if (!t.beacon || t.referred",
+      "expect": "FAIL a visitor from the same country that saw two pages is a person"
+    },
+    {
+      "name": "a Referer no longer saves a person",
+      "find": "t.otherPage || t.referred || t.tagged",
+      "replace": "t.otherPage || t.tagged",
+      "expect": "FAIL a visitor from the same country with a Referer on its page load is a person"
+    },
+    {
+      "name": "the beacon's Referer is not read",
+      "find": "    if (typeof r.ref_host === 'string' && r.ref_host) t.referred = true",
+      "replace": "    if (r.kind === 'load' && typeof r.ref_host === 'string' && r.ref_host) t.referred = true",
+      "expect": "FAIL ...and with the Referer only on its beacon"
+    },
+    {
+      "name": "a utm_source no longer saves a person",
+      "find": "t.referred || t.tagged || t.acted",
+      "replace": "t.referred || t.acted",
+      "expect": "FAIL a visit tagged with utm_source is a person, a label off the list too"
+    },
+    {
+      "name": "a passport in the view is no longer a sign of a link",
+      "find": "    if (r.kind === 'view' && (r.symbol || r.token)) t.referred = true\n",
+      "replace": "",
+      "expect": "FAIL a shared passport link (/?base=TSLA) opened with no Referer and closed in 3 s is a person: its view names the passport"
+    },
+    {
+      "name": "a passport by contract address is not read",
+      "find": "(r.symbol || r.token)",
+      "replace": "(r.symbol)",
+      "expect": "FAIL ...and so is one by contract address"
+    },
+    {
+      "name": "a click no longer saves a person",
+      "find": "    if (r.kind === 'act' && !PASSIVE_ACTIONS.has(r.action)) t.acted = true",
+      "replace": "",
+      "expect": "FAIL a click (a headline button) makes a short visit a person"
+    },
+    {
+      "name": "a passive section counts as a click",
+      "find": "    if (r.kind === 'act' && !PASSIVE_ACTIONS.has(r.action)) t.acted = true",
+      "replace": "    if (r.kind === 'act') t.acted = true",
+      "expect": "FAIL ...a section that stayed on screen is no click: still an automated browser"
+    },
+    {
+      "name": "another kind of row (an MCP call) no longer saves a person",
+      "find": "    if (!PAGE_KINDS.has(r.kind)) { t.acted = true; continue }",
+      "replace": "    if (!PAGE_KINDS.has(r.kind)) continue",
+      "expect": "FAIL an MCP call from the page makes it a person"
+    },
+    {
+      "name": "the threshold takes its own value as short",
+      "find": "t.visible < AUTOMATED_DWELL_S",
+      "replace": "t.visible <= AUTOMATED_DWELL_S",
+      "expect": "FAIL a stay of 10 s is a person"
+    },
+    {
+      "name": "only the first hide is read, the day's stays are not added up",
+      "find": "t.visible += seconds(r.visible_s)",
+      "replace": "t.visible = seconds(r.visible_s)",
+      "expect": "FAIL ...the day's stays add up: two short hides that pass the threshold together are a person"
+    },
+    {
+      "name": "the day still running guesses early on a visit with no reported time",
+      "find": "  return t.hides ? t.visible < AUTOMATED_DWELL_S : complete",
+      "replace": "  return t.hides ? t.visible < AUTOMATED_DWELL_S : true",
+      "expect": "FAIL ...but not on the day still running: the page may still be open"
+    },
+    {
+      "name": "a finished day keeps a visit with no reported time a person",
+      "find": "  return t.hides ? t.visible < AUTOMATED_DWELL_S : complete",
+      "replace": "  return t.hides ? t.visible < AUTOMATED_DWELL_S : false",
+      "expect": "FAIL a visit that reported no time is short on a finished day"
+    },
+    {
+      "name": "a beacon from a bot counts as one that would be a person",
+      "find": "if ((r.kind === 'view' || r.kind === 'hide') && r.ua_class === 'browser') t.beacon = true",
+      "replace": "if (r.kind === 'view' || r.kind === 'hide') t.beacon = true",
+      "expect": "FAIL a bot's beacons were never a person, so they are no automated browser either"
+    },
+    {
+      "name": "a load alone (no script ran) is enough",
+      "find": "  if (!t.beacon || t.otherPage",
+      "replace": "  if (t.otherPage",
+      "expect": "FAIL a browser that ran no script (a load only) is no automated browser: it is \"no beacon\""
+    }
+  ]
+}

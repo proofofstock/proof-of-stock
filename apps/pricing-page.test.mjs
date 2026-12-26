@@ -38,6 +38,16 @@ const serve = async (x402Module, fn, extra = {}) => {
 }
 const text = (h) => h.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/\s+/g, ' ')
 
+// The footer first, before any server starts: it needs none, and since 23.12 the landing's footer row refuses to build
+// without a link it names (apps/stocks-landing-foot.mjs), so a Pricing link taken out of the footer stops the server at
+// start. Read after a server, this check never printed, and the lock on it (tests/locks/terms-pricing-nav) caught only
+// that refusal. Columns are found by their heading, not their place.
+console.log('the footer')
+{
+  const company = Object.fromEntries((FOOT_COLUMNS.find((c) => c.label === 'Company')?.links || []).map((l) => [l.label, l.href]))
+  const foot = siteFoot()
+  check('the footer links Pricing and Terms', company.Pricing === 'pricing' && company.Terms === 'terms' && foot.includes('href="./pricing">Pricing</a>') && foot.includes('href="./terms">Terms</a>'), foot.match(/href="[^"]*(?:pricing|terms)"[^<]*/g)?.join(' '))
+}
 try {
   console.log('/pricing with passes on')
   await serve(fake, async (b) => {
@@ -237,9 +247,6 @@ try {
   check('/pricing takes the free rate from the limiter as it stands (RATE.perMinute), keys its cache by it, and never the bare constant',
     /const free = RATE\.perMinute\b/.test(route) && /const state = `[^`]*\$\{free\}/.test(route) && /limits: \{ freePerMinute: free,/.test(route) && !route.includes('FREE_PER_MINUTE'), route.slice(0, 300))
 
-  console.log('the footer')
-  const company = Object.fromEntries(FOOT_COLUMNS[3].links.map((l) => [l.label, l.href]))
-  check('the footer links Pricing and Terms', company.Pricing === 'pricing' && company.Terms === 'terms' && siteFoot().includes('href="./pricing"') && siteFoot().includes('href="./terms"'), siteFoot().match(/href="[^"]*(?:pricing|terms)"/g)?.join(' '))
   console.log('the overspend answer with a pass shorter than the purchase pacing')
   {
     const L = { freePerMinute: 60, passportUnits: PASSPORT_UNITS, simulateUnits: SIMULATE_UNITS, simulateWalletUnits: SIMULATE_WALLET_UNITS, scanUnits: SCAN_UNITS, maxBatch: MAX_VERIFY_BATCH, paidBatch: PAID_VERIFY_BATCH, addressesPerUnit: ADDRESSES_PER_UNIT }

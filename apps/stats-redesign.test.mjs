@@ -51,7 +51,7 @@ console.log('1. every block in one place, on the tabs the move table names')
   const views = (title) => [...(blocks.find((b) => b.title === title)?.html || '').matchAll(/<label for="sx-v-[a-z0-9]+-[a-z]+">([^<]*)<\/label>/g)].map((m) => m[1]).join(', ')
   check('Audience is one card: Pages, Countries, Came from, Passports, Actions, Not people', views('Audience') === 'Pages, Countries, Came from, Passports, Actions, Not people', views('Audience'))
   check('Agents lists is one card: MCP calls, Who connected, Who called a tool, Came back', views('Agents, lists') === 'MCP calls, Who connected, Who called a tool, Came back', views('Agents, lists'))
-  check('the agents chart switches Requests or Agents, All or Without checkers', views('Agents by day') === 'Requests, Agents, All, Without checkers', views('Agents by day'))
+  check('the agents chart switches Requests or Agents, All or Without probes', views('Agents by day') === 'Requests, Agents, All, Without probes', views('Agents by day'))
   check('People by day switches People or Time', views('People by day') === 'People, Time', views('People by day'))
   check('the week\'s lists are one card: Apps, Warnings, Sites, Payers', views('Product, per week') === 'Apps, Warnings, Sites, Payers', views('Product, per week'))
   check('the bot is one card: Totals, By kind', views('Telegram bot @ProofofStockBot') === 'Totals, By kind', views('Telegram bot @ProofofStockBot'))
@@ -103,8 +103,8 @@ console.log('1b. every view card: as many views as radios, and nothing else coun
 
 console.log('2. the top: one period switch, six tiles, five tabs')
 {
-  // Agents that called a tool without the checkers were a number before the redesign, then only a bar (review of #743).
-  check('the agents row says how many agents called a tool, with and without the checkers', /<span class="k">connected \/ called a tool<\/span><span class="v">[\d,]+ \/ [\d,]+ agents<\/span>/.test(full) && /<span class="k">called a tool, without checkers<\/span><span class="v">[\d,]+<\/span>/.test(full))
+  // Agents that called a tool without the probes were a number before the redesign, then only a bar (review of #743).
+  check('the agents row says how many agents called a tool, with and without the probes', /<span class="k">connected \/ called a tool<\/span><span class="v">[\d,]+ \/ [\d,]+ agents<\/span>/.test(full) && /<span class="k">called a tool, without probes<\/span><span class="v">[\d,]+<\/span>/.test(full))
 }
 {
   const periods = full.match(/<input class="sx-r sr" type="radio" name="sx-per" id="sx-per-[a-z0-9]+"( checked)?>/g) || []
@@ -121,7 +121,12 @@ console.log('2. the top: one period switch, six tiles, five tabs')
   check('over 7 and 14 days a person is a person-day, an agent an agent-day', ['People · 7 days', 'People · 14 days', 'Agents with calls · 7 days', 'Agents with calls · 14 days'].every((l) => labels.some((x) => x.startsWith(l + ' ') && x.endsWith(l.startsWith('People') ? ', person-days' : ', agent-days'))))
   const people = (p) => (strip.match(new RegExp(`<div class="sx-pv pv-${p}"><span class="sx-kl">People [\\s\\S]*?</div>`)) || [''])[0]
   check('today is "day not finished", never set against a whole yesterday', /day not finished/.test(people('today')) && !/vs the day before|[▲▼]/.test(people('today')), people('today'))
-  check('yesterday is set against the day before, 7 days against the 7 before per full day', /vs the day before/.test(people('yday')) && /a day vs the 7 before/.test(people('d7')), people('d7'))
+  check('yesterday is set against the day before, 7 days against the 7 before per full day', /vs the day before/.test(people('yday')) && /a day vs 7 before/.test(people('d7')), people('d7'))
+  // The 7-day line is one line in a 112 px tile (site audit, 24.12: "+890.5 a day vs the 7 before" wrapped at 390 and
+  // 1280 px and pushed the bottom line out). From 10 up the difference is whole or short (891, 1.2k), the exact one in
+  // the span's title; under 10 it keeps its tenth. The fixture's People difference has a tenth on purpose.
+  const d7 = [...strip.matchAll(/<span class="px-tr (?:up|down|flat)"(?: title="([+−±])([\d,.]+) a day vs 7 before")?>[▲▼=] ([+−±])([^ <]+) a day vs 7 before<\/span>/g)]
+  check('the 7-day difference is short from 10 up, with the exact one in its title', d7.length >= 2 && d7.every((m) => { const exact = Number((m[2] || m[4]).replace(/,/g, '')); return m[2] ? m[1] === m[3] && Math.abs(exact) >= 10 && /^(\d{1,3}|\d+(\.\d)?[kMB])$/.test(m[4]) && m[4] !== m[2] : /^[\d,.]+$/.test(m[4]) && (exact < 10 || Number.isInteger(exact)) }) && d7.some((m) => m[2] && /\./.test(m[2])), d7.map((m) => m[0]).join(' | '))
   // A 7- or 14-day sum takes in today so far, and the line's last dot is a day not finished (review of #743).
   const agentsT = (p) => (strip.match(new RegExp(`<div class="sx-pv pv-${p}"><span class="sx-kl">Agents with calls [\\s\\S]*?</div>`)) || [''])[0]
   // In the tag, so the bottom line keeps to one line on a phone (owner, 24.12: the page opens on 14 days).
@@ -173,9 +178,10 @@ console.log('4. lists, tables and what is left out')
   check('empty: every tab and section says what is left out and why, in one line', lines.length === 9 && lines.every((l) => /No data: [^(]+\([^)]+\)/.test(l)), lines.join(' | '))
   check('empty: no chart, list or table is drawn', !/sx-chartbody|class="sx-list"|class="sx-tscroll"/.test(empty))
   check('the page runs no script and carries no inline style', !/<script|style="/i.test(full) && !/<script|style="/i.test(empty))
-  // The old page's own words stay ("Without checkers", "checkers hidden", "so a checker with a plain name"); new text
-  // never adds the word.
-  check('page text never says "checker" past the words the old page had', !/checker(?!s\b| with a plain name)/i.test(full.replace(/<[^>]+>/g, ' ')))
+  // Public text never says "checker" (owner rule). The page used to carry it ("Without checkers", "checkers hidden");
+  // the whole HTML is read, attributes too (a title, an aria-label, a hover line), full and empty, in any case.
+  check('the page never says "checker", in any case, text or attribute, full or empty', !/checker/i.test(full) && !/checker/i.test(empty), (full.match(/.{0,60}checker.{0,60}/i) || empty.match(/.{0,60}checker.{0,60}/i) || [''])[0])
+  check('the view by name reads "Without probes", and its hover lines and notes say probes', /Requests without probes/.test(full) && /Agents without probes/.test(full) && /probes hidden/.test(full) && /a probe with a plain name or no name still counts here/.test(full))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

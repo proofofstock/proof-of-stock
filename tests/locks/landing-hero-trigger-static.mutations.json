@@ -10,19 +10,19 @@
       "name": "the card waits for an observer before it plays",
       "find": "if (mayHold && stamp(first)) playCard(first)",
       "replace": "if (mayHold && stamp(first)) once(first, first, 'sec-wait', [{ threshold: 0.15 }], false, function () { playCard(first) })",
-      "expect": "FAIL the $100 block is gone and nothing waits for it"
+      "expect": "FAIL the hero card plays when the page opens, held by no observer"
     },
     {
       "name": "the card's first row comes late",
       "find": "  var CARD_DELAY_MS = 250\n",
       "replace": "  var CARD_DELAY_MS = 900\n",
-      "expect": "FAIL the $100 block is gone and nothing waits for it"
+      "expect": "FAIL the hero card plays when the page opens, held by no observer"
     },
     {
       "name": "only the first of its triggers is watched",
       "find": "    var seen = when.map(function (w) {",
       "replace": "    var seen = when.slice(0, 1).map(function (w) {",
-      "expect": "FAIL the $100 block is gone and nothing waits for it"
+      "expect": "FAIL the hero card plays when the page opens, held by no observer"
     },
     {
       "name": "coming close starts the wait",

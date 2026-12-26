@@ -10,7 +10,7 @@
       "name": "the live block is kept for ten minutes",
       "find": "      const headers = { 'cache-control': 'public, max-age=60', etag: liveTag.etag, 'x-robots-tag': 'noindex' }",
       "replace": "      const headers = { 'cache-control': 'public, max-age=600', etag: liveTag.etag, 'x-robots-tag': 'noindex' }",
-      "expect": "FAIL with one it serves the very block the landing carries"
+      "expect": "FAIL with one it serves the very comparison the landing carries"
     },
     {
       "name": "the script is not versioned in the page",

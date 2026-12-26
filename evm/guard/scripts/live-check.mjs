@@ -23,6 +23,9 @@ export const PINS = Object.freeze({
   rhFactory: '0x4783c67b63de2b358ac5951a7d41f47a38f3c046',
   rhBeacon: '0xe10b6f6b275de231345c20d14ab812db62151b00',
   dshareFactory: '0xbce6410a175a1c9b1a25d38d7e1a900f8393bc4d',
+  // Dinari's dShare beacon: the factory's own dShareBeacon storage and every dShare's ERC-1967 beacon slot (read 25.12;
+  // test/fork/BaseFork.t.sol checks both).
+  dshareBeacon: '0x6aa1bda7e764bc62589e64f371a4022b80b3c72a',
 })
 
 const sel = (sig) => Buffer.from(keccak_256(Buffer.from(sig))).toString('hex').slice(0, 8)

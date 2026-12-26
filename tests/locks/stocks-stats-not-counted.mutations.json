@@ -22,19 +22,19 @@
       "name": "the empty card says none again, without why",
       "find": "      if (ts && ts.mcp_agent_use_agents != null && !(ts.mcp_agent_names || []).length) return",
       "replace": "      if (false) return",
-      "expect": "FAIL ...an empty \"Who called a tool\" says only checkers called"
+      "expect": "FAIL ...an empty \"Who called a tool\" says only probes called"
     },
     {
       "name": "the checkers that called are not counted",
       "find": "const checkerUsers = ts ? Math.max(0, num(ts.mcp_use_agents) - num(ts.mcp_agent_use_agents)) : 0",
       "replace": "const checkerUsers = 0",
-      "expect": "FAIL ...an empty \"Who called a tool\" says only checkers called"
+      "expect": "FAIL ...an empty \"Who called a tool\" says only probes called"
     },
     {
       "name": "a day written before the view reads as only checkers",
       "find": "ts && ts.mcp_agent_use_agents != null && !(ts.mcp_agent_names",
       "replace": "ts && !(ts.mcp_agent_names",
-      "expect": "FAIL ...an empty \"Who called a tool\" says only checkers called"
+      "expect": "FAIL ...an empty \"Who called a tool\" says only probes called"
     }
   ]
 }

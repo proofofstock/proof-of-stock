@@ -67,7 +67,8 @@ contract Audit1218Test is Fixture {
             b20Factory: address(b20),
             b20PolicyRegistry: address(policies),
             cbFactory: cbFactory,
-            dshareFactory: address(dshares)
+            dshareFactory: address(dshares),
+            dshareBeacon: address(dsBeacon)
         });
     }
 
@@ -81,6 +82,11 @@ contract Audit1218Test is Fixture {
         PosGuard.Pins memory p = _pins();
         p.dshareFactory = address(rhFactory); // code, but no isTokenDShare
         _deployExpectingBadPins(p);
+        // A factory that names the pinned beacon but does not answer isTokenDShare is refused for that alone.
+        p = _pins();
+        dshares.setBroken(true);
+        _deployExpectingBadPins(p);
+        dshares.setBroken(false);
     }
 
     function test_1_rhFactoryThatDoesNotAnswerIsRefused() public {
@@ -278,11 +284,11 @@ contract Audit1218Test is Fixture {
 
     function test_12_codeChangeClearedIsAnEvent() public {
         rhBeacon.upgradeTo(address(0x2222));
-        guard.noteImplementation();
+        guard.noteImplementation(1);
         rhBeacon.upgradeTo(implV1);
         vm.recordLogs();
-        guard.noteImplementation();
-        assertTrue(_has(vm.getRecordedLogs(), keccak256("CodeChangeCleared(address)")), "cleared event");
+        guard.noteImplementation(1);
+        assertTrue(_has(vm.getRecordedLogs(), keccak256("CodeChangeCleared(uint8,address)")), "cleared event");
     }
 
     function test_12_haltEventsSayWhetherTheLeaseMoved() public {

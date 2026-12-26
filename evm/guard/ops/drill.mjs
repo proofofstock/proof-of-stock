@@ -31,7 +31,7 @@ export const DRILLS_FILE = path.resolve(HERE, '..', 'deployments', 'base-sepolia
 export const PAGE_FILE = path.resolve(HERE, '..', '..', '..', 'docs', 'guard-drills.md')
 export const EXPLORER = 'https://base-sepolia.blockscout.com'
 const OPERATOR = 5
-const FLAG_NAMES = Object.freeze({ 1: 'NOT_LISTED', 2: 'STALE', 4: 'HALTED', 8: 'PAUSED', 16: 'CODE_CHANGED', 32: 'ZERO_ADDRESS', 64: 'IDENTITY_UNREADABLE' })
+const FLAG_NAMES = Object.freeze({ 1: 'NOT_LISTED', 2: 'STALE', 4: 'HALTED', 8: 'PAUSED', 16: 'CODE_CHANGED', 32: 'ZERO_ADDRESS', 64: 'IDENTITY_UNREADABLE', 128: 'NEW_IDENTITY' })
 export const flagNames = (f) => Object.entries(FLAG_NAMES).filter(([b]) => f & Number(b)).map(([, n]) => n)
 export const ERRORS = Object.freeze({ [selector('MissingRole(bytes32)')]: 'MissingRole', [selector('NotGuardian()')]: 'NotGuardian', [selector('NotAcquirable(address,uint256,uint16,uint64)')]: 'NotAcquirable', [selector('NotYet(uint64)')]: 'NotYet', [selector('RoleConflict(address)')]: 'RoleConflict' })
 const u256 = (v) => BigInt(v).toString(16).padStart(64, '0')

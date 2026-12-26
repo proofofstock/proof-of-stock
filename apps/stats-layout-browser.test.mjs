@@ -4,17 +4,19 @@
 //
 // The page is apps/stats-layout-fixture.mjs: SYNTHETIC data with every block filled (long names, big numbers, warnings),
 // and the same page with no data at all. A headless Chrome (or Edge, or Chromium) opens both under the real CSP at
-// 1280x800, 1440x900, 1920x1080, 1024x768 (the middle layout) and 390x844 (a phone), clicks through every tab and
+// 1280x800, 1440x900, 1920x1080, 1024x768 (the middle layout) 390x844 (a phone) and 360x800 (a narrow phone), clicks through every tab and
 // System section, and checks:
 //   - the tabs start no lower than 320 px at 1440x900 and 700 px at 390x844; at 1440x900 Overview fits 900 px and no
 //     tab is taller than 1800 px;
-//   - the six tiles are 112 px tall, six a row from 1280 px, three from 700, two below; Overview shows two charts a
+//   - the six tiles are 112 px tall, six a row from 1280 px, three from 700, two below, and at no period does anything
+//     spill out of one; Overview shows two charts a
 //     row from 1280 px, one below, and its three lists three, two and one a row;
 //   - every card is as tall as its content: no more than 48 px empty at its bottom, and nothing hidden inside it;
 //   - only lists (.sx-list, up to 280 px) and tables (.sx-tscroll, up to 360 px, the head held) scroll, each a
 //     keyboard stop with a shadow cue, none inside another; no list ends in "+N more";
 //   - no text is cut short with an ellipsis, none is under 12 px, all of it is 4.5:1 against the page;
-//   - every chart shown has a plot at least 120 px tall and as wide as its card;
+//   - every chart shown has a plot at least 120 px tall and as wide as its card, and every value under its bars is in
+//     the browser's accessibility tree, the ones left out of sight on a phone too;
 //   - the period and a card's views switch with no script; a tab with blocks left out says so in one "No data" line,
 //     and the empty page draws no chart and no list;
 //   - nothing is wider than the screen; a click on a tab leaves the page where it was; and no error reaches the
@@ -65,7 +67,7 @@ if (!BROWSER || typeof WebSocket !== 'function') {
 
 // STATS_ONLY=1440x900,390x844:dark narrows a run by hand; a lock or CI run never sets it.
 const ONLY = (process.env.STATS_ONLY || '').split(':')
-const SIZES = [[1280, 800], [1440, 900], [1920, 1080], [1024, 768], [390, 844]].filter(([w, h]) => !ONLY[0] || ONLY[0].split(',').includes(`${w}x${h}`))
+const SIZES = [[1280, 800], [1440, 900], [1920, 1080], [1024, 768], [390, 844], [360, 800]].filter(([w, h]) => !ONLY[0] || ONLY[0].split(',').includes(`${w}x${h}`))
 const SCHEMES = ['dark', 'light'].filter((s) => !ONLY[1] || ONLY[1] === s)
 const TABS = ['overview', 'audience', 'agents', 'product', 'system', 'exam', 'server', 'names', 'counted']
 const SHOTS = process.env.STATS_SHOTS || null
@@ -172,11 +174,14 @@ const MEASURE = `(() => {
   const sparks = [...document.querySelectorAll('.px-spark')].filter(shown).filter((c) => { const r = box(c); return !(r.width >= 30 && r.height >= 20) }).map((c) => 'spark ' + Math.round(box(c).width))
   // From 1280 px up no table needs to scroll sideways: every column is in view.
   const scrolled = W >= 1280 ? [...document.querySelectorAll('.sx-panels .sx-tscroll')].filter((s) => shown(s) && s.scrollWidth > s.clientWidth + 1).map((s) => name(s.closest('.sx-card')) + ' ' + s.scrollWidth + '/' + s.clientWidth) : []
-  // Nothing past the screen's edges, unless a box of its own that scrolls holds it.
+  // Nothing past the screen's edges, unless a box of its own that scrolls holds it. A closed <details> keeps a box for
+  // what it hides (the header's "?" text, positioned under its button) but draws none of it: that is skipped here, and
+  // the popover is measured open, below.
   const out = []
   for (const el of document.querySelectorAll('body *')) {
     const r = box(el)
     if (!(r.width > 0 && r.height > 0) || (r.right <= W + 1 && r.left >= -1)) continue
+    if (el.parentElement.closest('details:not([open])') && !el.closest('summary') && !el.checkVisibility()) continue
     let p = el.parentElement, held = false
     while (p && p !== document.body) { if (getComputedStyle(p).overflowX !== 'visible') { held = true; break } p = p.parentElement }
     if (!held) out.push(el.tagName.toLowerCase() + '.' + [...el.classList].join('.') + ' ' + Math.round(r.left) + '..' + Math.round(r.right))
@@ -334,31 +339,40 @@ try {
           document.querySelector('label[for="sx-per-d14"]').click()
           return over })()`)
         check(`${at}: in every period no tile's content runs past its box`, per.length === 0, few(per))
-        // A value left out under the bars on a phone is out of the accessibility tree too, and a value shown is in it
-        // (review of #768). Each value gets a unique text for the read, and the page is loaded again after.
-        if (w < 700) {
-          const vals = await js(`(() => { document.querySelector('label[for="sx-t-overview"]').click(); return [...document.querySelectorAll('.sx-x b')].filter((b) => b.getBoundingClientRect().width).map((b, i) => { b.textContent = 'AXPROBE' + i; return [b.textContent, getComputedStyle(b).visibility === 'hidden'] }) })()`)
-          await send('Accessibility.enable')
-          const names = new Set((await send('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored && n.name && /^AXPROBE\d+$/.test(String(n.name.value))).map((n) => n.name.value))
-          await send('Accessibility.disable')
-          const wrong = vals.filter(([t, hid]) => names.has(t) === hid).map(([t, hid]) => t + (hid ? ' hidden but read' : ' shown but not read'))
-          check(`${at}: the values left out under the bars are out of the accessibility tree, the rest in it`, vals.some(([, h]) => h) && vals.some(([, h]) => !h) && wrong.length === 0, few(wrong))
-          await send('Page.reload'); await sleep(300)
-          await until(`document.readyState === 'complete' && !!document.querySelector('.sx-kpis')`)
-        }
       }
       // The values under the bars, on Overview as it opens (14 days, owner 24.12): none runs into the next, each on one line.
       if (p.name === 'full') {
         const xs = await js(`(() => { document.querySelector('label[for="sx-t-overview"]').click(); const bad = []; let n = 0
           for (const ol of document.querySelectorAll('.sx-x')) {
             if (!ol.getBoundingClientRect().width) continue
-            const bs = [...ol.querySelectorAll('li > b')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && b.textContent.trim() && b.getBoundingClientRect().width)
+            const bs = [...ol.querySelectorAll('li > b')].filter((b) => getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).clipPath === 'none' && b.textContent.trim() && b.getBoundingClientRect().width)
             const rs = bs.map((b) => { const r = document.createRange(); r.selectNodeContents(b); return { rect: r.getBoundingClientRect(), lines: r.getClientRects().length, text: b.textContent } })
             n += rs.length
             rs.forEach((r, i) => { if (r.rect.height > parseFloat(getComputedStyle(bs[i]).lineHeight) * 1.5) bad.push(r.text + ' wraps'); if (i && r.rect.left < rs[i - 1].rect.right + 2) bad.push(rs[i - 1].text + ' runs into ' + r.text) })
           }
           return { n, bad } })()`)
         check(`${at}: the values under the bars do not run into each other and sit on one line`, xs.n > 0 && xs.bad.length === 0, `${xs.n} values; ${few(xs.bad)}`)
+        // Every value under the bars stays in the accessibility tree, those left out of sight on a phone too (site audit,
+        // 24.12: visibility: hidden took every other value from a screen reader). Read from the browser's own tree: the
+        // first text of each value on a chart shown must not be ignored.
+        const sel = '.sx-panels .sx-x li > b'
+        const shownAt = await js(`[...document.querySelectorAll('${sel}')].map((b) => b.closest('.sx-x').getBoundingClientRect().width > 0)`)
+        await send('DOM.enable'); await send('Accessibility.enable')
+        const { root } = await send('DOM.getDocument', { depth: 0 })
+        const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: sel })
+        const lost = []
+        let read = 0
+        for (let i = 0; i < nodeIds.length; i++) {
+          if (!shownAt[i]) continue
+          const { node } = await send('DOM.describeNode', { nodeId: nodeIds[i], depth: 1 })
+          const text = (node.children || []).find((c) => c.nodeType === 3)
+          if (!text) { lost.push(`value ${i}: no text`); continue }
+          const { nodes } = await send('Accessibility.getPartialAXTree', { backendNodeId: text.backendNodeId, fetchRelatives: false })
+          read++
+          if (!nodes.length || nodes[0].ignored) lost.push(`value ${i} "${text.nodeValue}": ${(nodes[0]?.ignoredReasons || []).map((r) => r.name).join(',') || 'not in the tree'}`)
+        }
+        await send('Accessibility.disable'); await send('DOM.disable')
+        check(`${at}: every value under the bars is in the accessibility tree, the ones out of sight too`, read > 0 && lost.length === 0, `${read} values read; ${few(lost)}`)
       }
       // Every switch through every choice (outside review of #743: one card's first view showed nothing, its second
       // the first, and nothing measured it). Each choice must show exactly one view, the one it names.
@@ -370,6 +384,10 @@ try {
       const jump = await js(`(async () => { document.querySelector('label[for="sx-t-overview"]').click(); const t = document.querySelector('.sx-tabs'); scrollTo(0, t.getBoundingClientRect().top + scrollY - 40); const y0 = scrollY; document.querySelector('label[for="sx-t-audience"]').click(); await new Promise((r) => setTimeout(r, 150)); return { y0, y1: scrollY, max: document.documentElement.scrollHeight - innerHeight } })()`)
       check(`${at}: a click on a tab keeps the page where it is`, Math.abs(jump.y1 - Math.min(jump.y0, jump.max)) <= 2, JSON.stringify(jump))
       check(`${at}: as wide as the screen, nothing past its edges`, page.inner === w && page.scrollWidth <= w && !page.nOut, JSON.stringify({ inner: page.inner, scrollWidth: page.scrollWidth, out: page.out }))
+      // The header's "?" opened: its text is on the screen whole (at 360 px the button wraps to the left edge, and the
+      // text, held to the button's right edge, opened 276 px past the screen's left).
+      const pop = await js(`(() => { const d = document.querySelector('.sx-head .sx-about'); if (!d) return null; d.open = true; const r = d.querySelector('p').getBoundingClientRect(); d.open = false; return { left: Math.round(r.left), right: Math.round(r.right), W: document.documentElement.clientWidth } })()`)
+      check(`${at}: the header's "?" opens on the screen, nothing past its edges`, pop && pop.left >= 0 && pop.right <= pop.W, JSON.stringify(pop))
       check(`${at}: no error in the console`, errors.length === 0, few(errors))
     }
   }

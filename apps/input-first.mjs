@@ -88,6 +88,8 @@ export function refusalBeforeGate (sub, q, ctx) {
   }
   if (sub === '/api/history/cases' || sub === '/api/history/registry') {
     if (chain && !ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, true)
+    // The registry on a date names one chain's list; the date's own form is read after the gate, by the archive.
+    if (sub === '/api/history/registry' && q.get('date') && !chain) return refusal({ error: 'date needs a chain' }, true)
     return null
   }
   if (sub === '/api/history/pools') {

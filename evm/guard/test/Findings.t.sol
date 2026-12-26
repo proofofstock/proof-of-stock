@@ -123,6 +123,8 @@ contract GuardFindingsTest is Fixture {
         assertEq(_flags(address(rhToken)), guard.NOT_LISTED(), "old id dead");
         vm.prank(STRANGER);
         guard.anchorRobinhood(ID_2);
+        assertEq(_flags(address(rhToken)), guard.NEW_IDENTITY(), "re-anchored on a new proof: it waits");
+        _mature();
         assertTrue(_ok(address(rhToken)), "re-anchored");
         assertEq(guard.anchorKey(address(rhToken)), ID_2, "new key");
     }
@@ -258,6 +260,7 @@ contract VaultFindingsTest is Fixture {
         s = new MockERC20();
         rhFactory.set(ID_V, address(s));
         guard.anchorRobinhood(ID_V);
+        _mature();
         v = new GuardedVault(guard, address(s), "Guarded", "gSTK");
         s.mint(ALICE, 1e30);
         vm.prank(ALICE);

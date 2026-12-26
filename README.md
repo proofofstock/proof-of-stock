@@ -252,6 +252,8 @@ npm test        # every suite, no network
 npm run locks   # mutation locks: each breaks the code on purpose and needs a test to go red
 ```
 
+Each lock run is ended with everything it started; `MUTATE_LOCK_TIMEOUT_MS`, `MUTATE_LOCK_TOTAL_MS` and `MUTATE_LOCK_MAX_OUTPUT_BYTES` (16 MiB by default; a run past it is no verdict) set the per-run limit, the whole-run deadline and the output cap.
+
 To run the site locally, point it at the recorder's data and open `127.0.0.1:3005`:
 
 ```bash

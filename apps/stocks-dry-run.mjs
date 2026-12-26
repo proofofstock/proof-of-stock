@@ -271,6 +271,41 @@ export function ledgerHtml (body) {
   return `<!--cmp-live--><div class="cmp-sim" id="dry-live">${askedHtml(body, at)}${tableHtml(body, f)}<details class="cmp-more"><summary>Show the proof</summary>${proof}</details><p class="cmp-fine">Facts with their time and source, not advice.</p></div><!--/cmp-live-->`
 }
 
+/** The home page's comparison, shorter (owner, 25.12: four or five rows, not the whole table): these of QUESTIONS. */
+export const SHORT_KEYS = Object.freeze(['listed', 'price', 'size', 'sell', 'proof'])
+
+/**
+ * The comparison the home page carries since 25.12 ("bring them back and refresh the motion"): the agent's question and its time, five
+ * of the table's rows, a typical scanner's answer beside ours, and the one line that says the difference. The proof is
+ * the hero card's (its Proof drawer) and the whole dry run is /demo's, so neither is repeated here. Every figure in our
+ * column is the held answer's, as in ledgerHtml; without one the column names what an answer carries. motion.js plays
+ * it once as it scrolls into view: the scanner's column stands still, ours resolves row by row under a moving highlight
+ * (.cmp-beam, drawn for that alone, never read). Pure: the same body gives the same block.
+ * @param {object|null} body  a simulate_buy answer, or null for the block the page carries without one
+ * @returns {string}
+ */
+export function compareHtml (body) {
+  const at = body ? when(body.generated_at) : null
+  const f = body ? facts(body) : null
+  const ours = body ? ourAnswers(body, f) : null
+  const rows = QUESTIONS.filter((r) => SHORT_KEYS.includes(r.key)).map((r) => {
+    const us = ours ? ours[r.key] : said('', esc(r.idle))
+    return `<tr><th scope="row">${esc(r.q)}</th><td class="cmp-them">${said(r.mark, esc(r.them))}</td><td class="cmp-us">${us}</td></tr>`
+  }).join('')
+  return `<!--cmp-live--><div class="cmp-sim cmp-short" id="dry-live">${askedHtml(body, at)}<div class="cmp-frame"><span class="cmp-beam" aria-hidden="true"></span><table class="cmp-vs"><caption class="cmp-hide">A typical token scanner and Proof of Stock, on the same question</caption><thead><tr><th scope="col" class="cmp-ask">Before you buy</th><th scope="col" class="cmp-them">Typical token scanner</th><th scope="col" class="cmp-us">Proof of Stock</th></tr></thead><tbody>${rows}</tbody></table></div><p class="cmp-take">A scanner tells you what the token is. <b>We tell you what your trade will do.</b></p></div><!--/cmp-live-->`
+}
+
+/** The landing's comparison slot: the block naming what an answer carries until an answer is held, then that answer's. */
+export const COMPARE_SLOT = /<!--cmp-live-->[\s\S]*?<!--\/cmp-live-->/
+/**
+ * The page with the held answer's comparison written in; without one the page keeps the block it carries.
+ * @param {unknown} html
+ * @param {string|null} block  compareHtml of the held answer
+ */
+export function withCompare (html, block) {
+  return block ? String(html).replace(COMPARE_SLOT, () => block) : String(html)
+}
+
 /**
  * The block for one simulate_buy answer, or null when the body is not one: it must carry its lead sentence and the
  * time it was answered.

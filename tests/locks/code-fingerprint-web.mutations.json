@@ -32,7 +32,7 @@
     },
     {
       "name": "the refresh does not start the code cycle",
-      "find": "    refreshCode().catch((e) => internal('code', e, null)).finally(bumpPages)\n",
+      "find": "    asService(RPC_SOURCE.code, refreshCode).catch((e) => internal('code', e, null)).finally(bumpPages)\n",
       "replace": "",
       "expect": "FAIL the refresh cycle reads the code without being asked"
     },

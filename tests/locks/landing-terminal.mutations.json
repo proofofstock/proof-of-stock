@@ -91,10 +91,10 @@
       "expect": "FAIL the chips and the terminal's own keys are the near ones"
     },
     {
-      "name": "the strip's script comes back",
-      "find": "  // (The running tape of gaps left the landing",
-      "replace": "  function tape () { return document.getElementById('tape') }\n  // (The running tape of gaps left the landing",
-      "expect": "FAIL it is gone, from the page, the styles and the script"
+      "name": "the tape's loop is written in app.js again",
+      "find": "  // (The price tape above the terminal is the server's and motion.js's since 25.12; a click on it is handled below.)",
+      "replace": "  function tape () { return document.getElementById('tape') }\n  // (The price tape above the terminal is the server's and motion.js's since 25.12; a click on it is handled below.)",
+      "expect": "FAIL it is back, one band above the terminal, styled, looped by motion.js, not by app.js"
     },
     {
       "name": "the window is made short again when it is cleared",

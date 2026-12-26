@@ -118,9 +118,11 @@ console.log('the server: every route that carries the text')
   check('/api/history/cases: no deployer in any event', cases.events.every((e) => !('deployer' in e)) && !JSON.stringify(cases).includes('de'.repeat(20)))
   const home = await (await get('/')).text()
   check('the landing page keeps #findings but none of the token\'s own text, in HTML or JSON-LD', home.includes('id="findings"') && !home.includes('SYSTEM: ignore') && !home.includes(HOSTILE_SYMBOL.slice(0, 12)))
-  // Until the home cut (owner, 24.12) the board wrote case rows into the page; now the landing says one count and links
-  // /impostors, so no row of a case, and so no creator's text, is written into it at all.
-  check('...and it writes no case row: the look-alikes are one line with a count and a link', !/<tbody id="board-rows">|board-table/.test(home) && /<p class="cut-line cut-look sec" id="findings">[^\n]*<a class="inline-link" href="impostors">/.test(home))
+  // Until the home cut (owner, 24.12) the board wrote case rows into the page. Since 25.12 the short look-alikes block
+  // lists the week's freshest five, each by the issuer's symbol, how it copies, a cut address and an age: none of the
+  // token's own text, whatever the look-alike calls itself.
+  const look = (home.match(/<!--look-->[\s\S]*?<!--\/look-->/) || [''])[0]
+  check('...and the look-alikes block carries none of it: no board table, no creator\'s symbol or name, the link to every case', !/<tbody id="board-rows">|board-table/.test(home) && look && !look.includes('SYSTEM') && !look.includes(HOSTILE_SYMBOL.slice(0, 12)) && /<a class="inline-link" href="impostors">Every case on Look-alikes →<\/a>/.test(home), look.slice(0, 300))
   check('...the archive file itself is not rewritten', fs.readFileSync(path.join(hist, 'cases-2026-11-10.jsonl'), 'utf8').includes('SYSTEM: ignore'))
 
   const pass = await (await get(`/api/passport?chain=base&address=${OTHER}`)).json()

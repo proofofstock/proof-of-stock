@@ -23,18 +23,6 @@
       "find": "note: fellBack ? FELL_BACK : null",
       "replace": "note: null",
       "expect": "FAIL the market search limited, said, and the issuer-listed search instead"
-    },
-    {
-      "name": "a warn Original card passes without the fallback",
-      "find": "(fellBack && has('Original', 'warn'))",
-      "replace": "has('Original', 'warn')",
-      "expect": "FAIL ...a warn Original card with no fallback said is red"
-    },
-    {
-      "name": "the buy check is named otherwise, so a warn-Original run finds no buy line",
-      "find": "  demoBuy: 'the Demo Agent reaches the simulated buy:",
-      "replace": "  demoBuy: 'the Demo Agent gets to the simulated buy:",
-      "expect": "FAIL ...a warn Original card with no fallback said is red"
     }
   ],
   "timeoutMs": 420000

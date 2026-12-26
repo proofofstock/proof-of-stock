@@ -224,7 +224,7 @@ Present only when `in_registry` is `true`.
 | `minted` | boolean or null | | Robinhood, Ondo and Dinari: always `null`, because none of their lists reports supply. Base: `false` when Coinbase reports no supply, else `true` | `true` |
 | `minted_basis` | string | | why `minted` is what it is: `reported` (the issuer's list carries supply: Coinbase) or `not_reported` (the issuer publishes no supply: Robinhood, Ondo, Dinari). A `null` minted with `not_reported` means not known, never "not minted" | `"reported"` |
 | `multiplier` | number or null | shares per token | the issuer gave none. Taken from the latest reading when one falls in the window, else from the registry | `1.011` |
-| `multiplier_pending` | number or null | shares per token | no change announced. Coinbase never sets it | `1.02` |
+| `multiplier_pending` | number or null | shares per token | no change announced. Coinbase never sets it: its list publishes no pending multiplier, and Coinbase may change a Base token's multiplier with no notice, so on Base `null` means none published, not none coming. Read `multiplier` again right before you trade | `1.02` |
 | `multiplier_pending_at` | string (ISO 8601) or null | | no change announced, or the issuer gives no time. Robinhood announces it; until then the token trades on its old multiplier | `"2026-11-20T14:30:00.000Z"` |
 | `paused` | string[] or null | | Coinbase: its `paused_features`. Robinhood: the asset status when it is not `ASSET_STATUS_ACTIVE`. `[]` when nothing is paused. `null` for Ondo and Dinari, whose lists publish no pause state: unknown, with the note `pause_not_reported`, never "not paused" | `[]` |
 | `rights` | string | | constant | `"set by the issuer's prospectus, not by the token contract"` |
@@ -829,10 +829,12 @@ half hours after its slots were read (`slots_read_at`). `code_fingerprint` is re
 reads, at one block. A free node's reading, code and slots alike, is kept only when a second node of another operator
 agrees (a disagreement asks the next free node, then the host's node, whose answer is kept). The upgrade events are
 asked of a free node and confirmed by a second free node over the same window, the host's node settling a
-disagreement; on a chain with a single free node (Robinhood Chain) that node's events answer is taken alone, while its
-slot reads are confirmed by the host's node. Each events window starts 64 blocks below the last reading, so a reorg in
-those blocks is read again. Every slot is read in full at
-least every six hours. Between those reads an EIP-1967 proxy's fingerprint (`proxy` `"eip1967"` or `"eip1967_beacon"`)
+disagreement. On Robinhood Chain, which has two free nodes of two operators, the first free node's events answer is
+taken alone when the second does not answer it at all (it is down, or the window is older than it serves without a
+key), never when it answers differently, and never the second's answer when the first failed; slot reads are
+confirmed by the second free node when it answers them, else by the host's node. Each events window starts 64 blocks
+below the last reading, so a reorg in those blocks is read again. Every slot is read in full at least every six hours.
+Between those reads an EIP-1967 proxy's fingerprint (`proxy` `"eip1967"` or `"eip1967_beacon"`)
 is carried forward every refresh (every five minutes) to a newer `checked_block`, with `basis: "no_upgrade_event"`,
 unless the proxy upgrade events (EIP-1967's `Upgraded`, `BeaconUpgraded`, `AdminChanged`, on the token or its beacon)
 say a slot may have changed, when the token is read again; a proxy of any other kind is read again every refresh. A

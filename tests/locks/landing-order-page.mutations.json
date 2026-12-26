@@ -10,18 +10,18 @@
       "name": "the terminal can no longer take the focus",
       "find": "<main class=\"term idle\" id=\"terminal\" tabindex=\"-1\"",
       "replace": "<main class=\"term idle\" id=\"terminal\"",
-      "expect": "FAIL nothing stands between the scanner line and the terminal"
+      "expect": "FAIL nothing stands between the comparison and the terminal"
     },
     {
-      "name": "something is put between the hero and the scanner line",
-      "find": "  </header>\n\n  <!-- The home cut",
-      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <!-- The home cut",
-      "expect": "FAIL the scanner line stands right under the hero"
+      "name": "something is put between the hero and the comparison",
+      "find": "  </header>\n\n  <section class=\"dry sec\"",
+      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <section class=\"dry sec\"",
+      "expect": "FAIL the comparison stands right under the hero"
     },
     {
       "name": "the look-alikes move above the connect section",
       "find": "  <section class=\"agents sec\" id=\"mcp\"",
-      "replace": "  <p class=\"cut-line cut-look sec\" id=\"findings\"></p>\n  <section class=\"agents sec\" id=\"mcp\"",
+      "replace": "  <section class=\"board sec\" id=\"findings\"></section>\n  <section class=\"agents sec\" id=\"mcp\"",
       "expect": "FAIL hero with its line, the evidence card"
     },
     {
@@ -32,8 +32,8 @@
     },
     {
       "name": "the drawing of how it works comes back",
-      "find": "  <p class=\"cut-line sec\" id=\"dry-run\">",
-      "replace": "  <section class=\"flow sec\" id=\"how\"></section>\n  <p class=\"cut-line sec\" id=\"dry-run\">",
+      "find": "  <section class=\"dry sec\" id=\"dry-run\"",
+      "replace": "  <section class=\"flow sec\" id=\"how\"></section>\n  <section class=\"dry sec\" id=\"dry-run\"",
       "expect": "FAIL no drawing of how it works"
     },
     {

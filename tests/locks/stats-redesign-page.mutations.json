@@ -92,10 +92,22 @@
       "expect": "FAIL the small line marks its last dot, today, as not finished"
     },
     {
-      "name": "agents that called a tool without checkers are no number again",
-      "find": "      cell('called a tool, without checkers', fullNum(total((s) => s.mcp_agent_use_agents, ss))),\n",
+      "name": "agents that called a tool without probes are no number again",
+      "find": "      cell('called a tool, without probes', fullNum(total((s) => s.mcp_agent_use_agents, ss))),\n",
       "replace": "",
-      "expect": "FAIL the agents row says how many agents called a tool, with and without the checkers"
+      "expect": "FAIL the agents row says how many agents called a tool, with and without the probes"
+    },
+    {
+      "name": "the 7-day difference is the long one again and wraps in its tile",
+      "find": "'a day vs 7 before', { short: true })",
+      "replace": "'a day vs 7 before')",
+      "expect": "FAIL the 7-day difference is short from 10 up, with the exact one in its title"
+    },
+    {
+      "name": "the short difference loses its exact value",
+      "find": "  const title = shown !== fullNum(a) ? ",
+      "replace": "  const title = false ? ",
+      "expect": "FAIL the 7-day difference is short from 10 up, with the exact one in its title"
     }
   ]
 }

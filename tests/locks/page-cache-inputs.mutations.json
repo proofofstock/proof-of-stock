@@ -68,20 +68,20 @@
     },
     {
       "name": "the B20 cycle settling does not move the generation",
-      "find": "refreshB20().catch((e) => internal('b20', e, null)).finally(bumpPages)",
-      "replace": "refreshB20().catch((e) => internal('b20', e, null))",
+      "find": "asService(RPC_SOURCE.b20, refreshB20).catch((e) => internal('b20', e, null)).finally(bumpPages)",
+      "replace": "asService(RPC_SOURCE.b20, refreshB20).catch((e) => internal('b20', e, null))",
       "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
     },
     {
       "name": "the code cycle settling does not move the generation",
-      "find": "refreshCode().catch((e) => internal('code', e, null)).finally(bumpPages)",
-      "replace": "refreshCode().catch((e) => internal('code', e, null))",
+      "find": "asService(RPC_SOURCE.code, refreshCode).catch((e) => internal('code', e, null)).finally(bumpPages)",
+      "replace": "asService(RPC_SOURCE.code, refreshCode).catch((e) => internal('code', e, null))",
       "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
     },
     {
       "name": "the co-issuer lists settling do not move the generation",
-      "find": "coLists.refresh().catch((e) => internal('co-issuers', e, null)).finally(bumpPages)",
-      "replace": "coLists.refresh().catch((e) => internal('co-issuers', e, null))",
+      "find": "asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null)).finally(bumpPages)",
+      "replace": "asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null))",
       "expect": "FAIL a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end"
     },
     {

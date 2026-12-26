@@ -28,7 +28,7 @@
       "name": "a frame loop comes back",
       "find": "  function playCard (card) {\n",
       "replace": "  function playCard (card) {\n    window.requestAnimationFrame(function () {})\n",
-      "expect": "FAIL no figure is counted"
+      "expect": "FAIL no figure of an answer is counted"
     },
     {
       "name": "a figure is written here",

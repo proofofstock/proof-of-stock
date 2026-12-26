@@ -1,5 +1,6 @@
-// evm/guard/scripts/mutate.mjs: targeted mutants of the audit 18.12 fixes. Each mutant undoes one fix; the offline forge
-// suite must fail on it (the mutant is "killed"). A mutant that survives is a fix no test holds.
+// evm/guard/scripts/mutate.mjs: targeted mutants of the audit fixes (18.12, its reviews, the hard audit of 25.12). Each
+// mutant undoes one fix; the offline forge suite must fail on it (the mutant is "killed"). A mutant that survives is a
+// fix no test holds.
 //
 //   node scripts/mutate.mjs            all mutants, one forge run each; exit 1 if any survives or does not apply
 //   node scripts/mutate.mjs --list     the mutants only
@@ -41,7 +42,7 @@ export const MUTANTS = Object.freeze([
   ['10 sitting guardian proposable', G, ' || next == guardian || ', ' || '],
   ['12 revoke silent', G, '            if (live) emit RoleProposalCancelled(role, account);\n', ''],
   ['12 cancel guardian silent', G, '        if (_guardianPending()) emit GuardianProposalCancelled(p);', '        if (_guardianPending()) {}', null, 'test_12_'],
-  ['12 code clear silent', G, '                emit CodeChangeCleared(pendingImpl);\n', ''],
+  ['12 code clear silent', G, '                emit CodeChangeCleared(issuer, w.pending);\n', ''],
   ['12 extended always true', G, '        moved = u > l.until;\n', '        moved = true;\n'],
   ['s4 revoke reports dead proposals', G, '            if (live) emit RoleProposalCancelled(role, account);', '            emit RoleProposalCancelled(role, account);'],
   ['s4 cancel takes dead proposals', G, '        if (!isPending(role, account)) revert NoProposal();', '        if (roleEta[role][account] == 0) revert NoProposal();'],
@@ -60,7 +61,7 @@ export const MUTANTS = Object.freeze([
   ['8 zero nonce accepted', VV, 'if (expectedNonce == bytes32(0) || v.requestNonce != expectedNonce) return false;', 'if (v.requestNonce != expectedNonce) return false;'],
   ['r2-1 isAuthorized probe', G, '            (ok,) = _readBool(\n                pins.b20PolicyRegistry, abi.encodeCall(IB20PolicyRegistry.isAuthorized, (uint64(0), address(this)))\n            );\n            if (!ok) revert BadPins();\n', '', null, 'test_r2_1_registryWithoutIsAuthorizedIsRefused'],
   ['r2-4 deposit ignores the exit', V, '        if (!_exitOpen()) revert VaultCannotExit(address(this));\n', '', null, 'test_r2_4_noDeposit'],
-  ['r2-4 maxDeposit ignores the exit', V, ' && _receiver(receiver) == 0 && _exitOpen();', ' && _receiver(receiver) == 0;', null, 'test_r2_4_noDeposit'],
+  ['r2-4 maxDeposit ignores the exit', V, ' && _receiver(address(this)) == 0 && _exitOpen();', ' && _receiver(address(this)) == 0;', null, 'test_r2_4_noDeposit'],
   ['r2-4 vault built that cannot exit', V, '        if (issuer == COINBASE && !_canSend(guard, stock)) revert VaultCannotExit(address(this));\n', '', null, 'test_r2_4_noVaultBuiltThatCouldNotExit'],
   ['r2-4 executor scope unread', V, ' && _scopeAllows(reg, stock, B20_EXECUTOR_SCOPE)', '', null, 'test_r2_4_noDepositWhileTheExecutorPolicyStopsTheVault'],
   ['r2-4 sender scope unread', V, '_scopeAllows(reg, stock, B20_SENDER_SCOPE) && ', '', null, 'test_r2_4_noDepositWhileTheSenderPolicyStopsTheVault'],
@@ -82,6 +83,60 @@ export const MUTANTS = Object.freeze([
   ['p660 drill records a reverted send', 'ops/drill.mjs', "  if (Number(rc.status) !== 1) throw new Error(`the transaction ${rc.transactionHash} reverted`)\n", '', 'ops/drill.test.mjs', 'recorded only when it succeeded'],
   ['p660 superseded record written to', 'ops/guard-chain.mjs', 'rec.pre_audit === true || rec.superseded', 'rec.pre_audit === true', 'ops/drill.test.mjs', 'nothing is sent to an old guard'],
   ['p660 examples over the old guard', D, '  refuseOldGuard(rec) // examples over the previous guard would pin the code being replaced\n', '', 'guard.test.mjs', 'refuses the previous guard'],
+  // Hard audit of 25.12: M-1 (new identities wait), M-2 (the dShare beacon watched), L-2 (vault limits match its paths).
+  ['h1 no identity cooldown', G, '        if (since == 0 || block.timestamp < uint256(since) + IDENTITY_COOLDOWN) flags |= NEW_IDENTITY;\n', '', null, 'test_M1_'],
+  ['h1 an unanchored dShare is not new', G, 'if (since == 0 || block.timestamp < uint256(since) + IDENTITY_COOLDOWN)', 'if (block.timestamp < uint256(since) + IDENTITY_COOLDOWN)', null, 'test_cooldown_aDShareNobodyAnchoredNeverOk'],
+  ['h1 cooldown one second long', G, 'block.timestamp < uint256(since) + IDENTITY_COOLDOWN', 'block.timestamp <= uint256(since) + IDENTITY_COOLDOWN', null, 'test_cooldown_boundaryIsExactly24Hours'],
+  ['h1 a re-anchor restarts the wait', G, '        if (holds || failed) return;\n        _anchors[token]', '        _anchors[token]', null, 'test_cooldown_noReanchorRestartsIt'],
+  ['h1 an unreadable anchor is replaced', G, '        if (holds || failed) return;\n        _anchors[token]', '        if (holds) return;\n        _anchors[token]', null, 'test_anchor_neverReplacesAnUnreadableAnchor'],
+  ['h1 clearAnchor on a failed read', G, '        if (failed) revert IssuerUnreadable(token);\n        if (holds) revert AnchorHolds(token);', '        if (holds) revert AnchorHolds(token);', null, 'test_clearAnchor_onlyADefiniteNo'],
+  ['h1 clearAnchor on a holding anchor', G, '        if (holds) revert AnchorHolds(token);\n        delete', '        delete', null, 'test_clearAnchor_'],
+  ['h1 clearAnchor clears nothing', G, '        delete _anchors[token];\n        emit AnchorCleared', '        emit AnchorCleared', null, 'test_preAging_clearedComebackWaits'],
+  ['h1 clearAnchor silent', G, '        emit AnchorCleared(issuer, token);\n', '', null, 'test_clearAnchor_emitsAnchorCleared'],
+  ['h1 clearAnchor of nothing', G, '        if (issuer == 0) revert NoAnchor(token);\n', '', null, 'test_clearAnchor_onlyADefiniteNo'],
+  ['h1 a fallback to Dinari keeps the old time', G, '            if (ok && yes) return (true, ISSUER_DINARI, false, 0);', '            if (ok && yes) return (true, ISSUER_DINARI, false, a.at);', null, 'test_cooldown_aFallbackToDinariIsNew'],
+  ['h1 anchorDinari without Dinari', G, '        if (!yes) revert NotFromIssuerFactory(token);\n        _anchor(ISSUER_DINARI', '        _anchor(ISSUER_DINARI', null, 'test_anchorDinari_onlyWhatDinariListsNow'],
+  ['h1 anchorDinari: an outage reads as "not a dShare"', G, '        if (!ok) revert IssuerUnreadable(token);\n        if (!yes) revert NotFromIssuerFactory(token);', '        if (!ok || !yes) revert NotFromIssuerFactory(token);', null, 'test_anchorDinari_onlyWhatDinariListsNow'],
+  ['h2 dShare code unwatched', G, '(issuer == ISSUER_ROBINHOOD || issuer == ISSUER_DINARI) && _codeChanged(issuer)', 'issuer == ISSUER_ROBINHOOD && _codeChanged(issuer)', null, 'test_M2_'],
+  // The pairing and the beacon's code check back each other up (a missing beacon has no code; a beacon without code
+  // cannot answer implementation()), so no single one is observable: the mutant removes both.
+  ['h2 dShare beacon neither paired nor probed', G,
+    '        if ((pins.dshareFactory == address(0)) != (pins.dshareBeacon == address(0))) revert BadPins();\n' +
+    '        // Coinbase: the B20 factory (a precompile: no EVM code) and Coinbase\'s factory together.\n' +
+    '        if ((pins.b20Factory == address(0)) != (pins.cbFactory == address(0))) revert BadPins();\n' +
+    '        // The registry comes with Coinbase and only with it: without it the receiver rule could never be read.\n' +
+    '        if ((pins.b20PolicyRegistry == address(0)) != (pins.cbFactory == address(0))) revert BadPins();\n' +
+    '        if (pins.rhFactory != address(0)) {\n' +
+    '            if (pins.rhFactory.code.length == 0 || pins.rhBeacon.code.length == 0) revert BadPins();\n' +
+    '        }\n' +
+    '        if (pins.cbFactory != address(0) && pins.cbFactory.code.length == 0) revert BadPins();\n' +
+    '        if (pins.dshareFactory != address(0)) {\n' +
+    '            if (pins.dshareFactory.code.length == 0 || pins.dshareBeacon.code.length == 0) revert BadPins();\n',
+    '        // Coinbase: the B20 factory (a precompile: no EVM code) and Coinbase\'s factory together.\n' +
+    '        if ((pins.b20Factory == address(0)) != (pins.cbFactory == address(0))) revert BadPins();\n' +
+    '        // The registry comes with Coinbase and only with it: without it the receiver rule could never be read.\n' +
+    '        if ((pins.b20PolicyRegistry == address(0)) != (pins.cbFactory == address(0))) revert BadPins();\n' +
+    '        if (pins.rhFactory != address(0)) {\n' +
+    '            if (pins.rhFactory.code.length == 0 || pins.rhBeacon.code.length == 0) revert BadPins();\n' +
+    '        }\n' +
+    '        if (pins.cbFactory != address(0) && pins.cbFactory.code.length == 0) revert BadPins();\n' +
+    '        if (pins.dshareFactory != address(0)) {\n' +
+    '            if (pins.dshareFactory.code.length == 0) revert BadPins();\n', null, 'test_dinari'],
+  ['h2 dShare code not accepted at birth', G, '        if (pins.dshareBeacon != address(0)) _acceptAtBirth(ISSUER_DINARI, pins.dshareBeacon);\n', '', null, 'test_dinariCode_acceptedAtDeploy'],
+  ['h2 the factory\'s beacon unread at deploy', G, '            if (!ok || a != pins.dshareBeacon) revert BadPins();\n', '', null, 'test_dinariBeacon_mustBeTheFactorysAtDeploy'],
+  ['h2 the factory\'s beacon only read at deploy', G, 'if (!ok || a != pins.dshareBeacon) revert BadPins();', 'if (!ok) revert BadPins();', null, 'test_dinariBeacon_mustBeTheFactorysAtDeploy'],
+  ['h2 the factory\'s beacon unwatched', G, '            if (!fok || named != DSHARE_BEACON) return true;\n', '', null, 'test_dinariBeacon_aFactoryNamingAnotherBeaconIsChanged'],
+  ['h2 the factory\'s beacon read failing open', G, 'if (!fok || named != DSHARE_BEACON) return true;', 'if (fok && named != DSHARE_BEACON) return true;', null, 'test_dinariBeacon_aFactoryNamingAnotherBeaconIsChanged'],
+  ['l2 maxWithdraw ignores a shut exit', V, '        return _exitShut() ? 0 : convertToAssets(balanceOf[owner]);', '        return convertToAssets(balanceOf[owner]);', null, 'test_L2_'],
+  ['l2 maxRedeem ignores a shut exit', V, '        return _exitShut() ? 0 : balanceOf[owner];', '        return balanceOf[owner];', null, 'test_L2_'],
+  ['l2 pause unread', V, '        if (flags & PAUSED != 0) return true;\n', '', null, 'test_L2_'],
+  ['l2 B20 sender policy unread', V, '        if (issuer == COINBASE) return !_canSend(GUARD, asset);\n', '', null, 'test_vault_b20PauseOrSenderPolicyZeroesTheExit'],
+  ['l2 blocklisted vault unread', V, '        if (issuer == ROBINHOOD) return _receiver(address(this)) != 0;\n', '', null, 'test_vault_blocklistedVaultZeroesEveryLimit'],
+  ['l2 maxDeposit ignores the vault as receiver', V, ' && _receiver(receiver) == 0 && _receiver(address(this)) == 0 && _exitOpen();', ' && _receiver(receiver) == 0 && _exitOpen();', null, 'test_vault_blocklistedVaultZeroesEveryLimit'],
+  ['l2 our own states shut the exit', V, '        if (flags & PAUSED != 0) return true;\n        if (issuer == COINBASE)', '        if (flags & PAUSED != 0 || flags & 6 != 0) return true;\n        if (issuer == COINBASE)', null, 'test_vault_ourStatesNeverShutTheExit'],
+  ['l2 an unreadable identity keeps the exit limits', V, '        if (flags & IDENTITY_UNREADABLE != 0) return true;\n', '', null, 'test_vault_unreadableIdentityZeroesTheExit'],
+  ['l2 a definite NOT_LISTED shuts the exit', V, '        if (issuer == 0) return false;\n        if (flags & PAUSED', '        if (issuer == 0) return true;\n        if (flags & PAUSED', null, 'test_vault_anUnlistedStockKeepsTheExitLimits'],
+  ['l2 deposit into a vault the issuer will not let receive', V, '        if (_receiver(address(this)) != 0) revert VaultNotAuthorized(address(this));\n', '', null, 'test_vault_blocklistedVaultZeroesEveryLimit'],
 ])
 
 function forge () {

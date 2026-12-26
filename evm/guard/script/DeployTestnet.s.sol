@@ -28,7 +28,8 @@ interface ScriptVm {
 ///                  is granted here. Those given are checked, so a key in two roles stops the launch before it spends gas.
 ///
 /// Pins on Base Sepolia: the real B20 factory precompile and policy registry precompile; Coinbase's factory and Dinari's
-/// factory do not exist on this chain, so TestnetB20Issuer and TestnetDShareFactory stand in for them. No Robinhood pins.
+/// factory do not exist on this chain, so TestnetB20Issuer and TestnetDShareFactory stand in for them, and the beacon the
+/// stand-in factory creates stands in for Dinari's dShare beacon. No Robinhood pins.
 contract DeployTestnet {
     ScriptVm internal constant VM = ScriptVm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
@@ -84,14 +85,15 @@ contract DeployTestnet {
 
     /// The pins PosGuard is built with on Base Sepolia: the real B20 and policy registry precompiles, the stand-ins in
     /// place of Coinbase's and Dinari's factories, no Robinhood.
-    function pinsFor(Deployed memory d) public pure returns (PosGuard.Pins memory) {
+    function pinsFor(Deployed memory d) public view returns (PosGuard.Pins memory) {
         return PosGuard.Pins({
             rhFactory: address(0),
             rhBeacon: address(0),
             b20Factory: B20_FACTORY,
             b20PolicyRegistry: B20_POLICY_REGISTRY,
             cbFactory: address(d.b20Issuer),
-            dshareFactory: address(d.dshareFactory)
+            dshareFactory: address(d.dshareFactory),
+            dshareBeacon: address(d.dshareFactory.beacon())
         });
     }
 
@@ -111,18 +113,23 @@ contract DeployTestnet {
 
     function verifyStandIns(Deployed memory d, Roles memory r) public view {
         if (d.b20Issuer.owner() != r.deployer || d.dshareFactory.owner() != r.deployer) revert PinMismatch("issuer owner");
+        if (d.dshareFactory.beacon().owner() != r.deployer) revert PinMismatch("beacon owner");
         if (!d.dshareFactory.isTokenDShare(d.dshareToken)) revert PinMismatch("test dShare");
     }
 
     /// What was deployed is what was meant: read back from the contracts themselves.
     function verifyGuard(PosGuard g, Deployed memory d, Roles memory r) public view {
         if (g.guardian() != r.guardian) revert PinMismatch("guardian");
-        if (g.acceptedImpl() != address(0)) revert PinMismatch("accepted implementation (no Robinhood here)");
+        (address rhCode,,) = g.codeWatch(g.ISSUER_ROBINHOOD());
+        if (rhCode != address(0)) revert PinMismatch("accepted implementation (no Robinhood here)");
+        (address dsCode,,) = g.codeWatch(g.ISSUER_DINARI());
+        if (dsCode != d.dshareFactory.beacon().implementation()) revert PinMismatch("accepted dShare code");
         if (g.RH_FACTORY() != address(0) || g.RH_BEACON() != address(0)) revert PinMismatch("robinhood");
         if (g.B20_FACTORY() != B20_FACTORY) revert PinMismatch("b20 factory");
         if (g.B20_POLICY_REGISTRY() != B20_POLICY_REGISTRY) revert PinMismatch("b20 policy registry");
         if (g.CB_FACTORY() != address(d.b20Issuer)) revert PinMismatch("coinbase stand-in");
         if (g.DSHARE_FACTORY() != address(d.dshareFactory)) revert PinMismatch("dinari stand-in");
+        if (g.DSHARE_BEACON() != address(d.dshareFactory.beacon())) revert PinMismatch("dinari beacon stand-in");
         verifyStandIns(d, r);
         (bool listed, uint8 issuer) = g.isIssuerToken(d.dshareToken);
         if (!listed || issuer != g.ISSUER_DINARI()) revert PinMismatch("test dShare not listed through the stand-in");

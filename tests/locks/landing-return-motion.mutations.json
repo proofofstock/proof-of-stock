@@ -1,0 +1,34 @@
+{
+  "_finding": "The returning blocks' motion (25.12) must play for every visitor and move nothing: on screen when the script runs, a block plays at once, painted or not; the tape's copy is hidden from readers and the keyboard; a count rolls from 88% of itself in a copy over its own text.",
+  "target": "apps/stocks-web/motion.js",
+  "runner": [
+    "node",
+    "apps/landing-return.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a comparison already on screen waits for a paint that came before the script",
+      "find": "[{ rootMargin: '0px 0px -120px 0px' }, { threshold: 0.25 }], true, function () { playCompare",
+      "replace": "[{ rootMargin: '0px 0px -120px 0px' }, { threshold: 0.25 }], !paintedBefore, function () { playCompare",
+      "expect": "FAIL ...one on screen when the script runs plays at once"
+    },
+    {
+      "name": "the tape's copy is read out",
+      "find": "copy.setAttribute('aria-hidden', 'true'); copy.setAttribute('inert', '')",
+      "replace": "copy.setAttribute('inert', '')",
+      "expect": "FAIL ...its copy is hidden from readers"
+    },
+    {
+      "name": "a count rolls up from zero",
+      "find": "var from = Math.round(to * 0.88)",
+      "replace": "var from = 0",
+      "expect": "FAIL a count rolls from 88% of it"
+    },
+    {
+      "name": "a block on screen when a late script runs is revealed from blank",
+      "find": "return paintedBefore && r.top < window.innerHeight && r.bottom > 0 ? REPLAY_FROM : 0",
+      "replace": "return 0",
+      "expect": "FAIL a block on screen when a late script runs"
+    }
+  ]
+}

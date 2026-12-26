@@ -44,10 +44,16 @@
 //   then the host's node, whose answer is kept; with no agreed answer nothing is kept and the next node is asked. A
 //   logs answer is confirmed the same way by a second free node over the same window (its own head at or past the
 //   window's end); the host's node is asked for logs only to settle a disagreement, and on a chain with one free node
-//   (Robinhood Chain) its logs answer is taken alone, counted (`unconfirmed`), while its slot reads are still confirmed
-//   by the host's node. With one free node and no host's node nothing is confirmed, so nothing is kept: /api/status
-//   says so (free_nodes, host_node). The host's node is not confirmed. Each logs read starts REORG_DEPTH blocks below
-//   the last reading.
+//   its logs answer is taken alone, counted (`unconfirmed`), while its slot reads are still confirmed by the host's
+//   node. On a chain of LOGS_ALONE_CHAINS (Robinhood Chain, 25.12: a second free node there, of another operator) the
+//   first free node's logs answer (the chain's own public node, first in CODE_FREE_RPCS; a list the host names in
+//   STP_CODE_RPC_FREE_<CHAIN> must put that public node first, or no answer is taken alone: aloneFor) is taken alone,
+//   counted, also when no other free node answers it at all (an error, a refusal, a window older than its operator
+//   serves keyless), never when one answers differently, and never the second's answer when the first failed (then
+//   every slot is read): an outage of the second node costs what the chain
+//   cost with one free node, not a whole read every cycle. With one free node and no host's node nothing is confirmed,
+//   so nothing is kept: /api/status says so (free_nodes, host_node). The host's node is not confirmed. Each logs read
+//   starts REORG_DEPTH blocks below the last reading.
 // ⚠ THROUGH THE NODE CAP, FOR THE HOST'S NODE. Before its first call to the host's node a cycle takes one of
 //   simulate_buy's node answers (`permit`, apps/stocks-simulate.mjs NODE_ANSWERS_PER_MIN, as an anonymous caller): the
 //   cap guards the host's node, so a cycle the free nodes answered takes none. No permit, no call to it: the last
@@ -126,15 +132,41 @@ export const FREE_PACE_MS = 1000
 /** The state file's schema. */
 export const STATE_VERSION = '1.0'
 /**
+ * Robinhood Chain's second free node: Blockmachine's keyless endpoint, run by another operator than the chain's own
+ * public node and the host's keyed node (25.12). Probed before it was added, against what this reader asks: slots, code
+ * and a beacon's implementation() at a block pinned a cycle back, eth_getLogs over a cycle's window with a hundred
+ * addresses, FREE_BATCH-call batches FREE_PACE_MS apart, Node's own User-Agent. It serves keyless only the most recent
+ * blocks (its refusal says how many): a logs window that starts deeper than that (after an outage of the site or of
+ * the reading) is refused there and ends unconfirmed: the public node's answer taken alone, counted `unconfirmed`
+ * (LOGS_ALONE_CHAINS), or, when the public node is not the cycle's node, a whole read. Its upstream was checked apart
+ * from the chain's public node: its gateway answers web3_clientVersion as itself, its head runs ahead of the public
+ * node's, and it serves state the public node no longer holds. The backends behind its gateway are not known (its
+ * operator does not name them), which is why its answers count only as a confirmation, never alone. The results stay
+ * outside git.
+ */
+export const ROBINHOOD_SECOND_FREE_RPC = 'https://rpc-robinhood.blockmachine.io'
+/**
  * The free nodes a cycle asks first, per chain, in order, each paced (paceMs between two batches) and batched (batch
  * calls a batch). Base: the same keyless nodes the Dinari list reader asks (evm/core/stocks/registries.mjs DINARI_RPCS:
  * publicnode, Pocket, 1RPC, Blast, base.org), FREE_BATCH at a time, at least FREE_PACE_MS apart. Robinhood Chain: its
- * public node, the only one known.
+ * public node, then ROBINHOOD_SECOND_FREE_RPC, FREE_BATCH at a time, at least FREE_PACE_MS apart: two operators, neither
+ * the host's keyed node's (code-reader.test.mjs).
  */
 export const CODE_FREE_RPCS = Object.freeze({
   base: Object.freeze((DINARI_RPCS[8453] || []).map(({ url, paceMs }) => Object.freeze({ url, paceMs: Math.max(paceMs ?? 0, FREE_PACE_MS), batch: FREE_BATCH }))),
-  robinhood: Object.freeze([Object.freeze({ url: ONCHAIN.robinhood.rpc, paceMs: 250 })]),
+  robinhood: Object.freeze([
+    Object.freeze({ url: ONCHAIN.robinhood.rpc, paceMs: 250 }),
+    Object.freeze({ url: ROBINHOOD_SECOND_FREE_RPC, paceMs: FREE_PACE_MS, batch: FREE_BATCH }),
+  ]),
 })
+/**
+ * The chains whose logs answer from a free node is taken alone, counted (`unconfirmed`), when no other free node answers
+ * it and the host's node is set: Robinhood Chain, where it was taken alone with one free node before its second came
+ * (see the header). Never when another free node answers differently. Base is not one: five free nodes, and its logs are
+ * confirmed or not taken.
+ * @type {readonly string[]}
+ */
+export const LOGS_ALONE_CHAINS = Object.freeze(['robinhood'])
 const ADDRESS = /^0x[0-9a-f]{40}$/
 /** One address however it is written: no trailing slash, the scheme and host in lower case. */
 const sameUrl = (u) => String(u).trim().replace(/\/+$/, '').replace(/^[a-z]+:\/\/[^/]+/i, (h) => h.toLowerCase())
@@ -242,7 +274,7 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     const raw = env[`STP_CODE_RPC_FREE_${String(chain).toUpperCase()}`]
     const free = raw == null || raw === ''
       ? (freeRpcs[chain] || []).map((n) => ({ url: n.url, paceMs: n.paceMs ?? 250, batch: n.batch ?? CHUNK }))
-      : String(raw).trim() === 'off' ? [] : String(raw).split(',').map((x) => x.trim()).filter((x) => /^https:\/\/[^\s,]+$/.test(x)).map((url) => ({ url, paceMs: FREE_PACE_MS, batch: FREE_BATCH }))
+      : String(raw).trim() === 'off' ? [] : String(raw).split(',').map((x) => x.trim()).filter((x) => /^https:\/\/[^\s,]+$/.test(x)).map((url) => ({ url, paceMs: FREE_PACE_MS, batch: FREE_BATCH, fromEnv: true }))
     const own = rpcUrlOf(chain, env)
     const nodes = []
     const seen = new Set()
@@ -339,6 +371,22 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
     }
   }
 
+  /**
+   * Whether `node`'s logs answer may be taken alone on `chain` (LOGS_ALONE_CHAINS): only when it is the cycle's node and
+   * the chain's first free node, so a cycle the first one failed (its head, a head behind, a slot read) falls through to
+   * the next free node, whose answer never is; and, for a free list the host names (STP_CODE_RPC_FREE_<CHAIN>), only when
+   * that first node is the chain's own public node (ONCHAIN): a list that puts another node first takes none alone.
+   * @param {string} chain
+   * @param {{ url: string, host: boolean, fromEnv?: boolean }} node
+   * @param {{ nodes: Array<{ url: string, host: boolean }> }} ctx
+   * @returns {boolean}
+   */
+  function aloneFor (chain, node, ctx) {
+    if (!LOGS_ALONE_CHAINS.includes(chain) || node !== ctx.nodes.find((n) => !n.host)) return false
+    const pub = ONCHAIN[chain]?.rpc
+    return !node.fromEnv || (pub != null && sameUrl(node.url) === sameUrl(pub))
+  }
+
   async function cycleOn (chain, list, node, ctx) {
     const block = await headNumber(chain, node)
     const last = readings.get(chain)
@@ -359,7 +407,7 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
       //   empty answer is confirmed by a second free node (agreed): one lying node cannot hide an upgrade.
       const from = Math.max(1, last.block + 1 - REORG_DEPTH)
       const why = {}
-      try { changed = await agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false, why, firstFromAny: true }) } catch (e) {
+      try { changed = await agreed(chain, node, ctx, (n) => upgradeEvents(chain, n, watched, from, block), (s) => JSON.stringify([...s].sort()), { hostConfirms: false, why, firstFromAny: true, alone: aloneFor(chain, node, ctx) }) } catch (e) {
         // ⚠ No logs, no carrying: this cycle reads every slot instead, so no reading is moved on unread.
         counters.logs_failed++
         logsFailure.set(chain, { reason: logsFailureOf(e), confirm: why.confirm ? logsFailureOf(why.confirm) : null, at: now() })
@@ -482,9 +530,18 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
    * a second node of another operator gives the same answer (`sig`). A disagreement asks the next free node, then the
    * host's node, whose answer is kept. The host's node's own answer needs no second. `hostConfirms` false: the host's
    * node is asked only to settle a disagreement, and a free node with no other free node on its chain is taken alone,
-   * counted (the logs on a chain with one free node). Throws when no answer is agreed.
+   * counted (the logs on a chain with one free node). `alone` (with hostConfirms false): the cycle's own node's answer
+   * taken alone, counted, also when other free nodes are there but none of them answered (LOGS_ALONE_CHAINS); never the
+   * answer of a next free node that stood in for it (`alone` is not passed on). Throws when no answer is agreed.
+   * @param {string} chain
+   * @param {{ url: string, host: boolean }} node
+   * @param {{ nodes: Array<{ url: string, host: boolean }>, mayAskHost: () => boolean }} ctx
+   * @param {(node: { url: string, host: boolean }) => Promise<any>} read
+   * @param {(answer: any) => string} sig
+   * @param {{ hostConfirms?: boolean, why?: { first?: unknown, confirm?: unknown }, firstFromAny?: boolean, alone?: boolean }} [opts]
+   * @returns {Promise<any>}
    */
-  async function agreed (chain, node, ctx, read, sig, { hostConfirms = true, why = {}, firstFromAny = false } = {}) {
+  async function agreed (chain, node, ctx, read, sig, { hostConfirms = true, why = {}, firstFromAny = false, alone = false } = {}) {
     // `firstFromAny`: when the cycle's node fails this read, the next free node that answers it is the first answer
     // instead (16.12: one node's refusal of the logs made every Base cycle read in whole). It still needs a second.
     let first
@@ -512,7 +569,9 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
       answers.push([s, r])
     }
     // Alone only beside a host's node: with no other node at all there is no one to settle anything, so nothing is taken.
-    if (answers.length === 1 && !hostConfirms && others.length > 0 && others.every((n) => n.host)) { counters.unconfirmed++; return first }
+    // One answer here means no other free node answered (an answer that differs is a second one): on a chain of
+    // LOGS_ALONE_CHAINS that is taken as on a chain with one free node.
+    if (answers.length === 1 && !hostConfirms && others.some((n) => n.host) && (others.every((n) => n.host) || alone)) { counters.unconfirmed++; return first }
     throw new Error(answers.length > 1 ? 'nodes_disagree' : 'unconfirmed')
   }
   /** What a slot reading says, for agreed(): every token's fingerprint, the code read for it, and the beacons named. */

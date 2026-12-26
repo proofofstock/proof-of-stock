@@ -13,8 +13,8 @@
     },
     {
       "name": "the page leaves the card out",
-      "find": "Buffer.from(withHeroCard(withLookLine(",
-      "replace": "Buffer.from(((h) => h)(withLookLine(",
+      "find": "return Buffer.from(withHeroCard(withCompare(",
+      "replace": "return Buffer.from(((h) => h)(withCompare(",
       "expect": "FAIL with the example on, the hero shows the card"
     },
     {

@@ -29,6 +29,11 @@ interface IERC20Min {
 ///         receiver rule PosGuard reads, so for a dShare the receiver is not checked here and the dShare's own transfer
 ///         rules apply when the stock leaves the vault. Previews quote regardless, as ERC-4626 asks.
 ///         Money out (withdraw, redeem) is never gated by PosGuard, so a halt or a stale beat never traps a holder.
+///         LIMITS MATCH THE PATHS (ERC-4626, hard audit of 25.12, L-2): maxWithdraw and maxRedeem answer 0 while an exit
+///         would revert for a reason the vault can read (the issuer pauses the stock or its pause or identity cannot be
+///         read, or the issuer's rule stops the vault sending it), and maxDeposit and maxMint answer 0 while an entry would (the
+///         guard refuses, the issuer's rule blocks the share receiver or the vault as the stock's receiver, or the
+///         vault could not exit). They read; they never gate the exit itself.
 ///         EXITS STILL NEED THE ISSUER: the vault is the sender and the caller of every transfer out, so an issuer
 ///         rule that stops the vault itself (a B20 sender or executor policy, Robinhood's blocklist, a dShare
 ///         restriction) stops withdrawals too. The constructor refuses a stock whose issuer rule does not let this
@@ -114,8 +119,13 @@ contract GuardedVault {
         if (issuer == COINBASE && !_canSend(guard, stock)) revert VaultCannotExit(address(this));
     }
 
+    uint8 internal constant ROBINHOOD = 1;
     uint8 internal constant COINBASE = 2;
     uint8 internal constant DINARI = 3;
+    /// PosGuard's PAUSED flag: the issuer paused the stock, or its pause could not be read.
+    uint256 internal constant PAUSED = 8;
+    /// PosGuard's IDENTITY_UNREADABLE flag: with NOT_LISTED, an issuer read that could have proven the stock failed.
+    uint256 internal constant IDENTITY_UNREADABLE = 64;
     /// keccak256("TRANSFER_SENDER_POLICY"), against a transfer's `from`; keccak256("TRANSFER_EXECUTOR_POLICY"),
     /// against its msg.sender (docs.base.org, B20). Every exit is a transfer from the vault, made by the vault.
     bytes32 internal constant B20_SENDER_SCOPE = 0xb81736c875ab819dd97f59f2a6542cfb731ad52b4ae15a6f24df2fb02b0327f5;
@@ -176,18 +186,38 @@ contract GuardedVault {
         return issuer == DINARI ? 0 : 2;
     }
 
+    /// An entry would pass _gate, and the stock's move into the vault would not be stopped by the issuer's receiver
+    /// rule on the vault (read again here: the issuer can change it after the constructor checked it).
     function _open(address receiver) internal view returns (bool ok) {
         (ok,) = GUARD.isSafe(asset);
-        ok = ok && _receiver(receiver) == 0 && _exitOpen();
+        ok = ok && _receiver(receiver) == 0 && _receiver(address(this)) == 0 && _exitOpen();
     }
 
-    /// Reverts NotAcquirable, VaultCannotExit, ReceiverBlocked or ReceiverUnknown.
+    /// Reverts NotAcquirable, VaultCannotExit, VaultNotAuthorized, ReceiverBlocked or ReceiverUnknown.
     function _gate(address receiver) internal view {
         GUARD.requireAcquirable(asset);
         if (!_exitOpen()) revert VaultCannotExit(address(this));
+        if (_receiver(address(this)) != 0) revert VaultNotAuthorized(address(this));
         uint8 r = _receiver(receiver);
         if (r == 1) revert ReceiverBlocked(receiver);
         if (r == 2) revert ReceiverUnknown(receiver);
+    }
+
+    /// An exit would revert for a reason the vault can read: the issuer has the stock paused (or its pause cannot be
+    /// read), a B20's sender or executor policy stops the vault, or Robinhood's blocklist names the vault (or cannot
+    /// be read). A dShare's own transfer rules are not read (Dinari publishes none PosGuard reads). A stock no issuer
+    /// vouches for any more (a definite NOT_LISTED) is not judged here: its exit may still work, so the limits stay the
+    /// balance. An identity that cannot be read is: its pause cannot be read either, so the limits are 0.
+    /// PAUSED includes a B20 paused for MINT only, which does not stop a transfer out: 0 there underestimates, on purpose.
+    function _exitShut() internal view returns (bool) {
+        (, uint256 flags) = GUARD.isSafe(asset);
+        if (flags & IDENTITY_UNREADABLE != 0) return true;
+        (, uint8 issuer) = GUARD.isIssuerToken(asset);
+        if (issuer == 0) return false;
+        if (flags & PAUSED != 0) return true;
+        if (issuer == COINBASE) return !_canSend(GUARD, asset);
+        if (issuer == ROBINHOOD) return _receiver(address(this)) != 0;
+        return false;
     }
 
     // ---------------------------------------------------------------- money in: gated
@@ -226,12 +256,13 @@ contract GuardedVault {
     }
 
     // ---------------------------------------------------------------- money out: never gated
+    /// 0 while an exit would revert (_exitShut); a limit only, the exit itself is never gated.
     function maxWithdraw(address owner) external view returns (uint256) {
-        return convertToAssets(balanceOf[owner]);
+        return _exitShut() ? 0 : convertToAssets(balanceOf[owner]);
     }
 
     function maxRedeem(address owner) external view returns (uint256) {
-        return balanceOf[owner];
+        return _exitShut() ? 0 : balanceOf[owner];
     }
 
     function previewWithdraw(uint256 assets) public view returns (uint256) {

@@ -1,0 +1,52 @@
+{
+  "_finding": "The tape (25.12) stops under the pointer and the focus, so a reader can click a price; its height is fixed so nothing below moves when the script takes it over.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-return.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the tape keeps running under the pointer",
+      "find": ".tape.is-loop .tape-track:hover .tape-run, .tape.is-loop.is-paused .tape-run { animation-play-state: paused; }",
+      "replace": ".tape.is-loop.is-paused .tape-run { animation-play-state: paused; }",
+      "expect": "FAIL the tape loops only once it comes into view"
+    },
+    {
+      "name": "the tape's height follows its text",
+      "find": "display: flex; align-items: center; height: 40px; border: 1px solid var(--line);",
+      "replace": "display: flex; align-items: center; border: 1px solid var(--line);",
+      "expect": "FAIL the band's height is fixed"
+    },
+    {
+      "name": "the keyboard only pauses the tape, leaving a focused item where the loop left it",
+      "find": ".tape.is-loop .tape-track:has(:focus-visible) .tape-run { animation: none; }",
+      "replace": ".tape.is-loop .tape-track:has(:focus-visible) .tape-run { animation-play-state: paused; }",
+      "expect": "FAIL the tape loops only once it comes into view"
+    },
+    {
+      "name": "a look-alike row wraps again",
+      "find": ".look-what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }",
+      "replace": ".look-what { min-width: 0; overflow-wrap: anywhere; }",
+      "expect": "FAIL a look-alike row is one line of words"
+    },
+    {
+      "name": "the edge fades cover a focused first or last item",
+      "find": ".tape.is-loop .tape-track:has(:focus-visible)::before, .tape.is-loop .tape-track:has(:focus-visible)::after { display: none; }",
+      "replace": "",
+      "expect": "FAIL the tape loops only once it comes into view"
+    },
+    {
+      "name": "a click or a tap throws the band back to its start",
+      "find": ".tape.is-loop .tape-track:has(:focus-visible) { overflow-x: auto; }",
+      "replace": ".tape.is-loop .tape-track:focus-within { overflow-x: auto; }",
+      "expect": "FAIL the tape loops only once it comes into view"
+    },
+    {
+      "name": "a browser without :has() lets the loop carry a focused item out of view",
+      "find": "@supports not selector(:has(*)) { .tape.is-loop .tape-track:focus-within .tape-run { animation: none; } .tape.is-loop .tape-track:focus-within { overflow-x: auto; } }",
+      "replace": "",
+      "expect": "FAIL a browser without :has() still stops the tape"
+    }
+  ]
+}

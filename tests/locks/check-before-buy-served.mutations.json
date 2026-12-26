@@ -53,6 +53,18 @@
       "find": "current = pass && pp.current ? pp.current : null",
       "replace": "current = null",
       "expect": "FAIL the record of the list now says halted (not the passport reading): deny on trading_not_halted"
+    },
+    {
+      "name": "the no-notice sentence dropped from the tool description",
+      "find": "Coinbase may change a Base multiplier with no notice: read it again right before you sign. ",
+      "replace": "",
+      "expect": "FAIL the tool says Coinbase may change a Base multiplier with no notice"
+    },
+    {
+      "name": "the policy field reads an empty Base schedule as none coming",
+      "find": " On Base, Coinbase may change the multiplier with no notice and publishes no pending change, so true there means none published, not none coming",
+      "replace": "",
+      "expect": "FAIL ...and so does the multiplier_not_pending policy field"
     }
   ]
 }

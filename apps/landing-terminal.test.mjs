@@ -103,10 +103,12 @@ console.log('what opens it')
 
 console.log('the running strip')
 {
-  // The home cut (owner, 24.12): the strip repeated /now, whose gaps the line under the terminal links; it left the page
-  // with its styles and its script, and its #tape stays, empty, above the terminal.
-  check('it is gone, from the page, the styles and the script', !/class="tape|tape-run|tape-track/.test(html) && !/\.tape[-\s{.:,)]/.test(css) && !/tape-item|tapeKey|function tape \(/.test(js))
-  check('its #tape stays above the terminal, once, empty', html.split(' id="tape"').length === 2 && /<span class="old-anchor" id="tape"><\/span>/.test(html) && html.indexOf('id="tape"') < html.indexOf('id="terminal"') && html.indexOf('id="tape"') > html.indexOf('</header>'))
+  // The home cut (owner, 24.12) took the strip; the owner brought it back as a thin band on 25.12 ("bring them back and
+  // refresh the motion"). The server writes it (apps/stocks-home-blocks.mjs), motion.js loops it, app.js opens a
+  // passport from it; apps/landing-return.test.mjs holds it whole.
+  const motion = read('./stocks-web/motion.js')
+  check('it is back, one band above the terminal, styled, looped by motion.js, not by app.js', html.split('<!--tape-->').length === 2 && /\n\.tape \{[^}]*height: 40px;/.test(css) && /function tape \(\)/.test(motion) && !/function tape \(|tapeKey/.test(js))
+  check('its #tape is on the band\'s run, once, above the terminal and under the hero', html.split(' id="tape"').length === 2 && /<div class="tape-track"><div id="tape" class="tape-run">/.test(html) && html.indexOf('id="tape"') < html.indexOf('id="terminal"') && html.indexOf('id="tape"') > html.indexOf('</header>'))
   check('the label is gone, from the page and from the styles', !/tape-label/.test(html + css + js) && !/on-chain vs issuer<\/span>/i.test(html))
   check('the gaps it ran are one link away, under the terminal', /<p class="term-line" id="gaps">[^<]*<a class="inline-link" href="now">See the gaps now<\/a>/.test(html))
 }

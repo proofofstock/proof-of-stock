@@ -64,6 +64,29 @@ contract MockRHBeacon {
     }
 }
 
+/// Dinari's dShare beacon: an UpgradeableBeacon (implementation() and an upgrade switch), nothing else.
+contract MockDShareBeacon {
+    address public impl;
+    bool public broken;
+
+    constructor(address impl_) {
+        impl = impl_;
+    }
+
+    function upgradeTo(address i) external {
+        impl = i;
+    }
+
+    function setBroken(bool b) external {
+        broken = b;
+    }
+
+    function implementation() external view returns (address) {
+        require(!broken, "broken");
+        return impl;
+    }
+}
+
 /// A token whose paused() can be set or broken: a Robinhood BeaconProxy or a Dinari dShare.
 contract MockPausableToken {
     uint8 public constant decimals = 18;
@@ -189,9 +212,24 @@ contract MockPolicyRegistry {
 contract MockDShareFactory {
     mapping(address => bool) public dshare;
     bool public broken;
+    address public dshareBeacon;
+    bool public beaconBroken;
 
     function setBroken(bool b) external {
         broken = b;
+    }
+
+    function setDShareBeacon(address b) external {
+        dshareBeacon = b;
+    }
+
+    function setBeaconBroken(bool b) external {
+        beaconBroken = b;
+    }
+
+    function getDShareBeacon() external view returns (address) {
+        require(!beaconBroken, "broken");
+        return dshareBeacon;
     }
 
     function set(address t, bool b) external {

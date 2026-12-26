@@ -635,7 +635,8 @@ The passport shows `latest.price_evidence` from 12.11. A reading recorded before
 <a id="evidence-exception"></a>
 **The one exception: rules that hold with nothing to read.** `check_before_buy` has two rules whose source publishes
 nothing to check on Base: `trading_not_halted` and `multiplier_not_pending` (Coinbase's list has no halt field and
-no pending multiplier: `basis: "not_reported"`). Since 15.12 `strict` is on by default on Base, so they are `unknown`
+no pending multiplier: `basis: "not_reported"`). Coinbase may change a Base token's multiplier with no notice: a
+change can take effect in the block that announces it, so no answer of ours can say one is not coming. Since 15.12 `strict` is on by default on Base, so they are `unknown`
 (`no_source`) and a Base answer is never `allow` today (code `buy_unverified`, action `ask_human`). A caller that sends
 `strict: false` explicitly lets them hold, so that a Base token can be allowed at all. That is a
 claim without evidence, and the answer says so three ways: each rule's `basis`, the sentence ("… because there is

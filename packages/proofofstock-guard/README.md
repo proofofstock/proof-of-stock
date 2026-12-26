@@ -248,7 +248,7 @@ a typo never switches a limit off.
 |---|---|---|
 | `endpoint` | `https://proofofstock.com` | since 0.4.0; 0.3.x and earlier ask `https://proofofstock.xyz`, which keeps answering `/verify` directly, forever |
 | `timeoutMs` | `8000` | per request; a network error or a 503 is asked once more, a 429 never |
-| `failOpen` | `false` | allow the buy when proofofstock.com itself cannot be reached; never when the issuer's own list cannot be read (0.6.9) |
+| `failOpen` | `false` | allow the buy when proofofstock.com itself cannot be reached; never when the issuer's own list cannot be read (0.6.9). In full: [below](#failopen) |
 | `maxRegistryAgeS` | `900` | a listed answer from a list read longer ago is `unknown` |
 | `crossCheck` | `true` (`false` in a browser) | also read the issuer's own list, once a minute at most, and require the address on it |
 | `policy` | none | a spending policy (above); every `beforeBuy` then needs `usd` |
@@ -258,6 +258,45 @@ a typo never switches a limit off.
 | `robinhoodRpcUrl` | `https://rpc.mainnet.chain.robinhood.com` | the Robinhood Chain node `paused()` is read from (0.7.0) |
 | `journal` | `{}` (a ring of 1000 in memory) | the decision journal (below): `{ size, path, maxBytes, keep }`, or `false` for no ring |
 | `onDecision` | none | called with each journal record; what it throws never changes a decision |
+
+### `failOpen`
+
+**What it does.** A decision the guard could not make is `unknown`, and by default (`failOpen: false`) `unknown` is
+never a buy: `allow: false`. With `failOpen: true`, some of those `unknown` decisions come back with `allow: true`.
+The decision stays `unknown`, the reason ends "Allowed because failOpen is set.", and the journal record carries
+`fail_open: true`. It is set once, in `createGuard`, never per call, and applies to `beforeBuy` and `beforeBuyMany` alike.
+
+**Where it lets a buy through.** Only where a check could not run:
+
+- proofofstock.com could not be reached, or answered with an outage (`reason_code: registry_unavailable`, without
+  `source_down`): a network error or a timeout (`timeoutMs`) before the answer arrives, or a `503` that is not a hold
+  or a contradiction (these two are asked once more); any other status except `429`; or a `200` whose body cannot be
+  read as JSON (an HTML page such as a captive portal, a body over the size limit, a body cut off by the timeout). A `200`
+  JSON answer of the wrong shape (`malformed`) is never allowed;
+- on Base, with `chainCheck`, a TRANSFER, MINT or BURN pause that did not answer true or false while the sequencer is
+  up and the head current (`pause_unread`);
+- on Robinhood Chain, with `chainCheck`, Robinhood's asset or price list that could not be read, is too old or did not
+  say the status, the halt or the pending multiplier (`issuer_status_unread`), or a `paused()` that answered neither 0
+  nor 1 (`pause_unread`).
+
+**Where it never does.** A contradiction or a refusal is an answer, not an outage, and stays `allow: false`: a `429`
+(`rate_limited`), a `200` JSON answer of the wrong shape (`malformed`), a new listing in its hold, the chain contradicting the issuer's list, an issuer
+list nobody could read (`source_down`, since 0.6.9), an issuer list read just now that does not have the address, a
+Base address without the issuer's form, a token another issuer lists, a delisting. Nor does it override what the chain
+or the issuer said against the buy: a pause read true, a halt, an asset that is not active, a pending multiplier, a
+chain that could not be read, a sequencer that is not up, a head that is not current. A buy it lets through is still held to the chain (`chainCheck`)
+and to the spending policy: the stock lists, the gap and the human's approval.
+
+**When to set it.** When a missed buy costs you more than a wrong one, and the agent cannot wait for proofofstock.com
+to come back: for example small, regular buys of addresses your own code pinned in advance. Leave it off for anything
+else, and in a browser above all: there Robinhood's lists cannot be read at all, so every Robinhood buy would go
+through on `failOpen` with its halt and status unread.
+
+**The risk.** On Base, during an outage the guard has not seen the issuer's list for that address. It then rests on the
+address form and the chain's pause and sequencer only: it does not confirm the token is listed, or which stock it is
+(`claimedSymbol` is not checked, `use_instead` is never offered). Anyone who can make proofofstock.com unreachable
+from your agent (a network filter, a DNS block) turns a `failOpen` guard into a weaker one. Read `fail_open` in the
+journal and count those buys.
 
 ## The decision journal (0.6.6)
 
@@ -331,7 +370,8 @@ refused by the release tool.
   it still verifies (test: "KNOWN LIMIT (L4): whoever can write the file can rewrite the whole chain and its head, and it still verifies"). To prove more, copy the head where the agent cannot write.
 - **`failOpen`.** With it set, a registry that cannot be read lets the buy through, marked (test: "...unless the caller chose failOpen, and then it says so"). It never
   overrides a contradiction, a pause, a stopped chain or the policy, but an outage it does.
-- **No halt and no pending multiplier on Base.** Coinbase publishes neither, so on Base the guard asks the issuer's
+- **No halt and no pending multiplier on Base.** Coinbase publishes neither, and may change a Base token's multiplier
+  with no notice, so read the multiplier yourself right before the swap. On Base the guard asks the issuer's
   list (`/verify`) and the chain's pause and sequencer, and its allow says nothing of a halt or a pending change of the
   share multiplier (test: "KNOWN LIMIT: on Base the guard reads no halt and no pending multiplier (Coinbase publishes neither): it allows a listed token without asking check_before_buy, and its decision names neither").
   On Robinhood Chain it reads both since 0.7.0 (test: "...the halt is read for each decision, never kept: a halt that starts between two buys refuses the second"). The server's

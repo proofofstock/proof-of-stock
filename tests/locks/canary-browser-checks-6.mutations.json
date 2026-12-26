@@ -1,0 +1,23 @@
+{
+  "_finding": "Owner's alerts, 17.12: GeckoTerminal limited the host's address, the Demo Agent's market search failed in the browser and the canary alerted on our site. The agent now says so and falls back to the issuer-listed search; the canary forgives the search's own refusal only after that fallback, never a refusal of Base's RPC, and notes the fallback on the passing line. Cut in two on 25.12, after the loopback's waits were capped: this file alone was still the heaviest single lock, so the mutations that run longest went to a file of their own.",
+  "target": "scripts/canary-browser.mjs",
+  "runner": [
+    "node",
+    "scripts/canary-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a warn Original card passes without the fallback",
+      "find": "(fellBack && has('Original', 'warn'))",
+      "replace": "has('Original', 'warn')",
+      "expect": "FAIL ...a warn Original card with no fallback said is red"
+    },
+    {
+      "name": "the buy check is named otherwise, so a warn-Original run finds no buy line",
+      "find": "  demoBuy: 'the Demo Agent reaches the simulated buy:",
+      "replace": "  demoBuy: 'the Demo Agent gets to the simulated buy:",
+      "expect": "FAIL ...a warn Original card with no fallback said is red"
+    }
+  ],
+  "timeoutMs": 420000
+}

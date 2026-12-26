@@ -162,7 +162,7 @@ console.log('the server writes it from the answer it holds, and asks nobody for 
   }
   const [on1, on2] = await page(true)
   // With no exam source on this server (exam.url null), its Proof names no exam.
-  check('with the example on, the hero shows the card from the held answer, once, and the page no side-by-side', on1.split('id="hero-ev"').length === 2 && /<aside class="ev" id="hero-ev"/.test(on1) && /<details class="ev-proof"><summary>Proof<\/summary><p>[^<]*<code>[0-9a-f]{64}<\/code> · price at block 4242001<\/p><\/details>/.test(on1) && !on1.includes('class="cmp') && !/ev-exam/.test(on1), (on1.match(/<details class="ev-proof">[\s\S]*?<\/details>/) || [''])[0])
+  check('with the example on, the hero shows the card from the held answer, once, and the comparison below is the short one from the same answer', on1.split('id="hero-ev"').length === 2 && /<aside class="ev" id="hero-ev"/.test(on1) && /<details class="ev-proof"><summary>Proof<\/summary><p>[^<]*<code>[0-9a-f]{64}<\/code> · price at block 4242001<\/p><\/details>/.test(on1) && on1.split('id="dry-live"').length === 2 && /<div class="cmp-sim cmp-short" id="dry-live">[\s\S]*?<span class="cmp-live">Live<\/span>/.test(on1) && !on1.includes('cmp-more') && !/ev-exam/.test(on1), (on1.match(/<details class="ev-proof">[\s\S]*?<\/details>/) || [''])[0])
   check('...and page views ask nothing more: one ask for every view', asks === 1 && on2 === on1, String(asks))
   const [off] = await page(false)
   check('with it off, the hero keeps its short line', off.includes(FALLBACK) && asks === 1)

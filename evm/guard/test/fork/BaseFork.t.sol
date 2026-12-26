@@ -3,7 +3,24 @@ pragma solidity 0.8.30;
 
 import {Base} from "../utils/Base.sol";
 import {PosGuard} from "../../src/PosGuard.sol";
-import {IDShareFactory} from "../../src/IssuerInterfaces.sol";
+import {IDShareFactory, IBeacon} from "../../src/IssuerInterfaces.sol";
+
+/// Dinari's factory also names the wrapped dShares' beacon, which answers implementation() too: never the pin.
+interface IDShareFactoryWrapped {
+    function getWrappedDShareBeacon() external view returns (address);
+}
+
+/// Dinari's dShare beacon, an OpenZeppelin UpgradeableBeacon (answers owner() and upgradeTo).
+interface IDShareBeaconAdmin {
+    function owner() external view returns (address);
+    function upgradeTo(address implementation) external;
+}
+
+contract NewDShareCode {
+    function paused() external pure returns (bool) {
+        return false;
+    }
+}
 
 contract DinariGasProbe {
     function measure(PosGuard g, address token) external view returns (uint256 first, uint256 second) {
@@ -48,6 +65,15 @@ contract BaseForkTest is Base {
     address internal constant B20_FACTORY = 0xB20f000000000000000000000000000000000000;
     /// The first dShare in the factory's own set (read 12.12).
     address internal constant DSHARE = 0x41F7A63713e76c0aB800Be03Bae9F17B8A356348;
+    /// Dinari's dShare beacon, pinned as DSHARE_BEACON. Read 25.12 (block 75121016): the factory's own storage names it
+    /// (DShareFactoryStorage.dShareBeacon, the first word at the ERC-7201 slot below), and the ERC-1967 beacon slot of
+    /// every dShare in the factory's set holds it. Its implementation and owner as read that day; the owner has no code.
+    address internal constant DSHARE_BEACON = 0x6Aa1BDa7e764BC62589E64F371A4022B80B3c72a;
+    address internal constant DSHARE_IMPL_1225 = 0xF3889C511892BC2c5F73C1A6294058E083684C47;
+    address internal constant DSHARE_BEACON_OWNER_1225 = 0x06B09f6008780771980BFE7D4BB821f5F1Aa60a3;
+    bytes32 internal constant DSHARE_FACTORY_STORAGE = 0x624c7938caaf85453d1e344eb5510e0efc5d0cf6f1e8d4a400187ed89d63af00;
+    /// bytes32(uint256(keccak256("eip1967.proxy.beacon")) - 1)
+    bytes32 internal constant ERC1967_BEACON = 0xa3f0ad74e5423aebfd80d3ef4346578335a9a72aeaee59ff6cb3582b35133d50;
     address internal constant GUARDIAN = address(0x6A);
     address internal constant BEATER_K = address(0xB1);
 
@@ -77,13 +103,21 @@ contract BaseForkTest is Base {
         if (!live) return;
         vm.createSelectFork(vm.envOr("POS_FORK_RPC_BASE", string("https://base-rpc.publicnode.com")));
         guard = new PosGuard(
-            PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), DSHARE_FACTORY), GUARDIAN
+            PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), DSHARE_FACTORY, DSHARE_BEACON),
+            GUARDIAN
         );
         bytes32 beater = guard.BEATER();
         vm.prank(GUARDIAN);
         guard.proposeRole(beater, BEATER_K);
         vm.warp(block.timestamp + guard.GRANT_DELAY());
         guard.executeRole(beater, BEATER_K);
+        vm.prank(BEATER_K);
+        guard.beat();
+    }
+
+    /// IDENTITY_COOLDOWN passes on the fork, and a beat follows.
+    function _mature() internal {
+        vm.warp(block.timestamp + guard.IDENTITY_COOLDOWN());
         vm.prank(BEATER_K);
         guard.beat();
     }
@@ -101,11 +135,50 @@ contract BaseForkTest is Base {
         (bool listed, uint8 issuer) = guard.isIssuerToken(DSHARE);
         assertTrue(listed && issuer == 3, "listed as Dinari");
         (, uint256 flags,,) = guard.check(DSHARE, 0);
+        assertTrue(flags & guard.NEW_IDENTITY() != 0, "not anchored yet: a new identity");
+        guard.anchorDinari(DSHARE);
+        _mature();
+        (, flags,,) = guard.check(DSHARE, 0);
         assertEq(flags & ~guard.PAUSED(), 0, "ok apart from an issuer pause");
         (listed,) = guard.isIssuerToken(address(0xDEAD));
         assertFalse(listed, "an arbitrary address");
         (listed,) = guard.isIssuerToken(DSHARE_FACTORY);
         assertFalse(listed, "the factory itself");
+    }
+
+    /// The beacon pin is Dinari's: the factory's own storage names it, and the dShare this suite reads delegates through
+    /// it. Pins the beacon's implementation and owner as read on 25.12, so a change fails here and is read again.
+    /// POINT IN TIME, like the Coinbase factory below: the owner is one account without code and can upgrade every
+    /// dShare in one transaction; the guard then reads CODE_CHANGED for CODE_COOLDOWN.
+    function test_fork_dshareBeaconIsDinarisAndWatched() public onlyLive {
+        assertEq(address(uint160(uint256(vm.load(DSHARE_FACTORY, DSHARE_FACTORY_STORAGE)))), DSHARE_BEACON, "factory's own beacon");
+        assertEq(address(uint160(uint256(vm.load(DSHARE, ERC1967_BEACON)))), DSHARE_BEACON, "the dShare's beacon slot");
+        assertEq(IDShareFactory(DSHARE_FACTORY).getDShareBeacon(), DSHARE_BEACON, "the factory's getter names the pin");
+        assertTrue(IDShareFactoryWrapped(DSHARE_FACTORY).getWrappedDShareBeacon() != DSHARE_BEACON, "not the wrapped beacon");
+        assertEq(IBeacon(DSHARE_BEACON).implementation(), DSHARE_IMPL_1225, "implementation changed since 25.12: read it again");
+        address owner = IDShareBeaconAdmin(DSHARE_BEACON).owner();
+        assertEq(owner, DSHARE_BEACON_OWNER_1225, "beacon owner changed since 25.12");
+        assertEq(owner.code.length, 0, "the owner is an account without code (point in time)");
+        (address accepted,,) = guard.codeWatch(3);
+        assertEq(accepted, DSHARE_IMPL_1225, "code accepted at deploy");
+
+        guard.anchorDinari(DSHARE);
+        vm.expectRevert(abi.encodeWithSignature("AnchorHolds(address)", DSHARE));
+        guard.clearAnchor(DSHARE); // Dinari lists it: its anchor cannot be cleared
+        _mature();
+        (, uint256 flags,,) = guard.check(DSHARE, 0);
+        assertEq(flags & guard.CODE_CHANGED(), 0, "no change yet");
+        // On the fork only: the owner points the beacon at new code; every dShare reads CODE_CHANGED.
+        address fresh = address(new NewDShareCode());
+        vm.prank(owner);
+        IDShareBeaconAdmin(DSHARE_BEACON).upgradeTo(fresh);
+        (, flags,,) = guard.check(DSHARE, 0);
+        assertTrue(flags & guard.CODE_CHANGED() != 0, "an upgrade of Dinari's beacon is seen");
+        guard.noteImplementation(3);
+        vm.warp(block.timestamp + guard.CODE_COOLDOWN());
+        guard.noteImplementation(3);
+        (accepted,,) = guard.codeWatch(3);
+        assertEq(accepted, fresh, "accepted after the cooldown");
     }
 
     /// "Created by CB_FACTORY" means "vouched by Coinbase" only while Coinbase's factory refuses strangers. This holds

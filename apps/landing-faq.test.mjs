@@ -110,17 +110,18 @@ console.log('no Bankr line in the connect list')
   check('the agents section names no Bankr skill and links no Bankr submission', !/Bankr/.test(agents) && !agents.includes('BankrBot/skills'))
 }
 
-console.log('the look-alikes, one line since the home cut (owner, 24.12)')
+console.log('the look-alikes, a short block again (owner, 24.12 cut, 25.12 back)')
 {
-  const line = (html.match(/<!--look-line-->([\s\S]*?)<!--\/look-line-->/) || [])[1] || ''
-  check('it sits after connecting an agent and before the trust questions, reachable as #findings', html.indexOf('class="agents sec"') > 0 && html.indexOf('class="agents sec"') < html.indexOf('<!--look-line-->') && html.indexOf('<!--look-line-->') < html.indexOf('class="faq sec"') && /<p class="cut-line cut-look sec" id="findings">/.test(line) && /id="board-title"/.test(line))
-  check('...says what it shows and links the look-alikes, with their evidence, on Look-alikes', /open look-alikes<span class="base-only"> on Base<\/span>, each with its evidence\. <a class="inline-link" href="impostors">See them on Look-alikes →<\/a>/i.test(line))
-  check('...links nowhere outside the site: it must not advertise a fake', line && !/href="https?:/.test(line))
+  const sec = (html.match(/<section class="board sec" id="findings"[\s\S]*?<\/section>/) || [''])[0]
+  const slot = (html.match(/<!--look-->([\s\S]*?)<!--\/look-->/) || [])[1] || ''
+  check('it sits after connecting an agent and before the trust questions, reachable as #findings', html.indexOf('class="agents sec"') > 0 && html.indexOf('class="agents sec"') < html.indexOf('id="findings"') && html.indexOf('id="findings"') < html.indexOf('class="faq sec"') && sec.includes('<!--look-->') && /id="board-title"/.test(sec))
+  check('...says what it shows and links the look-alikes, with their evidence, on Look-alikes', /Tokens that copy a listed stock&#39;s ticker or an issuer&#39;s naming, each with its evidence.|Tokens that copy a listed stock's ticker or an issuer's naming, each with its evidence./.test(sec) && /<a class="inline-link" href="impostors">Every case on Look-alikes →<\/a>/.test(sec))
+  check('...links nowhere outside the site: it must not advertise a fake', sec && !/href="https?:/.test(sec))
   const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  // A reader that runs no script takes a sentence in the page as a claim (21.11): the line as written carries no count
-  // and no empty state; the server writes the count in (apps/stocks-trust-strip.mjs lookLineHtml), and no script does.
-  check('...as written it claims no count and no empty state; no script writes into it', !/\d/.test(line.replace(/id="[^"]*"/g, '')) && !/No new look-alikes|nothing flagged|no look-alikes/i.test(line) && !/findingsBoard|board-rows|board-counts|getElementById\('findings'\)|\$\('#findings'\)/.test(js))
-  check('...and the board\'s table, rows and script are gone from the page', !/board-table|board-rows|board-counts|board-empty/.test(html) && !/async function findingsBoard/.test(js))
+  // A reader that runs no script takes a sentence in the page as a claim (21.11): the block as written carries no count
+  // and no empty state; the server writes the week in (apps/stocks-home-blocks.mjs lookHtml), and app.js draws nothing.
+  check('...as written it claims no count and no empty state; app.js writes nothing into it', !/\d/.test(slot.replace(/id="[^"]*"/g, '')) && !/No new look-alike|nothing flagged|no look-alikes/i.test(slot) && !/findingsBoard|board-rows|board-counts|getElementById\('findings'\)|\$\('#findings'\)/.test(js))
+  check('...and the old board\'s table, rows and script stay gone', !/board-table|board-rows|board-counts|board-empty/.test(html) && !/async function findingsBoard/.test(js))
 }
 
 console.log('the terminal script')

@@ -1,0 +1,22 @@
+{
+  "_finding": "The server writes the three blocks for the chains the page shows: Base alone while index.html carries no-rh (owner, 23.12, until the Base Stocks Maxxing results). A filter dropped would put Robinhood Chain on the landing in the tape, the look-alikes and their counts.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/landing-return.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the server shows every chain though the page hides Robinhood Chain",
+      "find": "function landingChains () { return Object.keys(CHAINS).filter((c) => !(hideRh && c === 'robinhood')) }",
+      "replace": "function landingChains () { return Object.keys(CHAINS) }",
+      "expect": "FAIL the tape carries Base's priced tokens"
+    },
+    {
+      "name": "the landing's week is counted by a rule of its own",
+      "find": "    const week = per.reduce((s, x) => s + newInWeek(x.pub.items, t), 0)\n",
+      "replace": "    const week = per.reduce((s, x) => s + x.pub.items.length, 0)\n",
+      "expect": "FAIL ...the week's count is the one /api/impostors answers"
+    }
+  ]
+}

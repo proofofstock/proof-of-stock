@@ -1,0 +1,112 @@
+{
+  "_finding": "Robinhood Chain has a second free node of another operator for the code reader (25.12): a whole read is confirmed by it, not by the host's paid node; its logs answer confirms the public node's; when it does not answer the logs at all, the public node's answer is taken alone (never the second's when the public node failed, in the logs or anywhere earlier in the cycle; a window deeper than the second serves keyless ends unconfirmed the same way), counted, as with one free node, so its outage never turns every cycle into a whole read on the host's node; a logs answer it gives that differs is never taken alone; without a host's node nothing is taken alone; Base keeps its rule (logs confirmed or not taken).",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the second free node is dropped",
+      "find": "    Object.freeze({ url: ROBINHOOD_SECOND_FREE_RPC, paceMs: FREE_PACE_MS, batch: FREE_BATCH }),\n",
+      "replace": "",
+      "expect": "FAIL the built-in free nodes: Base's keyless five, then Robinhood Chain's public node and its second"
+    },
+    {
+      "name": "the second free node is not batched",
+      "find": "    Object.freeze({ url: ROBINHOOD_SECOND_FREE_RPC, paceMs: FREE_PACE_MS, batch: FREE_BATCH }),",
+      "replace": "    Object.freeze({ url: ROBINHOOD_SECOND_FREE_RPC, paceMs: 250 }),",
+      "expect": "FAIL ...the second is keyless https, FREE_BATCH calls a batch, at least FREE_PACE_MS apart"
+    },
+    {
+      "name": "the second free node is the host's operator",
+      "find": "export const ROBINHOOD_SECOND_FREE_RPC = 'https://rpc-robinhood.blockmachine.io'",
+      "replace": "export const ROBINHOOD_SECOND_FREE_RPC = 'https://robinhood.drpc.org'",
+      "expect": "FAIL Robinhood Chain's free nodes are run by two operators, neither of them the host's node's"
+    },
+    {
+      "name": "the second free node is the public node's operator",
+      "find": "export const ROBINHOOD_SECOND_FREE_RPC = 'https://rpc-robinhood.blockmachine.io'",
+      "replace": "export const ROBINHOOD_SECOND_FREE_RPC = 'https://rpc2.mainnet.chain.robinhood.com'",
+      "expect": "FAIL Robinhood Chain's free nodes are run by two operators, neither of them the host's node's"
+    },
+    {
+      "name": "Robinhood Chain is not a logs-alone chain",
+      "find": "export const LOGS_ALONE_CHAINS = Object.freeze(['robinhood'])",
+      "replace": "export const LOGS_ALONE_CHAINS = Object.freeze([])",
+      "expect": "FAIL the second free node down: the logs taken alone, counted; still an events read, the host's node not asked"
+    },
+    {
+      "name": "Base becomes a logs-alone chain",
+      "find": "export const LOGS_ALONE_CHAINS = Object.freeze(['robinhood'])",
+      "replace": "export const LOGS_ALONE_CHAINS = Object.freeze(['robinhood', 'base'])",
+      "expect": "FAIL only Robinhood Chain takes a logs answer alone when its other free node does not answer"
+    },
+    {
+      "name": "the chain's rule is not passed to the logs read",
+      "find": "firstFromAny: true, alone: aloneFor(chain, node, ctx) })",
+      "replace": "firstFromAny: true, alone: false })",
+      "expect": "FAIL the second free node down: the logs taken alone, counted; still an events read, the host's node not asked"
+    },
+    {
+      "name": "every chain takes the logs alone",
+      "find": "firstFromAny: true, alone: aloneFor(chain, node, ctx) })",
+      "replace": "firstFromAny: true, alone: true })",
+      "expect": "FAIL Base, its other free node refusing the logs: not taken alone, the cycle reads every slot"
+    },
+    {
+      "name": "the rule is passed to the next free node",
+      "find": "      return agreed(chain, next, ctx, read, sig, { hostConfirms, why, firstFromAny })",
+      "replace": "      return agreed(chain, next, ctx, read, sig, { hostConfirms, why, firstFromAny, alone })",
+      "expect": "FAIL the public node refusing the logs: the second's answer not taken alone, every slot read, the host's node not asked"
+    },
+    {
+      "name": "a differing answer is taken alone",
+      "find": "    if (answers.length === 1 && !hostConfirms && others.some((n) => n.host) && (others.every((n) => n.host) || alone)) { counters.unconfirmed++; return first }",
+      "replace": "    if (!hostConfirms && others.some((n) => n.host) && (others.every((n) => n.host) || alone)) { counters.unconfirmed++; return first }",
+      "expect": "FAIL two free nodes that disagree and no permit for the host's node: not taken alone, every slot read"
+    },
+    {
+      "name": "taken alone with no host's node",
+      "find": "    if (answers.length === 1 && !hostConfirms && others.some((n) => n.host) && (others.every((n) => n.host) || alone)) { counters.unconfirmed++; return first }",
+      "replace": "    if (answers.length === 1 && !hostConfirms && ((others.length > 0 && others.every((n) => n.host)) || alone)) { counters.unconfirmed++; return first }",
+      "expect": "FAIL the second free node down and no host's node: the logs not taken alone, nothing carried"
+    },
+    {
+      "name": "the rule holds for whichever free node runs the cycle",
+      "find": "    if (!LOGS_ALONE_CHAINS.includes(chain) || node !== ctx.nodes.find((n) => !n.host)) return false",
+      "replace": "    if (!LOGS_ALONE_CHAINS.includes(chain)) return false",
+      "expect": "FAIL the public node wholly down, the second hides an upgrade: never taken alone, the host's node confirms, the upgrade is read"
+    },
+    {
+      "name": "a slot-read fall-through takes the second alone",
+      "find": "    if (!LOGS_ALONE_CHAINS.includes(chain) || node !== ctx.nodes.find((n) => !n.host)) return false",
+      "replace": "    if (!LOGS_ALONE_CHAINS.includes(chain)) return false",
+      "expect": "FAIL the public node failing a slot read after its logs, the second hides an upgrade: never taken alone, the host's node confirms, the upgrade is read"
+    },
+    {
+      "name": "a head-behind fall-through takes the second alone",
+      "find": "    if (!LOGS_ALONE_CHAINS.includes(chain) || node !== ctx.nodes.find((n) => !n.host)) return false",
+      "replace": "    if (!LOGS_ALONE_CHAINS.includes(chain)) return false",
+      "expect": "FAIL the public node its head behind the last reading, the second hides an upgrade: never taken alone, the host's node confirms, the upgrade is read"
+    },
+    {
+      "name": "a host-named list takes any first node alone",
+      "find": "    return !node.fromEnv || (pub != null && sameUrl(node.url) === sameUrl(pub))",
+      "replace": "    return true",
+      "expect": "FAIL STP_CODE_RPC_FREE_ROBINHOOD with another node first, the other free node down: not taken alone, every slot read"
+    },
+    {
+      "name": "a host-named list never takes the public node alone",
+      "find": "    return !node.fromEnv || (pub != null && sameUrl(node.url) === sameUrl(pub))",
+      "replace": "    return !node.fromEnv",
+      "expect": "FAIL STP_CODE_RPC_FREE_ROBINHOOD with the public node first, the other free node down: taken alone, an events read"
+    },
+    {
+      "name": "env-listed nodes are not marked",
+      "find": ".map((url) => ({ url, paceMs: FREE_PACE_MS, batch: FREE_BATCH, fromEnv: true }))",
+      "replace": ".map((url) => ({ url, paceMs: FREE_PACE_MS, batch: FREE_BATCH }))",
+      "expect": "FAIL STP_CODE_RPC_FREE_ROBINHOOD with another node first, the other free node down: not taken alone, every slot read"
+    }
+  ]
+}

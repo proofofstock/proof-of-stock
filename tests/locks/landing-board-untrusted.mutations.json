@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "the landing writes case rows again",
-      "find": "<!--look-line-->",
-      "replace": "<table><tbody id=\"board-rows\"></tbody></table><!--look-line-->",
-      "expect": "FAIL ...and it writes no case row"
+      "find": "<!--look-->",
+      "replace": "<table><tbody id=\"board-rows\"></tbody></table><!--look-->",
+      "expect": "FAIL ...and the look-alikes block carries none of it"
     }
   ]
 }

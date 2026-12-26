@@ -11,7 +11,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { PINS, callData, checkCoinbase, checkRobinhood } from './scripts/live-check.mjs'
-import { rolesOf, compilerOf, deploymentOf, guardArgsOf, createAddressOf, sameRuntime, b20ReadProblems, isLocal, CHAIN_ID, hookFlagsOf, examplesInputsOf, examplesOf, HOOK_FLAGS, CREATE2_DEPLOYER, POOL_MANAGER, WETH, USDC } from './scripts/deploy-testnet.mjs'
+import { rolesOf, compilerOf, deploymentOf, guardArgsOf, createAddressOf, sameRuntime, b20ReadProblems, isLocal, CHAIN_ID, hookFlagsOf, examplesInputsOf, examplesOf, testDShareOf, HOOK_FLAGS, CREATE2_DEPLOYER, POOL_MANAGER, WETH, USDC, GUARD_ARGS_SIG, PIN_KEYS } from './scripts/deploy-testnet.mjs'
 import { verdict as mutantVerdict, MUTANTS } from './scripts/mutate.mjs'
 import { MIRRORS } from '../../scripts/stocks/issuer-mirror.mjs'
 import { DINARI_FACTORY } from '../core/stocks/registries.mjs'
@@ -34,13 +34,21 @@ check('B20 factory pin is the precompile', PINS.b20Factory === '0xb20f0000000000
 
 // The fork tests name the same real contracts.
 const forkSrc = lc(fs.readFileSync(path.join(here, 'test/fork/RobinhoodFork.t.sol'), 'utf8') + fs.readFileSync(path.join(here, 'test/fork/BaseFork.t.sol'), 'utf8'))
-for (const k of ['rhFactory', 'rhBeacon', 'dshareFactory']) check(`fork tests use the ${k} pin`, forkSrc.includes(PINS[k].slice(2)))
+for (const k of ['rhFactory', 'rhBeacon', 'dshareFactory', 'dshareBeacon']) check(`fork tests use the ${k} pin`, forkSrc.includes(PINS[k].slice(2)))
 
 // 2. Calls: the selectors the contract's interfaces are pinned to (test/Selectors.t.sol).
 const selectors = lc(fs.readFileSync(path.join(here, 'test/Selectors.t.sol'), 'utf8'))
 check('isB20 call', callData.isB20(PINS.cbFactory).startsWith('0xfa19b927') && selectors.includes('0xfa19b927'))
 check('getB20Address call', callData.getB20Address(0x52).startsWith('0x8c30260f') && selectors.includes('0x8c30260f'))
 check('tokenAddress call', callData.tokenAddress('0x01').startsWith('0x97bb3ce9') && selectors.includes('0x97bb3ce9'))
+check('isB20Initialized, on the identity path, is pinned', selectors.includes('0x6a45ba98'))
+// The flags the drills name are the contract's (an off-chain reader that misses a bit reads a refusal as "none").
+{
+  const src = fs.readFileSync(path.join(here, 'src/PosGuard.sol'), 'utf8')
+  const bits = [...src.matchAll(/uint256 public constant ([A-Z_]+) = (\d+);/g)].map((m) => [m[1], Number(m[2])])
+  const drill = fs.readFileSync(path.join(here, 'ops/drill.mjs'), 'utf8')
+  check('every check() flag of the contract is named by the drills', bits.length === 8 && bits.every(([n, b]) => drill.includes(`${b}: '${n}'`)), JSON.stringify(bits))
+}
 const g = callData.getB20Address(0x52).slice(10)
 check('getB20Address args: variant 0, Coinbase factory, salt', g.length === 192 && /^0{64}$/.test(g.slice(0, 64)) &&
   g.slice(64, 128).endsWith(PINS.cbFactory.slice(2)) && BigInt('0x' + g.slice(128)) === 0x52n)
@@ -98,15 +106,20 @@ try {
   // The guard is sent by the wrapper with cast (step 2), not by forge: it comes in beside the broadcast.
   const guard = { address: a(0x103), tx: h(3), block: 103, constructor_args: ['(…)', a(0x6a)] }
   const b20 = { address: a(0xb20), salt: h(1), tx: h(5), block: 105, anchor_tx: h(6) }
-  const rec = deploymentOf({ run, guard, b20, roles, compiler: comp, commit: 'abc' })
+  const beacon = a(0xbea)
+  const rec = deploymentOf({ run, guard, beacon, b20, dshareAnchor: h(7), roles, compiler: comp, commit: 'abc' })
+  check('deploy record: the dShare beacon stand-in pinned and recorded, the test dShare anchored', rec.pins.dshare_beacon === beacon && rec.contracts.TestnetDShareBeacon.address === beacon && rec.contracts.TestnetDShareBeacon.created_by === a(0x102) && rec.test_tokens.dinari_standin.anchor_tx === h(7) && testDShareOf(run) === a(0x999) && testDShareOf({ transactions: [] }) === null)
+  check('deploy record: refuses a missing dShare beacon', throws(() => deploymentOf({ run, guard, b20, roles, compiler: comp, commit: 'abc' })))
+  check('deploy record: the pins in the constructor\'s order, seven of them', PIN_KEYS.length === 7 && PIN_KEYS.every((k) => k in rec.pins) && /\(address,address,address,address,address,address,address\),address/.test(GUARD_ARGS_SIG))
   check('deploy record: labelled testnet, Base Sepolia', rec.testnet === true && rec.chain_id === 84532 && /TESTNET ONLY/.test(rec.notice))
   check('deploy record: addresses, block and tx of each contract', rec.contracts.PosGuard.address === a(0x103) && rec.contracts.PosGuard.block === 103 && rec.deployed_at_block === 103 && rec.contracts.PosGuard.tx === h(3))
   check('deploy record: the pins name the stand-ins and the real precompiles', rec.pins.cb_factory === a(0x101) && rec.pins.dshare_factory === a(0x102) && rec.pins.b20_factory === '0xb20f000000000000000000000000000000000000' && rec.pins.rh_factory === null)
   check('deploy record: roles are intended, not granted', rec.roles.halters_intended.length === 2 && rec.roles.beaters_intended.length === 2 && /48 hours/.test(rec.roles.note) && /BEATER 6 hours/.test(rec.roles.note) && rec.test_tokens.dinari_standin.address === a(0x999))
-  check('deploy record: the B20 test token, anchored at deploy', rec.test_tokens.coinbase_standin.address === a(0xb20) && rec.test_tokens.coinbase_standin.anchor_tx === h(6) && /^untested: /.test(rec.test_tokens.coinbase_standin.non_zero_policy_path) && !deploymentOf({ run, guard, roles, compiler: comp, commit: 'abc' }).test_tokens.coinbase_standin)
-  check('deploy record: refuses a missing or malformed guard', throws(() => deploymentOf({ run, roles, compiler: comp, commit: 'abc' })) && throws(() => deploymentOf({ run, guard: { ...guard, tx: '0x12' }, roles, compiler: comp, commit: 'abc' })))
-  const ga = guardArgsOf({ issuer: a(0x101), factory: a(0x102), guardian: a(0x6a) })
-  check('deploy: the guard\'s constructor args pin the real precompiles, the stand-ins and no Robinhood', ga[1] === `(${a(0)},${a(0)},0xb20f000000000000000000000000000000000000,0x8453000000000000000000000000000000000002,${a(0x101)},${a(0x102)})` && ga[2] === a(0x6a))
+  check('deploy record: the B20 test token, anchored at deploy', rec.test_tokens.coinbase_standin.address === a(0xb20) && rec.test_tokens.coinbase_standin.anchor_tx === h(6) && /^untested: /.test(rec.test_tokens.coinbase_standin.non_zero_policy_path) && !deploymentOf({ run, guard, beacon, roles, compiler: comp, commit: 'abc' }).test_tokens.coinbase_standin)
+  check('deploy record: refuses a missing or malformed guard', throws(() => deploymentOf({ run, beacon, roles, compiler: comp, commit: 'abc' })) && throws(() => deploymentOf({ run, guard: { ...guard, tx: '0x12' }, beacon, roles, compiler: comp, commit: 'abc' })))
+  const ga = guardArgsOf({ issuer: a(0x101), factory: a(0x102), beacon: a(0x1b), guardian: a(0x6a) })
+  check('deploy: the guard\'s constructor args pin the real precompiles, the stand-ins, the beacon stand-in and no Robinhood', ga[0] === GUARD_ARGS_SIG && ga[1] === `(${a(0)},${a(0)},0xb20f000000000000000000000000000000000000,0x8453000000000000000000000000000000000002,${a(0x101)},${a(0x102)},${a(0x1b)})` && ga[2] === a(0x6a) && throws(() => guardArgsOf({ issuer: a(0x101), factory: a(0x102), guardian: a(0x6a) })))
+  check('deploy: the dShare beacon stand-in is the factory stand-in\'s first CREATE (nonce 1)', createAddressOf(a(0x102), 1) !== createAddressOf(a(0x102), 0))
   // Known CREATE addresses (the deterministic-deployment and anvil defaults), nonce 0, 1 and a two-byte nonce.
   check('deploy: CREATE address from sender and nonce', createAddressOf('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266', 0) === '0x5fbdb2315678afecb367f032d93f642f64180aa3' &&
     createAddressOf('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266', 1) === '0xe7f1725e7734ce288f8367e1bb143e90bb3f0512')
@@ -116,14 +129,14 @@ try {
     const refs = { 7: [{ start: 2, length: 32 }] }
     const deployed = '0x6080' + 'ee'.repeat(32) + 'aabbcc'
     check('mutants: a compile error, a red run without a named failure and a failure of another test are not kills', mutantVerdict({ status: 1, failing: [], broken: true }) === 'BROKEN' && mutantVerdict({ status: 1, failing: [] }) === 'UNCLEAR' && mutantVerdict({ status: 0, failing: [] }) === 'SURVIVED' && mutantVerdict({ status: 1, failing: ['T.test_a()'] }, 'test_b') === 'WRONG KILL' && mutantVerdict({ status: 1, failing: ['T.test_b()'] }, 'test_b') === 'killed' && MUTANTS.every((m) => m.length === 4 || m.length === 6))
-    check('deploy: a freshly anchored B20 must read none of PAUSED, NOT_LISTED, IDENTITY_UNREADABLE, ZERO_ADDRESS, and its receiver rule (known, allowed)', b20ReadProblems('0', 'true', 'true').length === 0 && b20ReadProblems('2', 'true', 'true').length === 0 && b20ReadProblems('4', 'true', 'true').length === 0 && b20ReadProblems('8', 'true', 'true').join() === 'check() flags PAUSED' && b20ReadProblems('65', 'true', 'true').length === 2 && b20ReadProblems('32', 'true', 'true').join() === 'check() flags ZERO_ADDRESS' && b20ReadProblems('0', 'false', 'false').join() === 'recipientAllowed() is unknown' && b20ReadProblems('0', 'true', 'false').join() === 'recipientAllowed() refuses under policy 0')
+    check('deploy: a freshly anchored B20 must read none of PAUSED, NOT_LISTED, IDENTITY_UNREADABLE, ZERO_ADDRESS, and its receiver rule (known, allowed)', b20ReadProblems('0', 'true', 'true').length === 0 && b20ReadProblems('2', 'true', 'true').length === 0 && b20ReadProblems('4', 'true', 'true').length === 0 && b20ReadProblems('8', 'true', 'true').join() === 'check() flags PAUSED' && b20ReadProblems('65', 'true', 'true').length === 2 && b20ReadProblems('32', 'true', 'true').join() === 'check() flags ZERO_ADDRESS' && b20ReadProblems('130', 'true', 'true').length === 0 && b20ReadProblems('0', 'false', 'false').join() === 'recipientAllowed() is unknown' && b20ReadProblems('0', 'true', 'false').join() === 'recipientAllowed() refuses under policy 0')
     check('deploy: the code at the guard is the code built here (immutables masked, the rest by keccak)', sameRuntime(deployed, built, refs) && !sameRuntime('0x6080' + 'ee'.repeat(32) + 'aabbcd', built, refs) && !sameRuntime(deployed, built, {}) && !sameRuntime('0x', '0x', {}))
   }
   check('deploy record: commit and compiler kept', rec.commit === 'abc' && rec.compiler.solc === '0.8.30')
-  check('deploy record: refuses another chain', throws(() => deploymentOf({ run: { ...run, chain: 8453 }, guard, roles, compiler: comp, commit: 'abc' })))
-  check('deploy record: refuses a failed or unsent transaction', throws(() => deploymentOf({ run: { ...run, receipts: run.receipts.map((r, i) => i === 1 ? { ...r, status: '0x0' } : r) }, guard, roles, compiler: comp, commit: 'abc' })) &&
-    throws(() => deploymentOf({ run: { ...run, receipts: run.receipts.slice(0, 2) }, guard, roles, compiler: comp, commit: 'abc' })))
-  check('deploy record: refuses a broadcast from another account', throws(() => deploymentOf({ run, guard, roles: { ...roles, deployer: a(0xee) }, compiler: comp, commit: 'abc' })))
+  check('deploy record: refuses another chain', throws(() => deploymentOf({ run: { ...run, chain: 8453 }, guard, beacon, roles, compiler: comp, commit: 'abc' })))
+  check('deploy record: refuses a failed or unsent transaction', throws(() => deploymentOf({ run: { ...run, receipts: run.receipts.map((r, i) => i === 1 ? { ...r, status: '0x0' } : r) }, guard, beacon, roles, compiler: comp, commit: 'abc' })) &&
+    throws(() => deploymentOf({ run: { ...run, receipts: run.receipts.slice(0, 2) }, guard, beacon, roles, compiler: comp, commit: 'abc' })))
+  check('deploy record: refuses a broadcast from another account', throws(() => deploymentOf({ run, guard, beacon, roles: { ...roles, deployer: a(0xee) }, compiler: comp, commit: 'abc' })))
   // A kept record, once there is one, says testnet and names a contract that is on Base Sepolia only.
   const kept = path.join(here, 'deployments', 'base-sepolia.json')
   if (fs.existsSync(kept)) {

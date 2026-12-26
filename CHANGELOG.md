@@ -33,6 +33,26 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - A chunk a node refuses for its size (an HTTP 413, or a gas or size error, never a rate limit) is read again as two
     halves at the same block, each once, so a node that lowers its cap slows the read down instead of breaking it.
     The provider's own error text is never kept; the failure carries one fixed word.
+- **The docs and the check_before_buy tool say Coinbase may change a Base multiplier with no notice** (owner, 25.12).
+  Coinbase's list publishes no pending multiplier, and a change can take effect in the block that announces it, so on
+  Base `multiplier_not_pending: true` (`basis: not_reported`) and `multiplier_pending: null` mean no change was
+  published, not that none is coming. An agent reads `multiplier` again right before it signs. Wording only: no rule,
+  default or answer changes. In the passport, HTTP and tools references, the methodology, the check-before-buy how-to,
+  the MCP tool description and its `multiplier_not_pending` policy field, and the guard README's known limits.
+- **The guard README describes `failOpen` in full** (owner, 25.12): what it does, its default, the cases it lets a buy
+  through and those it never does, when to set it, and the risk. README only, for the unpublished 0.7.2; no code changes.
+- **The code reader has a second free node on Robinhood Chain** (owner, 25.12). Robinhood Chain had one free node
+  (its public node), so every slot it read was confirmed by the host's paid node, and its upgrade-event answer was
+  taken unconfirmed. A second keyless node, run by another operator than the chain's own and the host's, now confirms
+  both: a whole read and an events read are kept on two free operators' agreement, without the host's node. Before it
+  was added it was probed against what the reader asks: state at a block pinned a cycle back, eth_getLogs over a
+  cycle's window with a hundred addresses, batches at the free-node pace, a plain client.
+  - When the second node does not answer the events read at all (it is down, or the window is older than it serves
+    without a key), the public node's answer is taken alone and counted, as before the second node came, so its
+    outage never turns every refresh into a whole read on the host's node. An answer that differs is never taken alone:
+    the host's node settles it. The second node's answer is never taken alone either: when the public node fails the
+    events read, every slot is read, confirmed by the second. Base keeps its rule (confirmed, or every slot is read).
+  - `/api/status` `code_reader.free_nodes` reads 2 on Robinhood Chain.
 - **The home page is shorter: what it said twice is said once** (owner, 24.12, after an outside read of the page and a
   prototype). The comparison with a typical scanner is one line, "A scanner tells you what the token is. We tell you
   what your trade will do."; the running strip of gaps is gone (/now has them all); the look-alike board is one line
@@ -57,6 +77,26 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   Pricing, Track record, Status, Security, Terms, Privacy. Guides, Proofs and Integrators stay linked from the docs and
   from every other page's footer, and stay in the sitemap. "Scan a wallet" is now in every page's footer too (not on
   /scan itself).
+- **The home page has its comparison, its price tape and this week's look-alikes back, shorter, with fresh motion**
+  (owner, 25.12: the cut of 24.12 left a first visitor with no picture of what the site does). Everything else the cut
+  did stays: the menu, the hero card, the three counters, the collapsed connect block, the footer, the Proof drawer.
+  - The comparison under the hero: five rows (listed, price, size, sell-back, proof), a typical token scanner beside
+    the card's live answer. As it comes into view the scanner's column stands still and ours resolves row by row, a thin
+    highlight running down the rows. A fresh answer brings its comparison with the card.
+  - The price tape above the terminal: a thin band of each issuer token's on-chain price against the issuer's, furthest
+    first, coloured by the size of the gap; a click opens the token's passport in the terminal. Base alone while the
+    page hides Robinhood Chain. It loops seamlessly once in view and pauses under the pointer; a button on the band
+    pauses and resumes it on a touch screen; the keyboard stops it, so a focused price is in view (a click or a tap
+    never throws it back; a browser without `:has()` stops it on any focus), and the focus leaving the band brings the
+    loop back to its start (a switch to another window keeps the place). It reads
+    `/api/overview` for the chains shown again every minute while the tab is shown.
+  - This week's look-alikes: the five freshest on the published list, each by the issuer's symbol it copies, how, its
+    contract cut short and its age (never the token's own name or symbol), the open count the strip says, and what
+    wallets paid for look-alikes on the chain as `/api/impostors` publishes it (the chain's total, never a figure per
+    look-alike; "up to" when the total may count a wallet twice, as on Look-alikes). Rows slide in and the counts roll
+    up once; the list is read again every five minutes, each row one line so a new one moves nothing.
+  - The old links land on the blocks again: `#dry-run`, `#compare`, `#dry-live`, `#tape`, `#findings`, `#board-title`.
+  - Under reduced motion, for a program and without script, every block stands whole as the server wrote it.
 - **One page edge from 761px: the landing, /now, /impostors, /demo and /pricing line up** (outside layout review, 24.12).
   Each is the wide column with the same side gutter, so their left and right edges match from page to page. On the
   landing every block under the hero now runs on the hero's edge (the counts strip keeps its narrower centred band);
@@ -68,17 +108,31 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   says nothing about price, size or liquidity. `buy_ok` now comes only with `buy_allowed`, from check_before_buy.
   An agent that bought on `/verify` alone must call check_before_buy first. No code or action was added or removed.
   - A signed verdict made before this change with `issuer_listed` and `buy_ok` no longer verifies (R6_code).
+- **The two heaviest browser canary locks are cut in two** (`tests/locks/canary-browser-checks-3` and `-4`, now also
+  `-5` and `-6`). Same mutations, divided, the ones that run longest in files of their own, so no single canary lock
+  weighs on one lock shard as much; `scripts/lock-weights.json` prices the parts until the next lock job logs replace
+  them.
 - **/status, /history and /scan stand on the shared page edge from 761px** (owner, 24.12). Their content ran a narrower
   column than the site bar above it; now it runs the wide column with the same side gutter, so its left and right edges
   match the bar's and every other tab's. The cards and lists on /status and /history widen and their running text keeps a
   70ch measure; on /scan the head, the form and the result stay centred and the three cards under them fill the column.
   A phone (760px and under) keeps its layout, and no text changed.
+- **PosGuard docs: what "acquirable" covers, and the known limits.** The trust statement says the guard reads no market
+  hours, splits or multipliers, and names its limits: a refusal lasts only as long as a halter renews its leases (no
+  admin key, no denylist, by design), and an anchored-then-hidden identity keeps its time until someone clears it. The
+  live Base Sepolia guard is still the previous version until a redeploy, which needs the owner's key.
 - **The host's live simulate_buy probe runs about every 30 minutes instead of every 15** (owner, 25.12: fewer paid node
   calls). `stp-health` still runs every 15 minutes and reads the faults the site served on every pass; the probe's three
   calls run on every other pass, when 25 minutes or more have gone since the last run its state file keeps
   (`scripts/stocks/probe-cadence.mjs`). A lost state file, a late pass or a clock that stepped back never skips it twice
   in a row. Two failed runs in a row are still the alert, so a broken simulate_buy is now told about an hour after it
   broke; the outside canary and the hourly MCP tool watch still cover the same path. No timer or unit changed.
+- **stp-web's node calls are counted by source** (node budget, 24.12: the hourly `[rpc-usage]` line could not tell
+  background work, our own probes and real agent traffic apart). The B20 reader, the code reader, the co-issuer lists
+  and the rest of the 5-minute refresh each write a line of their own (`b20`, `code-reader`, `co-lists`, `refresh`), and
+  the requests of our own probes, known by their user agent, write `own-probes`. stp-web's own line keeps every other
+  request. The names are a closed set of fixed words; nothing a request sends becomes one, and a probe's user agent only
+  decides which line a call is counted on. Counts only, in the host's journal: no public answer changes.
 - **Every 5xx answer is counted with its reason, and /stats says why** (owner, 23.12: the status line said how many 5xx
   answers there were today, and nobody could tell why). Each 5xx is tagged where it is made with a word from one
   closed list (apps/server-5xx-reasons.mjs): `registry_not_loaded`, `registry_stale`, `held:<the hold's reason>`,
@@ -94,6 +148,13 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - The faults stp-health reads (apps/route-faults.mjs) follow the same split: a tagged designed refusal, upstream or
     busy 503 is "unavailable", an `unhandled` one is a server error, and a tagged 500 or 502 always alerts; with no tag
     the headers decide, as before.
+- **Automated browsers are no longer counted as people** (owner, 25.12). A program that drives a real browser runs the
+  page's script like a reader, so a wave of them counted as people. A visitor-day that saw only the landing page, came
+  from no link (no Referer, no utm_source, no passport in its address), had no recorded action and stayed under 10
+  visible seconds is now counted apart, as "automated browsers", under Not people on the owner's dashboard, and left out
+  of every people count, the one on /status included (its note says so). The country is never a reason. Nothing new is
+  stored: the rule reads the fields the counter already keeps, so it applies to every day still kept
+  (deployment/STATS.md, "Automated browsers").
 - **The /stats dashboard opens on 14 days** (owner, 24.12). The period switch still offers Today, Yesterday, 7 days and
   14 days; only the one chosen when the page opens moved from Today to 14 days. The server already reads the 14 days
   the page shows, so nothing else changes in what it reads.
@@ -158,10 +219,95 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   1280, two a row on a phone) ran past its bottom; tighter lines, no row gap and a smaller spark fit it at 112 px. The
   layout test now measures every period's tiles, not only the one the page opens on, and checks that the values left
   out under the bars on a phone are out of the accessibility tree too.
+- **The hero card's rows play for every visitor, not only on a fast first load** (coordinator, 25.12). The card played
+  its row-by-row reveal only when the deferred script ran before the first paint; on a cold browser, a slow phone or a
+  slow line it ran later, and the card then showed no motion at all. It now replays at once inside the boxes the page
+  already drew (opacity and transform only, no layout shift), from dimmed, never blank; the comparison and the
+  look-alikes play when they come into view, whenever the script ran.
+- **The landing motion browser test holds on a busy or slow machine** (25.12). It failed now and then in a full
+  test run and passed alone. Run beside other copies of itself and a CPU load, its "no layout shift" check went red: the
+  fonts came in after the first paint and shifted the hero as they swapped in, and that was counted as the card's
+  motion. Since the home cut it also needed the page to reach motion.js within the script's young-page window
+  (HOLD_MAX_MS from navigation), which a cold browser on a slow runner did not, so the card's rows never played there.
+  - the section that plays the card in full opens the landing with motion.js render-blocking, so no paint can come
+    before it runs, and motion.js alone reads the page's age from its own first look; the paint timings stay real, and
+    the rows are checked against the real first paint;
+  - the card's animations are held on their first frame until the fonts are in, read mid-play, then read again at
+    every frame until they end; layout shifts count from then, judged by when each came, not when it was reported;
+  - each step waits on the thing itself (animations run to their end, drawn frames) instead of a guessed time;
+  - a page load may take up to a minute before the test calls it failed, and a failing step names itself.
+  motion.js, the page and its animation are unchanged, and every mutation lock on the suite is still caught.
+- **A mutation run ends with everything it started** (Lead, 25.12: on the CI host a lock's `web-user.sh apply` and the
+  `web-user-walk.py` under it were found alive days after their run). `scripts/mutate-lock.mjs` killed a suite on its
+  time limit and nothing the suite had started. Each run now starts in a process group of its own
+  (`scripts/lib/run-group.mjs`), and the whole group is ended on the run's time limit (SIGTERM, then SIGKILL after a
+  grace period), when the suite exits, and when the harness itself gets SIGINT, SIGTERM or SIGHUP. The run's own temp
+  directory is removed only once its group is gone, also on a failure or a timeout, and never another run's.
+  - A deadline for the whole invocation backs the per-run limits: every run at its full limit plus slack by default,
+    `MUTATE_LOCK_TOTAL_MS` to override, never past what a timer can wait (a longer delay would fire at once). On expiry
+    the runs in flight are ended, the files restored, and the harness exits 124.
+  - A run's output is capped at 16 MiB (`MUTATE_LOCK_MAX_OUTPUT_BYTES`), as spawnSync capped it at 1 MB. A run past the
+    cap is ended, group and all, and reported as `overflow`: no verdict, like a timeout, never a catch.
+  - Windows dev machines have no process groups: the tree is killed with `taskkill /T /F` on a time limit, the cap, a
+    deadline or a signal, only while the suite itself is running (once it has exited its pid may already be someone
+    else's), and a Node suite that exits there already takes the children it started with it.
+  - Tested by `scripts/mutate-lock-children.test.mjs` (a suite that starts a grandchild and hangs) and held by two new
+    locks, `tests/locks/run-group.mutations.json` and `tests/locks/mutate-lock-children.mutations.json`.
 - **check_before_buy fails closed on a Robinhood record without the pending multiplier field.** On Robinhood Chain,
   `multiplier_not_pending` holds only when the issuer's record says "none pending" in Robinhood's own word (an empty
   `pendingMultiplier`). A record where the field is missing, null or not a number now answers `unknown` (`no_source`)
   instead of reading as nothing pending. Robinhood's list carries the empty field today, so no answer changes now.
+- **/stats calls them "probes" everywhere** (site audit, 24.12). The Agents view that hides clients whose name says
+  probe, health, catalog, registry and the like reads "Without probes", and its notes, hover lines and empty states say
+  the same. The page test now fails if the old word appears anywhere in the rendered page, attributes included, and the
+  sitemap test reads every served page for it, not only titles and descriptions.
+- **Every value under a /stats chart reaches a screen reader on a phone** (site audit, 24.12). With 11 bars or more
+  every other value is still left out of sight, but clipped in place instead of `visibility: hidden`, which had taken
+  those values out of the accessibility tree. The browser test reads the tree itself.
+- **The 7-day People tile on /stats no longer spills out of its box** at 390 and 1280 px (site audit, 24.12). The
+  7-day difference is whole or short from 10 up ("+891", "+1.2k") with the exact one in its title, and reads "a day vs
+  7 before", so it keeps to one line. The layout test now also runs at 360 px.
+- **The /stats "?" opens on the screen on a narrow phone.** At 360 px its button wraps to the left edge, and the text,
+  hung from the button's right edge, opened past the screen's left; on a phone it now hangs from the header's edge.
+- **The "Pricing in the footer" lock checks the footer again.** The footer check in the /pricing test runs before any
+  server starts, so taking Pricing out of the footer fails that check instead of only stopping the server, and the
+  lock breaks the link four ways.
+
+### Security
+- **An unknown chain is refused before the limit on every route that checks one** (audit of the chain checks, 25.12).
+  `/api/check_before_buy` answered an unknown chain through its one-unit refusal, which runs the rate gate first: a
+  partner key was charged, a pass holder's minute was counted, and a client past its free minute was shown the pass's
+  402, whose payment bought a pass before the 400. It now follows the rule `/verify` follows since 23.12: the same 400,
+  words, fix line and headers, nothing charged to a key, nothing counted on a pass, never a 402 and no payment taken;
+  without either it uses its unit of the free minute as before. Its other refusals still cost their unit.
+  `/api/history/registry` with a `date` and no chain is refused before the limit too.
+- **A `/verify` batch's refusals use the free minute like every other refusal** (outside review, 25.12). An unknown
+  chain, an empty list, a malformed address, `address` beside `addresses` or too many addresses were answered before the
+  limit without counting at all, so a client could send bad batches without end. Each now uses one unit of the free
+  minute, still with nothing charged to a key or counted on a pass and never a 402; a client that sends only bad
+  requests runs out of its minute and is still answered the 400. A key the server refuses is answered with its own 401
+  or 403 first, with the reason and `key_status` in the body as the big batch already gave them, for a batch of any
+  size.
+- **PosGuard (on-chain, testnet code): a new identity waits a day after its anchor** (owner, 25.12, after the audit of
+  PosGuard). A listed token reads `NEW_IDENTITY` (flag 128) until `IDENTITY_COOLDOWN` (24 hours) after its stored
+  anchor was written: a token the pinned issuer factory created, a Robinhood id remapped to a new token, or a dShare
+  Dinari started listing, while it stays listed, waits a day in which a halter can halt it. New `anchorDinari(token)`
+  (anyone may call) gives a dShare its first-seen time; an unanchored dShare stays `NEW_IDENTITY`. Anchoring again
+  never moves a proven token's time, nor replaces an anchor whose read failed.
+  - New `clearAnchor(token)` (anyone may call) deletes an anchor whose proof definitely stopped holding (the issuer's
+    own read answered "no"; never on an outage or too little gas). A token that comes back after a clear waits again.
+  - **Known limit:** until someone clears it, an anchor keeps its time while its token is hidden, so a key that anchors
+    a token and hides it at once can bring it back acquirable a day later. The testnet health check alerts on an
+    anchored token that is not listed (`posguard:anchors`), and the operations guide says who clears it.
+- **PosGuard: Dinari's dShare beacon is pinned and watched like Robinhood's.** dShares are beacon proxies whose
+  beacon one account can upgrade. The beacon is now a constructor pin (`DSHARE_BEACON`), which must be the one
+  Dinari's factory names (`getDShareBeacon()`). New code behind it reads `CODE_CHANGED` for `CODE_COOLDOWN`, and so
+  does every dShare while the factory names another beacon or cannot be read. `noteImplementation` takes the issuer
+  (1 or 3); the code watch is read through `codeWatch(issuer)` and its events name the issuer.
+- **GuardedVault example: its limits match its paths (ERC-4626).** `maxWithdraw` and `maxRedeem` answer 0 while the
+  issuer pauses the stock, stops the vault sending it, or the stock's identity cannot be read; a halt or a stale beat
+  never zeroes them. `maxDeposit` and `maxMint` also answer 0 when the issuer's rule stops the vault receiving the
+  stock.
 
 ## [0.12.0] - 2026-12-24
 

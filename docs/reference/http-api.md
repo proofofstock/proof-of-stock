@@ -817,6 +817,9 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 
 - `checked`: a fact read, or to be read, from its source.
 - `not_reported`: the issuer publishes no field to check. Today `trading_not_halted` and `multiplier_not_pending` on Base: Coinbase's list carries a NAV, no halt field and no pending multiplier.
+  Coinbase may change a Base token's multiplier with no notice, so `multiplier_not_pending` there means no change was
+  published, not that none is coming. Right before it signs, an agent reads the token's own `uiMultiplier()` on Base (the
+  passport's `multiplier` is a recorded reading and can lag) and checks again if it moved since the answer.
 - `quote_only` (since 15.12): `simulated_buy` held on a fit quote alone, because no wallet was given and so no dry run
   of this buy was made. `strict` leaves it held, since the evidence exists: send a wallet and the dry run is read.
 - `deepest_pool_only` (since 15.12): `pool_not_drained_24h` held on the silence of the deepest pool pool life tracks,
@@ -936,7 +939,7 @@ quote's rules `not_reached`: a look-alike is never priced. When the issuer's lis
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
 quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
 
-**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refused call (400) costs 1 unit, as on MCP.
+**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refused call (400) costs 1 unit, as on MCP. An unknown chain is the exception: it is [never priced](#paid-passes), nothing is charged to a key or counted on a pass, and without either it uses its 1 unit of the free minute.
 
 ---
 
@@ -2021,8 +2024,10 @@ offered, and no payment taken, for a key that every later request would refuse t
 `/verify`, no address, an unknown chain or a malformed address; on `/api/passport`, an unknown chain, a malformed
 ticker, or both address and ticker (a malformed address there is still metered: whether the issuer list is loaded is
 answered first); on `/api/find`, `/api/overview`, `/api/impostors`, `/api/history/cases` and `/api/history/registry`,
-an unknown chain; on `/api/history/pools`, an unknown chain, or a `token` without a chain or not in 0x form; on
-`/api/archive/at`, an unknown chain or a malformed address. Such a request is never
+an unknown chain, and on `/api/history/registry` also a `date` without a chain; on `/api/check_before_buy`, an unknown
+chain (its other refusals cost 1 unit, below); on `/api/history/pools`, an unknown chain, or a `token` without a chain or not in 0x form; on
+`/api/archive/at`, an unknown chain or a malformed address; on a `/verify` batch (`addresses`), an unknown chain, an
+empty list, a malformed address, `address` beside `addresses`, or more addresses than allowed. Such a request is never
 answered with a 402, no payment is taken for it, nothing is charged to a key and nothing is counted on a pass. Without a key or a pass it still
 uses its units of the free minute, as before, so a client that sends only bad requests runs out of its minute; even then
 it is answered the 400, not the offer.

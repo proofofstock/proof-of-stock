@@ -1,7 +1,10 @@
 {
   "_finding": "Owner, 09.12: every page takes /agent-test's type, measured there in a browser: 15px body, 17px lede, 26px section titles, 13px secondary text and code. The scale is written once in style.css :root; a step that shrinks, a scale in px, or a landing rule with its own size undoes the request on every page at once.",
   "target": "apps/stocks-web/style.css",
-  "runner": ["node", "apps/type-scale.test.mjs"],
+  "runner": [
+    "node",
+    "apps/type-scale.test.mjs"
+  ],
   "mutations": [
     {
       "name": "body text shrinks back to 14px",
@@ -35,8 +38,8 @@
     },
     {
       "name": "the landing's column leaves the text width",
-      "find": ".cut-line { max-width: var(--w-text);",
-      "replace": ".cut-line { max-width: 960px;",
+      "find": ".dry { max-width: var(--w-text);",
+      "replace": ".dry { max-width: 960px;",
       "expect": "FAIL every page column is --w-text or --w-wide"
     }
   ]

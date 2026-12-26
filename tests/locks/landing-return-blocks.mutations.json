@@ -1,0 +1,64 @@
+{
+  "_finding": "The owner (25.12) brought three blocks back to the home after the cut of 24.12: the comparison, the price tape and this week's look-alikes. The lock holds what each says: the tape's colours, order, cap and the rows it refuses, and the look-alikes' window and the published-total rule for what wallets paid (never per look-alike, nothing under 3 bought ones).",
+  "target": "apps/stocks-home-blocks.mjs",
+  "runner": [
+    "node",
+    "apps/landing-return.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a wide gap is coloured as a medium one",
+      "find": "return a >= GAP_WIDE ? 'gap-l' : a >= GAP_SMALL",
+      "replace": "return a >= GAP_WIDE ? 'gap-m' : a >= GAP_SMALL",
+      "expect": "FAIL a gap under 0.5% is small"
+    },
+    {
+      "name": "a token with no premium reaches the tape",
+      "find": "      if (typeof r.premium !== 'number' || !Number.isFinite(r.premium)) continue\n",
+      "replace": "",
+      "expect": "FAIL a row with markup for a symbol"
+    },
+    {
+      "name": "the tape orders by sign, not by distance",
+      "find": "Math.abs(b.premium) - Math.abs(a.premium)",
+      "replace": "b.premium - a.premium",
+      "expect": "FAIL ...furthest from the reference first"
+    },
+    {
+      "name": "the tape takes every token",
+      "find": "return items.slice(0, TAPE_MAX)",
+      "replace": "return items",
+      "expect": "FAIL at most 16 items"
+    },
+    {
+      "name": "a withheld total is said anyway",
+      "find": "if (!b || b.fewer_than != null || ",
+      "replace": "if (!b || ",
+      "expect": "FAIL ...nothing while the total is withheld"
+    },
+    {
+      "name": "a sum that may count a wallet twice is said as exact",
+      "find": "const up = b.likely_real_distinct === true ? '' : 'up to '",
+      "replace": "const up = ''",
+      "expect": "FAIL ...a sum that may count a wallet twice"
+    },
+    {
+      "name": "a look-alike older than the week is shown",
+      "find": "!Number.isFinite(at) || at < from || ",
+      "replace": "!Number.isFinite(at) || ",
+      "expect": "FAIL the freshest 5, newest first"
+    },
+    {
+      "name": "wallets summed over look-alikes are said as an exact count",
+      "find": "twice = b.buyers_distinct === false",
+      "replace": "twice = false",
+      "expect": "FAIL ...wallets summed over look-alikes"
+    },
+    {
+      "name": "the week's count takes a look-alike dated ahead of now",
+      "find": "return f >= from && f <= now }).length",
+      "replace": "return f >= from }).length",
+      "expect": "FAIL the week's count"
+    }
+  ]
+}

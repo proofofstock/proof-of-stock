@@ -56,10 +56,13 @@ contract TestnetB20Issuer {
     }
 }
 
-/// Stands in for Dinari's DShareFactory: isTokenDShare is true only for tokens it created.
+/// Stands in for Dinari's DShareFactory: isTokenDShare is true only for tokens it created. It creates the stand-in for
+/// Dinari's dShare beacon at its own deployment (the factory's first CREATE), pinned in PosGuard as DSHARE_BEACON.
 contract TestnetDShareFactory {
     string public constant NOTICE = "TESTNET ONLY: a stand-in for an issuer's token factory. Not a real issuer.";
     address public immutable owner;
+    /// Storage slot 0, not immutable: the deploy's dry run places this contract's runtime code and sets the slot.
+    TestnetDShareBeacon public beacon;
     mapping(address => bool) public isTokenDShare;
 
     event TestTokenCreated(address indexed token, string symbol);
@@ -68,6 +71,12 @@ contract TestnetDShareFactory {
 
     constructor(address owner_) {
         owner = owner_;
+        beacon = new TestnetDShareBeacon(owner_, address(this));
+    }
+
+    /// The beacon PosGuard pins as DSHARE_BEACON, named the way Dinari's factory names its own.
+    function getDShareBeacon() external view returns (address) {
+        return address(beacon);
     }
 
     function createDShare(string calldata name, string calldata symbol) external returns (address token) {
@@ -75,6 +84,32 @@ contract TestnetDShareFactory {
         token = address(new TestnetDShare(owner, name, symbol));
         isTokenDShare[token] = true;
         emit TestTokenCreated(token, symbol);
+    }
+}
+
+/// Stands in for Dinari's dShare beacon (an UpgradeableBeacon whose owner can point every dShare at new code). Here the
+/// test dShares are plain contracts and do not delegate through it: it exists so that PosGuard's Dinari code watch runs
+/// on this chain. Its first implementation is the factory (any address with code); when the owner points it elsewhere,
+/// every test dShare reads CODE_CHANGED until PosGuard accepts the new code CODE_COOLDOWN later.
+contract TestnetDShareBeacon {
+    string public constant NOTICE = "TESTNET ONLY: a stand-in for an issuer's token beacon. Not a real issuer.";
+    address public immutable owner;
+    address public implementation;
+
+    event Upgraded(address indexed implementation);
+
+    error NotOwner();
+
+    constructor(address owner_, address implementation_) {
+        owner = owner_;
+        implementation = implementation_;
+        emit Upgraded(implementation_);
+    }
+
+    function upgradeTo(address implementation_) external {
+        if (msg.sender != owner) revert NotOwner();
+        implementation = implementation_;
+        emit Upgraded(implementation_);
     }
 }
 

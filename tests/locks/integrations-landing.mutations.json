@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the landing leaves the trust strip out",
-      "find": "strip.html), strip.line), landingHeroCard()))",
-      "replace": "null), strip.line), landingHeroCard()))",
+      "find": "}), strip.html)\n    return Buffer.from(",
+      "replace": "}), null)\n    return Buffer.from(",
       "expect": "FAIL with the agent counter off, /status says a dash with its reason; the landing draws no agents cell, and its checks still count"
     }
   ]

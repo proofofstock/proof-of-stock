@@ -202,6 +202,9 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 export { TICKER_REFUSALS }
 /** The same refusal as simulate_buy's, so both say a ticker never starts with 0x. */
 export const TOKEN_ERROR = TOKEN_FORM_ERROR
+// An unknown chain, in the words parseInput gives it. The HTTP route (apps/stocks-check-before-buy.mjs) tells this refusal
+// apart by them, to answer it before the rate gate: a request for a chain not served costs no key unit and no payment.
+export const CHAIN_ERROR = `chain must be one of ${chainsFor('check_before_buy').join(', ')}`
 const POOL_ID = /^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/
 const POOL_ID_V4 = /^0x[0-9a-fA-F]{64}$/
 // The chains' names, one per check_before_buy chain (apps/chains-consistency.test.mjs holds the keys equal to
@@ -226,7 +229,7 @@ export function parseInput (raw, { fromText = false } = {}) {
   for (const k of Object.keys(raw)) if (!FIELDS.has(k)) return { error: `unknown argument ${nameOf(k)}` }
   const num = (v, re) => (typeof v === 'number' ? v : fromText && typeof v === 'string' && re.test(v.trim()) ? Number(v.trim()) : NaN)
   const { chain, token } = raw
-  if (typeof chain !== 'string' || !chainsFor('check_before_buy').includes(chain) || !Object.hasOwn(CHAINS, chain)) return { error: `chain must be one of ${chainsFor('check_before_buy').join(', ')}` }
+  if (typeof chain !== 'string' || !chainsFor('check_before_buy').includes(chain) || !Object.hasOwn(CHAINS, chain)) return { error: CHAIN_ERROR }
   // An address, or a ticker the checker resolves to exactly one issuer-listed address first (owner, 15.12: one call per
   // purchase, as simulate_buy takes it). byAddress says which; a ticker keeps its spelling until it is resolved.
   if (typeof token !== 'string' || !(ADDRESS.test(token) || TICKER.test(token))) return { error: TOKEN_ERROR }

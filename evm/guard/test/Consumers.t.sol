@@ -150,6 +150,8 @@ contract VaultDirectionTest is BadStates {
         super.setUp();
         stock = new MockERC20();
         dshares.set(address(stock), true); // listed through the Dinari path; MockERC20 answers paused()
+        guard.anchorDinari(address(stock));
+        _mature();
         vault = new GuardedVault(guard, address(stock), "Guarded", "gSTK");
         stock.mint(ALICE, 100e18);
         vm.prank(ALICE);

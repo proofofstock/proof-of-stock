@@ -5,14 +5,14 @@
   "mutations": [
     {
       "name": "a run's temp directory is not removed",
-      "find": "  } finally { tmp.remove() }\n  if (r.error) {",
-      "replace": "  } finally { }\n  if (r.error) {",
+      "find": "    cleanup: () => tmp.remove(),\n",
+      "replace": "    cleanup: () => {},\n",
       "expect": "FAIL a red mutation run leaves nothing in the host temp directory"
     },
     {
       "name": "runs write to the host's temp directory again",
-      "find": "env: { ...process.env, ...(env || {}), ...tmp.env } })",
-      "replace": "env: { ...process.env, ...(env || {}) } })",
+      "find": "env: { ...process.env, ...(env || {}), ...tmp.env },",
+      "replace": "env: { ...process.env, ...(env || {}) },",
       "expect": "FAIL a red mutation run leaves nothing in the host temp directory"
     }
   ]

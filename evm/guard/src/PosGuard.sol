@@ -2,7 +2,16 @@
 pragma solidity 0.8.30;
 
 import {IPosGuard} from "./IPosGuard.sol";
-import {IRHFactory, IRHBeacon, IPausable, IB20Factory, IB20Token, IB20PolicyRegistry, IDShareFactory} from "./IssuerInterfaces.sol";
+import {
+    IRHFactory,
+    IRHBeacon,
+    IBeacon,
+    IPausable,
+    IB20Factory,
+    IB20Token,
+    IB20PolicyRegistry,
+    IDShareFactory
+} from "./IssuerInterfaces.sol";
 
 /// @title PosGuard
 /// @notice An immutable registry a contract reads before letting anyone acquire a tokenized stock.
@@ -16,9 +25,27 @@ import {IRHFactory, IRHBeacon, IPausable, IB20Factory, IB20Token, IB20PolicyRegi
 ///                    Coinbase's stock is an ASSUMPTION about the factory: it holds while the factory creates only for
 ///                    Coinbase (read 18.12: deployToken requires TOKEN_DEPLOYER_ROLE, test/fork/BaseFork.t.sol), and
 ///                    the factory is upgradeable by Coinbase, which can change that.
-///   Base, Dinari     DSHARE_FACTORY.isTokenDShare(token), live, no anchor.
+///   Base, Dinari     DSHARE_FACTORY.isTokenDShare(token), live; anchored once by anyone (anchorDinari) for its time.
 ///   Anything else is NOT_LISTED. A copycat factory, a proxy on the issuer's beacon, an event with the same
 ///   signature: none of them is the pinned factory's answer.
+///
+/// NEW IDENTITIES WAIT. An identity is acquirable only IDENTITY_COOLDOWN after its stored anchor was written
+///   (NEW_IDENTITY until then; a live dShare nobody anchored yet reads NEW_IDENTITY too), so a token created, remapped
+///   or listed while it is anchored waits a day in which halters can halt it. An anchor is written only when no stored
+///   proof holds and none is unreadable: nobody can restart a proven token's wait. An anchor whose proof definitely
+///   stopped holding (the issuer's own read answered "no") is deleted by anyone with clearAnchor; a comeback after
+///   that waits again. Known limit: until someone clears it, an anchor keeps its time while the token is hidden, so a
+///   key that anchors a token and hides it at once can bring it back acquirable a day later (check() only reads and
+///   cannot record the gap). The operators clear every anchor not holding; nothing on chain forces it.
+///
+/// WHAT "ACQUIRABLE" COVERS. Identity, the issuer's pause, our halts and the beat. Not market hours, not a split, not a
+///   multiplier change: none of them is on chain here, and a consumer that needs them reads them elsewhere or relies on
+///   a halt being written for them.
+///
+/// CODE WATCH. Robinhood's tokens and Dinari's dShares are beacon proxies. While either pinned beacon points at code
+///   not yet accepted, that issuer's tokens read CODE_CHANGED; new code is accepted CODE_COOLDOWN after it was seen.
+///   Dinari's factory names its dShare beacon (getDShareBeacon): it must name the pin at deployment, and while it names
+///   another or cannot be read every dShare reads CODE_CHANGED (a beacon migration is a redeploy).
 ///
 /// RESTRICT-ONLY KEYS. HALTER keys write leases that only extend, at most MAX_LEASE ahead, and only time lifts them.
 ///   The BEATER key moves one global lastBeat to block.timestamp. No call of ours makes a token ok except a beat
@@ -45,6 +72,8 @@ contract PosGuard is IPosGuard {
     /// With NOT_LISTED: an issuer read that could have proven the token failed (reverted, no code, a reply that is not
     /// one word). Unknown, not a definite "not the issuer's". NOT_LISTED alone means every issuer read answered.
     uint256 public constant IDENTITY_UNREADABLE = 64;
+    /// Listed, but first anchored on the path that proves it less than IDENTITY_COOLDOWN ago, or not anchored at all.
+    uint256 public constant NEW_IDENTITY = 128;
 
     uint32 public constant MAX_LEASE = 6 hours;
     uint32 public constant MAX_STALENESS = 30 minutes;
@@ -54,6 +83,8 @@ contract PosGuard is IPosGuard {
     /// A proposal not executed within this long after its delay lapses (audit 18.12, item 2).
     uint64 public constant GRANT_GRACE = 7 days;
     uint64 public constant CODE_COOLDOWN = 24 hours;
+    /// How long a newly anchored identity waits before it can be acquirable (hard audit of 25.12, M-1).
+    uint64 public constant IDENTITY_COOLDOWN = 24 hours;
 
     bytes32 public constant HALTER = keccak256("HALTER");
     bytes32 public constant BEATER = keccak256("BEATER");
@@ -74,6 +105,9 @@ contract PosGuard is IPosGuard {
     address public immutable B20_POLICY_REGISTRY;
     address public immutable CB_FACTORY;
     address public immutable DSHARE_FACTORY;
+    /// The beacon every dShare delegates through (an UpgradeableBeacon with one owner; hard audit of 25.12, M-2). A
+    /// proxy's beacon slot cannot be read from another contract, so it is a pin, as RH_BEACON is.
+    address public immutable DSHARE_BEACON;
 
     struct Pins {
         address rhFactory;
@@ -82,6 +116,7 @@ contract PosGuard is IPosGuard {
         address b20PolicyRegistry;
         address cbFactory;
         address dshareFactory;
+        address dshareBeacon;
     }
 
     // ---------------------------------------------------------------- state
@@ -101,14 +136,24 @@ contract PosGuard is IPosGuard {
     mapping(address => Lease) public tokenLease;
     mapping(uint8 => Lease) public issuerLease;
 
-    /// Anchors: which issuer path a token was proven on, and its key (Robinhood id or Coinbase salt).
-    mapping(address => uint8) public anchoredIssuer;
-    mapping(address => bytes32) public anchorKey;
+    /// Anchors: which issuer path a token was proven on, when that anchor was written, and its key (Robinhood id or
+    /// Coinbase salt; none for Dinari). Read through anchoredIssuer, anchoredAt and anchorKey.
+    struct Anchor {
+        uint8 issuer;
+        uint64 at;
+        bytes32 key;
+    }
 
-    /// Robinhood code watch.
-    address public acceptedImpl;
-    address public pendingImpl;
-    uint64 public pendingSince;
+    mapping(address => Anchor) private _anchors;
+
+    /// Code watch per beacon issuer (ISSUER_ROBINHOOD, ISSUER_DINARI): the accepted implementation, and a new one seen.
+    struct CodeWatch {
+        address accepted;
+        address pending;
+        uint64 pendingSince;
+    }
+
+    mapping(uint8 => CodeWatch) public codeWatch;
 
     /// Roles.
     address public guardian;
@@ -130,6 +175,8 @@ contract PosGuard is IPosGuard {
         if (guardian_ == address(0)) revert BadAccount(guardian_);
         // Robinhood: factory and beacon together, both with code.
         if ((pins.rhFactory == address(0)) != (pins.rhBeacon == address(0))) revert BadPins();
+        // Dinari: factory and beacon together, both with code.
+        if ((pins.dshareFactory == address(0)) != (pins.dshareBeacon == address(0))) revert BadPins();
         // Coinbase: the B20 factory (a precompile: no EVM code) and Coinbase's factory together.
         if ((pins.b20Factory == address(0)) != (pins.cbFactory == address(0))) revert BadPins();
         // The registry comes with Coinbase and only with it: without it the receiver rule could never be read.
@@ -138,7 +185,9 @@ contract PosGuard is IPosGuard {
             if (pins.rhFactory.code.length == 0 || pins.rhBeacon.code.length == 0) revert BadPins();
         }
         if (pins.cbFactory != address(0) && pins.cbFactory.code.length == 0) revert BadPins();
-        if (pins.dshareFactory != address(0) && pins.dshareFactory.code.length == 0) revert BadPins();
+        if (pins.dshareFactory != address(0)) {
+            if (pins.dshareFactory.code.length == 0 || pins.dshareBeacon.code.length == 0) revert BadPins();
+        }
         if (pins.rhFactory == address(0) && pins.cbFactory == address(0) && pins.dshareFactory == address(0)) {
             revert BadPins();
         }
@@ -149,16 +198,21 @@ contract PosGuard is IPosGuard {
         B20_POLICY_REGISTRY = pins.b20PolicyRegistry;
         CB_FACTORY = pins.cbFactory;
         DSHARE_FACTORY = pins.dshareFactory;
+        DSHARE_BEACON = pins.dshareBeacon;
         guardian = guardian_;
 
         _probePins(pins);
-        if (pins.rhBeacon != address(0)) {
-            (bool ok, address impl) = _readAddress(pins.rhBeacon, abi.encodeCall(IRHBeacon.implementation, ()));
-            if (!ok || impl == address(0)) revert BadPins();
-            acceptedImpl = impl;
-            emit CodeAccepted(impl);
-        }
+        if (pins.rhBeacon != address(0)) _acceptAtBirth(ISSUER_ROBINHOOD, pins.rhBeacon);
+        if (pins.dshareBeacon != address(0)) _acceptAtBirth(ISSUER_DINARI, pins.dshareBeacon);
         emit GuardianChanged(address(0), guardian_);
+    }
+
+    /// The code behind a pinned beacon at deployment is the accepted code; a beacon that does not name any is refused.
+    function _acceptAtBirth(uint8 issuer, address beacon) private {
+        (bool ok, address impl) = _readAddress(beacon, abi.encodeCall(IBeacon.implementation, ()));
+        if (!ok || impl == address(0)) revert BadPins();
+        codeWatch[issuer].accepted = impl;
+        emit CodeAccepted(issuer, impl);
     }
 
     /// One read of every function the guard calls on each pin, each answering exactly one word of the right kind
@@ -193,6 +247,9 @@ contract PosGuard is IPosGuard {
         if (pins.dshareFactory != address(0)) {
             (ok,) = _readBool(pins.dshareFactory, abi.encodeCall(IDShareFactory.isTokenDShare, (address(this))));
             if (!ok) revert BadPins();
+            // The pinned beacon is the one Dinari's factory names, not another beacon that answers implementation().
+            (ok, a) = _readAddress(pins.dshareFactory, abi.encodeCall(IDShareFactory.getDShareBeacon, ()));
+            if (!ok || a != pins.dshareBeacon) revert BadPins();
         }
     }
 
@@ -204,13 +261,7 @@ contract PosGuard is IPosGuard {
         bool ok;
         (ok, token) = _readAddress(RH_FACTORY, abi.encodeCall(IRHFactory.tokenAddress, (id)));
         if (!ok || token == address(0)) revert UnknownAnchor(id);
-        // A first anchor, or one whose stored proof no longer holds: a valid anchor is never displaced.
-        (bool holds,) = _anchorHolds(token);
-        if (!holds) {
-            anchoredIssuer[token] = ISSUER_ROBINHOOD;
-            anchorKey[token] = id;
-            emit Anchored(ISSUER_ROBINHOOD, token, id);
-        }
+        _anchor(ISSUER_ROBINHOOD, token, id);
     }
 
     /// @notice Anchor a Coinbase B20 stock token by its creation salt. Anyone may call; both facts are read on chain.
@@ -218,44 +269,94 @@ contract PosGuard is IPosGuard {
         if (CB_FACTORY == address(0)) revert NotOnThisChain();
         (bool proves,) = _coinbaseProves(token, salt);
         if (!proves) revert NotFromIssuerFactory(token);
-        (bool holds,) = _anchorHolds(token);
-        if (!holds) {
-            anchoredIssuer[token] = ISSUER_COINBASE;
-            anchorKey[token] = salt;
-            emit Anchored(ISSUER_COINBASE, token, salt);
-        }
+        _anchor(ISSUER_COINBASE, token, salt);
+    }
+
+    /// @notice Record when a dShare was first seen. Anyone may call; Dinari's factory must say it is a dShare now. Its
+    ///         identity stays Dinari's live answer on every read; the anchor only starts its IDENTITY_COOLDOWN.
+    function anchorDinari(address token) external {
+        if (DSHARE_FACTORY == address(0)) revert NotOnThisChain();
+        (bool ok, bool yes) = _readBool(DSHARE_FACTORY, abi.encodeCall(IDShareFactory.isTokenDShare, (token)));
+        if (!ok) revert IssuerUnreadable(token);
+        if (!yes) revert NotFromIssuerFactory(token);
+        _anchor(ISSUER_DINARI, token, bytes32(0));
+    }
+
+    /// @notice Delete a stored anchor whose proof definitely no longer holds: the issuer's own read answered, and
+    ///         answered "no" (Robinhood's id maps elsewhere, Dinari does not list the dShare). Anyone may call. Never
+    ///         on a failed read (an outage, too little gas): that reverts IssuerUnreadable. A token anchored again
+    ///         after this waits IDENTITY_COOLDOWN from the new anchor.
+    function clearAnchor(address token) external {
+        uint8 issuer = _anchors[token].issuer;
+        if (issuer == 0) revert NoAnchor(token);
+        (bool holds, bool failed) = _anchorHolds(token);
+        if (failed) revert IssuerUnreadable(token);
+        if (holds) revert AnchorHolds(token);
+        delete _anchors[token];
+        emit AnchorCleared(issuer, token);
+    }
+
+    /// A first anchor, or one replacing a stored proof that definitely no longer holds: a valid anchor is never
+    /// displaced, nor one whose read failed, so its time never moves. The caller has proven (issuer, token, key) just
+    /// before.
+    function _anchor(uint8 issuer, address token, bytes32 key) private {
+        (bool holds, bool failed) = _anchorHolds(token);
+        if (holds || failed) return;
+        _anchors[token] = Anchor({issuer: issuer, at: uint64(block.timestamp), key: key});
+        emit Anchored(issuer, token, key);
+    }
+
+    function anchoredIssuer(address token) external view returns (uint8) {
+        return _anchors[token].issuer;
+    }
+
+    /// When the stored anchor was written (0: never). Its identity is NEW_IDENTITY until this plus IDENTITY_COOLDOWN.
+    function anchoredAt(address token) external view returns (uint64) {
+        return _anchors[token].at;
+    }
+
+    function anchorKey(address token) external view returns (bytes32) {
+        return _anchors[token].key;
     }
 
     function isIssuerToken(address token) public view returns (bool listed, uint8 issuer) {
-        (listed, issuer,) = _identity(token);
+        (listed, issuer,,) = _identity(token);
     }
 
     /// `unreadable`: not listed, and a read that could have proven it failed (so it is unknown, not a definite no).
-    function _identity(address token) private view returns (bool listed, uint8 issuer, bool unreadable) {
-        if (token == address(0)) return (false, 0, false);
-        uint8 a = anchoredIssuer[token];
-        if (a != 0) {
+    /// `since`: when the anchor that proves it was written; 0 when the proof is not a stored anchor (a live dShare
+    /// nobody anchored).
+    function _identity(address token) private view returns (bool listed, uint8 issuer, bool unreadable, uint64 since) {
+        if (token == address(0)) return (false, 0, false, 0);
+        Anchor memory a = _anchors[token];
+        if (a.issuer != 0) {
             (bool holds, bool failed) = _anchorHolds(token);
-            if (holds) return (true, a, false);
+            if (holds) return (true, a.issuer, false, a.at);
             unreadable = failed;
+            // A Dinari anchor is Dinari's live answer: it was just asked, and asking again answers the same.
+            if (a.issuer == ISSUER_DINARI) return (false, 0, unreadable, 0);
         }
         // An anchor that no longer proves the token does not hide a live Dinari answer.
         if (DSHARE_FACTORY != address(0)) {
             (bool ok, bool yes) = _readBool(DSHARE_FACTORY, abi.encodeCall(IDShareFactory.isTokenDShare, (token)));
-            if (ok && yes) return (true, ISSUER_DINARI, false);
+            if (ok && yes) return (true, ISSUER_DINARI, false, 0);
             if (!ok) unreadable = true;
         }
     }
 
     /// The stored anchor proves the token right now, by the same reads anchoring made. `failed`: a read failed.
     function _anchorHolds(address token) private view returns (bool holds, bool failed) {
-        uint8 a = anchoredIssuer[token];
-        if (a == ISSUER_ROBINHOOD) {
-            (bool ok, address t) =
-                _readAddress(RH_FACTORY, abi.encodeCall(IRHFactory.tokenAddress, (anchorKey[token])));
+        Anchor storage a = _anchors[token];
+        uint8 issuer = a.issuer;
+        if (issuer == ISSUER_ROBINHOOD) {
+            (bool ok, address t) = _readAddress(RH_FACTORY, abi.encodeCall(IRHFactory.tokenAddress, (a.key)));
             return (ok && t == token, !ok);
         }
-        if (a == ISSUER_COINBASE) return _coinbaseProves(token, anchorKey[token]);
+        if (issuer == ISSUER_COINBASE) return _coinbaseProves(token, a.key);
+        if (issuer == ISSUER_DINARI) {
+            (bool ok, bool yes) = _readBool(DSHARE_FACTORY, abi.encodeCall(IDShareFactory.isTokenDShare, (token)));
+            return (ok && yes, !ok);
+        }
     }
 
     /// A created B20 now, at the address Coinbase's factory derives for this salt. `failed`: a read failed.
@@ -277,11 +378,12 @@ contract PosGuard is IPosGuard {
         returns (bool ok, uint256 flags, uint16 haltReason, uint64 haltedUntil)
     {
         if (token == address(0)) return (false, ZERO_ADDRESS | NOT_LISTED, 0, 0);
-        (bool listed, uint8 issuer, bool unreadable) = _identity(token);
+        (bool listed, uint8 issuer, bool unreadable, uint64 since) = _identity(token);
         if (!listed) return (false, NOT_LISTED | (unreadable ? IDENTITY_UNREADABLE : 0), 0, 0);
 
+        if (since == 0 || block.timestamp < uint256(since) + IDENTITY_COOLDOWN) flags |= NEW_IDENTITY;
         if (_paused(token, issuer)) flags |= PAUSED;
-        if (issuer == ISSUER_ROBINHOOD && _codeChanged()) flags |= CODE_CHANGED;
+        if ((issuer == ISSUER_ROBINHOOD || issuer == ISSUER_DINARI) && _codeChanged(issuer)) flags |= CODE_CHANGED;
 
         Global memory g = global;
         uint256 limit = maxAge > MAX_STALENESS ? MAX_STALENESS : maxAge;
@@ -379,29 +481,38 @@ contract PosGuard is IPosGuard {
         if (moved) (l.until, l.reason) = (u, reason);
     }
 
-    // ================================================================ Robinhood code watch
-    /// @notice Anyone may call. A new implementation behind Robinhood's beacon is seen, then accepted no sooner than
-    ///         CODE_COOLDOWN later; until then every Robinhood token reads CODE_CHANGED.
-    function noteImplementation() external {
-        if (RH_BEACON == address(0)) revert NotOnThisChain();
-        (bool ok, address live) = _readAddress(RH_BEACON, abi.encodeCall(IRHBeacon.implementation, ()));
+    // ================================================================ code watch (Robinhood, Dinari)
+    /// @notice Anyone may call. A new implementation behind the issuer's pinned beacon is seen, then accepted no sooner
+    ///         than CODE_COOLDOWN later; until then every token of that issuer reads CODE_CHANGED.
+    function noteImplementation(uint8 issuer) external {
+        address beacon = _beaconOf(issuer);
+        (bool ok, address live) = _readAddress(beacon, abi.encodeCall(IBeacon.implementation, ()));
         if (!ok || live == address(0)) return;
-        if (live == acceptedImpl) {
-            if (pendingImpl != address(0)) {
-                emit CodeChangeCleared(pendingImpl);
-                (pendingImpl, pendingSince) = (address(0), 0);
+        CodeWatch storage w = codeWatch[issuer];
+        if (live == w.accepted) {
+            if (w.pending != address(0)) {
+                emit CodeChangeCleared(issuer, w.pending);
+                (w.pending, w.pendingSince) = (address(0), 0);
             }
             return;
         }
-        if (live != pendingImpl) {
-            (pendingImpl, pendingSince) = (live, uint64(block.timestamp));
-            emit CodeChangeSeen(live, uint64(block.timestamp));
+        if (live != w.pending) {
+            (w.pending, w.pendingSince) = (live, uint64(block.timestamp));
+            emit CodeChangeSeen(issuer, live, uint64(block.timestamp));
             return;
         }
-        if (block.timestamp >= uint256(pendingSince) + CODE_COOLDOWN) {
-            (acceptedImpl, pendingImpl, pendingSince) = (live, address(0), 0);
-            emit CodeAccepted(live);
+        if (block.timestamp >= uint256(w.pendingSince) + CODE_COOLDOWN) {
+            (w.accepted, w.pending, w.pendingSince) = (live, address(0), 0);
+            emit CodeAccepted(issuer, live);
         }
+    }
+
+    /// The pinned beacon of a beacon issuer; reverts for any other issuer, or one not pinned on this chain.
+    function _beaconOf(uint8 issuer) private view returns (address beacon) {
+        if (issuer == ISSUER_ROBINHOOD) beacon = RH_BEACON;
+        else if (issuer == ISSUER_DINARI) beacon = DSHARE_BEACON;
+        else revert BadIssuer(issuer);
+        if (beacon == address(0)) revert NotOnThisChain();
     }
 
     // ================================================================ roles
@@ -583,9 +694,16 @@ contract PosGuard is IPosGuard {
         return true;
     }
 
-    function _codeChanged() private view returns (bool) {
-        (bool ok, address impl) = _readAddress(RH_BEACON, abi.encodeCall(IRHBeacon.implementation, ()));
-        return !ok || impl != acceptedImpl;
+    /// Only for an issuer whose beacon is pinned here: check() asks it for a token listed through that issuer.
+    function _codeChanged(uint8 issuer) private view returns (bool) {
+        address beacon = issuer == ISSUER_ROBINHOOD ? RH_BEACON : DSHARE_BEACON;
+        if (issuer == ISSUER_DINARI) {
+            // Dinari's factory still names the pinned beacon: fail closed when it names another or cannot be read.
+            (bool fok, address named) = _readAddress(DSHARE_FACTORY, abi.encodeCall(IDShareFactory.getDShareBeacon, ()));
+            if (!fok || named != DSHARE_BEACON) return true;
+        }
+        (bool ok, address impl) = _readAddress(beacon, abi.encodeCall(IBeacon.implementation, ()));
+        return !ok || impl != codeWatch[issuer].accepted;
     }
 
     // ================================================================ low-level reads that never revert

@@ -13,6 +13,14 @@
 //   - a key the gate refuses is still its own 401, before the 400;
 //   - a well-formed request is gated exactly as before: the 402 past the free minute, a pass bought with a payment.
 //
+// The same holds where the route checks its chain itself (audit of the chain checks, 25.12):
+//   - a /verify batch's refusals (unknown chain, empty list, bad address, both forms, too many) are refused before
+//     passGate and limitGate and charged by the same rule: no key unit, no pass minute, no payment, one unit of the free
+//     minute otherwise; a key the gate refuses is its 401 first, whatever the batch's size;
+//   - /api/check_before_buy with an unknown chain is answered by the same rule as above (earlyAllowed), not through its
+//     one-unit refusal; its other refusals still cost their unit through the gate;
+//   - /api/history/registry with a date and no chain is refused before the gate.
+//
 // Run: node apps/input-first.test.mjs
 import fs from 'node:fs'
 import path from 'node:path'
@@ -25,6 +33,8 @@ import { COINBASE_URL } from '../evm/core/stocks/registries.mjs'
 import { FIX_HTTP_OF } from './next-steps-web.mjs'
 import { OBO_ERRORS, OBO_HEADER } from './on-behalf-log.mjs'
 import { TICKER } from '../evm/core/stocks/ticker-arg.mjs'
+import { MAX_VERIFY_BATCH } from './stocks-mcp-http.mjs'
+import { PAID_VERIFY_BATCH } from './key-opens.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -56,6 +66,7 @@ console.log('the pure checks (apps/input-first.mjs)')
   check('passport: an unknown chain carries the passport\'s next steps; by ticker, both given, the chain, then the form', r('/api/passport', `chain=solana&address=${A}`)?.decorate === 'passport_next' && r('/api/passport', 'chain=base&ticker=T&address=x')?.body.code === 'bad_arguments' && r('/api/passport', 'chain=solana&ticker=TSLA')?.body.error.startsWith('chain must be one of') && /^ticker must be/.test(String(r('/api/passport', 'chain=base&ticker=%24%24')?.body.error)))
   check('...a malformed address on the passport is left after the gate (its list state answers first)', r('/api/passport', 'chain=base&address=0x1') === null)
   check('find, overview, impostors, history: only a chain given and unknown', ['/api/find', '/api/overview', '/api/impostors', '/api/history/cases', '/api/history/registry', '/api/history/pools'].every((s) => r(s, 'chain=solana')?.status === 400 && r(s, '') === null && r(s, 'chain=base') === null))
+  check('registry: a date needs a chain; the cases take no date rule here', r('/api/history/registry', 'date=2026-11-01')?.body.error === 'date needs a chain' && r('/api/history/registry', 'date=2026-11-01')?.cors === true && r('/api/history/registry', 'chain=&date=2026-11-01')?.body.error === 'date needs a chain' && r('/api/history/registry', 'chain=base&date=2026-11-01') === null && r('/api/history/registry', 'chain=base&date=bad') === null && r('/api/history/cases', 'date=2026-11-01') === null)
   check('pools: a token needs a chain and a 0x form', r('/api/history/pools', `token=${A}`)?.body.error === 'token needs a chain' && r('/api/history/pools', 'chain=base&token=0x1')?.body.error === 'token must be a 0x address' && r('/api/history/pools', `chain=base&token=${A}`) === null)
   check('archive: the chain, then the address', r('/api/archive/at', '')?.body.error.startsWith('chain must be') && r('/api/archive/at', 'chain=base&address=0x1')?.body.error === 'address must be 0x followed by 40 hex characters' && r('/api/archive/at', `chain=base&address=${A.toUpperCase().replace('0X', '0x')}&date=2026-01-01`) === null)
   check('any other route is never answered here', r('/api/status', 'chain=solana') === null && r('/api/signals', 'chain=solana') === null && EARLY_ROUTES.length === 10)
@@ -80,7 +91,13 @@ const fakeX402 = () => ({
 const keysDir = path.join(tmp, 'keys')
 const slow = newKey({ name: 'Slow partner', unitsPerMinute: 3, now: NOW })
 const slowObo = newKey({ name: 'Slow partner, on behalf', unitsPerMinute: 3, now: NOW })
-writeKeysFile(keysDir, { keys: [slow.record, slowObo.record] })
+const slowBatch = newKey({ name: 'Slow partner, batches', unitsPerMinute: 3, now: NOW })
+const slowCheck = newKey({ name: 'Slow partner, check', unitsPerMinute: 3, now: NOW })
+const slowCheck2 = newKey({ name: 'Slow partner, check refusals', unitsPerMinute: 3, now: NOW })
+const slowBatchObo = newKey({ name: 'Slow partner, batch on behalf', unitsPerMinute: 3, now: NOW })
+const slowBatch2 = newKey({ name: 'Slow partner, batch refusals', unitsPerMinute: 3, now: NOW })
+const slowReg = newKey({ name: 'Slow partner, registry', unitsPerMinute: 3, now: NOW })
+writeKeysFile(keysDir, { keys: [slow.record, slowObo.record, slowBatch.record, slowCheck.record, slowCheck2.record, slowBatch2.record, slowBatchObo.record, slowReg.record] })
 
 let n = 0
 const newIp = () => `198.18.7.${++n}`
@@ -180,6 +197,107 @@ try {
       const forged = await get(BAD_CHAIN, H(newIp(), { 'x-pos-key': slow.key.slice(0, -4) + 'AAAA' }))
       check('a key the server does not hold is still its 401 before the 400', forged.status === 401, String(forged.status))
     }
+    // Three keys' minutes after a run of refusals: [the refusals' statuses, then four valid /verify statuses].
+    const keyRun = async (key, paths) => {
+      const K = { 'x-pos-key': key }
+      const codes = [], bodies = []
+      for (const p of paths) { const r = await get(p, H(newIp(), K)); codes.push(r.status); bodies.push(r) }
+      const after = []
+      for (let i = 0; i < 4; i++) after.push((await get(GOOD, H(newIp(), K))).status)
+      return { codes, bodies, after, untouched: after.slice(0, 3).every((s) => s !== 429) && after[3] === 429 }
+    }
+    const CHAIN_WORDS = /^chain must be one of base\b/
+
+    console.log('a /verify batch for an unknown chain: refused before both gates')
+    {
+      const BATCH = `/api/verify?chain=solana&addresses=${A},${A}`
+      const k = await keyRun(slowBatch.key, Array(5).fill(BATCH))
+      check('batch, unknown chain, with a key: 400 in the route\'s words, no units charged', k.codes.every((s) => s === 400) && k.bodies.every((r) => CHAIN_WORDS.test(r.j?.error || '') && !('fix' in (r.j || {})) && r.h.get('access-control-allow-origin') === '*') && k.untouched, k.codes.join(',') + ' then ' + k.after.join(',') + ' ' + k.bodies[0].t.slice(0, 160))
+      // Every early refusal of the batch, the chain's and the others': charged as answeredEarly charges.
+      const REFUSALS = [BATCH, '/api/verify?chain=base&addresses=,', `/api/verify?chain=base&addresses=${A},0x12`, `/api/verify?chain=base&address=${A}&addresses=${A}`, `/api/verify?chain=base&addresses=${Array(PAID_VERIFY_BATCH + 1).fill(A).join(',')}`]
+      const kr = await keyRun(slowBatch2.key, REFUSALS)
+      check('batch refusals with a key: no units charged (unknown chain, empty list, bad address, both forms, too many)', kr.codes.every((s) => s === 400) && kr.untouched, kr.codes.join(',') + ' then ' + kr.after.join(','))
+      const ip = newIp()
+      const codes = []
+      for (let i = 0; i < FREE; i++) codes.push((await get(REFUSALS[i % REFUSALS.length], H(ip))).status)
+      const g = await get(GOOD, H(ip))
+      check('batch refusals, no key: counted on the free minute, one unit each (after a minute of them a valid request is the 402), and each still a 400', codes.every((s) => s === 400) && g.status === 402, codes.filter((s) => s !== 400).join(',') + ' then ' + g.status)
+      const pass = newIp()
+      passes.set(pass, NOW + 600e3)
+      const pc = []
+      for (let i = 0; i < 130; i++) pc.push((await get(REFUSALS[i % REFUSALS.length], H(pass))).status)
+      const gp = await get(GOOD, H(pass))
+      check('batch refusals with a pass: its minute is not counted', pc.every((s) => s === 400) && gp.status !== 429 && gp.status !== 402, pc.filter((s) => s !== 400).join(',') + ' then ' + gp.status)
+      // The fallback: a request the gate must answer first (a valid key, an on-behalf-of header in the wrong form) gets
+      // the gate's own 400 for the header, never the batch's, and no unit of the key.
+      const oboRuns = []
+      for (const p of [BATCH, '/api/verify?chain=base&addresses=,', `/api/verify?chain=base&addresses=${A},0x12`]) oboRuns.push(await get(p, H(newIp(), { 'x-pos-key': slowBatchObo.key, [OBO_HEADER]: 'not a token!' })))
+      const oboAfter = []
+      for (let i = 0; i < 4; i++) oboAfter.push((await get(GOOD, H(newIp(), { 'x-pos-key': slowBatchObo.key }))).status)
+      check('batch refusal, a valid key with a malformed on-behalf-of header: the header\'s 400 in its words, not the batch\'s, and no unit of the key', oboRuns.every((r) => r.status === 400 && r.j?.error === OBO_ERRORS.form) && oboAfter.slice(0, 3).every((x) => x !== 429) && oboAfter[3] === 429, oboRuns.map((r) => r.status + ' ' + r.j?.error).join(' | ') + ' then ' + oboAfter.join(','))
+      const forged = await get(BATCH, H(newIp(), { 'x-pos-key': slowBatch.key.slice(0, -4) + 'AAAA' }))
+      check('batch, small, unknown chain, a key the server does not hold: its 401, before the 400', forged.status === 401, String(forged.status))
+      const paid = newIp()
+      await useMinute(paid)
+      const before = state.purchases
+      const small = await get(BATCH, H(paid, PAY))
+      const big = await get(`/api/verify?chain=solana&addresses=${Array(MAX_VERIFY_BATCH + 1).fill(A).join(',')}`, H(paid, PAY))
+      check('batch, unknown chain, past the free minute with a payment, small or big: 400, no pass bought', small.status === 400 && big.status === 400 && CHAIN_WORDS.test(big.j?.error || '') && state.purchases === before && !passes.has(paid), small.status + ' ' + big.status + ' purchases ' + (state.purchases - before))
+      const gb = await get(`/api/verify?chain=base&addresses=${A},${A}`, H(paid))
+      check('...while a batch for a known chain past the free minute is still the pass\'s 402', gb.status === 402, String(gb.status))
+    }
+
+    console.log('/api/check_before_buy with an unknown chain: answered before the gate')
+    {
+      const CBB = `/api/check_before_buy?chain=solana&token=${A}&usd=25`
+      const w = await get(CBB, H(newIp()))
+      check('check_before_buy, unknown chain: 400 in the same words, its fix line, CORS and no-store', w.status === 400 && CHAIN_WORDS.test(w.j?.error || '') && typeof w.j?.fix === 'string' && w.h.get('access-control-allow-origin') === '*' && w.h.get('cache-control') === 'no-store', w.t.slice(0, 200))
+      const k = await keyRun(slowCheck.key, Array(5).fill(CBB))
+      check('check_before_buy, unknown chain, with a key: no units charged', k.codes.every((s) => s === 400) && k.untouched, k.codes.join(',') + ' then ' + k.after.join(','))
+      // A refusal that is not the chain still costs its one unit through the gate, as before (a refused call is not a
+      // free way to probe the parser): three of them use the key's minute.
+      const k2 = await keyRun(slowCheck2.key, Array(3).fill(`/api/check_before_buy?chain=base&token=${A}`))
+      check('...a refusal for another reason, with a key, still costs its unit', k2.codes.every((s) => s === 400) && k2.after.every((s) => s === 429), k2.codes.join(',') + ' then ' + k2.after.join(','))
+      const pass = newIp()
+      passes.set(pass, NOW + 600e3)
+      const pc = []
+      for (let i = 0; i < 130; i++) pc.push((await get(CBB, H(pass))).status)
+      const gpass = await get(GOOD, H(pass))
+      check('check_before_buy, unknown chain, with a pass: its minute is not counted', pc.every((s) => s === 400) && gpass.status !== 429 && gpass.status !== 402, pc.filter((s) => s !== 400).join(',') + ' then ' + gpass.status)
+      const ip = newIp()
+      await useMinute(ip)
+      const before = state.purchases
+      const c = await get(CBB, H(ip, PAY))
+      check('check_before_buy, unknown chain, past the free minute with a payment: 400, not 402, no pass bought', c.status === 400 && CHAIN_WORDS.test(c.j?.error || '') && state.purchases === before && !passes.has(ip), c.status + ' purchases ' + (state.purchases - before))
+      const anon = newIp()
+      const codes = []
+      for (let i = 0; i < FREE; i++) codes.push((await get(CBB, H(anon))).status)
+      const g = await get(GOOD, H(anon))
+      check('check_before_buy, unknown chain, no key: counted on the free minute as before (abuse guard)', codes.every((s) => s === 400) && g.status === 402, codes.filter((s) => s !== 400).join(',') + ' then ' + g.status)
+      const forged = await get(CBB, H(newIp(), { 'x-pos-key': slowCheck.key.slice(0, -4) + 'AAAA' }))
+      check('check_before_buy: a key the server does not hold is still its 401 before the 400', forged.status === 401, String(forged.status))
+      // The positive control: a well-formed check past the free minute is gated as before.
+      const okIp = newIp()
+      await useMinute(okIp)
+      const okBefore = state.purchases
+      const ok = await get(`/api/check_before_buy?chain=base&token=${A}&usd=25`, H(okIp))
+      check('check_before_buy, a known chain past the free minute: still the pass\'s 402', ok.status === 402 && Array.isArray(ok.j?.accepts) && state.purchases === okBefore, ok.status + ' ' + ok.t.slice(0, 120))
+      const okPaid = await get(`/api/check_before_buy?chain=base&token=${A}&usd=25`, H(okIp, PAY))
+      check('...and a payment on it buys the pass and the check runs', state.purchases === okBefore + 1 && passes.has(okIp) && okPaid.status !== 402 && okPaid.status !== 400, okPaid.status + ' purchases ' + (state.purchases - okBefore))
+    }
+
+    console.log('/api/history/registry with a date and no chain: refused before the gate')
+    {
+      const REG = '/api/history/registry?date=2026-11-01'
+      const k = await keyRun(slowReg.key, Array(5).fill(REG))
+      check('registry, a date with no chain, with a key: 400 date needs a chain, open to any origin, no units charged', k.codes.every((s) => s === 400) && k.bodies.every((r) => r.j?.error === 'date needs a chain' && r.h.get('access-control-allow-origin') === '*') && k.untouched, k.codes.join(',') + ' then ' + k.after.join(','))
+      const ip = newIp()
+      await useMinute(ip)
+      const before = state.purchases
+      const r = await get(REG, H(ip, PAY))
+      check('registry, a date with no chain, past the free minute with a payment: 400, no pass bought', r.status === 400 && r.j?.error === 'date needs a chain' && state.purchases === before, r.status + ' ' + r.t.slice(0, 120))
+    }
+
     // A cut-off address is a malformed token on both doors of simulate_buy, never a ticker search (live audit, 24.12).
     {
       const cbb = await get('/api/check_before_buy?chain=base&token=0x1234&usd=25', H(newIp()))

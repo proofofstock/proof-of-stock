@@ -137,10 +137,10 @@ try {
   }
   {
     const o = headingOutline(home)
-    // The home after the home cut (owner, 24.12), in its order: the comparison and the look-alikes are one line each now,
-    // with no heading, and neither of their old headings is left as one.
-    const SECTIONS = ['Check any token', 'Connect your agent', 'Check us without trusting us']
-    check('the lines that replaced the comparison and the look-alikes carry no heading', !/<h[1-6][^>]*>(?:What the card above checks|Look-alikes we flagged this week)/.test(home))
+    // The home in its order since 25.12: the comparison and the week's look-alikes are short sections again (the home cut
+    // of 24.12 had taken each to a line), each under its own h2.
+    const SECTIONS = ['What the card above checks, and what a scanner misses', 'Check any token', 'Connect your agent', 'Look-alikes we flagged this week', 'Check us without trusting us']
+    check('the comparison and the look-alikes are back under their own headings, in the home\'s order', SECTIONS.map((s) => home.search(new RegExp(`<h2[^>]*>${s}`))).every((x, i, a) => x > 0 && (i === 0 || x > a[i - 1])), SECTIONS.map((s) => home.search(new RegExp(`<h2[^>]*>${s}`))).join())
     const notH2 = SECTIONS.filter((t) => !new RegExp(`<h2[^>]*>${t}`).test(home))
     check('the home\'s sections are h2 under its h1, each of them', o.levels.length > 0 && notH2.length === 0, notH2.join(', '))
     // Read by a screen reader and a crawler, not shown: the index looks as it did (#740 review).

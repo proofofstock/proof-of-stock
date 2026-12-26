@@ -12,7 +12,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { logsAddressesFor, OPERATOR_LOGS_ADDRESSES } from '../scripts/stocks/rpc-operators.mjs'
-import { createCodeReader, LOGS_FAILURES, FULL_READ_EVERY_MS, LOGS_GAP_MAX, LOGS_SPAN, REORG_DEPTH, UPGRADE_TOPICS, CODE_FREE_RPCS, CARRIED_PROXY_KINDS, FREE_BATCH, FREE_PACE_MS, stateOf } from './code-reader.mjs'
+import { createCodeReader, LOGS_FAILURES, FULL_READ_EVERY_MS, LOGS_GAP_MAX, LOGS_SPAN, REORG_DEPTH, UPGRADE_TOPICS, CODE_FREE_RPCS, CARRIED_PROXY_KINDS, FREE_BATCH, FREE_PACE_MS, LOGS_ALONE_CHAINS, ROBINHOOD_SECOND_FREE_RPC, stateOf } from './code-reader.mjs'
+import { operatorOf } from '../scripts/stocks/rpc-operators.mjs'
 import { ONCHAIN } from '../scripts/stocks/onchain-pools.mjs'
 import { PROXY_SLOTS, BEACON_IMPLEMENTATION_CALL, CODE_FRESH_S, codeKeccak, bindingOf } from '../evm/core/stocks/code-fingerprint.mjs'
 
@@ -42,6 +43,8 @@ const fresh = () => ({
   lieCode: null, // { address, code }: this node answers code that is not there
   hideLogs: false, // this node answers every eth_getLogs with no event
   maxAddresses: null, // more addresses than this in one eth_getLogs: HTTP 403 for the whole batch
+  logsDepth: null, // an eth_getLogs window starting more than this many blocks below the head is refused (a keyless depth)
+  logsOkCalls: null, // this many eth_getLogs answered, every later one an error (a node that turns flaky mid-cycle)
 })
 const worlds = { [NODE]: fresh(), [RH]: fresh() }
 // Robinhood Chain: the same address as Base's implementation holds other code there.
@@ -89,6 +92,8 @@ const fetchImpl = async (url, init) => {
       const q = m.params[0], from = Number(BigInt(q.fromBlock)), to = Number(BigInt(q.toBlock))
       if (w.maxSpan != null && to - from + 1 > w.maxSpan) return err(`range over ${w.maxSpan} blocks is not supported`)
       if (w.logsFailFrom != null && from >= w.logsFailFrom) return err('internal error')
+      if (w.logsOkCalls != null && w.logsOkCalls-- <= 0) return err('internal error')
+      if (w.logsDepth != null && from < w.head - w.logsDepth) return err('keyless requests are served for the most recent blocks only')
       const topics = q.topics?.[0] || []
       return ok(w.events.filter((e) => q.address.includes(e.address) && e.block >= from && e.block <= to && topics.includes(e.topic)).map((e) => ({ address: e.address, topics: [e.topic, word(I2)], blockNumber: hex(e.block), data: '0x', removed: false })))
     }
@@ -302,7 +307,7 @@ console.log('the free nodes first, the host\'s node last')
   log.length = 0; worlds[FREE2].down = false
   await ro.refresh('base', [P])
   check('STP_CODE_RPC_FREE_BASE=off: the host\'s node alone', log.length > 0 && log.every((x) => x.node === NODE))
-  check('the built-in free nodes: Base\'s keyless five, then Robinhood Chain\'s public node', CODE_FREE_RPCS.base.length === 5 && CODE_FREE_RPCS.base[0].url === 'https://base-rpc.publicnode.com' && CODE_FREE_RPCS.robinhood[0].url === 'https://rpc.mainnet.chain.robinhood.com')
+  check('the built-in free nodes: Base\'s keyless five, then Robinhood Chain\'s public node and its second', CODE_FREE_RPCS.base.length === 5 && CODE_FREE_RPCS.base[0].url === 'https://base-rpc.publicnode.com' && CODE_FREE_RPCS.robinhood.length === 2 && CODE_FREE_RPCS.robinhood[0].url === 'https://rpc.mainnet.chain.robinhood.com' && CODE_FREE_RPCS.robinhood[1].url === ROBINHOOD_SECOND_FREE_RPC)
   // The host's node is any node that is not a free one, whatever its label: the chain's public node, set as
   // STP_RPC_BASE with a trailing slash, is still a free one, and asked once.
   const F1 = 'https://f1.test/base', F2 = 'https://f2.test/base'
@@ -417,6 +422,157 @@ console.log('one free node: Robinhood Chain\'s shape')
   await rn.refresh('robinhood', [P])
   check('one free node and no host\'s node: nothing confirmed, nothing kept, and /api/status says why', rn.get('robinhood', P) === null && rn.status().failed === 1 && rn.chainStatus('robinhood').free_nodes === 1 && rn.chainStatus('robinhood').host_node === false)
   delete worlds[PUB]
+}
+
+console.log('two free nodes on Robinhood Chain (25.12)')
+{
+  // The built-in list: two operators, neither the host's keyed node's (dRPC), the second keyless, https, batched and paced.
+  const rh = CODE_FREE_RPCS.robinhood
+  const ops = rh.map((n) => operatorOf(n.url))
+  check('Robinhood Chain\'s free nodes are run by two operators, neither of them the host\'s node\'s', ops.length === 2 && new Set(ops).size === 2 && ops.every((o) => o && o !== 'drpc.org' && o !== operatorOf('https://lb.drpc.live/x')), JSON.stringify(ops))
+  check('...the second is keyless https, FREE_BATCH calls a batch, at least FREE_PACE_MS apart', /^https:\/\/[a-z0-9.-]+\/?$/.test(ROBINHOOD_SECOND_FREE_RPC) && rh[1].batch === FREE_BATCH && rh[1].paceMs >= FREE_PACE_MS)
+  check('only Robinhood Chain takes a logs answer alone when its other free node does not answer', JSON.stringify(LOGS_ALONE_CHAINS) === JSON.stringify(['robinhood']))
+  const S1 = 'https://pub.test/rh', S2 = 'https://second.test/rh', SH = 'https://keyed.test/rh'
+  for (const u of [S1, S2, SH]) { worlds[u] = fresh(); worlds[u].head = 9000 }
+  let ps = 0
+  const rr = createCodeReader({ fetchImpl, env: { STP_RPC_ROBINHOOD: SH }, now: () => t, paceMs: 0, notYetPauseMs: 0, freeRpcs: { robinhood: [{ url: S1 }, { url: S2 }] }, permit: () => { ps++; return true } })
+  log.length = 0
+  await rr.refresh('robinhood', [P, T, BP])
+  check('the whole read: the public node reads, the second free node confirms; the host\'s node not asked, no permit', rr.get('robinhood', P)?.block === 9000 && rr.get('robinhood', BP)?.beacon === BC && ps === 0 && !log.some((x) => x.node === SH) && rr.status().confirmed === 1 && rr.chainStatus('robinhood').free_nodes === 2, JSON.stringify({ ps, s: rr.status() }))
+  for (const u of [S1, S2, SH]) worlds[u].head = 9010
+  t += 300e3; log.length = 0
+  await rr.refresh('robinhood', [P, T, BP])
+  check('...an events cycle: the logs confirmed by the second free node, not taken alone; the host\'s node not asked', rr.get('robinhood', P)?.block === 9010 && rr.status().chains.robinhood.mode === 'events' && rr.status().confirmed === 2 && rr.status().unconfirmed === 0 && ps === 0 && log.some((x) => x.node === S2 && x.method === 'eth_getLogs') && !log.some((x) => x.node === SH), JSON.stringify(rr.status()))
+  // The second free node down: the public node's logs answer is taken alone, counted, as with one free node; the cycle
+  // stays an events read, so no whole read lands on the host's node.
+  worlds[S2].down = true
+  for (const u of [S1, S2, SH]) worlds[u].head = 9020
+  t += 300e3; log.length = 0
+  await rr.refresh('robinhood', [P, T, BP])
+  check('the second free node down: the logs taken alone, counted; still an events read, the host\'s node not asked', rr.get('robinhood', P)?.block === 9020 && rr.status().chains.robinhood.mode === 'events' && rr.status().unconfirmed === 1 && rr.status().logs_failed === 0 && ps === 0 && !log.some((x) => x.node === SH), JSON.stringify(rr.status()))
+  // The second free node refuses the logs only (a window older than its operator serves keyless): the same.
+  worlds[S2].down = false; worlds[S2].logsFail = true
+  for (const u of [S1, S2, SH]) worlds[u].head = 9030
+  t += 300e3
+  await rr.refresh('robinhood', [P, T, BP])
+  check('...its logs refused: taken alone again, counted, still an events read', rr.get('robinhood', P)?.block === 9030 && rr.status().chains.robinhood.mode === 'events' && rr.status().unconfirmed === 2 && rr.status().logs_failed === 0, JSON.stringify(rr.status()))
+  worlds[S2].logsFail = false
+  // The public node refuses the logs and the second answers: the second's answer is never taken alone; the cycle reads
+  // every slot on the public node, the second confirming them, and the host's node is still not asked.
+  worlds[S1].logsFail = true
+  for (const u of [S1, S2, SH]) worlds[u].head = 9035
+  t += 300e3; log.length = 0
+  await rr.refresh('robinhood', [P, T, BP])
+  check('the public node refusing the logs: the second\'s answer not taken alone, every slot read, the host\'s node not asked', rr.get('robinhood', P)?.block === 9035 && rr.status().chains.robinhood.mode === 'full' && rr.status().unconfirmed === 2 && rr.status().logs_failed === 1 && ps === 0 && !log.some((x) => x.node === SH), JSON.stringify({ ps, s: rr.status() }))
+  worlds[S1].logsFail = false
+  // The second free node answers otherwise: never taken alone. The public node hides an upgrade the second sees; the
+  // host's node settles, and the upgrade is read.
+  for (const u of [S1, S2, SH]) { worlds[u].slot[P] = { eip1967: I2 }; worlds[u].head = 9040 }
+  for (const u of [S2, SH]) worlds[u].events.push({ address: P, topic: UPGRADE_TOPICS.Upgraded, block: 9035 })
+  worlds[S1].hideLogs = true
+  const d0 = rr.status().disagreed, u0 = rr.status().unconfirmed
+  t += 300e3
+  await rr.refresh('robinhood', [P, T, BP])
+  check('two free nodes that disagree on the logs: never taken alone, the host\'s node settles, the upgrade is read', rr.get('robinhood', P)?.implementation === I2 && rr.status().disagreed > d0 && rr.status().unconfirmed === u0 && ps === 1, JSON.stringify({ fp: rr.get('robinhood', P), s: rr.status(), ps }))
+  worlds[S1].hideLogs = false
+  // A disagreement with no permit for the host's node: nothing settles it, so it is never taken alone; the cycle reads
+  // every slot instead (the two free nodes agree on the slots).
+  const S3 = 'https://pub3.test/rh', S4 = 'https://second4.test/rh', SH4 = 'https://keyed4.test/rh'
+  for (const u of [S3, S4, SH4]) { worlds[u] = fresh(); worlds[u].head = 9000 }
+  const rq = createCodeReader({ fetchImpl, env: { STP_RPC_ROBINHOOD: SH4 }, now: () => t, paceMs: 0, notYetPauseMs: 0, freeRpcs: { robinhood: [{ url: S3 }, { url: S4 }] }, permit: () => false })
+  await rq.refresh('robinhood', [P, T])
+  for (const u of [S3, S4, SH4]) worlds[u].head = 9010
+  worlds[S4].events.push({ address: P, topic: UPGRADE_TOPICS.AdminChanged, block: 9005 })
+  t += 300e3
+  await rq.refresh('robinhood', [P, T])
+  check('two free nodes that disagree and no permit for the host\'s node: not taken alone, every slot read', rq.status().chains.robinhood.mode === 'full' && rq.status().unconfirmed === 0 && rq.status().logs_failed === 1 && rq.chainStatus('robinhood').logs_failed_last?.reason === 'nodes_disagree', JSON.stringify(rq.status()))
+  for (const u of [S3, S4, SH4]) delete worlds[u]
+  // The second free node down and no host's node (STP_RPC_ROBINHOOD unset: the chain's public node is the first free
+  // one, so there is no host's node): nothing is taken alone, nothing is carried.
+  const PUB = ONCHAIN.robinhood.rpc
+  worlds[PUB] = fresh(); worlds[S2] = fresh(); worlds[PUB].head = worlds[S2].head = 9040
+  const rz = createCodeReader({ fetchImpl, env: {}, now: () => t, paceMs: 0, notYetPauseMs: 0, freeRpcs: { robinhood: [{ url: PUB }, { url: S2 }] } })
+  await rz.refresh('robinhood', [P])
+  worlds[S2].down = true
+  for (const u of [PUB, S2]) worlds[u].head = 9050
+  t += 300e3
+  await rz.refresh('robinhood', [P])
+  check('the second free node down and no host\'s node: the logs not taken alone, nothing carried', rz.get('robinhood', P)?.block === 9040 && rz.chainStatus('robinhood').host_node === false && rz.status().unconfirmed === 0 && rz.status().failed === 1, JSON.stringify({ b: rz.get('robinhood', P)?.block, s: rz.status() }))
+  worlds[S2].down = false
+  delete worlds[PUB]
+  // The public node fails the cycle (wholly down, its head behind the last reading, or a slot read after its logs
+  // answered, its logs failing when asked again): the cycle falls through to the second free node, whose events answer
+  // is never taken alone. It hides an upgrade the public node and the host's node hold: the cycle reads every slot, the
+  // host's node confirms, the upgrade is read.
+  const fallThroughs = [
+    ['wholly down', (w) => { w.down = true }],
+    ['its head behind the last reading', (w) => { w.head = 9000 }],
+    ['failing a slot read after its logs', (w) => { w.failSlotOf = '*'; w.logsOkCalls = 1 }],
+  ]
+  for (const [what, breakPublic] of fallThroughs) {
+    const W1 = 'https://w1.test/rh', W2 = 'https://w2.test/rh', WH = 'https://wh.test/rh'
+    for (const u of [W1, W2, WH]) { worlds[u] = fresh(); worlds[u].head = 9100 }
+    let pw = 0
+    const rw = createCodeReader({ fetchImpl, env: { STP_RPC_ROBINHOOD: WH }, now: () => t, paceMs: 0, notYetPauseMs: 0, freeRpcs: { robinhood: [{ url: W1 }, { url: W2 }] }, permit: () => { pw++; return true } })
+    await rw.refresh('robinhood', [P, T])
+    for (const u of [W1, W2, WH]) { worlds[u].slot[P] = { eip1967: I2 }; worlds[u].head = 9110 }
+    for (const u of [W1, WH]) worlds[u].events.push({ address: P, topic: UPGRADE_TOPICS.Upgraded, block: 9105 })
+    worlds[W2].hideLogs = true
+    breakPublic(worlds[W1])
+    const u0 = rw.status().unconfirmed
+    t += 300e3; log.length = 0
+    await rw.refresh('robinhood', [P, T])
+    check(`the public node ${what}, the second hides an upgrade: never taken alone, the host's node confirms, the upgrade is read`, rw.get('robinhood', P)?.implementation === I2 && rw.get('robinhood', P)?.basis !== 'no_upgrade_event' && rw.status().unconfirmed === u0 && rw.status().chains.robinhood.mode === 'full' && pw === 1 && log.some((x) => x.node === WH), JSON.stringify({ fp: rw.get('robinhood', P), s: rw.status(), pw }))
+    for (const u of [W1, W2, WH]) delete worlds[u]
+  }
+  // A free list the host names: the logs are taken alone only from the chain's own public node, and only when it is
+  // listed first.
+  {
+    const PUB = ONCHAIN.robinhood.rpc, E2 = 'https://e2.test/rh', EH = 'https://eh.test/rh'
+    for (const [order, first, takenAlone] of [[`${E2},${PUB}`, E2, false], [`${PUB},${E2}`, PUB, true]]) {
+      for (const u of [PUB, E2, EH]) { worlds[u] = fresh(); worlds[u].head = 9200 }
+      const re = createCodeReader({ fetchImpl, env: { STP_RPC_ROBINHOOD: EH, STP_CODE_RPC_FREE_ROBINHOOD: order }, now: () => t, paceMs: 0, notYetPauseMs: 0, permit: () => true })
+      await re.refresh('robinhood', [P, T])
+      worlds[first === PUB ? E2 : PUB].down = true
+      for (const u of [PUB, E2, EH]) worlds[u].head = 9210
+      t += 300e3
+      await re.refresh('robinhood', [P, T])
+      const s = re.status()
+      check(`STP_CODE_RPC_FREE_ROBINHOOD with ${first === PUB ? 'the public node' : 'another node'} first, the other free node down: ${takenAlone ? 'taken alone, an events read' : 'not taken alone, every slot read'}`, takenAlone ? s.unconfirmed === 1 && s.chains.robinhood.mode === 'events' : s.unconfirmed === 0 && s.chains.robinhood.mode === 'full' && s.logs_failed === 1, JSON.stringify(s))
+      for (const u of [PUB, E2, EH]) delete worlds[u]
+    }
+  }
+  // A window deeper than the second node serves keyless (after an outage): refused there, so the public node's answer
+  // ends unconfirmed, taken alone and counted, an events read; the next short window is confirmed there again.
+  {
+    const D1 = 'https://d1.test/rh', D2 = 'https://d2.test/rh', DH = 'https://dh.test/rh'
+    for (const u of [D1, D2, DH]) { worlds[u] = fresh(); worlds[u].head = 9000 }
+    worlds[D2].logsDepth = 200
+    let pd = 0
+    const rd = createCodeReader({ fetchImpl, env: { STP_RPC_ROBINHOOD: DH }, now: () => t, paceMs: 0, notYetPauseMs: 0, freeRpcs: { robinhood: [{ url: D1 }, { url: D2 }] }, permit: () => { pd++; return true } })
+    await rd.refresh('robinhood', [P, T])
+    for (const u of [D1, D2, DH]) worlds[u].head = 9500
+    t += 300e3
+    await rd.refresh('robinhood', [P, T])
+    check('a window deeper than the second node serves keyless: refused there, the public node\'s answer unconfirmed, taken alone, an events read', rd.get('robinhood', P)?.block === 9500 && rd.status().chains.robinhood.mode === 'events' && rd.status().unconfirmed === 1 && rd.status().confirm_failed >= 1 && pd === 0, JSON.stringify(rd.status()))
+    const c0 = rd.status().confirmed
+    for (const u of [D1, D2, DH]) worlds[u].head = 9510
+    t += 300e3
+    await rd.refresh('robinhood', [P, T])
+    check('...the next short window is confirmed there again', rd.get('robinhood', P)?.block === 9510 && rd.status().confirmed === c0 + 1 && rd.status().unconfirmed === 1, JSON.stringify(rd.status()))
+    for (const u of [D1, D2, DH]) delete worlds[u]
+  }
+  // Base keeps its rule: two free nodes, the second down, the logs are not taken alone, the cycle reads every slot.
+  const B1 = 'https://b1.test/base', B2 = 'https://b2.test/base', BH = 'https://bh.test/base'
+  for (const u of [B1, B2, BH]) { worlds[u] = fresh(); worlds[u].head = 9000 }
+  const rb2 = createCodeReader({ fetchImpl, env: { STP_RPC_BASE: BH }, now: () => t, paceMs: 0, notYetPauseMs: 0, freeRpcs: { base: [{ url: B1 }, { url: B2 }] }, permit: () => true })
+  await rb2.refresh('base', [P, T])
+  worlds[B2].logsFail = true
+  for (const u of [B1, B2, BH]) worlds[u].head = 9010
+  t += 300e3
+  await rb2.refresh('base', [P, T])
+  check('Base, its other free node refusing the logs: not taken alone, the cycle reads every slot', rb2.status().chains.base.mode === 'full' && rb2.status().unconfirmed === 0 && rb2.status().logs_failed === 1 && rb2.chainStatus('base').logs_failed_last?.reason === 'unconfirmed', JSON.stringify(rb2.status()))
+  for (const u of [S1, S2, SH, B1, B2, BH]) delete worlds[u]
 }
 
 console.log('a whole read that keeps failing ages the answers out')

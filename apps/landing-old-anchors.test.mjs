@@ -42,19 +42,24 @@ console.log('the places the old landing offered')
   check('...and the docs list it', read('../docs/README.md').includes('[How it works](explanation/how-it-works.md)'))
 }
 
-console.log('the ids the home cut took (owner, 24.12) stay, empty, and no script writes into them')
+console.log('the ids the home cut took (owner, 24.12): on the blocks brought back (25.12), or empty anchors')
 {
-  // Where a block left, its ids stay as empty anchors where it stood (or on the one line that replaced it), so a kept
-  // link (/#dry-run, /#tape, /#findings…) lands there. #gaps is the line under the terminal, which stays.
-  const CUT = ['dry-run', 'compare', 'dry-live', 'dry-title', 'tape', 'findings', 'board-title', 'pay', 'questions-the-home-page-used-to-answer']
-  const el = (id) => (html.match(new RegExp(`<[a-z]+ [^>]*id="${id}"[^>]*>`)) || [''])[0]
-  check('each is on the page, once', [...CUT, 'gaps'].every((id) => html.split(` id="${id}"`).length === 2), [...CUT, 'gaps'].filter((id) => html.split(` id="${id}"`).length !== 2).join())
-  check('...as an empty anchor, or on the one line that stands where its block was', CUT.every((id) => /class="old-anchor"/.test(el(id)) || /class="cut-line[^"]*"/.test(el(id))) && /<span class="old-anchor" id="([a-z-]+)"[^>]*><\/span>/.test(html), CUT.filter((id) => !/old-anchor|cut-line/.test(el(id))).join())
-  check('...each anchor takes no room: the stylesheet draws it as nothing', /\.old-anchor \{ display: block; width: 0; height: 0; overflow: hidden; \}/.test(read('./stocks-web/style.css')))
-  // No page script reads one of them to write into it: the tape, the board and the comparison's refresh are gone.
-  const scripts = app + read('./stocks-web/motion.js')
-  const touched = CUT.filter((id) => new RegExp(`getElementById\\('${id}'\\)|\\$\\('#${id}[ '.]|querySelector(All)?\\('#${id}[ '.]`).test(scripts))
-  check('...and no page script reaches for one (app.js, motion.js)', touched.length === 0 && !/board-rows|board-counts|board-empty|#tape'/.test(scripts), touched.join())
+  // Where a block left, its ids stayed as empty anchors where it stood, so a kept link (/#dry-run, /#tape, /#findings…)
+  // landed there. The owner brought three blocks back short on 25.12: their ids are on them again. #pay and the old
+  // questions stay stubs; #gaps is the line under the terminal, which stays.
+  const BACK = { 'dry-run': 'section', compare: 'div', 'dry-live': 'div', 'dry-title': 'h2', tape: 'div', findings: 'section', 'board-title': 'h2' }
+  const STUB = ['pay', 'questions-the-home-page-used-to-answer']
+  const el = (id) => (html.match(new RegExp(`<[a-z0-9]+ [^>]*id="${id}"[^>]*>`)) || [''])[0]
+  const all = [...Object.keys(BACK), ...STUB, 'gaps']
+  check('each is on the page, once', all.every((id) => html.split(` id="${id}"`).length === 2), all.filter((id) => html.split(` id="${id}"`).length !== 2).join())
+  check('...the returned blocks\' ids on the blocks themselves, never an empty anchor', Object.entries(BACK).every(([id, tag]) => el(id).startsWith('<' + tag + ' ') && !/old-anchor/.test(el(id))), Object.keys(BACK).filter((id) => !el(id).startsWith('<' + BACK[id] + ' ')).join())
+  check('...and no line stands in for a block any more', !/class="cut-line/.test(html))
+  check('...a stub takes no room: the stylesheet draws an empty anchor as nothing', /\.old-anchor \{ display: block; width: 0; height: 0; overflow: hidden; \}/.test(read('./stocks-web/style.css')))
+  // A page script reaches only for the blocks it moves or refreshes: motion.js for #dry-live (a fresh answer's
+  // comparison), #tape (the loop) and #look (the week's rows); app.js for none of them.
+  const motion = read('./stocks-web/motion.js')
+  const reach = (s, id) => new RegExp(`getElementById\\('${id}'\\)|\\$\\('#${id}[ '.]|querySelector(All)?\\('#${id}[ '.]`).test(s)
+  check('...app.js reaches for none of them, motion.js only for the blocks it moves', [...Object.keys(BACK), ...STUB].every((id) => !reach(app, id)) && Object.keys(BACK).filter((id) => reach(motion, id)).join() === 'dry-live,tape' && reach(motion, 'look') && !/board-rows|board-counts|board-empty/.test(app + motion), Object.keys(BACK).filter((id) => reach(motion, id)).join())
 }
 
 console.log('links into the landing by hash')

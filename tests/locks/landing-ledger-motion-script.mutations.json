@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Transform and opacity only, CLS 0, the figures in the page never rewritten, the rows staggered, nothing for prefers-reduced-motion, and a fresh answer ticks only the figures that changed. Outside review, 23.12: no figure is counted up (mid-count the dollars back read as a loss that was not there); a changed figure is only lit. The home cut (owner, 24.12) took the block off the landing; its motion is the hero card's now, and the lock holds that.",
+  "_finding": "16.12 (owner): the landing's \"$100 of NVDAc on Base\" block tells its story in motion, once, when it scrolls into view. Transform and opacity only, CLS 0, the figures in the page never rewritten, the rows staggered, nothing for prefers-reduced-motion, and a fresh answer ticks only the figures that changed. Outside review, 23.12: no figure is counted up (mid-count the dollars back read as a loss that was not there); a changed figure is only lit. The home cut (owner, 24.12) took the block off the landing; its motion is the hero card's now, and the lock holds that. 25.12: a deferred script that ran after the first paint (a cold browser, a slow phone or line) left the card with no motion at all; its rows now replay at once, painted or not.",
   "target": "apps/stocks-web/motion.js",
   "runner": [
     "node",
@@ -20,14 +20,14 @@
     },
     {
       "name": "a row animates a layout property",
-      "find": "play(el, [{ opacity: 0, transform: 'translateY(4px)' }",
-      "replace": "play(el, [{ opacity: 0, transform: 'translateY(4px)', marginTop: '6px' }",
+      "find": "play(el, [{ opacity: from, transform: 'translateY(4px)' }",
+      "replace": "play(el, [{ opacity: from, transform: 'translateY(4px)', marginTop: '6px' }",
       "expect": "FAIL 390: every keyframe moves transform or opacity, nothing else"
     },
     {
       "name": "the rows come in all at once",
-      "find": "CARD_DELAY_MS + i * ROW_GAP_MS, 260)",
-      "replace": "CARD_DELAY_MS, 260)",
+      "find": "lead + i * ROW_GAP_MS, 260)",
+      "replace": "lead, 260)",
       "expect": "FAIL 390: the rows come in one after another"
     },
     {
@@ -49,10 +49,28 @@
       "expect": "FAIL ...its Proof still open, as the reader left it"
     },
     {
-      "name": "a card already painted has its rows blanked and played again",
-      "find": "    if (!paintedBefore) ticksAt = playRows(card)\n",
-      "replace": "    ticksAt = playRows(card)\n",
-      "expect": "FAIL a card drawn before motion.js runs keeps its rows"
+      "name": "a card already painted keeps its rows still, so a late script shows no motion",
+      "find": "    var ticksAt = playRows(card, paintedBefore ? 0 : CARD_DELAY_MS, from)\n",
+      "replace": "    var ticksAt = paintedBefore ? 0 : playRows(card, CARD_DELAY_MS, from)\n",
+      "expect": "FAIL a card drawn before motion.js runs still plays its rows"
+    },
+    {
+      "name": "the rows never wait for the shield, even before the first paint",
+      "find": "    var ticksAt = playRows(card, paintedBefore ? 0 : CARD_DELAY_MS, from)\n",
+      "replace": "    var ticksAt = playRows(card, 0, from)\n",
+      "expect": "FAIL 390: the rows come in one after another"
+    },
+    {
+      "name": "a late script waits for the shield before the rows, as a page not yet drawn does",
+      "find": "    var ticksAt = playRows(card, paintedBefore ? 0 : CARD_DELAY_MS, from)\n",
+      "replace": "    var ticksAt = playRows(card, CARD_DELAY_MS, from)\n",
+      "expect": "FAIL a card drawn before motion.js runs still plays its rows"
+    },
+    {
+      "name": "a card already painted replays its rows from blank",
+      "find": "    var from = paintedBefore ? REPLAY_FROM : 0\n",
+      "replace": "    var from = 0\n",
+      "expect": "FAIL a card drawn before motion.js runs still plays its rows"
     }
   ]
 }

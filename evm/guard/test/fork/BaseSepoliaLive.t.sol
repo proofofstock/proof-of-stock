@@ -18,6 +18,7 @@ contract BaseSepoliaLiveTest is Base {
     bool internal live;
     /// The kept record is the guard before the fixes of 18.12 (pre_audit: true), to be replaced by a redeploy.
     bool internal preAudit;
+    string internal record;
 
     function setUp() public {
         if (!vm.envOr("POS_FORK", false)) return;
@@ -35,6 +36,7 @@ contract BaseSepoliaLiveTest is Base {
         dshare = vm.parseJsonAddress(rec, ".test_tokens.dinari_standin.address");
         guardian = vm.parseJsonAddress(rec, ".roles.guardian");
         preAudit = vm.keyExistsJson(rec, ".pre_audit") && vm.parseJsonBool(rec, ".pre_audit");
+        record = rec;
     }
 
     modifier onlyLive() {
@@ -66,6 +68,11 @@ contract BaseSepoliaLiveTest is Base {
         assertEq(guard.GRANT_GRACE(), 7 days, "grant grace");
         guard.roleRound(guard.HALTER()); // the proposal rounds exist (reverts on the earlier code)
         assertFalse(guard.isPending(guard.HALTER(), address(0xdead)), "isPending exists and says no");
+        // The fixes of 25.12: new identities wait, and the dShare beacon (the stand-in's) is pinned and watched.
+        assertEq(guard.IDENTITY_COOLDOWN(), 24 hours, "identity cooldown");
+        assertEq(guard.DSHARE_BEACON(), vm.parseJsonAddress(record, ".pins.dshare_beacon"), "dShare beacon from the record");
+        (address accepted,,) = guard.codeWatch(3);
+        assertTrue(accepted != address(0), "dShare code accepted at deploy");
     }
 
     function test_live_dinariStandInListed_strangersNot() public onlyLive {

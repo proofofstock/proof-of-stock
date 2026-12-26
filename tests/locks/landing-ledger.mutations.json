@@ -64,7 +64,8 @@
       "name": "the table is a grid of divs, not a table",
       "find": "<tr><th scope=\"row\">${esc(r.q)}</th>",
       "replace": "<tr><td>${esc(r.q)}</td>",
-      "expect": "FAIL the table is a real table"
+      "expect": "FAIL the table is a real table",
+      "occurrences": 2
     },
     {
       "name": "the proof opens by itself",

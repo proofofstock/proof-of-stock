@@ -253,7 +253,8 @@ an agent using it: [Check before a buy](../how-to/check-before-buy.md).
 **No evidence, no allow.** A rule that could not be checked is `ok: null`, and one such rule among the enforced ones
 makes the decision `unknown`, never `allow`; a rule that failed makes it `deny`. On Base, `trading_not_halted` and
 `multiplier_not_pending` have nothing to read (`basis: "not_reported"`): Coinbase publishes no halt and no pending
-multiplier. `strict` is on by default on Base (since 15.12), so they are `unknown` (`reason: "no_source"`) and a Base
+multiplier. Coinbase may also change a Base token's multiplier with no notice, so on Base no answer can say none is
+coming: read `multiplier` again right before you sign. `strict` is on by default on Base (since 15.12), so they are `unknown` (`reason: "no_source"`) and a Base
 answer is never `allow` today; when nothing else is unknown its code is `buy_unverified`, action `ask_human`. A caller
 that sends `strict: false` explicitly opts into the weaker check: those two rules then hold unchecked, and an `allow`
 names them (`allow_basis: "partly_unverified"`). On Robinhood Chain every rule rests on a read. The same inputs and data give the same answer,

@@ -129,13 +129,14 @@ for (const listLocks of [true, false]) {
     check(`A MCP get_stock_passport: no open case (listLocks ${listLocks})`, mp.sc?.case?.status === 'listed_now', JSON.stringify(mp.sc?.case))
     const home = await get('/')
     // The board left the home page with the home cut (owner, 24.12); its open count is the strip's look-alike cell and the
-    // line under the connect section, both read through publishedImpostors, which asks the gate. The published list
-    // holds two (the real look-alike and the issuer's contract): only one may be said.
-    const look = (home.text.match(/<p class="cut-line cut-look sec" id="findings">[\s\S]*?<\/p>/) || [''])[0]
+    // short look-alikes block under the connect section (back since 25.12), its count and its rows read through
+    // publishedImpostors, which asks the gate. The published list holds two (the real look-alike and the issuer's
+    // contract): only one may be said, and the issuer's contract is never a row.
+    const look = (home.text.match(/<!--look-->[\s\S]*?<!--\/look-->/) || [''])[0]
     const cell = (home.text.match(/<div class="ts-cell ts-lookalikes[^"]*"[^>]*><b class="ts-n"[^>]*>([^<]*)<\/b>/) || [])[1]
-    check(`A control: the home page counts the real look-alike (listLocks ${listLocks})`, /<b>1<\/b> open look-alike on Base,/.test(look) && cell === '1', look)
-    check(`A the home page never counts the issuer's contract as a look-alike: not in the strip, not in the line (listLocks ${listLocks})`, !/<b>2<\/b>/.test(look) && cell !== '2' && !home.text.includes('data-n="2">2</b><span class="ts-label" aria-hidden="true">look-alikes'), look + ' / ' + cell)
-    check(`A ...and names no contract of either: no board rows are left (listLocks ${listLocks})`, boardRow(home.text, I) === null && boardRow(home.text, G) === null && !/Open cases: /.test(home.text))
+    check(`A control: the home page counts the real look-alike (listLocks ${listLocks})`, /<b class="look-n" data-n="1">1<\/b> open on Base · /.test(look) && cell === '1', look)
+    check(`A the home page never counts the issuer's contract as a look-alike: not in the strip, not in the block (listLocks ${listLocks})`, !/data-n="2"/.test(look) && cell !== '2' && !home.text.includes('data-n="2">2</b><span class="ts-label" aria-hidden="true">look-alikes'), look + ' / ' + cell)
+    check(`A ...and never shows the issuer's contract as a row: no board rows are left, and the block's rows skip it (listLocks ${listLocks})`, boardRow(home.text, I) === null && boardRow(home.text, G) === null && !/Open cases: /.test(home.text) && !look.toLowerCase().includes(G.toLowerCase()) && !look.includes(short(G)))
     const hist = await get('/history?chain=base')
     check(`A control: /history warns under the real look-alike (listLocks ${listLocks})`, (historyRow(hist.text, I) || '').includes(WARN))
     check(`A /history: no look-alike warning under the issuer's contract (listLocks ${listLocks})`, historyRow(hist.text, G) != null && !historyRow(hist.text, G).includes(WARN) && /names it now/.test(historyRow(hist.text, G)), String(historyRow(hist.text, G)).slice(0, 300))

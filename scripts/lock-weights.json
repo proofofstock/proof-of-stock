@@ -1,6 +1,6 @@
 {
  "_how": "node scripts/lock-weights.mjs <lock job logs>; seconds on the CI runners, medians",
- "_estimated": "canary-browser-*: timed on a local run after the browser canary test's waits were capped on the loopback (22.12), scaled 1:1 (its suite ran a little slower locally than on the CI runners before); the per-run figure for that suite is its baseline run. Replace from the next lock job logs",
+ "_estimated": "canary-browser-*: timed on a local run after the browser canary test's waits were capped on the loopback (22.12), scaled 1:1 (its suite ran a little slower locally than on the CI runners before); the per-run figure for that suite is its baseline run. canary-browser-checks-3 to -6: checks-3 and -4 cut in two on 25.12, each part timed the same way on a local run of the cut files, scaled 1:1. Replace from the next lock job logs. scripts/mutate-lock-children.test.mjs: its baseline run on Linux, timed locally (25.12), until the logs hold its two locks",
  "logs": 70,
  "lock_s": {
   "aero-v3-legs.mutations.json": 16,
@@ -138,8 +138,10 @@
   "canary-browser-caps.mutations.json": 90,
   "canary-browser-checks-1.mutations.json": 98,
   "canary-browser-checks-2.mutations.json": 164,
-  "canary-browser-checks-3.mutations.json": 279,
-  "canary-browser-checks-4.mutations.json": 227,
+  "canary-browser-checks-3.mutations.json": 223,
+  "canary-browser-checks-4.mutations.json": 171,
+  "canary-browser-checks-5.mutations.json": 171,
+  "canary-browser-checks-6.mutations.json": 168,
   "canary-browser-steps.mutations.json": 84,
   "canary-cdn-injected.mutations.json": 1,
   "canary-coinbase-pages.mutations.json": 1,
@@ -1206,6 +1208,7 @@
   "scripts/host-files.test.mjs": 0.5,
   "scripts/lib/rpc-usage.test.mjs": 0.3,
   "scripts/lib/stop-at-expect.test.mjs": 0.2,
+  "scripts/mutate-lock-children.test.mjs": 34,
   "scripts/ops-guards.test.mjs": 0.1,
   "scripts/ops/pos-backup.test.mjs": 0.1,
   "scripts/outreach/impostor-digest.test.mjs": 0.8,

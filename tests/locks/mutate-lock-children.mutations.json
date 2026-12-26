@@ -1,0 +1,69 @@
+{
+  "_finding": "Lead, 25.12: lock runs left their children alive on the CI host. The harness now ends every run in flight, whole, on its own SIGTERM and on a deadline for the whole invocation, and removes that run's temp directory.",
+  "target": "scripts/mutate-lock.mjs",
+  "runner": [
+    "node",
+    "scripts/mutate-lock-children.test.mjs"
+  ],
+  "timeoutMs": 240000,
+  "mutations": [
+    {
+      "name": "a SIGTERM to the harness leaves the run in flight",
+      "find": "process.on(sig, () => { killAllActive(); restoreAll(sig);",
+      "replace": "process.on(sig, () => { restoreAll(sig);",
+      "expect": "FAIL a SIGTERM to the harness ends the run in flight, child and grandchild",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "needs process groups and a catchable SIGTERM; on Windows libuv already ends a child tree with its parent, so the mutation changes nothing there"
+    },
+    {
+      "name": "the deadline leaves the run in flight",
+      "find": "    killAllActive()\n    restoreAll('deadline')",
+      "replace": "    restoreAll('deadline')",
+      "expect": "FAIL the whole-run deadline ends the run in flight, child and grandchild",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "needs process groups and a catchable SIGTERM; on Windows libuv already ends a child tree with its parent, so the mutation changes nothing there"
+    },
+    {
+      "name": "no whole-run deadline",
+      "find": "}, totalMs).unref()",
+      "replace": "}, totalMs * 1000).unref()",
+      "expect": "FAIL the whole-run deadline ends the harness with 124"
+    },
+    {
+      "name": "a run's temp directory is not removed",
+      "find": "    cleanup: () => tmp.remove(),\n",
+      "replace": "    cleanup: () => {},\n",
+      "expect": "FAIL a hung run's temp directory is removed"
+    },
+    {
+      "name": "the deadline is not clamped to setTimeout's range",
+      "find": "  return clampTimerMs(envNumber(raw, 0, { min: 1 }) || totalLimitMs(paths))",
+      "replace": "  return envNumber(raw, 0, { min: 1 }) || totalLimitMs(paths)",
+      "expect": "FAIL a computed deadline past setTimeout's range is clamped to it"
+    },
+    {
+      "name": "an overflow is taken as a verdict",
+      "find": "    } else if (r.status === 'overflow') {",
+      "replace": "    } else if (r.status === 'not-an-overflow') {",
+      "expect": "FAIL a mutated run ended on its output cap is not caught, it is an overflow"
+    },
+    {
+      "name": "a baseline overflow is reported as red",
+      "find": "  if (r.status === 'overflow') {\n    return {\n      ok: false,\n      kind: 'baseline-overflow'",
+      "replace": "  if (r.status === 'not-an-overflow') {\n    return {\n      ok: false,\n      kind: 'baseline-overflow'",
+      "expect": "FAIL a baseline ended on its output cap is reported as such, not as red"
+    },
+    {
+      "name": "runs get no output cap",
+      "find": "maxOutputBytes: MAX_OUTPUT_BYTES, ",
+      "replace": "maxOutputBytes: Infinity, ",
+      "expect": "FAIL a run past its output cap is no verdict: reported as overflow, and the harness exits 1"
+    }
+  ]
+}

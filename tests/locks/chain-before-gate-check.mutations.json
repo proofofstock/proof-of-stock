@@ -1,0 +1,46 @@
+{
+  "_finding": "25.12: /api/check_before_buy answered an unknown chain through its one-unit refusal, which runs the rate gate first: a partner key was charged, a pass holder's minute counted, a client past its free minute shown the pass's 402 and a payment it carried taken, all for a request that could only be a 400.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/input-first.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the unknown chain goes back through the gate",
+      "find": "    if (p.error === CHAIN_ERROR && early && early(req, res, 1)) return send(res, 400, bodyWithFix('check_before_buy', 400, { error: p.error }), undefined, CHECK_HEADERS)\n",
+      "replace": "",
+      "expect": "FAIL check_before_buy, unknown chain, with a key: no units charged"
+    },
+    {
+      "name": "every refusal skips the gate",
+      "find": "    if (p.error === CHAIN_ERROR && early && early(req, res, 1))",
+      "replace": "    if (p.error && early && early(req, res, 1))",
+      "expect": "FAIL ...a refusal for another reason, with a key, still costs its unit"
+    },
+    {
+      "name": "the early 400 is answered without asking the site whether it may",
+      "find": "p.error === CHAIN_ERROR && early && early(req, res, 1)",
+      "replace": "p.error === CHAIN_ERROR && early",
+      "expect": "FAIL check_before_buy: a key the server does not hold is still its 401 before the 400"
+    },
+    {
+      "name": "the early 400 loses its fix line",
+      "find": "return send(res, 400, bodyWithFix('check_before_buy', 400, { error: p.error }), undefined, CHECK_HEADERS)",
+      "replace": "return send(res, 400, { error: p.error }, undefined, CHECK_HEADERS)",
+      "expect": "FAIL check_before_buy, unknown chain: 400 in the same words, its fix line, CORS and no-store"
+    },
+    {
+      "name": "the early 400 loses its CORS and no-store",
+      "find": "{ error: p.error }), undefined, CHECK_HEADERS)\n    if (p.error) return refuse",
+      "replace": "{ error: p.error }), undefined, {})\n    if (p.error) return refuse",
+      "expect": "FAIL check_before_buy, unknown chain: 400 in the same words, its fix line, CORS and no-store"
+    },
+    {
+      "name": "the early 400 is not counted on the free minute",
+      "find": "early(req, res, 1)",
+      "replace": "early(req, res, 0)",
+      "expect": "FAIL check_before_buy, unknown chain, no key: counted on the free minute as before (abuse guard)"
+    }
+  ]
+}

@@ -8,7 +8,7 @@
 //
 // Run: node apps/landing-dry-run.test.mjs
 import fs from 'node:fs'
-import { exampleHtml, ledgerHtml, cardPage, createExample, EXAMPLE, EXAMPLE_CLIENT, EXAMPLE_TTL_MS, EXAMPLE_MAX_AGE_MS } from './stocks-dry-run.mjs'
+import { exampleHtml, ledgerHtml, compareHtml, cardPage, createExample, EXAMPLE, EXAMPLE_CLIENT, EXAMPLE_TTL_MS, EXAMPLE_MAX_AGE_MS } from './stocks-dry-run.mjs'
 import { ledgerAnswer, BUY_HASH, SELL_HASH, LIST_SHA } from './landing-ledger.fixture.mjs'
 import { SITE_HEADLINE, SITE_TAGLINE, SITE_DESCRIPTION, HOME_DESCRIPTION } from '../evm/core/stocks/page-meta.mjs'
 import { parseInput, blockOf, QUOTE_TTL_S, SIMULATE_UNITS, assemble } from '../evm/core/stocks/simulate.mjs'
@@ -22,9 +22,10 @@ const proof = read('../evm/core/stocks/list-proof.mjs'), legal = read('../docs/l
 const code = (s) => s.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '')
 // Since hero C (23.12) the section is the live $100 example alone, with one line under it; how a dry run works is on
 // docs/explanation/how-it-works.md ("The dry run"), and every sentence there is still held to the code below.
-// The home cut (owner, 24.12): the comparison left the page; one line stands where its section was, and the block lives
-// on in its renderer (ledgerHtml, exampleHtml) for the picture page (/compare-card).
-const section = (html.match(/ {2}<p class="cut-line sec" id="dry-run">[^\n]*<\/p>\n/) || [''])[0]
+// The home cut (owner, 24.12) took the comparison to one line; the owner brought a short one back on 25.12 ("bring them
+// back and refresh the motion"): five rows from compareHtml, its full seven-row block living on in ledgerHtml and
+// exampleHtml for the picture page (/compare-card). The new block itself is held in apps/landing-return.test.mjs.
+const section = (html.match(/ {2}<section class="dry sec" id="dry-run"[\s\S]*?<\/section>\n/) || [''])[0]
 const block = section
 const hero = (html.match(/<p class="hero-run">[\s\S]*?<\/p>/) || [''])[0]
 const howDoc = read('../docs/explanation/how-it-works.md')
@@ -47,10 +48,10 @@ check('nowhere does the page say it trades, buys or executes for the reader', !/
 check('the docs still promise our servers will never trade for you, and the legal page that the site and its tools enable no trading', docsHome.includes('Our servers never trade for you or touch your money.') && /The site, its API and its MCP tools enable no\s+trading/.test(legal) &&/signs, sends and returns no transaction/.test(legal))
 
 console.log('the section on the page')
-check('the section is gone: one line, first under the hero and before the terminal, keeps its ids and says the difference', section && !/<section class="dry|class="dry-|<!--cmp|class="cmp|<table/.test(html) && html.indexOf('</header>') < html.indexOf('id="dry-run"') && html.indexOf('id="dry-run"') < html.indexOf('<main class="term') && ['dry-run', 'compare', 'dry-live', 'dry-title'].every((id) => block.includes(` id="${id}"`) && html.split(` id="${id}"`).length === 2) && text(block).trim() === 'A scanner tells you what the token is. We tell you what your trade will do.', text(block))
+check('the section is back, short: first under the hero and before the terminal, its ids on it, its heading and the five-row block', section && html.indexOf('</header>') < html.indexOf('id="dry-run"') && html.indexOf('id="dry-run"') < html.indexOf('<main class="term') && ['dry-run', 'compare', 'dry-live', 'dry-title'].every((id) => block.includes(` id="${id}"`) && html.split(` id="${id}"`).length === 2) && /<h2 id="dry-title">What the card above checks, and what a scanner misses<\/h2>/.test(block) && cmpOf(block).includes(compareHtml(null)) && text(block).includes('A scanner tells you what the token is. We tell you what your trade will do.'), text(block).slice(0, 300))
 check('it needs nothing the CSP forbids, and fetches nothing', !/<script|<style|\sstyle=|\son[a-z]+=|https?:|\/\/[a-z]|<img|url\(/i.test(block.replace(/<!--[\s\S]*?-->/g, '')))
-check('every class it uses is styled', [...new Set([...(block + hero).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => /^cut-|^old-anchor|^hero-run/.test(c)).every((c) => css.includes('.' + c)))
-const unasked = text(block).replaceAll('$100', '').replaceAll('&#8212;', '') + text(hero)
+check('every class it uses is styled', [...new Set([...(block + hero).matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(/\s+/)))].filter((c) => /^dry|^cmp-(short|frame|beam|take)$|^hero-run/.test(c)).every((c) => css.includes('.' + c)))
+const unasked = text(block).replaceAll('$100', '').replace(/&#\d+;/g, '') + text(hero)
 check('no figure in it: nothing that could be read as a measurement', !/\d/.test(unasked), (unasked.match(/\S*\d\S*/) || [''])[0])
 // The section's foot (a wallet runs the very swap, never signed: see one on /demo) is the hero card's one link now.
 const evFoot = (html.match(/<p class="ev-foot">[\s\S]*?<\/p>/) || [''])[0]
@@ -216,9 +217,9 @@ console.log('a field the answer lacks is said, never shown as a zero or a tick')
   check('what is not a simulate answer gives no block', [null, {}, { summary: '' }, { summary: 'x' }, { summary: 'x', generated_at: 'never' }, 'text'].every((b) => exampleHtml(b) === null))
 }
 console.log('the block without an answer')
-// The page carries no copy of it since the home cut: the renderer is its one source, for the picture page.
+// The page carries the short block (compareHtml) since 25.12, never the full one: ledgerHtml is the picture page's.
 const slot = ledgerHtml(null)
-check('the page carries no copy of the block, so none can drift from the renderer; the picture page draws it from there', !/<!--cmp-live-->|<!--cmp-->/.test(html) && cardPage({ css: 'x', tagline: 'x', host: 'x', liveHtml: null }).includes(slot) && slot.startsWith('<!--cmp-live-->') && slot.endsWith('<!--/cmp-live-->'))
+check('the page carries the short block from its renderer, not a copy of the full one; the picture page draws that from there', html.includes(compareHtml(null)) && !html.includes(slot) && !/cmp-more/.test(html) && cardPage({ css: 'x', tagline: 'x', host: 'x', liveHtml: null }).includes(slot) && slot.startsWith('<!--cmp-live-->') && slot.endsWith('<!--/cmp-live-->'))
 check('...with no figure in it but the question\'s size, the seven questions, and a line that says no answer is on the page', !/\d/.test(tx(slot).replaceAll('$100', '')) && JSON.stringify([...slot.matchAll(/<th scope="row">([^<]+)<\/th>/g)].map((m) => m[1])) === JSON.stringify(QS) && tx(slot).includes('no live answer on the page right now') && !slot.includes('cmp-live"'))
 check('one question heads the block: the hero asks it', /^› \$100 of NVDAc on Base no live answer/.test(tx(heroOf(slot))) && EXAMPLE.usd === 100 && EXAMPLE.token === 'NVDAc' && EXAMPLE.chain === 'base')
 check('...and holds no pay / get / sell-back row without an answer either: the hero card carries that', noRow(slot), slot.slice(0, 300))
@@ -268,7 +269,7 @@ console.log('no session words on the landing (owner, 12.12)')
   check('the answer\'s sentence, which carries the session, is never on the ledger', cards.every((c, i) => !text(c).includes(all[i].summary.slice(0, 40))))
   // Since 23.12 the picture of where the gaps open is one line under the terminal; it says "between sessions" and no more.
   const gaps = (html.match(/<p class="term-line" id="gaps">[^\n]*<\/p>/) || [''])[0]
-  check('the line where the dry-run section stood and the line on where the gaps open name no session: not in their text, not in a label', block && gaps && !SESSION_WORDS.test(text(block)) && !SESSION_WORDS.test(text(gaps)), (text(gaps).match(SESSION_WORDS) || [''])[0])
+  check('the comparison, as written and with each answer, and the line on where the gaps open name no session: not in their text, not in a label', block && gaps && !SESSION_WORDS.test(text(block)) && !SESSION_WORDS.test(text(gaps)) && all.every((a) => !SESSION_WORDS.test(text(compareHtml(a)))), (text(gaps).match(SESSION_WORDS) || [''])[0])
 }
 
 console.log('the picture page')
@@ -349,8 +350,8 @@ check('the running service turns it on, and one setting on the host turns it off
   check('...a venue it does not know is not named, and nothing of it is shown', !odd.includes('elsewhere') && !odd.includes('x&lt;i') && !odd.includes('would return') && tx(sec(odd, 'Sell-back')).includes('Sell-back now returns $98.90'))
 }
 
-// The home cut: no block on the page, but a view still keeps the held answer due, and the hero card is built from it.
-check('the page is built with whatever card is held, at no cost to the view', /\n {4}liveExample\.html\(\)\n {4}const strip = landingStrip\(\)\n {4}return Buffer\.from\(withHeroCard\(withLookLine\(withTrustStrip\(injectMeta\([^\n]*strip\.html\), strip\.line\), landingHeroCard\(\)\)\)/.test(server) && !/withExample\(/.test(server))
+// A view keeps the held answer due; the comparison and the hero card are both built from it.
+check('the page is built with whatever answer is held, at no cost to the view', /\n {4}liveExample\.html\(\)\n {4}const strip = landingStrip\(\)\n {4}const page = withTrustStrip\(injectMeta\([^\n]*strip\.html\)\n {4}return Buffer\.from\(withHeroCard\(withCompare\(withSlot\(withSlot\(page, LOOK_SLOT, strip\.look\), TAPE_SLOT, landingTape\(\)\), landingCompare\(\)\), landingHeroCard\(\)\)\)/.test(server) && !/withExample\(/.test(server))
 check('the quote source\'s per-client share holds for it as for anyone', /client/.test(runner) && /AGGREGATOR_PER_S_DEFAULT/.test(runner))
 
 console.log(`\n${passed} passed, ${failed} failed`)

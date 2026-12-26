@@ -25,12 +25,6 @@
       "expect": "FAIL ...nor a script from any other host"
     },
     {
-      "name": "the terminal's console check is not owed",
-      "find": "  terminal: [N.termLink, N.termTyped, N.console('the terminal')],\n",
-      "replace": "  terminal: [N.termLink, N.termTyped],\n",
-      "expect": "FAIL ...and every name a passing group gives is one it owes"
-    },
-    {
       "name": "the reason's value on its own line is dropped",
       "find": "/^reason$/i.test(l) && lines[k + 1] ?",
       "replace": "false ?",

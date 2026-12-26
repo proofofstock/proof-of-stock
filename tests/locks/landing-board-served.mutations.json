@@ -7,15 +7,15 @@
   ],
   "mutations": [
     {
-      "name": "the landing is served without the line's figure",
-      "find": "strip.html), strip.line), landingHeroCard()))",
-      "replace": "strip.html), null), landingHeroCard()))",
-      "expect": "FAIL ...and the look-alikes line under the connect section says the very same figure, on Base"
+      "name": "the landing is served without the look-alikes block's figures",
+      "find": "withSlot(page, LOOK_SLOT, strip.look)",
+      "replace": "withSlot(page, LOOK_SLOT, null)",
+      "expect": "FAIL ...and the look-alikes block under the connect section says the very same figure, on Base"
     },
     {
-      "name": "the line and the strip ignore the page's hidden Robinhood Chain",
-      "find": "lookalikeChains: hideRh ? chains.filter((c) => c !== 'robinhood') : null",
-      "replace": "lookalikeChains: null",
+      "name": "the block and the strip ignore the page's hidden Robinhood Chain",
+      "find": "lookalikeChains: landingChains() })",
+      "replace": "lookalikeChains: null })",
       "expect": "FAIL look-alikes, while the page hides Robinhood Chain"
     }
   ]

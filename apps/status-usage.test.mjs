@@ -55,6 +55,7 @@ const chains = { base: { registry_records: 89, registry_age_s: 10, readings_toke
 const page = statusPage({ chains, now: Date.parse('2026-11-19T12:00:00Z'), version: '0', assets: { css: 'a', docsCss: 'b' }, usage: u })
 check('the page shows each number with what it is', /Breakdown, last 3 days/.test(page) && page.includes('<b>7</b><span>agents that called an MCP tool (once a day)') && page.includes('<b>50</b><span>addresses checked through /verify') && page.includes('<b>4</b><span>people on the site'))
 check('...and says what it leaves out and that these are our numbers, not onchain', page.includes('a browser is the site itself') && page.includes('our own daily exam and canary are not counted') && page.includes('not verified onchain') && page.includes('1 of the days have no counter file'))
+check('...and that people on the site leave automated browsers out (owner, 25.12)', page.includes('People on the site are browsers that ran the page&#39;s script, automated browsers left out') || page.includes("People on the site are browsers that ran the page's script, automated browsers left out"))
 // The apps that named themselves (owner, 22.11): counted over the window, back on two days or more, and only names we
 // recognize are printed: a client may send any name, and a stranger's word never reaches our page.
 console.log('apps that named themselves')

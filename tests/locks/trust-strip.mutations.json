@@ -151,16 +151,16 @@
       "expect": "FAIL a screen reader never hears the rolling number"
     },
     {
-      "name": "the look-alikes line says a figure the strip does not",
-      "find": "<b>${esc(fmt(t.n))}</b> open look-alike",
-      "replace": "<b>${esc(fmt(t.n + 1))}</b> open look-alike",
-      "expect": "FAIL the line says the strip's figure on the chains it counts"
+      "name": "the look-alikes block is handed a figure the strip does not say",
+      "find": "return { n: t.n, chains: t.chains.map(String) }",
+      "replace": "return { n: t.n + 1, chains: t.chains.map(String) }",
+      "expect": "FAIL lookOpenOf hands the block the strip's figure"
     },
     {
-      "name": "the look-alikes line loses the board's ids",
-      "find": "id=\"findings\"><span class=\"old-anchor\" id=\"board-title\"></span><b>",
-      "replace": "id=\"look\"><b>",
-      "expect": "FAIL the line says the strip's figure on the chains it counts"
+      "name": "a dash cell still hands the block a figure",
+      "find": "if (!t || t.n == null || !Array.isArray(t.chains)",
+      "replace": "if (!t || !Array.isArray(t.chains)",
+      "expect": "FAIL ...no figure, nothing"
     }
   ]
 }

@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the route renames the week's field",
-      "find": "          new_last_7_days: items.filter(",
-      "replace": "          new_7d: items.filter(",
+      "find": "          new_last_7_days: newInWeek(",
+      "replace": "          new_7d: newInWeek(",
       "expect": "FAIL base: generated_at, published and new_last_7_days are there"
     },
     {
@@ -26,8 +26,8 @@
     },
     {
       "name": "a look-alike dated ahead counted in the week",
-      "find": "return f >= week && f <= t }).length,",
-      "replace": "return f >= week }).length,",
+      "find": "new_last_7_days: newInWeek(items, t),",
+      "replace": "new_last_7_days: newInWeek(items, t + 2 * 86400e3),",
       "expect": "FAIL the week is a number, never \"n/a\""
     }
   ]

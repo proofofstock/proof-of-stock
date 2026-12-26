@@ -23,6 +23,7 @@ import { REAL_BUYERS_NOTE } from './stocks-impostor-buyers.mjs'
 import { SCAN_SOURCES, SCAN_CHAINS_KEPT, SCAN_OUTCOMES } from './wallet-scan-log.mjs'
 import { esc, num, fullNum, shortNum, spark, kpiParts, card, help, listBox, tableBox, viewCard, perPeriod, PERIODS, DEFAULT_PERIOD } from './stats-parts.mjs'
 import { agentTrendBlocks } from './stats-agent-trend.mjs'
+import { AUTOMATED_LABEL, AUTOMATED_DWELL_S } from './stocks-automated-visits.mjs'
 
 /** @typedef {import('./stats-parts.mjs').Period} Period */
 /** @typedef {{ day: string, summary: any }} Day */
@@ -438,14 +439,24 @@ const SYSTEM = /** @type {const} */ ([['system', 'Recorder'], ['exam', 'Exam'], 
 const dayMinus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') - n * 864e5).toISOString().slice(0, 10)
 /** The days a period covers, oldest first. @param {Period} p @param {string} today */
 const windowOf = (p, today) => (p === 'today' ? [today] : p === 'yday' ? [dayMinus(today, 1)] : Array.from({ length: p === 'd7' ? 7 : 14 }, (_, i) => dayMinus(today, (p === 'd7' ? 6 : 13) - i)))
-/** An arrow and a difference. @param {number} d @param {string} what */
-const arrow = (d, what) => `<span class="px-tr ${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}">${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${d > 0 ? '+' : d < 0 ? '−' : '±'}${fullNum(Math.abs(d))} ${what}</span>`
+/**
+ * An arrow and a difference. `short`: the difference as a tile's one line holds it (0.4, 891, 1.2k), the exact one in
+ * the span's title. A tile of 112 px has room for one line here, and "+890.5" with its words wrapped to two at 390 and
+ * 1280 px and pushed the bottom line out of the tile (site audit, 24.12).
+ * @param {number} d @param {string} what @param {{ short?: boolean }} [o]
+ */
+const arrow = (d, what, { short = false } = {}) => {
+  const a = Math.abs(d), sign = d > 0 ? '+' : d < 0 ? '−' : '±'
+  const shown = short && a >= 10 ? shortNum(Math.round(a)) : fullNum(a)
+  const title = shown !== fullNum(a) ? ` title="${sign}${esc(fullNum(a))} ${esc(what)}"` : ''
+  return `<span class="px-tr ${d > 0 ? 'up' : d < 0 ? 'down' : 'flat'}"${title}>${d > 0 ? '▲' : d < 0 ? '▼' : '='} ${sign}${esc(shown)} ${what}</span>`
+}
 
 /** @param {string} tabs  space separated tab keys @param {string} w  half, third, full @param {string} html */
 const blk = (tabs, w, html) => (html ? `<div class="sx-blk w-${w} ${tabs.split(' ').map((t) => `t-${t}`).join(' ')}">${html}</div>` : '')
 
 /**
- * A card of two switches (what × whose), four views: the agents chart ("Requests / Agents", "All / Without checkers").
+ * A card of two switches (what × whose), four views: the agents chart ("Requests / Agents", "All / Without probes").
  * @param {{ id: string, title: string, a: [string, string][], b: [string, string][], views: string[], more?: string, cls?: string }} o
  */
 function viewCard2 ({ id, title, a, b, views, more = '', cls = '' }) {
@@ -505,7 +516,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     else if (p === 'yday') { const b = byDay.get(dayMinus(today, 2)); change = s && b ? arrow(num(f(s)) - num(f(b)), 'vs the day before') : 'no data for the day before' }
     else if (p === 'd7') {
       const a = avg(f, fullOf(windowOf('d7', today))), b = avg(f, fullOf(Array.from({ length: 7 }, (_, i) => dayMinus(today, 13 - i))))
-      change = a != null && b != null ? arrow(Math.round((a - b) * 10) / 10, 'a day vs the 7 before') : 'no 7 days before to compare'
+      change = a != null && b != null ? arrow(Math.round((a - b) * 10) / 10, 'a day vs 7 before', { short: true }) : 'no 7 days before to compare'
     } else { const a = avg(f, fullOf(windowOf('d14', today))); change = a != null ? `avg ${fullNum(a)} a full day` : 'no full day' }
     // Over 7 and 14 days the sum takes in today as far as it has gone (review of #743): the tile's tag says so. In the
     // tag, not the bottom line: the page opens on 14 days (owner, 24.12), and a tile of 112 px on a phone has room for
@@ -553,7 +564,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   /** @param {string} d */
   const partial = (d) => (d === today ? ', day not finished' : '')
   const peopleChart = real.length ? viewCard({
-    id: 'people', title: 'People by day', cls: 'sx-chart', more: 'A person counts once a day. 7 days shows the last 7 days, every other period the 14 shown; today is not finished. A value\'s exact number shows on hover or a tap.',
+    id: 'people', title: 'People by day', cls: 'sx-chart', more: 'A person counts once a day; automated browsers are not people (Audience, Not people). 7 days shows the last 7 days, every other period the 14 shown; today is not finished. A value\'s exact number shows on hover or a tap.',
     views: [
       { key: 'people', label: 'People', body: byWindow((ds) => chartBody({ legend: `${key('b0', 'people')}${key('b1', '30 s+')}`, aria: 'People by day, and those who stayed 30 seconds or more', slots: ds.map(({ day, summary: s }) => ({ label: dd(day), value: s ? s.people : null, front: s ? s.engaged : 0, title: s ? `${day}: ${fullNum(s.people)} people, ${fullNum(s.engaged)} stayed 30 s+${partial(day)}` : `${day}: no data` })) })) },
       { key: 'time', label: 'Time', body: byWindow((ds) => chartBody({ legend: key('b1', 'median seconds per person'), kind: 'alt', single: true, aria: 'Median time on site by day: visible seconds per person', slots: ds.map(({ day, summary: s }) => ({ label: dd(day), value: s ? s.median_visible_s : null, title: s ? `${day}: median ${s.median_visible_s ?? 'none'} s${partial(day)}` : `${day}: no data` })) })) },
@@ -564,17 +575,18 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   // the registry entry, so one bar of "requests" reads as demand when it is not. The split is what an agent did in
   // the day, never its name: requests count as use when the agent that sent them called a tool that day. "Without
   // checkers" (owner, 21.11) is a view by name beside it, never instead of it: a checker with a plain name still shows.
+  // On the page that view reads "Without probes": public text never says "checker" (owner rule), see stats-redesign.test.
   /** @param {string} title @param {string} legend @param {(s: any) => number} v @param {(s: any) => number} fr @param {(day: string, s: any) => string} t */
   const agentView = (title, legend, v, fr, t) => byWindow((ds) => chartBody({ legend: `<b class="sx-vh">${esc(title)}</b>${legend}`, kind: 'mcp', aria: title, slots: ds.map(({ day, summary: s }) => ({ label: dd(day), value: s ? v(s) : null, front: s ? fr(s) : 0, title: s ? t(day, s) + partial(day) : `${day}: no data` })) }))
   const agentsChart = real.length ? viewCard2({
     id: 'ag', title: 'Agents by day', cls: 'sx-chart',
-    more: 'Discovery is what connects and lists the tools; use is every request from an agent that called a tool that day, whatever it calls itself. Without checkers hides the clients whose name says probe, check, health, catalog, registry, scan, review and the like.',
-    a: [['req', 'Requests'], ['agents', 'Agents']], b: [['all', 'All'], ['named', 'Without checkers']],
+    more: 'Discovery is what connects and lists the tools; use is every request from an agent that called a tool that day, whatever it calls itself. Without probes hides the clients whose name says probe, check, health, catalog, registry, scan, review and the like.',
+    a: [['req', 'Requests'], ['agents', 'Agents']], b: [['all', 'All'], ['named', 'Without probes']],
     views: [
       agentView('MCP requests by day', `${key('b0', 'discovery')}${key('b1', 'use')}`, (s) => requests(s), (s) => num(s.mcp_use_requests), (day, s) => `${day}: ${requests(s)} requests, ${num(s.mcp_discovery_requests)} discovery and ${num(s.mcp_use_requests)} from agents that called a tool`),
-      agentView('Requests without checkers', `${key('b0', 'requests')}${key('b1', 'from agents that called a tool')}`, (s) => num(s.mcp_agent_requests), (s) => num(s.mcp_agent_use_requests), (day, s) => `${day}: ${num(s.mcp_agent_requests)} requests without checkers, ${num(s.mcp_agent_use_requests)} from agents that called a tool`),
+      agentView('Requests without probes', `${key('b0', 'requests')}${key('b1', 'from agents that called a tool')}`, (s) => num(s.mcp_agent_requests), (s) => num(s.mcp_agent_use_requests), (day, s) => `${day}: ${num(s.mcp_agent_requests)} requests without probes, ${num(s.mcp_agent_use_requests)} from agents that called a tool`),
       agentView('MCP agents by day', `${key('b0', 'connected')}${key('b1', 'called a tool')}`, (s) => num(s.mcp_clients), (s) => num(s.mcp_use_agents), (day, s) => `${day}: ${s.mcp_clients} agents, ${num(s.mcp_use_agents)} called a tool`),
-      agentView('Agents without checkers', `${key('b0', 'connected')}${key('b1', 'called a tool')}`, (s) => num(s.mcp_agent_clients), (s) => num(s.mcp_agent_use_agents), (day, s) => `${day}: ${num(s.mcp_agent_clients)} agents without checkers, ${num(s.mcp_agent_use_agents)} called a tool`),
+      agentView('Agents without probes', `${key('b0', 'connected')}${key('b1', 'called a tool')}`, (s) => num(s.mcp_agent_clients), (s) => num(s.mcp_agent_use_agents), (day, s) => `${day}: ${num(s.mcp_agent_clients)} agents without probes, ${num(s.mcp_agent_use_agents)} called a tool`),
     ],
   }) : ''
   if (!real.length) miss('overview agents', 'Agents by day', 'no day file in the 14 days shown')
@@ -622,11 +634,25 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
       return `<p class="sx-lh">${m.size} kind${m.size === 1 ? '' : 's'} · people${single(p) ? '' : ' · summed by day'}</p>` + listBox(`<ul class="sx-kv">${[...m].map(([a, x]) => { const line = [...x].sort((q, r) => r[1] - q[1]).map(([k, n]) => `${k} ${n}`).join(' · '); return `<li><span class="k">${esc(ACTION[a] || a)}</span><span class="v" title="${esc(line)}">${esc(line)}</span></li>` }).join('')}</ul>`, `Actions, ${PERIOD_WORD[p]}`)
     }) })
   } else if (real.length) miss('overview audience', 'Actions', 'none in the days shown')
+  /**
+   * "automated browsers: N · CN 120, US 3": visitor-days that ran the script but met the rule of
+   * apps/stocks-automated-visits.mjs, with their countries (each day's top five, summed). A day summarised before the
+   * rule has no field and adds nothing.
+   * @param {any[]} ss
+   */
+  const automatedRow = (ss) => {
+    /** @type {Map<string, number>} */
+    const cs = new Map()
+    for (const s of ss) for (const e of Array.isArray(s.automated_countries) ? s.automated_countries : []) if (Array.isArray(e) && typeof e[0] === 'string') cs.set(e[0], (cs.get(e[0]) || 0) + num(e[1]))
+    const where = [...cs].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 5).map(([k, n]) => `${k} ${fullNum(n)}`).join(', ')
+    return `<li><span class="k" title="${esc(`landing page only, from no link, no recorded action, under ${AUTOMATED_DWELL_S} s`)}">${esc(AUTOMATED_LABEL)}</span><span class="v">${fullNum(total((s) => s.automated_browsers, ss))}${where ? ` · ${esc(where)}` : ''}</span></li>`
+  }
   if (real.length) {
     audViews.push({ key: 'notpeople', label: 'Not people', body: perPeriod((p) => {
       const ss = daysOf(p)
       if (!ss.length) return `<p class="sx-none">no data for ${PERIOD_WORD[p]}</p>`
-      return `<p class="sx-lh">3 rows${single(p) ? '' : ' · summed by day'}</p><ul class="sx-kv"><li><span class="k">no beacon</span><span class="v">${fullNum(total((s) => s.browsers_without_beacon, ss))} browsers</span></li><li><span class="k">bots</span><span class="v">${fullNum(total((s) => s.bots, ss))}</span></li><li><span class="k">tools</span><span class="v">${fullNum(total((s) => s.tools, ss))}</span></li></ul>`
+      // Automated browsers first (owner, 25.12): a wave of them is what made "People" jump, so it is shown, not dropped.
+      return `<p class="sx-lh">4 rows${single(p) ? '' : ' · summed by day'}</p><ul class="sx-kv">${automatedRow(ss)}<li><span class="k">no beacon</span><span class="v">${fullNum(total((s) => s.browsers_without_beacon, ss))} browsers</span></li><li><span class="k">bots</span><span class="v">${fullNum(total((s) => s.bots, ss))}</span></li><li><span class="k">tools</span><span class="v">${fullNum(total((s) => s.tools, ss))}</span></li></ul>`
     }) })
   }
   const audienceCard = viewCard({ id: 'aud', title: 'Audience', more: 'Follows the period. One day shows that day\'s top rows as kept; 7 or 14 days add the day tops up, which is approximate (a row under a day\'s top was not kept that day) and counts a person once per day.', views: audViews })
@@ -650,10 +676,10 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
       const when = PERIOD_WORD[p]
       const checkerUsers = ts ? Math.max(0, num(ts.mcp_use_agents) - num(ts.mcp_agent_use_agents)) : 0
       const memo = p === 'today' && held ? ` and addresses, held in memory since ${esc(String(held.since).slice(11, 16))} UTC${held.restart ? ' (restart)' : ''}, never stored` : ''
-      if (ts && ts.mcp_agent_use_agents != null && !(ts.mcp_agent_names || []).length) return `<p class="sx-none">${checkerUsers ? `only checkers called a tool ${esc(when)}: ${checkerUsers}, hidden here` : `no tool call ${esc(when)}`}</p>`
+      if (ts && ts.mcp_agent_use_agents != null && !(ts.mcp_agent_names || []).length) return `<p class="sx-none">${checkerUsers ? `only probes called a tool ${esc(when)}: ${checkerUsers}, hidden here` : `no tool call ${esc(when)}`}</p>`
       const rows = topsOf(p, 'mcp_agent_names') || []
       const under = ts ? underCaller(ts, p === 'today' && held ? held.callers : null, p === 'today' && held ? num(held.dropped) : 0) : null
-      return `<p class="sx-lh">${rows.length} row${rows.length === 1 ? '' : 's'} · ${topWord(p, 'mcp_agent_names')} · checkers hidden${ts ? ` · under each, its networks${memo}` : ''}</p>` + listBox(topList(rows, { cls: 'mcp', under }), `Who called a tool, ${when}`)
+      return `<p class="sx-lh">${rows.length} row${rows.length === 1 ? '' : 's'} · ${topWord(p, 'mcp_agent_names')} · probes hidden${ts ? ` · under each, its networks${memo}` : ''}</p>` + listBox(topList(rows, { cls: 'mcp', under }), `Who called a tool, ${when}`)
     }) })
   }
   // Apps that came back, by name (returningNames above): the chart is the names that called a tool each day and how
@@ -666,7 +692,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   if (!real.length) miss('agents', 'Agents, in numbers', 'no day file in the 14 days shown')
   if (!real.length) miss('agents', 'Agents, lists', 'no day file in the 14 days shown')
 
-  // Agents: one row of six numbers (owner's spec, 23.12: discovery and use, without checkers, over the days shown).
+  // Agents: one row of six numbers (owner's spec, 23.12: discovery and use, without probes, over the days shown).
   const agentNumbers = real.length ? card('Agents, in numbers', perPeriod((p) => {
     const ss = daysOf(p)
     if (!ss.length) return `<p class="sx-none">no data for ${PERIOD_WORD[p]}</p>`
@@ -676,12 +702,12 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
     return `<ul class="sx-stats">${[
       cell(`connected / called a tool${unit}`, `${fullNum(total((s) => s.mcp_clients, ss))} / ${fullNum(total((s) => s.mcp_use_agents, ss))} agents`),
       cell('discovery / use', `${fullNum(total((s) => s.mcp_discovery_requests, ss))} / ${fullNum(total((s) => s.mcp_use_requests, ss))} requests`),
-      cell('without checkers', `${fullNum(total((s) => s.mcp_agent_clients, ss))} of ${fullNum(total((s) => s.mcp_clients, ss))} agents · ${fullNum(total((s) => s.mcp_checker_agents, ss))} hidden`),
-      cell('called a tool, without checkers', fullNum(total((s) => s.mcp_agent_use_agents, ss))),
+      cell('without probes', `${fullNum(total((s) => s.mcp_agent_clients, ss))} of ${fullNum(total((s) => s.mcp_clients, ss))} agents · ${fullNum(total((s) => s.mcp_checker_agents, ss))} hidden`),
+      cell('called a tool, without probes', fullNum(total((s) => s.mcp_agent_use_agents, ss))),
       cell('tool calls', fullNum(total((s) => s.mcp_agent_tool_calls, ss))),
       cell('days with a call', `${ss.filter((s) => num(s.mcp_agent_use_agents) > 0).length} of ${ss.length}`),
     ].join('')}</ul>`
-  }), { sub: 'follows the period · agents and tool calls without checkers', more: 'An agent counts as use once it calls a tool that day, whatever it calls itself; a probe that calls one counts too. Hidden: clients whose name says probe, check, health, catalog, registry, scan, review and the like. A name is what a client chose to send, so a checker with a plain name or no name still counts here.' }) : ''
+  }), { sub: 'follows the period · agents and tool calls without probes', more: 'An agent counts as use once it calls a tool that day, whatever it calls itself; a probe that calls one counts too. Hidden: clients whose name says probe, check, health, catalog, registry, scan, review and the like. A name is what a client chose to send, so a probe with a plain name or no name still counts here.' }) : ''
 
   // Agents: all and returning agents by day, over every day the agent store holds (apps/stats-agent-trend.mjs).
   const trend = agentTrendBlocks(agentTrend)
@@ -689,9 +715,9 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
 
   // ── Audience: every number by day, folded at the bottom.
   const dayRows = [...days].reverse().map(({ day, summary: s }) => s
-    ? `<tr><td>${esc(day)}</td><td class="n">${show(s.people)}</td><td class="n">${show(s.engaged)}</td><td class="n">${show(s.median_visible_s)}</td><td class="n">${show(s.browsers_without_beacon)}</td><td class="n">${show(s.bots)}</td><td class="n">${show(s.tools)}</td><td class="n">${show(s.mcp_clients)}</td><td class="n">${num(s.mcp_use_agents)}</td><td class="n">${toolCalls(s)}</td><td class="n">${requests(s)}</td></tr>`
-    : `<tr class="sx-empty"><td>${esc(day)}</td><td colspan="10">no data</td></tr>`).join('')
-  const dayTable = real.length ? `<details class="sx-card sx-fold"><summary class="sx-h"><h2>By day</h2><span class="sx-leg">every number by day, newest first, UTC · ${days.length} rows</span></summary>${tableBox(`<table class="sx-table"><thead><tr><th>day</th><th class="n">people</th><th class="n">30 s+</th><th class="n">median s</th><th class="n">no beacon</th><th class="n">bots</th><th class="n">tools</th><th class="n">MCP agents</th><th class="n">called a tool</th><th class="n">tool calls</th><th class="n">MCP requests</th></tr></thead><tbody>${dayRows}</tbody></table>`, 'Every number by day')}</details>` : ''
+    ? `<tr><td>${esc(day)}</td><td class="n">${show(s.people)}</td><td class="n">${show(s.engaged)}</td><td class="n">${show(s.median_visible_s)}</td><td class="n">${show(s.automated_browsers)}</td><td class="n">${show(s.browsers_without_beacon)}</td><td class="n">${show(s.bots)}</td><td class="n">${show(s.tools)}</td><td class="n">${show(s.mcp_clients)}</td><td class="n">${num(s.mcp_use_agents)}</td><td class="n">${toolCalls(s)}</td><td class="n">${requests(s)}</td></tr>`
+    : `<tr class="sx-empty"><td>${esc(day)}</td><td colspan="11">no data</td></tr>`).join('')
+  const dayTable = real.length ? `<details class="sx-card sx-fold"><summary class="sx-h"><h2>By day</h2><span class="sx-leg">every number by day, newest first, UTC · ${days.length} rows</span></summary>${tableBox(`<table class="sx-table"><thead><tr><th>day</th><th class="n">people</th><th class="n">30 s+</th><th class="n">median s</th><th class="n">automated</th><th class="n">no beacon</th><th class="n">bots</th><th class="n">tools</th><th class="n">MCP agents</th><th class="n">called a tool</th><th class="n">tool calls</th><th class="n">MCP requests</th></tr></thead><tbody>${dayRows}</tbody></table>`, 'Every number by day')}</details>` : ''
   if (!real.length) miss('audience', 'By day', 'no day file in the 14 days shown')
   const came = cameFromCard(days)
   if (!came && real.length) miss('audience', 'Came from, by day', 'no referring site in the days shown')

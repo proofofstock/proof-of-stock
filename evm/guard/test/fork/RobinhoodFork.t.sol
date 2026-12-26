@@ -90,13 +90,20 @@ contract RobinhoodForkTest is Base {
         if (!live) return;
         vm.createSelectFork(vm.envOr("POS_FORK_RPC_ROBINHOOD", string("https://rpc.mainnet.chain.robinhood.com")));
         guard = new PosGuard(
-            PosGuard.Pins(RH_FACTORY, RH_BEACON, address(0), address(0), address(0), address(0)), GUARDIAN
+            PosGuard.Pins(RH_FACTORY, RH_BEACON, address(0), address(0), address(0), address(0), address(0)), GUARDIAN
         );
         bytes32 beater = guard.BEATER();
         vm.prank(GUARDIAN);
         guard.proposeRole(beater, BEATER_K);
         vm.warp(block.timestamp + guard.GRANT_DELAY());
         guard.executeRole(beater, BEATER_K);
+        vm.prank(BEATER_K);
+        guard.beat();
+    }
+
+    /// IDENTITY_COOLDOWN passes on the fork, and a beat follows.
+    function _mature() internal {
+        vm.warp(block.timestamp + guard.IDENTITY_COOLDOWN());
         vm.prank(BEATER_K);
         guard.beat();
     }
@@ -116,10 +123,16 @@ contract RobinhoodForkTest is Base {
             (bool listed, uint8 issuer) = guard.isIssuerToken(tokens[i]);
             assertTrue(listed && issuer == 1, "listed as Robinhood");
             (, uint256 flags,,) = guard.check(tokens[i], 0);
+            assertTrue(flags & guard.NEW_IDENTITY() != 0, "a new anchor waits its cooldown");
+        }
+        _mature();
+        for (uint256 i; i < 3; ++i) {
+            (, uint256 flags,,) = guard.check(tokens[i], 0);
             // Only the issuer's live pause may stand between a real token and ok on a fresh beat.
             assertEq(flags & ~guard.PAUSED(), 0, "ok apart from an issuer pause");
         }
-        assertEq(guard.acceptedImpl(), IRHBeacon(RH_BEACON).implementation(), "code accepted at deploy");
+        (address accepted,,) = guard.codeWatch(1);
+        assertEq(accepted, IRHBeacon(RH_BEACON).implementation(), "code accepted at deploy");
     }
 
     function test_fork_copycatFactoryIsRefused() public onlyLive {
@@ -152,8 +165,9 @@ contract RobinhoodForkTest is Base {
 
     function test_fork_beaconAnswersPauseAndBlocklist() public onlyLive {
         assertTrue(IRHBeacon(RH_BEACON).isBlocked(BLOCKED), "blocked by Robinhood, read directly");
+        for (uint256 i; i < 3; ++i) guard.anchorRobinhood(ids[i]);
+        _mature();
         for (uint256 i; i < 3; ++i) {
-            guard.anchorRobinhood(ids[i]);
             (bool known, bool allowed) = guard.recipientAllowed(tokens[i], BLOCKED);
             assertTrue(known && !allowed, "a blocked receiver: known, not allowed");
             (known, allowed) = guard.recipientAllowed(tokens[i], address(0xdEaD));

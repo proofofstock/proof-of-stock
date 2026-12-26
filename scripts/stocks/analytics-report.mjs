@@ -5,6 +5,10 @@
 //
 // A PERSON is a pseudonym whose page sent a beacon (its script ran) from a browser user agent. A page the server sent with
 // no beacon after it is a bot, a link preview, or a visitor whose browser blocks scripts; those are counted apart.
+// Since 25.12 a beacon is not enough on its own: a visitor-day that meets the rule of apps/stocks-automated-visits.mjs
+// (the landing page alone, from no link, nothing done, under 10 visible seconds) is an automated browser, counted
+// apart as `automated_browsers` and in none of the people's numbers (people, 30 s+, time, pages, countries, referrers,
+// passports, actions). The rule reads the fields the rows already hold, so it applies to every day still kept.
 // Time on a page is the sum of its visible seconds; a page closed without a hide beacon adds nothing.
 
 import fs from 'node:fs'
@@ -12,6 +16,7 @@ import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { isAnswerCode } from '../../evm/core/stocks/answer-codes.mjs'
 import { SOURCE_LABELS, BOT_GROUP, aiRefLabel } from '../../apps/stocks-analytics.mjs'
+import { automatedVisitors } from '../../apps/stocks-automated-visits.mjs'
 
 const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
 const top = (m, n = 10) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n)
@@ -68,8 +73,14 @@ export function productOfRows (rows) {
   return { apps: top(apps, 1000), verdicts, embeds: top(embeds, 1000), referrals: labelled ? top(new Map([...referrals].map(([k, v]) => [k, v.size])), 1000) : null, bots: labelled ? top(bots, 1000) : null }
 }
 
-/** One day's rows → its summary. Exported for the tests. */
-export function summarise (rows) {
+/**
+ * One day's rows → its summary. Exported for the tests. `complete`: the day is over (dailySummaries passes false for
+ * today), which the automated-browser rule needs for a visit that reported no time yet.
+ */
+export function summarise (rows, { complete = true } = {}) {
+  // Decided first, over the whole day: a visitor-day's class needs all of its rows (apps/stocks-automated-visits.mjs).
+  const automated = automatedVisitors(rows, { complete })
+  const automatedCountries = new Map(), automatedPlaced = new Set()
   const people = new Set(), loads = new Map(), loadVisitors = new Map()
   const views = new Map(), timeByVisitorPage = new Map(), tokens = new Map(), refs = new Map(), countries = new Map()
   // Where page loads came from, by the Referer's host the server saw (load rows since 10.12): distinct visitors per
@@ -93,6 +104,10 @@ export function summarise (rows) {
       inc(loads, r.ua_class); if (!loadVisitors.has(r.ua_class)) loadVisitors.set(r.ua_class, new Set()); loadVisitors.get(r.ua_class).add(r.visitor)
       if ('ref_host' in r) loadRefsKept = true
       if (typeof r.ref_host === 'string' && r.ref_host) { if (!loadRefs.has(r.ref_host)) loadRefs.set(r.ref_host, new Set()); loadRefs.get(r.ref_host).add(r.visitor) }
+    }
+    else if ((r.kind === 'view' || r.kind === 'hide' || r.kind === 'act') && automated.has(r.visitor)) {
+      // Not people: counted once, by country, and in no number of the people's below.
+      if (!automatedPlaced.has(r.visitor) && r.country) { automatedPlaced.add(r.visitor); inc(automatedCountries, r.country) }
     }
     else if ((r.kind === 'view' || r.kind === 'hide') && r.ua_class === 'browser') {
       if (!people.has(r.visitor) && r.country) inc(countries, r.country)
@@ -147,7 +162,10 @@ export function summarise (rows) {
     people: people.size,
     engaged: totals.filter((s) => s >= 30).length,
     median_visible_s: median(totals),
-    browsers_without_beacon: Math.max(0, browsersLoaded - [...(loadVisitors.get('browser') || [])].filter((v) => people.has(v)).length),
+    // A browser that loaded a page and is neither a person nor an automated browser (both sent beacons).
+    browsers_without_beacon: Math.max(0, browsersLoaded - [...(loadVisitors.get('browser') || [])].filter((v) => people.has(v) || automated.has(v)).length),
+    automated_browsers: automated.size,
+    automated_countries: top(automatedCountries, 5),
     loads: Object.fromEntries(loads), bots: loadVisitors.get('bot')?.size || 0, tools: loadVisitors.get('tool')?.size || 0,
     views: top(views, 15), time_by_page: [...timeByPage.entries()].map(([p, a]) => [p, a.length, median(a), Math.max(...a)]).sort((a, b) => b[1] - a[1]).slice(0, 15),
     tokens: top(tokens, 15), refs: top(refs), countries: top(countries),
@@ -196,11 +214,14 @@ export function dailySummaries ({ dir, days = 7, today = new Date().toISOString(
     let st = null
     try { st = f ? fs.statSync(f) : null } catch (_) { /* no file that day */ }
     if (!st) { out.push({ day, summary: null }); continue }
-    const stamp = `${st.size}:${st.mtimeMs}`
+    // Today is not finished: its summary is kept apart from the same file read as a past day (the automated-browser
+    // rule waits for a finished day on a visit that reported no time), so midnight reclassifies it.
+    const complete = day < today
+    const stamp = `${st.size}:${st.mtimeMs}:${complete}`
     let c = summaryCache.get(f)
     if (!c || c.stamp !== stamp) {
       const rows = fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
-      c = { stamp, summary: summarise(rows) }
+      c = { stamp, summary: summarise(rows, { complete }) }
       summaryCache.delete(f); summaryCache.set(f, c)
       while (summaryCache.size > SUMMARY_CACHE_MAX) summaryCache.delete(summaryCache.keys().next().value)
     }
@@ -218,7 +239,7 @@ export function report ({ dir, days = 7, today = new Date().toISOString().slice(
       // A day whose pages have not reported their time yet (the morning of a day, mostly) has no median. It used to
       // print "median visible time per person: ,  s", which reads as a bug in the counter rather than as no data.
       `- **people:** ${s.people}; spent 30 s or more: ${s.engaged}; ${s.median_visible_s == null ? 'median visible time per person: not yet, no page has reported its time' : `median visible time per person: ${s.median_visible_s} s`}`,
-      `- **not counted as people:** browsers that loaded a page and sent no beacon ${s.browsers_without_beacon}, bots ${s.bots}, tools ${s.tools}; page loads by class: ${list(Object.entries(s.loads))}`,
+      `- **not counted as people:** automated browsers (the landing alone, from no link, nothing done, a short stay) ${s.automated_browsers ?? 0}${(s.automated_countries || []).length ? ` (${list(s.automated_countries)})` : ''}, browsers that loaded a page and sent no beacon ${s.browsers_without_beacon}, bots ${s.bots}, tools ${s.tools}; page loads by class: ${list(Object.entries(s.loads))}`,
       `- **pages viewed:** ${list(s.views)}`,
       `- **time on page** (people, median s, longest s): ${list(s.time_by_page, ([p, n, m, x]) => `${p} ${n} people, ${m} s, ${x} s`)}`,
       `- **passports opened:** ${list(s.tokens)}`,

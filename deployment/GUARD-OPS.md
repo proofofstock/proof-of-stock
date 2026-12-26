@@ -101,7 +101,10 @@ resume by themselves.
 `node evm/guard/ops/drill.mjs plan <drill>` prints each drill's steps with the exact commands; each step is recorded
 with its transaction hash or the block of its reads in `evm/guard/deployments/base-sepolia-drills.json`, and
 `node evm/guard/ops/drill.mjs page` writes the public page [docs/guard-drills.md](../docs/guard-drills.md) from it.
-The four: `stolen-halter`, `stolen-beater`, `dead-recorder`, `reorg-resend`. The dead-recorder drill uses the
+The four: `stolen-halter`, `stolen-beater`, `dead-recorder`, `reorg-resend`. The redeployed guard makes a token wait
+a day after its anchor (NEW_IDENTITY): the deploy anchors the test dShare and the B20 test token, so the drills that
+expect an acquirable token start at least 24 hours after the deploy. Every drill ends by clearing any anchor that
+stopped holding (§6), so no drill leaves a hidden token that keeps its time. The dead-recorder drill uses the
 GuardedVault example (`node evm/guard/scripts/deploy-testnet.mjs examples --account <deployer>`), so it runs after the
 examples are deployed.
 
@@ -109,3 +112,28 @@ examples are deployed.
 
 `sudo systemctl disable --now pos-guard-beat-1.timer pos-guard-beat-2.timer` stops the beats; the guard reads STALE 30 minutes later and stays
 that way. The keys stay in `/etc/pos` until the owner deletes them.
+
+## 6. Anchors that stopped holding
+
+**On the redeployed guard only.** A stored anchor keeps its time while its token is hidden (Robinhood's factory maps
+the id elsewhere, Dinari stops listing the dShare): if nobody clears it, the token can come back acquirable without
+waiting `IDENTITY_COOLDOWN` again (docs/guard-registry.md, Known limits). `clearAnchor(token)` deletes such an anchor;
+anyone may send it, and the guard accepts it only when the issuer's own read answers a definite "no" (an outage or too
+little gas reverts `IssuerUnreadable`, a holding anchor `AnchorHolds`).
+
+- **The alert.** stp-health's `posguard:anchors` ("Anchored token not listed", deployment/ALERTS.md), every 15
+  minutes, inside the existing stp-health pass (no new timer or unit). It watches every token the guard's own
+  `Anchored` logs name since its deployment block (read in 50 000-block ranges from publicnode, the public Base Sepolia
+  node that serves such ranges), plus the tokens the record names (the test tokens, and `anchors_watched`). It
+  simulates `clearAnchor` for each; a simulation that succeeds is an anchor to clear. The scan position is kept in
+  `posguard-anchors.json` beside the alert state (the unit's StateDirectory, `/var/lib/stp-alerts`), at most 10 ranges
+  and about 45 seconds per pass, after the beat is read: a guard far behind the head is caught up over several passes,
+  reported as "not checked (catching up: block X of Y)" meanwhile, unless an anchor already found is not holding.
+  Deleting the file only makes the next passes scan again from the deployment block. A wrong chain, no contract at the
+  record's address, or no deployment block in the record alerts; a node that fails makes the pass "not checked"
+  (listed in the heartbeat), not an alert.
+- **The clear.** Any key with test ETH (the deployer's, for instance):
+  `cast send <PosGuard> "clearAnchor(address)" <token> --account <keystore> --rpc-url https://sepolia.base.org`.
+  The `AnchorCleared(issuer, token)` event records it; the alert clears on its next pass.
+- **New tokens.** Any token anchored on the guard is seen through its `Anchored` log; `anchors_watched` is only for a
+  token to watch before anyone anchors it.

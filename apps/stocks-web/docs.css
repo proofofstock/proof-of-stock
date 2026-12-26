@@ -632,8 +632,10 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .sx-kc, .sx-kf { color: var(--dim); font: var(--fs-xs)/1.3 var(--sans); overflow-wrap: anywhere; }
 .sx-kc { grid-area: c; } .sx-kf { grid-area: f; }
 /* A tile is 112 px at every width. Where it is narrowest (six a row at 1280, two a row on a phone) a tile over 7 days
-   holds a label of two lines, a change line of two ("a day vs the 7 before") and the foot: at 1.3 line height with a
-   2 px row gap that ran past the tile's bottom (review of #768). Tighter lines, no row gap and a 20 px spark fit it. */
+   holds a label of two lines, a change line and the foot: at 1.3 line height with a 2 px row gap, a change line that
+   wrapped to two ran past the tile's bottom (review of #768). Tighter lines, no row gap and a 20 px spark fit it; the
+   7-day difference is also short now (apps/stocks-stats.mjs, arrow), so its line keeps to one at 390 and 1280; at
+   360 px a tile still needs these rules to fit. */
 .sx-kpi { row-gap: 0; }
 .sx-kpi .sx-kl, .sx-kpi .sx-kc, .sx-kpi .sx-kf { line-height: 1.2; }
 .sx-kpi .px-spark { height: 20px; }
@@ -848,6 +850,9 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 /* A phone: two tiles a row, then one column; the tabs one row that scrolls sideways. */
 @media (max-width: 699px) {
   .sx-main { padding: 8px 12px 16px; }
+  /* The header's "?": its text hangs from the header's right edge, not the button's. At 360 px the button wraps to the
+     left edge, and the text held to it opened past the screen's left. */
+  .sx-about { position: static; }
   .sx-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .sx-kpi { padding: 7px 8px 7px 12px; }
   .w-half, .w-third { grid-column: 1 / -1; }
@@ -859,12 +864,12 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
   .sx-card { padding: 10px 10px; }
   .sx-x { column-gap: 0; }
   /* 11 bars or more (the 14 days the page opens on, owner 24.12): a value under every bar ran into the next one. Every
-     other value is left out, today's kept, and each one shown has its neighbour's width to sit on one line; every
-     value still shows on a tap. visibility: hidden, not aria-hidden or [hidden]: it leaves the accessibility tree
-     exactly where it leaves the screen, on a phone only, while an attribute from the server would hide every other
-     value from a screen reader at every width (review of #768). */
+     other value is left out of sight, today's kept, and each one shown has its neighbour's width to sit on one line;
+     every value still shows on a tap. Out of sight, not out of the page: clipped to nothing in the box it keeps, so a
+     screen reader still reads every value (visibility: hidden took them from it, site audit 24.12). A CSS rule, not
+     aria-hidden or [hidden] from the server, which would hide every other value at every width (review of #768). */
   .sx-x li:first-child:nth-last-child(n+11) b, .sx-x li:first-child:nth-last-child(n+11) ~ li b { white-space: nowrap; margin: 0 -12px; }
-  .sx-x li:first-child:nth-last-child(n+11):nth-last-child(even) b, .sx-x li:first-child:nth-last-child(n+11) ~ li:nth-last-child(even) b { visibility: hidden; }
+  .sx-x li:first-child:nth-last-child(n+11):nth-last-child(even) b, .sx-x li:first-child:nth-last-child(n+11) ~ li:nth-last-child(even) b { clip-path: inset(50%); }
   .sx-x li:first-child:nth-last-child(n+11) b { margin: 0 -24px 0 0; text-align: left; }
   .sx-x li:first-child:nth-last-child(n+11) ~ li:last-child b { margin: 0 0 0 -24px; text-align: right; }
   .sx-vt { margin-left: 0; }

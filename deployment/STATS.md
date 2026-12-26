@@ -48,6 +48,9 @@ with such a name hides the whole agent. It is a view beside the split, never the
 by behaviour, and a checker that calls a tool is still use there. A name is what a client chose to send, so the view
 can only undercount checkers: one with a plain name, or with no name, still shows as an agent.
 
+On the page itself the view and its notes say **probes** ("Without probes", "probes hidden"): public text never
+uses the word "checker", and `apps/stats-redesign.test.mjs` fails if the rendered page carries it in any case.
+
 **Came back** (owner, 01.12): which apps called a tool on two days or more, and on how many days in a row. The chart shows, per day, the client names that called a tool and how many of them also called the day before; the list shows each name with its longest run, its days and its last day (`returningNames` in `apps/stocks-stats.mjs`). It goes **by name only**: a visitor is a daily pseudonym, so one agent cannot be followed from one day to the next. A name is a kind of app, not a person ("claude-code" is many people). A day keeps its ten most active names, so a rare name may be missed. A day with no file breaks a run; it never joins one.
 
 ### The public count: AI agents in the last 30 days
@@ -140,8 +143,8 @@ Agents and the week's card of Product (two charts, then three lists), so nothing
 
 - **Audience**: People by day (People or Time, the median seconds per person); one card of Pages, Countries, Came
   from, Passports, Actions and Not people; Came from, by day; the day table, folded at the bottom.
-- **Agents**: one row of numbers (connected, called a tool, discovery / use, without checkers, tool calls, days with a
-  call); the agents chart (Requests or Agents, All or Without checkers); the apps that called a tool by name, and came
+- **Agents**: one row of numbers (connected, called a tool, discovery / use, without probes, tool calls, days with a
+  call); the agents chart (Requests or Agents, All or Without probes); the apps that called a tool by name, and came
   back; one card of MCP calls, Who connected, Who called a tool, Came back.
 - **Product**: the week's lists in one card (Apps, Warnings, Sites, Payers); AI assistants, per week (not drawn before
   any day of the week has the labels, 18.12); the Telegram bot (a chart and one card of Totals and By kind); look-alike
@@ -175,6 +178,49 @@ a row of tiles, would otherwise shift which view a choice opens. `apps/stats-lay
 this at 1280, 1440, 1920, 1024 and 390 px in both schemes, and clicks every card through every view, every period on
 every tab and every System section, each choice showing exactly one view; `apps/stats-redesign.test.mjs` holds where
 each block goes and that each view card has as many views as choices. It does not refresh itself (a reload would reset the open tab); reload it to see new numbers.
+
+## Automated browsers: not people (owner, 25.12)
+
+A person is a daily pseudonym whose page ran its script in a browser. A program that drives a real browser does that
+too, sends a browser user agent and passes the bot rules, so a wave of them counted as people and made the People
+tile jump. Since 25.12 such visitor-days are counted apart, as **automated browsers**, under Audience, Not people (with
+their countries, each day's top five summed) and in the day table's "automated" column. They are in none of the
+people's numbers: People, 30 s+, time on site, pages, countries, Came from, passports, actions; nor in "no beacon",
+which stays the browsers that ran no script.
+
+**The decision rule** (`apps/stocks-automated-visits.mjs`, written before any count relied on it). A visitor-day is an
+automated browser when all of these hold over that UTC day's rows of its pseudonym:
+
+1. it would otherwise be a person: at least one view or hide beacon from a browser user agent;
+2. landing only: every page load, beacon and action of it is for `/`, and nothing else;
+3. no link: no Referer host on any of its rows (the server's, on the page load, or the beacon's own), no
+   utm_source label on its page loads (`src`, "other" included), and no view of a passport (a shared link such as
+   `/?base=TSLA`, opened from an app that sends no Referer, is still a link);
+4. no recorded action: none but a section that stayed on screen (which the page reports without a click), and no
+   other kind of row, such as an MCP call from the page. Only the actions the page reports count; a click it does
+   not report is not seen;
+5. a short stay: its hide beacons add up to under 10 visible seconds (`AUTOMATED_DWELL_S`). A visitor-day with no hide
+   at all reported no time: on a finished day that counts as short; today it stays a person until the day is over,
+   since the page may still be open. After midnight the same file is read again as a finished day.
+
+Anything that fails one condition stays a person. **The country is never a reason**: a visitor from the same country
+as a wave with a link, a second page, a click or a longer stay still counts, and a wave from any country is caught.
+The rule does not read the user agent (the bot rules already do) or the address (never stored), and nothing new is
+stored for it: it reads the fields the day's rows already hold, so it applies to every day the counter still keeps,
+when the summary is computed. The network (ASN) is not recorded for page rows, so it is not used.
+
+Its cost:
+
+- a real person who came from no link (a typed address, a bookmark, an app that sends no Referer), saw only the
+  landing page, did nothing the page records and left within 10 seconds counts as an automated browser too; that
+  visit read nothing either;
+- today is judged on the hides so far: a visitor who switched tabs after a few seconds (one short hide) and came back
+  counts as automated until a later hide brings it to 10 seconds, and stays automated if that later hide is lost;
+- a page left open across midnight with no hide yet reported no time on the earlier day, so it counts as automated
+  there;
+- load rows carry `src` since 18.12, so on the days before it a utm-tagged visit with no Referer is judged on the
+  other conditions alone. The public `/status` count of people on the site reads the same summary, so it
+leaves automated browsers out as well.
 
 ## Product, per week
 
@@ -290,7 +336,36 @@ Each line is `[rpc-usage] {"service":...,"script":...,"chain":...,"paid":{method
 (stp-web's with `"window":"1h"`, and one more with `"window":"exit"` when it stops: the calls since its last hourly line,
 so a day's lines add up across restarts). The Telegram bot's wallet watch (#726) reads wallets through stp-web, so its calls show in stp-web's
 journal as lines of their own, `"service":"wallet-watch"` (hourly and at exit, only when it counted something), and are
-**not** in stp-web's own lines: stp-web's node use on the key is the sum of both. The bot itself calls no node. stp-web's code reader also gives its own day on the host's node per chain in
+**not** in stp-web's own lines: stp-web's node use on the key is the sum of all of its `[rpc-usage]` lines (`stp-web`, `b20`, `code-reader`, `co-lists`,
+`refresh`, `own-probes`, `wallet-watch`, below). The bot itself calls no node.
+
+stp-web splits the rest of its calls by source the same way (`apps/rpc-sources.mjs`, 24.12), so its journal says which
+part of the site spent the key. Each of these is a line of its own, hourly and at exit, only for a window that counted
+something, and none of them is in stp-web's own line:
+
+| `"service"` | what it counts |
+|---|---|
+| `b20` | the B20 transfer-rule reader's cycle (`apps/b20-reader.mjs`) |
+| `code-reader` | the code reader's cycle, events and whole reads (`apps/code-reader.mjs`) |
+| `co-lists` | the co-issuer lists' reads (`apps/stocks-co-issuers.mjs`) |
+| `refresh` | everything else the 5-minute refresh starts: the registries, usually the new-listing hold's chain checks |
+| `own-probes` | the requests of our own probes, known by their user agent: stp-health's simulate probe and mcp-watch (`proofofstock-probe`), the canaries and the browser canary's Demo Agent (`proofofstock-canary`), stp-invariants, the field sweep, the exam, the health check and the agent test check (`OWN_PROBE_UA`) |
+| `wallet-watch` | the Telegram bot's wallet watch, as above |
+
+stp-web's own line (`"service":"stp-web"`) is then the requests of everybody else: agents, visitors, the owner's
+`/stats`, and the Telegram bot's answers to people (its user agent is not a probe's). Anyone can send a probe's user
+agent; it only moves that caller's calls to the `own-probes` line, and decides nothing else. Work shared between
+sources is counted under whoever started it, so the split is usually, not always, by who needed the call: the
+new-listing hold's queue of chain checks is drained by the run that started it, so an address a later refresh adds to
+a drain still running is counted under the cycle that started the drain (today only the refresh adds to it, so the line
+is `refresh` either way), and a cached quote or the shared head is counted under the request that asked first, while
+another request that reuses it within its window adds nothing. The names are a closed set of fixed words: nothing a request sends ever becomes one.
+
+```
+journalctl -u stp-web --since today | grep -F '[rpc-usage]' | grep -F '"service":"own-probes"'
+```
+
+stp-web's code reader also gives its own day on the host's node per chain in
 `/api/status` (`code_reader`, with `read_every_cycle`: the fingerprints of a proxy kind that emits no upgrade event,
 read again every refresh; `logs_failed_last`: why the last events read failed, in closed words, so a chain that reads every
 slot every cycle says why), and stp-health alerts when a chain's day passes its budget (`code-reader-budget:<chain>`).

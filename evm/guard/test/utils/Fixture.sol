@@ -10,11 +10,13 @@ import {
     MockB20Factory,
     MockB20Token,
     MockPolicyRegistry,
-    MockDShareFactory
+    MockDShareFactory,
+    MockDShareBeacon
 } from "../mocks/Mocks.sol";
 
 /// One guard with every path pinned (Robinhood, Coinbase, Dinari) against mocks, its roles granted, a fresh beat, and
-/// one listed token per issuer plus look-alikes that are not listed.
+/// one listed token per issuer plus look-alikes that are not listed. The three listed tokens are anchored and past
+/// IDENTITY_COOLDOWN; a token a test lists later is NEW_IDENTITY until it is anchored and _mature() has passed.
 abstract contract Fixture is Base {
     PosGuard internal guard;
     MockRHFactory internal rhFactory;
@@ -22,6 +24,7 @@ abstract contract Fixture is Base {
     MockB20Factory internal b20;
     MockPolicyRegistry internal policies;
     MockDShareFactory internal dshares;
+    MockDShareBeacon internal dsBeacon;
     address internal cbFactory;
 
     address internal constant GUARDIAN = address(0x6A);
@@ -41,6 +44,8 @@ abstract contract Fixture is Base {
     MockB20Token internal otherB20;
 
     address internal implV1 = address(0x1111);
+    /// The dShare beacon's first implementation: code that answers paused() = false, so a proxy over it works.
+    address internal dsImplV1;
 
     function setUp() public virtual {
         vm.warp(1_800_000_000);
@@ -49,6 +54,9 @@ abstract contract Fixture is Base {
         b20 = new MockB20Factory();
         policies = new MockPolicyRegistry();
         dshares = new MockDShareFactory();
+        dsImplV1 = address(new MockPausableToken());
+        dsBeacon = new MockDShareBeacon(dsImplV1);
+        dshares.setDShareBeacon(address(dsBeacon));
         cbFactory = address(new MockRHFactory()); // any contract with code: it is only a "sender" for derivation
 
         guard = new PosGuard(
@@ -58,7 +66,8 @@ abstract contract Fixture is Base {
                 b20Factory: address(b20),
                 b20PolicyRegistry: address(policies),
                 cbFactory: cbFactory,
-                dshareFactory: address(dshares)
+                dshareFactory: address(dshares),
+                dshareBeacon: address(dsBeacon)
             }),
             GUARDIAN
         );
@@ -85,6 +94,13 @@ abstract contract Fixture is Base {
 
         guard.anchorRobinhood(RH_ID);
         guard.anchorCoinbase(address(cbToken), CB_SALT);
+        guard.anchorDinari(address(dsToken));
+        _mature();
+    }
+
+    /// IDENTITY_COOLDOWN passes, and a beat follows: every identity anchored before this is acquirable.
+    function _mature() internal {
+        vm.warp(block.timestamp + guard.IDENTITY_COOLDOWN());
         _beat();
     }
 

@@ -1090,7 +1090,7 @@
   }
 
   // ---------- the landing around the terminal ----------
-  // (The running tape of gaps left the landing with the home cut, owner 24.12: /now shows them all.)
+  // (The price tape above the terminal is the server's and motion.js's since 25.12; a click on it is handled below.)
   // Until it is used the terminal is short: its title bar, one line and the prompt (owner, 08.12). A focus, a press, a
   // command or a chip opens it to its full height, once; it never closes again. Opening adds several hundred pixels
   // under the prompt's old place, so with hold the page is scrolled by what the window grows, frame by frame, for as
@@ -1192,7 +1192,7 @@
     }
     status(st)
   }
-  // (The board of look-alikes left the landing with the home cut, owner 24.12: one line links /impostors.)
+  // (This week's look-alikes are the server's and motion.js's since 25.12; a click on a row is handled below.)
 
   // The terminal's status bar: one short, unbreakable part per chain ("base 338 listed · price 15m ago"), so the bar keeps
   // to one line where it fits and a narrow screen stacks whole parts. The full sentence stays for screen readers and as
@@ -1282,6 +1282,22 @@
       else if (uq) run(uq)
     })
     for (const b of document.querySelectorAll('[data-run]')) b.addEventListener('click', () => { toTerminal(false, Boolean(b.closest('.term-try, .term'))); run(b.dataset.run) })
+    // The price tape and this week's look-alikes (owner, 25.12; apps/stocks-home-blocks.mjs): a click opens that token's
+    // passport in the terminal, as the tape and the board did before the home cut. Their links lead to the landing at
+    // that token, which is where a reader without script, or one opening a new tab, goes. A copy the tape's loop made
+    // is the same link. One listener on the page, so a row motion.js rewrites keeps it.
+    document.addEventListener('click', (ev) => {
+      const a = ev.target instanceof Element ? ev.target.closest('a[data-passport]') : null
+      if (!a || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return
+      const c = a.getAttribute('data-passport'), addr = String(a.getAttribute('data-address') || '').toLowerCase()
+      if (!CHAINS.includes(c) || !ADDRESS.test(addr)) return
+      ev.preventDefault()
+      const tapeItem = a.closest('.tape')
+      if (!tapeItem) act('board', 'open')
+      toTerminal()
+      // The tape's item says its issuer symbol (the issuer's own text); a look-alike row is asked by its address alone.
+      passport(c, addr, tapeItem && a.querySelector('b') ? a.querySelector('b').textContent : addr)
+    })
     // The status bar's history key does what the up arrow does: the previous command, back in the prompt.
     for (const b of document.querySelectorAll('[data-hist]')) b.addEventListener('click', () => { if (past.length) { hpos = Math.max(0, hpos - 1); input.value = past[hpos] } input.focus() })
     // Window controls: red (and "clear screen") empties the feed, yellow is the normal size, green toggles the larger one.
@@ -1436,8 +1452,8 @@
     // Old links to sections that are now pages of their own (home cuts, 16.12; hero C, 23.12; 24.12). A stub on the page
     // keeps the old id and names the page in data-moved (#pay, and the methodology's old questions since 24.12); an id
     // the page no longer has is sent on from here: #how to how it works, #checks to what we check (the methodology), #pay
-    // to how to pay. The other ids the home cut took (#dry-run, #compare, #dry-live, #tape, #findings…) stay on the page
-    // as empty anchors where their blocks stood, and land there.
+    // to how to pay. The blocks the home cut took and 25.12 brought back (#dry-run, #compare, #dry-live, #tape, #findings)
+    // carry their old ids again, and land there.
     const MOVED = { how: 'docs/explanation/how-it-works.md', checks: 'docs/explanation/methodology.md', pay: 'docs/how-to/pay-per-call.md' }
     const o = Object.assign({ settleMs: 10000, gap: 12 }, opts)
     const doc = win.document, root = doc.documentElement

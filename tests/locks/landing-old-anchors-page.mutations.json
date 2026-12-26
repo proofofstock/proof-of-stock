@@ -20,8 +20,8 @@
     },
     {
       "name": "#how comes back as an element",
-      "find": "<p class=\"cut-line sec\" id=\"dry-run\">",
-      "replace": "<p class=\"cut-line sec\" id=\"dry-run\"><span id=\"how\"></span>",
+      "find": "<section class=\"dry sec\" id=\"dry-run\" aria-labelledby=\"dry-title\">",
+      "replace": "<section class=\"dry sec\" id=\"dry-run\" aria-labelledby=\"dry-title\"><span id=\"how\"></span>",
       "expect": "FAIL #how and #checks are on no element"
     },
     {

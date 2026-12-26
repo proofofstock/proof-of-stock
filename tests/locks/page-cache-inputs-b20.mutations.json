@@ -14,8 +14,8 @@
     },
     {
       "name": "the test hook's B20 cycle does not move the generation",
-      "find": "    b20Refresh: () => refreshB20().finally(bumpPages),\n",
-      "replace": "    b20Refresh: () => refreshB20(),\n",
+      "find": "    b20Refresh: () => asService(RPC_SOURCE.b20, refreshB20).finally(bumpPages),\n",
+      "replace": "    b20Refresh: () => asService(RPC_SOURCE.b20, refreshB20),\n",
       "expect": "FAIL a B20 cycle with no other change: /status shows its transfer counts, not the ones from before it"
     }
   ]

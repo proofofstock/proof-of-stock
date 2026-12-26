@@ -6,8 +6,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { trustStripOf, trustStripHtml, withTrustStrip, STRIP_PLACEHOLDER, WINDOW_DAYS, STALE_DAYS, STRIP_KEYS, lookLineHtml, withLookLine, LOOK_LINE_SLOT, calledCheckOf, calledCheckText } from './stocks-trust-strip.mjs'
+import { trustStripOf, trustStripHtml, withTrustStrip, STRIP_PLACEHOLDER, WINDOW_DAYS, STALE_DAYS, STRIP_KEYS, lookOpenOf, calledCheckOf, calledCheckText } from './stocks-trust-strip.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
+import { LOOK_SLOT } from './stocks-home-blocks.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
@@ -203,10 +204,11 @@ console.log('served')
   const strip = (page.match(STRIP_PLACEHOLDER) || [''])[0]
   check('the served landing carries the strip the server built, not the placeholder', strip && !strip.includes('not counted on this copy'), strip.slice(0, 300))
   check('tokens: every chain\'s own list, Robinhood\'s too while the page hides that chain (coordinator, 09.12)', /ts-tokens" title="Tokens on the issuers&#39; own lists, every chain: Coinbase&#39;s \(2\) on Base, Robinhood&#39;s \(1\) on Robinhood Chain,[^"]*"><b class="ts-n" aria-hidden="true" data-n="3">3<\/b><span class="ts-label" aria-hidden="true">issuer tokens<\/span>/.test(strip), strip)
-  // While the page hides Robinhood Chain (<body class="no-rh">), the cell and the line count Base's alone (owner, 24.12).
+  // While the page hides Robinhood Chain (<body class="no-rh">), the cell and the look-alikes block count Base's alone
+  // (owner, 24.12; the block back since 25.12).
   check('look-alikes, while the page hides Robinhood Chain: Base\'s published list alone, said so', /<body class="no-rh">/.test(page) && /ts-lookalikes" title="Open look-alikes on our published lists, as published now, not all-time: 2 on Base\."><b class="ts-n" aria-hidden="true" data-n="2">2<\/b><span class="ts-label" aria-hidden="true">look-alikes<\/span>/.test(strip), strip)
-  const line = (page.match(LOOK_LINE_SLOT) || [''])[0]
-  check('...and the look-alikes line under the connect section says the very same figure, on Base', /<p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"><\/span><b>2<\/b> open look-alikes on Base, each with its evidence\. <a class="inline-link" href="impostors">See them on Look-alikes →<\/a><\/p>/.test(line) && page.split(' id="findings"').length === 2, line)
+  const line = (page.match(LOOK_SLOT) || [''])[0]
+  check('...and the look-alikes block under the connect section says the very same figure, on Base', /^<!--look--><div class="look" id="look"><p class="look-sum"><b class="look-n" data-n="2">2<\/b> open on Base · /.test(line) && page.split(' id="findings"').length === 2, line)
   check('a first day with no checks shows 0 over the one day counted, not 30', /ts-checks" title="MCP tool calls and API checks answered in the last 1 day we have counts for[^"]*"><b class="ts-n" aria-hidden="true" data-n="0">0<\/b><span class="ts-label" aria-hidden="true">checks<\/span>/.test(strip), strip)
   check('no agent counted yet: the card draws no agents cell, dash or number, and the page no agents line', !/ts-agents|agents-30d|AI, bots/.test(page) && (strip.match(/class="ts-cell /g) || []).length === 3, strip)
   // A co-issuer's list on Base, read by a stand-in reader: it is summed into the tokens and named in the title.
@@ -220,8 +222,8 @@ console.log('served')
   const downPage = await landing(createStocksWeb({ ...opts, fetchImpl }))
   const down = (downPage.match(STRIP_PLACEHOLDER) || [''])[0]
   check('issuer lists not read: tokens and look-alikes are dashes, "not counted", with their reasons in the title', /ts-tokens ts-off" title="issuer tokens: not counted \(list not read right now\)\."><b class="ts-n">&mdash;<\/b><span class="ts-label" aria-hidden="true">issuer tokens · not counted/.test(down) && /ts-lookalikes ts-off" title="open look-alikes: not counted \(not published right now\)\."/.test(down), down)
-  const downLine = (downPage.match(LOOK_LINE_SLOT) || [''])[0]
-  check('...and the look-alikes line then keeps the page\'s own words, with no figure: never a number the strip has not', /<p class="cut-line cut-look sec" id="findings">[^]*?Open look-alikes<span class="base-only"> on Base<\/span>, each with its evidence\./.test(downLine) && !/<b>\d/.test(downLine), downLine)
+  const downLine = (downPage.match(LOOK_SLOT) || [''])[0]
+  check('...and the look-alikes block then keeps the page\'s own words, with no figure: never a number the strip has not', downLine.includes('The week\'s look-alikes are counted when the server builds the page.') && !/\d/.test(downLine.replace(/<!--[^>]*-->/g, '')), downLine)
   fs.rmSync(root, { recursive: true, force: true })
 }
 
@@ -239,18 +241,14 @@ console.log('ran a check: read here, said on /status')
   check('...an older server with no such field: nothing to say, never the count of every program', calledCheckOf({ count: 42, window_days: 30, days_counted: 30, since: '2026-11-01', last_day: '2026-11-30' }) === null && calledCheckText(null, 30) === '')
 }
 
-console.log('the look-alikes line (the home cut, owner 24.12)')
+console.log('the look-alikes count the home block says (owner 24.12; the block back since 25.12)')
 {
   const both = trustStripOf({ impostors: imps, today: '2026-11-30' })
   const base = trustStripOf({ impostors: imps, today: '2026-11-30', lookalikeChains: ['base'] })
   check('trustStripOf counts every chain given, or only the chains the page shows', tile(both, 'lookalikes').n === 5 && tile(base, 'lookalikes').n === 3 && JSON.stringify(tile(base, 'lookalikes').per) === JSON.stringify([{ chain: 'base', n: 3 }]))
   check('...and a refused list on a chain the page hides does not dash the shown chain\'s count', tile(trustStripOf({ impostors: [{ chain: 'base', items: 3 }, { chain: 'robinhood', error: 'stale' }], today: '2026-11-30', lookalikeChains: ['base'] }), 'lookalikes').n === 3)
-  check('the line says the strip\'s figure on the chains it counts, links Look-alikes, and keeps #findings and #board-title', lookLineHtml(base) === '<!--look-line--><p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"></span><b>3</b> open look-alikes on Base, each with its evidence. <a class="inline-link" href="impostors">See them on Look-alikes →</a></p><!--/look-line-->', lookLineHtml(base))
-  check('...one is one, two chains are named both', /<b>1<\/b> open look-alike on Base,/.test(lookLineHtml(trustStripOf({ impostors: [{ chain: 'base', items: 1 }], today: '2026-11-30' })) || '') && /<b>5<\/b> open look-alikes on Base and Robinhood Chain,/.test(lookLineHtml(both) || ''))
-  check('...no figure, no line: the page keeps its own words', lookLineHtml(trustStripOf({ impostors: [{ chain: 'base', error: 'x' }], today: '2026-11-30' })) === null && lookLineHtml([]) === null && withLookLine(index, null) === index)
-  const slot = (index.match(LOOK_LINE_SLOT) || [''])[0]
-  check('the page as written: one slot, its line with no figure, after connecting an agent and before trust', index.split('<!--look-line-->').length === 2 && /id="findings"/.test(slot) && !/\d/.test(slot.replace(/<!--[^>]*-->/g, '')) && index.indexOf('<!--look-line-->') > index.indexOf('id="mcp"') && index.indexOf('<!--look-line-->') < index.indexOf('id="faq"'))
-  check('...the server\'s line replaces it whole', withLookLine(index, lookLineHtml(base)).includes('<b>3</b> open look-alikes on Base') && withLookLine(index, lookLineHtml(base)).split(' id="findings"').length === 2)
+  check('lookOpenOf hands the block the strip\'s figure and the chains it counts', JSON.stringify(lookOpenOf(base)) === JSON.stringify({ n: 3, chains: ['base'] }) && lookOpenOf(both)?.n === 5 && lookOpenOf(both)?.chains.length === 2, JSON.stringify(lookOpenOf(base)))
+  check('...no figure, nothing: the block then says no open count, never a number the strip has not', lookOpenOf(trustStripOf({ impostors: [{ chain: 'base', error: 'x' }], today: '2026-11-30' })) === null && lookOpenOf([{ key: 'lookalikes', n: null, chains: ['base'] }]) === null && lookOpenOf([]) === null && lookOpenOf(null) === null)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

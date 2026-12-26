@@ -1,0 +1,16 @@
+{
+  "_finding": "The tape in a real browser (review of #786): only the keyboard stops it (:focus-visible), so a click or a tap never throws the band back to its start under the pointer.",
+  "target": "apps/stocks-web/style.css",
+  "runner": [
+    "node",
+    "apps/landing-return-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a click or a tap stops the tape as the keyboard does",
+      "find": ".tape.is-loop .tape-track:has(:focus-visible) .tape-run { animation: none; }",
+      "replace": ".tape.is-loop .tape-track:focus-within .tape-run { animation: none; }",
+      "expect": "FAIL 375: ...a press of the pointer on an item"
+    }
+  ]
+}

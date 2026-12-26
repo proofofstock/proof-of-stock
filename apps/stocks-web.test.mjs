@@ -240,13 +240,13 @@ console.log('the history archive')
     const { port: np } = await noCo.start(0, '127.0.0.1')
     const page = await (await fetch(`http://127.0.0.1:${np}/stocks/`)).text()
     await noCo.stop()
-    const w = (page.match(/<p class="cut-line cut-look sec" id="findings">[\s\S]*?<\/p>/) || [''])[0]
-    check('the landing\'s look-alikes line leaves out the chain the page hides, even when that chain answers', /on Base<\/span>, each with its evidence\./.test(w) && !/Robinhood/.test(w) && !/<section class="board|Open cases:/.test(page), w.slice(0, 300))
+    const w = (page.match(/<!--look-->[\s\S]*?<!--\/look-->/) || [''])[0]
+    check('the landing\'s look-alikes block leaves out the chain the page hides, even when that chain answers', /id="look"/.test(w) && !/Robinhood|data-passport="robinhood"|look-ch">Robinhood/.test(w.replace(/<span class="rh-only look-ch">Base · <\/span>/g, '')) && !/Open cases:/.test(page), w.slice(0, 300))
   }
   const landing = await (await get('/stocks/')).text()
   const report = await (await get('/stocks/impostors')).text()
   const archive = await (await get('/stocks/history?chain=base')).text()
-  check('the week\'s cases arrive written in, not "Loading": on /history, which the Look-alikes report the landing links leads to', !/<tr class="click"|board-rows|Loading the case archive/.test(landing) && /<p class="cut-line cut-look sec" id="findings">[^\n]*<a class="inline-link" href="impostors">/.test(landing) && /href="history"/.test(report) && archive.includes(Y) && (archive.match(/<li class="hs-row"/g) || []).length >= 2 && !/Loading the case archive/.test(archive))
+  check('the week\'s cases arrive written in, not "Loading": on /history, which the Look-alikes report the landing links leads to', !/<tr class="click"|board-rows|Loading the case archive/.test(landing) && /<a class="inline-link" href="impostors">Every case on Look-alikes →<\/a>/.test(landing) && /href="history"/.test(report) && archive.includes(Y) && (archive.match(/<li class="hs-row"/g) || []).length >= 2 && !/Loading the case archive/.test(archive))
   const ri = await (await get('/stocks/api/history/registry?chain=base')).json()
   check('the registry index has no bodies', ri.count === 1 && ri.snapshots[0].records === 1 && !('body' in ri.snapshots[0]) && !('row' in ri.snapshots[0]))
   const rd = await (await get('/stocks/api/history/registry?chain=base&date=2026-11-08')).json()
@@ -391,7 +391,7 @@ console.log('the history archive')
   }
   // The board, the landing's way to the history, left with the home cut (owner, 24.12): the landing links Look-alikes,
   // whose report links the history beside its case archive.
-  check('the main page leads to the history: Look-alikes, whose report links it', /<a class="inline-link" href="impostors">See them on Look-alikes →<\/a>/.test(await (await get('/stocks/')).text()) && /<p><b>Case archive<\/b> <a href="history">History<\/a>/.test(await (await get('/stocks/impostors')).text()))
+  check('the main page leads to the history: Look-alikes, whose report links it', /<a class="inline-link" href="impostors">Every case on Look-alikes →<\/a>/.test(await (await get('/stocks/')).text()) && /<p><b>Case archive<\/b> <a href="history">History<\/a>/.test(await (await get('/stocks/impostors')).text()))
 }
 
 console.log('the api')
@@ -1464,9 +1464,9 @@ console.log('verify and badge')
   check('...the agents tile and charts split discovery from use, by behaviour and not by name', /<b class="sx-kn">1<\/b>/.test(agTile) && /of 3 connected/.test(agTile) && /<span class="k">discovery \/ use<\/span><span class="v">3 \/ 1 requests<\/span>/.test(html) && /MCP requests by day/.test(html) && /MCP agents by day/.test(html) && />discovery</.test(html) && />called a tool</.test(html), agTile)
   check('...the day table carries the split and counts requests from the rows, like the charts', /<th class="n">MCP agents<\/th><th class="n">called a tool<\/th><th class="n">tool calls<\/th><th class="n">MCP requests<\/th>/.test(html) && /<td class="n">3<\/td><td class="n">1<\/td><td class="n">1<\/td><td class="n">4<\/td>/.test(html))
   check('...the Agents tab counts both flows and says the client name is only a label', /Agents, in numbers/.test(html) && /Who connected/.test(html) && /a label only/.test(html) && /counts as use once it calls a tool that day/.test(html))
-  // Agents (owner, 21.11: "without the catalogues"): the clients that name themselves checkers are hidden by name, as a
+  // Agents (owner, 21.11: "without the catalogues"): the clients that name themselves probes are hidden by name, as a
   // view beside the split by behaviour; the name a client sent is escaped like every other.
-  check('...the Agents tab hides the clients that name themselves checkers, and escapes the names it shows', /Requests without checkers/.test(html) && /Agents without checkers/.test(html) && /<span class="k">without checkers<\/span><span class="v">1 of 3 agents · 2 hidden<\/span>/.test(html) && /<span class="k">tool calls<\/span><span class="v">1<\/span>/.test(html) && /Who called a tool/.test(html) && html.includes('&lt;img src=x onerror=alert(1)&gt;') && !html.includes('<img src=x'))
+  check('...the Agents tab hides the clients that name themselves probes, and escapes the names it shows', /Requests without probes/.test(html) && /Agents without probes/.test(html) && /<span class="k">without probes<\/span><span class="v">1 of 3 agents · 2 hidden<\/span>/.test(html) && /<span class="k">tool calls<\/span><span class="v">1<\/span>/.test(html) && /Who called a tool/.test(html) && html.includes('&lt;img src=x onerror=alert(1)&gt;') && !html.includes('<img src=x'))
   check('...it says who is not counted, in counts and a date, and never an address', /Not counted/.test(html) && /2 addresses or ranges/.test(html) && /1 of its own/.test(html) && /1 entry not an address/.test(html) && /since 2026-11-13 · earlier days still hold ours/.test(html) && !/198\.51\.100|203\.0\.113|192\.0\.2|nonsense/.test(html))
   await appS.stop()
   // A host that cannot read its own addresses, and nothing configured: the block says both, instead of looking fine.
@@ -1491,7 +1491,7 @@ console.log('verify and badge')
   const page = (ds) => statsPage({ days: ds, runs: {}, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' } })
   const peopleOf = (h, p) => (h.match(new RegExp(`<div class="sx-pv pv-${p}"><span class="sx-kl">People [\\s\\S]*?</div>`)) || [''])[0]
   check('...the people tile compares yesterday with the day before only when that day has data, and today with nothing; no auto refresh to reset the tab', peopleOf(page(gap), 'yday').includes('no data for the day before') && peopleOf(page(next), 'yday').includes('+5 vs the day before') && peopleOf(page(next), 'today').includes('day not finished') && !/vs the day before/.test(peopleOf(page(next), 'today')) && !/http-equiv="refresh"/.test(empty), peopleOf(page(next), 'today'))
-  // An empty "Who called a tool" says why (owner, 21.11): only checkers called, or nobody did; an old day keeps "none".
+  // An empty "Who called a tool" says why (owner, 21.11): only probes called, or nobody did; an old day keeps "none".
   // The card's views share one section: read from the "Who called a tool" view to the card's end.
   const whoPart = (h) => { const sec = h.slice(h.indexOf('aria-label="Agents, lists"')).split('</section>')[0]; const keys = [...sec.matchAll(/<label for="sx-v-agl-([a-z]+)"/g)].map((m) => m[1]); return keys.length ? sec.split('<div class="sx-v">').slice(1)[keys.indexOf('called')] || '' : sec }
   const who = (extra) => whoPart(page(days14.map((d, i) => ({ ...d, summary: i === 13 ? { ...sm(1), ...extra } : null }))))
@@ -1514,7 +1514,7 @@ console.log('verify and badge')
   check('...and says how many callers past the day\'s cap were not held', /and 7 callers past today&#39;s cap, whose addresses are not held/.test(ipPage(ipDays(today), { ...held, dropped: 7 })) && !/past today/.test(shown))
   const yesterday = new Date(NOW - 864e5).toISOString().slice(0, 10)
   check('...but not on a past day\'s view, nor from memory of another day', !/sx-ip|203\.0\.113/.test(ipPage(ipDays(yesterday), held)) && !/sx-ip|203\.0\.113/.test(ipPage(ipDays(today), { ...held, day: yesterday })) && !/sx-ip/.test(ipPage(ipDays(today), null)))
-  check('...an empty "Who called a tool" says only checkers called (with how many), or that nobody did; an old day says none', /only checkers called a tool today: 3, hidden here/.test(onlyCheckers) && /no tool call today/.test(nobody) && !/only checkers/.test(nobody) && /BrickBlueBot/.test(named) && !/only checkers|no tool call/.test(named) && /none/.test(old) && !/only checkers|no tool call/.test(old), onlyCheckers + ' | ' + nobody + ' | ' + old)
+  check('...an empty "Who called a tool" says only probes called (with how many), or that nobody did; an old day says none', /only probes called a tool today: 3, hidden here/.test(onlyCheckers) && /no tool call today/.test(nobody) && !/only probes/.test(nobody) && /BrickBlueBot/.test(named) && !/only probes|no tool call/.test(named) && /none/.test(old) && !/only probes|no tool call/.test(old), onlyCheckers + ' | ' + nobody + ' | ' + old)
   // Sample runs: a run near its budget is amber, a stopped one red, in the chart and the table; the reason is escaped.
   const run = (o) => ({ started_at: '2026-11-13T10:00:00Z', duration_s: 100, budget_s: 600, rows_written: 4, tokens_considered: 4, ...o })
   const withRuns = statsPage({ days: days14, runs: { base: [run({ duration_s: 590 }), run({})], robinhood: [run({ aborted: '<b>rpc down</b>' })] }, exam: null, now: NOW, version: 't', assets: { css: 'style.css', docsCss: 'docs.css' } })
@@ -1607,7 +1607,7 @@ console.log('verify and badge')
   let t = NOW + 1e3
   const appB = createStocksWeb({ listLocks: false, listingHold: { enabled: false }, roots: { base: root, robinhood: rhRoot }, fetchImpl, now: () => t, log: () => {} })
   const { port: pB } = await appB.start(0, '127.0.0.1')
-  const board = async () => ((await fetch(`http://127.0.0.1:${pB}/stocks/`).then((r) => r.text())).match(/<p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"><\/span><b>(\d+)<\/b>/) || [])[1] ?? null
+  const board = async () => ((await fetch(`http://127.0.0.1:${pB}/stocks/`).then((r) => r.text())).match(/<!--look--><div class="look" id="look"><p class="look-sum"><b class="look-n" data-n="(\d+)">/) || [])[1] ?? null
   await appB.refreshAll()
   const before = await board()
   fs.writeFileSync(path.join(root, 'stock-peg', 'impostors.json'), imp(2))
@@ -1615,7 +1615,7 @@ console.log('verify and badge')
   await appB.refreshAll()
   t = NOW + 6e3
   const after = await board()
-  check('a look-alike the published list gained, read by a refresh: the landing\'s line counts it at once', before === '1' && after === '2', `${before} → ${after}`)
+  check('a look-alike the published list gained, read by a refresh: the landing\'s look-alikes block counts it at once', before === '1' && after === '2', `${before} → ${after}`)
   await appB.stop()
 }
 {

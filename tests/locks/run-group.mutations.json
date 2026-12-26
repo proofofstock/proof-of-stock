@@ -1,0 +1,108 @@
+{
+  "_finding": "Lead, 25.12: on the self-hosted CI host a lock run left `web-user.sh apply` and `web-user-walk.py` alive for about two days after it ended. The harness killed the suite on its timeout and nothing the suite had started. Each run is now a process group of its own, ended whole.",
+  "target": "scripts/lib/run-group.mjs",
+  "runner": [
+    "node",
+    "scripts/mutate-lock-children.test.mjs"
+  ],
+  "timeoutMs": 240000,
+  "mutations": [
+    {
+      "name": "the run is not a process group of its own",
+      "find": "detached: !WIN,",
+      "replace": "detached: false,",
+      "expect": "FAIL a hung run is reported as a timeout, and the harness exits 1",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "needs process groups and a catchable SIGTERM; on Windows libuv already ends a child tree with its parent, so the mutation changes nothing there"
+    },
+    {
+      "name": "nothing is swept when the run exits",
+      "find": "      else if (pid !== undefined) await sweep(pid, closeWaitMs)\n",
+      "replace": "",
+      "expect": "FAIL a grandchild left by a run that finished is gone",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "needs process groups and a catchable SIGTERM; on Windows libuv already ends a child tree with its parent, so the mutation changes nothing there"
+    },
+    {
+      "name": "no SIGKILL after the grace",
+      "find": "graceTimer = setTimeout(() => killGroup(pid, 'SIGKILL'), clampTimerMs(graceMs))",
+      "replace": "graceTimer = undefined",
+      "expect": "FAIL a hung run is reported as a timeout, and the harness exits 1",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "needs process groups and a catchable SIGTERM; on Windows libuv already ends a child tree with its parent, so the mutation changes nothing there"
+    },
+    {
+      "name": "killAllActive leaves the groups alive",
+      "find": "    if (!a.exited) killGroup(pid, 'SIGKILL')\n    a.cleanup()",
+      "replace": "    a.cleanup()",
+      "expect": "FAIL the whole-run deadline ends the run in flight, child and grandchild",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "needs process groups and a catchable SIGTERM; on Windows libuv already ends a child tree with its parent, so the mutation changes nothing there"
+    },
+    {
+      "name": "a run on its time limit is not reported as a timeout",
+      "find": "        timedOut = true\n",
+      "replace": "        timedOut = false\n",
+      "expect": "FAIL a hung run is reported as a timeout, and the harness exits 1"
+    },
+    {
+      "name": "the cleanup is skipped when the run ends",
+      "find": "      cleanup()\n      resolve(r)",
+      "replace": "      resolve(r)",
+      "expect": "FAIL a hung run's temp directory is removed"
+    },
+    {
+      "name": "the output is not capped",
+      "find": "      if (bytes <= maxOutputBytes) { into.push(c); return }\n",
+      "replace": "      into.push(c); return\n",
+      "expect": "FAIL a run past its output cap is ended and reported as overflow"
+    },
+    {
+      "name": "a run past its cap is reported by its exit code",
+      "find": "status: overflowed ? 'overflow' : timedOut",
+      "replace": "status: timedOut",
+      "expect": "FAIL a run past its output cap is ended and reported as overflow"
+    },
+    {
+      "name": "the cap does not end the run",
+      "find": "      if (pid !== undefined && !entry.exited) killGroup(pid, 'SIGKILL')\n",
+      "replace": "",
+      "expect": "FAIL a run past its output cap is ended and reported as overflow"
+    },
+    {
+      "name": "the time limit overflows setTimeout",
+      "find": "      }, clampTimerMs(opts.timeoutMs))",
+      "replace": "      }, opts.timeoutMs)",
+      "expect": "FAIL a time limit past setTimeout's range does not end the run at once"
+    },
+    {
+      "name": "the clamp does not clamp",
+      "find": "export const clampTimerMs = (ms) => Math.min(ms, MAX_TIMER_MS)",
+      "replace": "export const clampTimerMs = (ms) => ms",
+      "expect": "FAIL setTimeout's longest delay is 2^31-1 ms"
+    },
+    {
+      "name": "a run counts as exited from its start",
+      "find": "const entry = { cleanup, exited: false }",
+      "replace": "const entry = { cleanup, exited: true }",
+      "expect": "FAIL the whole-run deadline ends the run in flight, child and grandchild",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "a run in flight is only reached through its process group there; on Windows libuv ends the child tree when the harness exits, so the deadline case passes either way"
+    }
+  ]
+}

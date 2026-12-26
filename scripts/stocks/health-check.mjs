@@ -1310,7 +1310,7 @@ if (isEntryPoint(import.meta.url)) {
   checks.push(...canaryChecks({ newestAt: canaryAt, error: canaryError, now, runs: canaryRuns, failedSteps: canarySteps }))
   checks.push(...hostCanaryChecks({ ...readHostCanary(), now }))
   // The PosGuard testnet beat (evm/guard/ops/beat-health.mjs): read from the chain, only once a beater is named in the record.
-  try { checks.push(...await guardHealthChecks({ now })) } catch (e) { notChecked.push('the PosGuard testnet beat (' + String(e && e.name || 'error') + ')') }
+  try { checks.push(...await guardHealthChecks({ now, notChecked })) } catch (e) { notChecked.push('the PosGuard testnet beat (' + String(e && e.name || 'error') + ')') }
   const examReport = await readExamReport()
   let examRuns = null, examRunsError = null
   try { const r = await fetch(EXAM_RUNS_URL, { headers: { accept: 'application/vnd.github+json', 'user-agent': 'proofofstock-health' }, signal: AbortSignal.timeout(10_000) }); if (r.ok) examRuns = canaryRunsOf(await r.json()); else examRunsError = `HTTP ${r.status}` } catch (e) { examRunsError = String(e && e.name || e) }

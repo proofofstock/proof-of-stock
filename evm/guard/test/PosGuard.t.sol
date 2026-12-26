@@ -45,7 +45,9 @@ contract PosGuardIdentityTest is Fixture {
         vm.prank(STRANGER);
         address got = guard.anchorRobinhood(id);
         assertEq(got, address(t), "anchored token");
-        assertTrue(_ok(address(t)), "ok after anchor");
+        assertEq(_flags(address(t)), guard.NEW_IDENTITY(), "a new identity waits");
+        _mature();
+        assertTrue(_ok(address(t)), "ok after anchor and the cooldown");
     }
 
     function test_anchorRobinhood_unknownOrZeroIdReverts() public {
@@ -95,7 +97,9 @@ contract PosGuardIdentityTest is Fixture {
         vm.etch(t, address(cbToken).code);
         vm.prank(STRANGER);
         guard.anchorCoinbase(t, salt);
-        assertTrue(_ok(t), "ok after anchor");
+        assertEq(_flags(t), guard.NEW_IDENTITY(), "a new identity waits");
+        _mature();
+        assertTrue(_ok(t), "ok after anchor and the cooldown");
         assertEq(guard.anchorKey(t), salt, "salt kept");
     }
 
@@ -117,7 +121,8 @@ contract PosGuardIdentityTest is Fixture {
                 b20Factory: address(0),
                 b20PolicyRegistry: address(0),
                 cbFactory: address(0),
-                dshareFactory: address(dshares)
+                dshareFactory: address(dshares),
+                dshareBeacon: address(dsBeacon)
             }),
             GUARDIAN
         );
@@ -126,32 +131,32 @@ contract PosGuardIdentityTest is Fixture {
         vm.expectRevert(IPosGuard.NotOnThisChain.selector);
         dinariOnly.anchorCoinbase(address(cbToken), CB_SALT);
         vm.expectRevert(IPosGuard.NotOnThisChain.selector);
-        dinariOnly.noteImplementation();
+        dinariOnly.noteImplementation(1);
         (bool listed,) = dinariOnly.isIssuerToken(address(rhToken));
         assertFalse(listed, "no robinhood path here");
     }
 
     function test_constructorPins() public {
-        PosGuard.Pins memory p = PosGuard.Pins(address(rhFactory), address(0), address(0), address(0), address(0), address(0));
+        PosGuard.Pins memory p = PosGuard.Pins(address(rhFactory), address(0), address(0), address(0), address(0), address(0), address(0));
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN); // factory without beacon
-        p = PosGuard.Pins(address(0), address(0), address(b20), address(0), address(0), address(0));
+        p = PosGuard.Pins(address(0), address(0), address(b20), address(0), address(0), address(0), address(0));
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN); // B20 factory without Coinbase's factory
-        p = PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), address(0));
+        p = PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), address(0), address(0));
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN); // nothing pinned
-        p = PosGuard.Pins(address(0xdead), address(rhBeacon), address(0), address(0), address(0), address(0));
+        p = PosGuard.Pins(address(0xdead), address(rhBeacon), address(0), address(0), address(0), address(0), address(0));
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN); // a factory with no code
-        p = PosGuard.Pins(address(0), address(0), address(0), address(policies), address(0), address(dshares));
+        p = PosGuard.Pins(address(0), address(0), address(0), address(policies), address(0), address(dshares), address(dsBeacon));
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN); // policy registry without B20
-        p = PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), address(dshares));
+        p = PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), address(dshares), address(dsBeacon));
         vm.expectRevert(abi.encodeWithSelector(IPosGuard.BadAccount.selector, address(0)));
         new PosGuard(p, address(0));
         MockRHBeacon dead = new MockRHBeacon(address(0));
-        p = PosGuard.Pins(address(rhFactory), address(dead), address(0), address(0), address(0), address(0));
+        p = PosGuard.Pins(address(rhFactory), address(dead), address(0), address(0), address(0), address(0), address(0));
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN); // a beacon with no implementation
     }
@@ -219,8 +224,10 @@ contract PosGuardBeatTest is Fixture {
 
     function test_neverBeatenIsStale() public {
         PosGuard fresh = new PosGuard(
-            PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), address(dshares)), GUARDIAN
+            PosGuard.Pins(address(0), address(0), address(0), address(0), address(0), address(dshares), address(dsBeacon)), GUARDIAN
         );
+        fresh.anchorDinari(address(dsToken));
+        vm.warp(block.timestamp + fresh.IDENTITY_COOLDOWN());
         (bool ok, uint256 flags) = fresh.isSafe(address(dsToken));
         assertFalse(ok, "fresh guard");
         assertEq(flags, fresh.STALE(), "stale");
@@ -456,39 +463,51 @@ contract PosGuardRoleTest is Fixture {
 contract PosGuardCodeWatchTest is Fixture {
     address internal implV2 = address(0x2222);
 
+    function _accepted(uint8 issuer) internal view returns (address a) {
+        (a,,) = guard.codeWatch(issuer);
+    }
+
+    function _pending(uint8 issuer) internal view returns (address p) {
+        (, p,) = guard.codeWatch(issuer);
+    }
+
+    function _since(uint8 issuer) internal view returns (uint64 t) {
+        (,, t) = guard.codeWatch(issuer);
+    }
+
     function test_beaconUpgradeBlocksRobinhoodForTheCooldown() public {
         rhBeacon.upgradeTo(implV2);
         assertEq(_flags(address(rhToken)), guard.CODE_CHANGED(), "changed");
         assertTrue(_ok(address(cbToken)) && _ok(address(dsToken)), "other issuers unaffected");
 
-        guard.noteImplementation(); // seen
-        assertEq(guard.pendingImpl(), implV2, "pending");
+        guard.noteImplementation(1); // seen
+        assertEq(_pending(1), implV2, "pending");
         vm.warp(block.timestamp + guard.CODE_COOLDOWN() - 1);
         _beat();
-        guard.noteImplementation(); // too early: no-op
-        assertEq(guard.acceptedImpl(), implV1, "not yet accepted");
+        guard.noteImplementation(1); // too early: no-op
+        assertEq(_accepted(1), implV1, "not yet accepted");
         assertEq(_flags(address(rhToken)), guard.CODE_CHANGED(), "still changed");
         vm.warp(block.timestamp + 1);
         _beat();
         vm.prank(STRANGER);
-        guard.noteImplementation(); // anyone accepts after the cooldown
-        assertEq(guard.acceptedImpl(), implV2, "accepted");
+        guard.noteImplementation(1); // anyone accepts after the cooldown
+        assertEq(_accepted(1), implV2, "accepted");
         assertTrue(_ok(address(rhToken)), "ok again");
     }
 
     function test_anotherChangeRestartsTheCooldown_revertClearsIt() public {
         rhBeacon.upgradeTo(implV2);
-        guard.noteImplementation();
+        guard.noteImplementation(1);
         vm.warp(block.timestamp + 20 hours);
         rhBeacon.upgradeTo(address(0x3333));
-        guard.noteImplementation();
-        assertEq(guard.pendingSince(), block.timestamp, "restarted");
+        guard.noteImplementation(1);
+        assertEq(_since(1), block.timestamp, "restarted");
         vm.warp(block.timestamp + 5 hours); // 25 h after the first change, 5 h after the second
-        guard.noteImplementation();
-        assertEq(guard.acceptedImpl(), implV1, "not accepted");
+        guard.noteImplementation(1);
+        assertEq(_accepted(1), implV1, "not accepted");
         rhBeacon.upgradeTo(implV1);
-        guard.noteImplementation();
-        assertEq(guard.pendingImpl(), address(0), "pending cleared");
+        guard.noteImplementation(1);
+        assertEq(_pending(1), address(0), "pending cleared");
         _beat();
         assertTrue(_ok(address(rhToken)), "back on the accepted code");
     }

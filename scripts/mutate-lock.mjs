@@ -49,7 +49,11 @@
 //
 //   SIGKILL LEAVES THE FILE MUTATED. The handlers above cover SIGINT/SIGTERM/SIGHUP and the `finally`
 //   covers a throw, but nothing survives kill -9 or a runner that dies. `git status` says so immediately;
-//   the risk is noticing late rather than losing work.
+//   the risk is noticing late rather than losing work. The suite in flight, in a process group of its own, also
+//   outlives a kill -9 of the harness; its per-run limit dies with the harness, so the host's own cleanup is what is
+//   left for that case. On CI that is the runner's orphan cleanup at the end of the job, which finds the job's
+//   processes by the RUNNER_TRACKING_ID in their environment: runCmd() passes this process's environment through
+//   to every run for that reason too, and must keep doing so.
 //
 // A RESTORE THAT COULD NOT LAND is retried, and then recorded on disk. Observed 2026-09-07: a run of
 // tests/locks/pool-sump.mutations.json could not write evm/core/rpc/rpc-client.mjs back, `UNKNOWN: unknown
@@ -71,9 +75,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
-import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { privateTmp } from './lib/private-tmp.mjs'
+import { runGroup, killAllActive, clampTimerMs, DEFAULT_MAX_OUTPUT_BYTES } from './lib/run-group.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -245,6 +249,8 @@ export const envNumber = (raw, fallback, { min }) => {
   const n = Number(raw)
   return Number.isFinite(n) && n >= min ? n : fallback
 }
+// A run's output past this is not collected: the run is ended and reported as 'overflow', no verdict (run-group.mjs).
+const MAX_OUTPUT_BYTES = envNumber(process.env.MUTATE_LOCK_MAX_OUTPUT_BYTES, DEFAULT_MAX_OUTPUT_BYTES, { min: 1 })
 const RESTORE_ATTEMPTS = envNumber(process.env.MUTATE_LOCK_RESTORE_ATTEMPTS, 5, { min: 1 })
 const RESTORE_BACKOFF_MS = envNumber(process.env.MUTATE_LOCK_RESTORE_BACKOFF_MS, 50, { min: 0 })
 
@@ -298,11 +304,16 @@ function restoreAll (why) {
 
 // 128 + signal number, the shell convention, rather than 130 for everything: a caller reading the exit code
 // should be able to tell which signal arrived.
+//
+// THE RUN IN FLIGHT IS ENDED FIRST, ALL OF IT. Each suite runs in a process group of its own
+// (scripts/lib/run-group.mjs), so a terminal's Ctrl-C no longer reaches it on its own, and a signal that only the
+// harness heard used to leave the suite, and whatever it had started, running against a tree being put back under it.
+// killAllActive() kills every group in flight and removes its temp directory before the files are restored.
 const SIGNAL_EXIT = { SIGHUP: 129, SIGINT: 130, SIGTERM: 143 }
 for (const sig of Object.keys(SIGNAL_EXIT)) {
-  process.on(sig, () => { restoreAll(sig); process.exit(SIGNAL_EXIT[sig]) })
+  process.on(sig, () => { killAllActive(); restoreAll(sig); process.exit(SIGNAL_EXIT[sig]) })
 }
-process.on('uncaughtException', (e) => { restoreAll('uncaught: ' + e.message); throw e })
+process.on('uncaughtException', (e) => { killAllActive(); restoreAll('uncaught: ' + e.message); throw e })
 
 // A mutation can turn a bounded loop into an unbounded one, the F-008 manifest contains one that puts a
 // `continue` back where a `break` belongs, so an unbounded wait here would hang the harness with a source
@@ -320,17 +331,19 @@ const RUN_TIMEOUT_MS = Number(process.env.MUTATE_LOCK_TIMEOUT_MS || 120_000)
 // by design and most suites exit on red before their own cleanup, so each run used to leave its temp dirs in the
 // host's /tmp: about 3,900 runs a lock pass, about 20k entries a day on the CI host, whose /tmp is a RAM tmpfs it
 // shares with production (10.12: 2.1 GB, swap full). Whatever a run leaves now goes with its directory.
-function runCmd (cmdArr, cwd, timeoutMs = RUN_TIMEOUT_MS, env = null) {
+//
+// AND EVERYTHING THE RUN STARTED GOES WITH IT, before the directory does (scripts/lib/run-group.mjs). This was a
+// spawnSync with a timeout, which on the timeout killed the suite and not what the suite had started: on the CI host a
+// lock's `web-user.sh apply` and its `web-user-walk.py` were found alive two days after their run. Each run is now a
+// process group of its own, ended whole on its time limit, when the suite exits, and on this harness's own signal; the
+// temp directory is removed only once the group is gone, and only this run's own.
+async function runCmd (cmdArr, cwd, timeoutMs = RUN_TIMEOUT_MS, env = null) {
   const tmp = privateTmp(os.tmpdir(), 'mutate-lock-run-')
-  let r
-  try {
-    r = spawnSync(cmdArr[0], cmdArr.slice(1), { cwd, encoding: 'utf8', shell: false, timeout: timeoutMs, env: { ...process.env, ...(env || {}), ...tmp.env } })
-  } finally { tmp.remove() }
-  if (r.error) {
-    const timedOut = r.error.code === 'ETIMEDOUT' || r.signal === 'SIGTERM'
-    return { status: timedOut ? 'timeout' : null, out: String(r.error.message) }
-  }
-  return { status: r.status, out: (r.stdout || '') + (r.stderr || '') }
+  const r = await runGroup(cmdArr[0], cmdArr.slice(1), {
+    cwd, timeoutMs, maxOutputBytes: MAX_OUTPUT_BYTES, env: { ...process.env, ...(env || {}), ...tmp.env },
+    cleanup: () => tmp.remove(),
+  })
+  return { status: r.status, out: r.out }
 }
 
 const hash = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex')
@@ -417,7 +430,7 @@ export function notHere (o, platform = process.platform) {
 }
 
 // ── one mutation ────────────────────────────────────────────────────────────────────────────────────
-export function mutateOne (manifest, m, opts = {}) {
+export async function mutateOne (manifest, m, opts = {}) {
   const run = opts.run || runCmd
   const abs = targetPath(manifest)
 
@@ -488,11 +501,19 @@ export function mutateOne (manifest, m, opts = {}) {
     inFlight.set(abs, original)
     fs.writeFileSync(abs, mutated, 'utf8')
     const timeoutMs = manifest.timeoutMs || RUN_TIMEOUT_MS
-    const r = run(manifest.runner, ROOT, timeoutMs, { MUTATE_LOCK_EXPECT: m.expect })
+    const r = await run(manifest.runner, ROOT, timeoutMs, { MUTATE_LOCK_EXPECT: m.expect })
     if (r.status === 'timeout') {
       // Reported as its own kind. A hang is not a catch: the lock never returned a verdict, and calling it
       // one would credit the guard for a mutation that merely broke termination.
       result = { ok: false, kind: 'timeout', detail: `the lock did not finish within ${timeoutMs} ms, the mutation may have made a loop unbounded; no verdict was reached` }
+    } else if (r.status === 'overflow') {
+      // Not a catch either, even with the expected line in what was kept: the run was ended for its output, not
+      // allowed to finish, so whatever it printed is no verdict.
+      result = {
+        ok: false,
+        kind: 'overflow',
+        detail: `the lock wrote more than ${MAX_OUTPUT_BYTES} bytes of output and was ended, the mutation may have made a print loop unbounded; no verdict was reached`,
+      }
     } else if (r.status === 0) {
       result = { ok: false, kind: 'escaped-green', detail: 'the lock stayed GREEN with the code broken, it does not guard this failure' }
     } else if (!r.out.includes(m.expect)) {
@@ -544,15 +565,22 @@ export function outputTail (out, { lines = 12, chars = 1500 } = {}) {
 //
 // Runs the lock untouched. Two things are established: the lock is green to begin with, and every `expect`
 // string is ABSENT from a green run. Step 2 in the header is the whole reason this function exists.
-export function baseline (manifest, opts = {}) {
+export async function baseline (manifest, opts = {}) {
   const run = opts.run || runCmd
   const timeoutMs = manifest.timeoutMs || RUN_TIMEOUT_MS
-  const r = run(manifest.runner, ROOT, timeoutMs)
+  const r = await run(manifest.runner, ROOT, timeoutMs)
   // A TIMEOUT IS NOT A RED BASELINE, and saying so cost half an hour: the watch-tick suite takes 162 seconds
   // and was reported as "already failing before any mutation", which sends you looking for a broken lock
   // instead of at the clock. Different cause, different fix, so different words.
   if (r.status === 'timeout') {
     return { ok: false, kind: 'baseline-timeout', detail: `the lock did not finish within ${timeoutMs} ms, it may simply be slower than that; set "timeoutMs" in the manifest` }
+  }
+  if (r.status === 'overflow') {
+    return {
+      ok: false,
+      kind: 'baseline-overflow',
+      detail: `the lock wrote more than ${MAX_OUTPUT_BYTES} bytes of output and was ended before it finished; MUTATE_LOCK_MAX_OUTPUT_BYTES raises the cap`,
+    }
   }
   // Exit 3 is REQUIRED-SKIPPED (scripts/lib/required-skip.mjs): the suite applies and this environment kept it
   // from running. Still not a pass, nothing was tested, but not "already failing" either, which sends the
@@ -575,7 +603,7 @@ export function baseline (manifest, opts = {}) {
   return { ok: true, kind: 'baseline-green', detail: `lock green, and all ${manifest.mutations.length} expect string(s) absent from a healthy run` }
 }
 
-export function runManifest (manifest, label, opts = {}) {
+export async function runManifest (manifest, label, opts = {}) {
   const errs = validateManifest(manifest, label)
   if (errs.length) return { failures: errs.length, lines: errs.map(e => ({ ok: false, kind: 'bad-manifest', name: '-', detail: e })) }
 
@@ -590,7 +618,7 @@ export function runManifest (manifest, label, opts = {}) {
   const away = notHere(manifest, platform)
   if (away) return { failures: 0, notHere: 1, lines: [{ ok: true, kind: 'not-applicable-here', name: 'platform', detail: away }] }
   const t0 = Date.now()
-  const b = baseline(manifest, opts)
+  const b = await baseline(manifest, opts)
   lines.push({ ok: b.ok, kind: b.kind, name: 'baseline', detail: b.detail, ms: Date.now() - t0 })
   if (!b.ok) return { failures: 1, lines }
 
@@ -599,11 +627,41 @@ export function runManifest (manifest, label, opts = {}) {
     const mAway = notHere(m, platform)
     if (mAway) { lines.push({ ok: true, kind: 'not-applicable-here', name: m.name, detail: mAway }); continue }
     const t = Date.now()
-    const r = mutateOne(manifest, m, opts)
+    const r = await mutateOne(manifest, m, opts)
     if (!r.ok) failures++
     lines.push({ ok: r.ok, kind: r.kind, name: m.name, detail: r.detail, ms: Date.now() - t })
   }
   return { failures, lines }
+}
+
+// Per run on top of its timeoutMs: the group's SIGTERM grace, the sweep and the wait for its pipes, with room.
+const RUN_SLACK_MS = 15_000
+
+/**
+ * Every run of every manifest at its full limit, plus a minute: what the whole invocation may take at worst.
+ * @param {string[]} paths
+ */
+export function totalLimitMs (paths) {
+  let ms = 60_000
+  for (const mp of paths) {
+    try {
+      const m = JSON.parse(fs.readFileSync(mp, 'utf8'))
+      const runs = (Array.isArray(m && m.mutations) ? m.mutations.length : 0) + 1
+      ms += runs * (((m && m.timeoutMs) || RUN_TIMEOUT_MS) + RUN_SLACK_MS)
+    } catch (_) { /* the loop reports an unreadable manifest; it runs nothing */ }
+  }
+  return ms
+}
+
+/**
+ * The whole invocation's deadline: MUTATE_LOCK_TOTAL_MS if set, else totalLimitMs(), and never past what setTimeout can
+ * wait. A longer delay overflows and fires after 1 ms, which would end a sound run at once with exit 124; a lock pass
+ * of a few hundred long manifests gets there.
+ * @param {string[]} paths
+ * @param {string | undefined} [raw]  MUTATE_LOCK_TOTAL_MS
+ */
+export function deadlineMs (paths, raw = process.env.MUTATE_LOCK_TOTAL_MS) {
+  return clampTimerMs(envNumber(raw, 0, { min: 1 }) || totalLimitMs(paths))
 }
 
 function loadManifestPaths (args) {
@@ -713,6 +771,19 @@ if (isEntryPoint(import.meta.url)) {
     console.error('  Every verdict below is measured against that tree. See --marker-status.')
   }
 
+  // A LIMIT FOR THE WHOLE INVOCATION, a backstop behind the per-run one. Every run is bounded by its manifest's
+  // timeoutMs plus the group's grace and sweep, so in a sound harness this never fires; it exists for the harness
+  // itself hanging somewhere no run's limit reaches. Default: every run of every manifest at its full limit, plus
+  // slack; MUTATE_LOCK_TOTAL_MS overrides; clamped to setTimeout's range (deadlineMs). On expiry the groups in flight
+  // are killed, the files restored, exit 124.
+  const totalMs = deadlineMs(paths)
+  setTimeout(() => {
+    console.error(`\nDEADLINE, the whole run did not finish within ${totalMs} ms; ending every run in flight and restoring`)
+    killAllActive()
+    restoreAll('deadline')
+    process.exit(124)
+  }, totalMs).unref()
+
   let failures = 0
   const notRunHere = []
   for (const mp of paths) {
@@ -737,7 +808,7 @@ if (isEntryPoint(import.meta.url)) {
       continue
     }
     console.log(`\n> ${label} -> lock: ${(manifest.runner || []).join(' ')}`)
-    const res = runManifest(manifest, label)
+    const res = await runManifest(manifest, label)
     failures += res.failures
     for (const l of res.lines) if (l.kind === 'not-applicable-here') notRunHere.push(`${label} [${l.name}]`)
     // ⚠ AND THE TIME IS PRINTED, OR RECORDING IT WAS POINTLESS. Review caught the first version measuring

@@ -1,5 +1,5 @@
 {
-  "_finding": "The outside review (21.11) read \"Loading the case archive.\" over an empty table: the look-alike board came only from app.js, so a reader that runs no script (a search engine, an agent, a judge's AI helper) saw nothing where a browser saw 24 rows. The server writes the same board into the page, the script redraws it, and the two must say the same thing. The page itself carries none of a creator's text: before the script runs, the token cell is the contract's short address. The home cut (owner, 24.12) took the board off the landing (apps/stocks-board.mjs is gone): one line stands where it was, with the strip's look-alike count and a link to Look-alikes; the lock now holds that line.",
+  "_finding": "The outside review (21.11) read \"Loading the case archive.\" over an empty table: the look-alike board came only from app.js, so a reader that runs no script (a search engine, an agent, a judge's AI helper) saw nothing where a browser saw 24 rows. The server writes the same board into the page, the script redraws it, and the two must say the same thing. The page itself carries none of a creator's text: before the script runs, the token cell is the contract's short address. The home cut (owner, 24.12) took the board off the landing (apps/stocks-board.mjs is gone): one line stands where it was, with the strip's look-alike count and a link to Look-alikes; the lock now holds that line. 25.12: the owner brought a short block back in the line's place (the week's freshest five); the lock holds the block.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -8,27 +8,27 @@
   "mutations": [
     {
       "name": "the board's table comes back",
-      "find": "<!--look-line--><p class=\"cut-line cut-look sec\" id=\"findings\">",
-      "replace": "<!--look-line--><table class=\"board-table\"></table><p class=\"cut-line cut-look sec\" id=\"findings\">",
-      "expect": "FAIL no board markup on the page"
+      "find": "<section class=\"board sec\" id=\"findings\" aria-labelledby=\"board-title\">",
+      "replace": "<section class=\"board sec\" id=\"findings\" aria-labelledby=\"board-title\"><div id=\"board-rows\"></div>",
+      "expect": "FAIL no table of findings and no count cells on the page"
     },
     {
-      "name": "the line loses #board-title",
-      "find": "<span class=\"old-anchor\" id=\"board-title\"></span>Open look-alikes",
-      "replace": "Open look-alikes",
-      "expect": "FAIL ...keeping the board's ids"
+      "name": "the block loses #board-title",
+      "find": "<h2 id=\"board-title\">Look-alikes we flagged this week",
+      "replace": "<h2>Look-alikes we flagged this week",
+      "expect": "FAIL ...a section with the board's ids"
     },
     {
-      "name": "a figure is written into the line as written",
-      "find": ">Open look-alikes<span class=\"base-only\"> on Base</span>",
-      "replace": ">24 open look-alikes<span class=\"base-only\"> on Base</span>",
-      "expect": "FAIL ...as written, fixed words"
+      "name": "a figure is written into the block as written",
+      "find": "<p class=\"look-sum\">The week's look-alikes are counted when the server builds the page.</p>",
+      "replace": "<p class=\"look-sum\">24 open on Base</p>",
+      "expect": "FAIL ...as written, it says no figure"
     },
     {
-      "name": "the line links off the site",
-      "find": "<a class=\"inline-link\" href=\"impostors\">See them on Look-alikes →</a></p><!--/look-line-->",
-      "replace": "<a class=\"inline-link\" href=\"https://example.com/impostors\">See them on Look-alikes →</a></p><!--/look-line-->",
-      "expect": "FAIL ...as written, fixed words"
+      "name": "the block links off the site",
+      "find": "<p class=\"look-sum\">The week's look-alikes are counted when the server builds the page.</p>",
+      "replace": "<p class=\"look-sum\"><a href=\"https://example.com/x\">The week's look-alikes are counted when the server builds the page.</a></p>",
+      "expect": "FAIL ...and links nowhere outside the site"
     }
   ]
 }

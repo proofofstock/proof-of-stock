@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 25.12: the automated browsers are shown on /stats, under Not people and in the day table, so the wave is seen rather than lost.",
+  "target": "apps/stocks-stats.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-automated-visits.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the row is not under Not people",
+      "find": "<ul class=\"sx-kv\">${automatedRow(ss)}<li>",
+      "replace": "<ul class=\"sx-kv\"><li>",
+      "expect": "FAIL 14 days: \"Not people\" shows the automated browsers summed by day, with their countries"
+    },
+    {
+      "name": "the row drops the countries",
+      "find": "${where ? ` · ${esc(where)}` : ''}",
+      "replace": "",
+      "expect": "FAIL 14 days: \"Not people\" shows the automated browsers summed by day, with their countries"
+    },
+    {
+      "name": "the day table has no automated column",
+      "find": "<td class=\"n\">${show(s.automated_browsers)}</td>",
+      "replace": "",
+      "expect": "FAIL the day table has an \"automated\" column with each day's count"
+    }
+  ]
+}

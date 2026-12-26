@@ -25,10 +25,10 @@
       "expect": "FAIL the eyebrow is one short line"
     },
     {
-      "name": "the place of the live answer comes back on the page",
-      "find": "<span class=\"old-anchor\" id=\"dry-live\"></span>",
-      "replace": "<!--cmp-live--><span class=\"old-anchor\" id=\"dry-live\"></span><!--/cmp-live-->",
-      "expect": "FAIL the page carries no copy of the block"
+      "name": "the full block, with its proof, comes back on the page",
+      "find": "<div class=\"cmp-sim cmp-short\" id=\"dry-live\">",
+      "replace": "<div class=\"cmp-sim cmp-short\" id=\"dry-live\"><details class=\"cmp-more\"></details>",
+      "expect": "FAIL the page carries the short block from its renderer"
     },
     {
       "name": "something is put between the headline and the line",
@@ -43,22 +43,22 @@
       "expect": "FAIL the same words open the page description"
     },
     {
-      "name": "the scanner line names a service",
+      "name": "the closing line names a service",
       "find": "A scanner tells you what the token is.",
       "replace": "SomeRival tells you what the token is.",
-      "expect": "FAIL the section is gone"
+      "expect": "FAIL the section is back, short"
     },
     {
       "name": "a figure is written into the line",
-      "find": "We tell you what your trade will do.</p>",
-      "replace": "We tell you what your trade will do in 2 seconds.</p>",
+      "find": "We tell you what your trade will do.</b></p>",
+      "replace": "We tell you what your trade will do in 2 seconds.</b></p>",
       "expect": "FAIL no figure in it"
     },
     {
-      "name": "the comparison's section comes back",
-      "find": "<p class=\"cut-line sec\" id=\"dry-run\">",
-      "replace": "<section class=\"dry sec\"></section>\n  <p class=\"cut-line sec\" id=\"dry-run\">",
-      "expect": "FAIL the section is gone"
+      "name": "the comparison leaves the page again",
+      "find": "<!--cmp--><div class=\"cmp\" id=\"compare\">",
+      "replace": "<!--cmx--><div class=\"cmx\">",
+      "expect": "FAIL the section is back, short"
     },
     {
       "name": "the hero card is dropped",
@@ -92,8 +92,8 @@
     },
     {
       "name": "the line takes a link",
-      "find": "We tell you what your trade will do.</p>",
-      "replace": "<a href=\"demo\">We tell you what your trade will do.</a></p>",
+      "find": "We tell you what your trade will do.</b></p>",
+      "replace": "<a href=\"demo\">We tell you what your trade will do.</a></b></p>",
       "expect": "FAIL it links nowhere"
     },
     {
@@ -103,22 +103,22 @@
       "expect": "FAIL the way to a dry run it pointed at"
     },
     {
-      "name": "the line loses one of the old ids",
-      "find": "<span class=\"old-anchor\" id=\"compare\"></span>",
-      "replace": "",
-      "expect": "FAIL the section is gone"
+      "name": "the block loses one of the old ids",
+      "find": "<div class=\"cmp\" id=\"compare\">",
+      "replace": "<div class=\"cmp\">",
+      "expect": "FAIL the section is back, short"
     },
     {
       "name": "the loop comes back",
-      "find": " id=\"dry-title\"></span>A scanner",
-      "replace": " id=\"dry-title\"></span><ol class=\"dry-anim\"></ol>A scanner",
+      "find": "<h2 id=\"dry-title\">What the card above checks",
+      "replace": "<ol class=\"dry-anim\"></ol><h2 id=\"dry-title\">What the card above checks",
       "expect": "FAIL no loop, no expander of its own"
     },
     {
       "name": "the gaps line names the session",
       "find": "<p class=\"term-line\" id=\"gaps\">Gaps open between sessions:",
       "replace": "<p class=\"term-line\" id=\"gaps\">Gaps open while the US market is closed:",
-      "expect": "FAIL the line where the dry-run section stood and the line on where the gaps open name no session"
+      "expect": "FAIL the comparison, as written and with each answer, and the line on where the gaps open name no session"
     },
     {
       "name": "the eyebrow's dot is no longer its own piece, so a phone cannot drop it",

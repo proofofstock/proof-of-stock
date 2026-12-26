@@ -53,6 +53,18 @@
       "find": "    if (chain == null || !ctx.chains.includes(chain)) return refusal({ error: chainWords(ctx.chains) }, true)\n",
       "replace": "    if (chain == null || !ctx.chains.includes(chain)) return refusal({ error: chainWords(ctx.chains) }, false)\n",
       "expect": "FAIL the history and archive 400s are open to any origin"
+    },
+    {
+      "name": "a registry date with no chain is left to the gate",
+      "find": "    if (sub === '/api/history/registry' && q.get('date') && !chain) return refusal({ error: 'date needs a chain' }, true)\n",
+      "replace": "",
+      "expect": "FAIL registry: a date needs a chain"
+    },
+    {
+      "name": "the registry date rule reaches the cases",
+      "find": "    if (sub === '/api/history/registry' && q.get('date') && !chain)",
+      "replace": "    if (q.get('date') && !chain)",
+      "expect": "FAIL registry: a date needs a chain"
     }
   ]
 }

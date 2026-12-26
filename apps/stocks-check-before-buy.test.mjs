@@ -192,6 +192,32 @@ console.log('over HTTP')
   check('a key in the policy: 400 with the warning, never echoed', key.status === 400 && kj.error === KEY_WARNING && !JSON.stringify(kj).includes('abab'))
   const put = await fetch(base, { method: 'PUT' })
   check('another method: 405', put.status === 405)
+  const noEarly = charged.length
+  const unk = await fetch(`${base}?chain=solana&token=${A}&usd=25`)
+  check('without the site\'s early rule, an unknown chain is the one-unit refusal, as before', unk.status === 400 && /^chain must be one of /.test((await unk.json()).error) && charged.length === noEarly + 1 && charged.at(-1) === 1)
+  server.close()
+}
+
+console.log('over HTTP, an unknown chain before the gate')
+{
+  const s = site()
+  const charged = [], asked = []
+  let allow = true
+  const send = (res, status, body, type, headers = {}) => { res.writeHead(status, { 'content-type': type || 'application/json', ...headers }); res.end(typeof body === 'string' ? body : JSON.stringify(body)) }
+  const early = (req, res, units) => { asked.push(units); return allow }
+  const routeCheck = createCheckRoute({ checker: s.checker, limitGate: async (req, res, o) => { charged.push(o.units); return false }, readJsonBody, send, clientIp: () => '9.9.9.9', now: () => NOW, early })
+  const server = http.createServer((req, res) => routeCheck(req, res, new URL(req.url, 'http://x')))
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  const base = `http://127.0.0.1:${server.address().port}${CHECK_PATH}`
+  const g = await fetch(`${base}?chain=solana&token=${A}&usd=25`)
+  const gj = await g.json()
+  const p = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chain: '__proto__', token: A, usd: 25 }) })
+  check('GET and POST with an unknown chain: 400 in the same words with the fix, asked of the early rule for one unit, never the gate', g.status === 400 && /^chain must be one of /.test(gj.error) && typeof gj.fix === 'string' && g.headers.get('access-control-allow-origin') === '*' && p.status === 400 && asked.join() === '1,1' && charged.length === 0, JSON.stringify({ asked, charged, gj }))
+  const usd = await fetch(`${base}?chain=base&token=${A}`)
+  check('another refusal goes through the gate for its unit, never the early rule', usd.status === 400 && charged.join() === '1' && asked.length === 2)
+  allow = false
+  const left = await fetch(`${base}?chain=solana&token=${A}&usd=25`)
+  check('when the early rule leaves it to the gate (a refused key), the gate answers first, as before', left.status === 400 && charged.join() === '1,1' && asked.length === 3)
   server.close()
 }
 
@@ -201,6 +227,11 @@ console.log('over MCP')
   const mcp = createMcpHttp({ chains: ['base', 'robinhood'], maxHours: 24, check: (args, ctx) => s.checker.run(args, ctx) })
   const call = async (args, id = 1) => (await mcp.handle(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'check_before_buy', arguments: args } }), { ip: '5.5.5.5' })).json
   check('the tool is listed, open-world and not idempotent, read-only', toolsFor(24).some((t) => t.name === 'check_before_buy' && t.annotations.openWorldHint === true && t.annotations.idempotentHint === false && t.annotations.readOnlyHint === true))
+  // Owner, 25.12: Coinbase may change a Base multiplier with no notice. The tool says so, and what to do, where an agent
+  // reads the rule: in the description and on the policy field; "nothing published" is never "nothing coming".
+  const noNotice = /Coinbase may change (?:a Base|the) multiplier with no notice/
+  check('the tool says Coinbase may change a Base multiplier with no notice, and to read it again before signing', noNotice.test(CHECK_TOOLS[0].description) && /read it again right before you sign/.test(CHECK_TOOLS[0].description))
+  check('...and so does the multiplier_not_pending policy field: true on Base means none published, not none coming', noNotice.test(CHECK_TOOLS[0].inputSchema.properties.policy.properties.multiplier_not_pending.description) && /none published, not none coming/.test(CHECK_TOOLS[0].inputSchema.properties.policy.properties.multiplier_not_pending.description))
   check('every argument and policy field is described', Object.values(CHECK_TOOLS[0].inputSchema.properties).every((p) => typeof p.description === 'string' && p.description.length >= 15) && Object.values(CHECK_TOOLS[0].inputSchema.properties.policy.properties).every((p) => p.description.length >= 15))
   const ok = await call({ chain: 'base', token: A, usd: 25, policy: { strict: false } })
   check('an answer: the lead first, then the JSON, and structuredContent', ok.result && /^ALLOW /.test(ok.result.content[0].text) && ok.result.structuredContent.decision === 'allow' && JSON.parse(ok.result.content[1].text).decision === 'allow')

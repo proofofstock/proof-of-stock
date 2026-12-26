@@ -56,7 +56,8 @@ contract AuditR2Test is Fixture {
             b20Factory: address(b20),
             b20PolicyRegistry: address(new ExistsOnlyRegistry()),
             cbFactory: cbFactory,
-            dshareFactory: address(dshares)
+            dshareFactory: address(dshares),
+            dshareBeacon: address(dsBeacon)
         });
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN);
@@ -69,7 +70,8 @@ contract AuditR2Test is Fixture {
             b20Factory: address(b20),
             b20PolicyRegistry: address(new AuthorizedOnlyRegistry()),
             cbFactory: cbFactory,
-            dshareFactory: address(dshares)
+            dshareFactory: address(dshares),
+            dshareBeacon: address(dsBeacon)
         });
         vm.expectRevert(IPosGuard.BadPins.selector);
         new PosGuard(p, GUARDIAN);

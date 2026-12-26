@@ -5,8 +5,8 @@
 // THREE CELLS SINCE THE HOME CUT (owner, 24.12): checks answered, issuer tokens and open look-alikes. The agents tile
 // (2 below) is still worked out here, because /status shows it as its lead through this same function, but the strip
 // no longer draws it. While the page hides Robinhood Chain (index.html <body class="no-rh">) the look-alike cell counts
-// only the chains the page shows (trustStripOf's lookalikeChains), and the one line under the connect section that names
-// the look-alikes says that same number (lookLineHtml below): one figure, said twice, never two.
+// only the chains the page shows (trustStripOf's lookalikeChains), and the look-alike block under the connect section
+// says that same number (lookOpenOf below; owner, 25.12): one figure, said twice, never two.
 //
 // Each cell is one number the server already holds, written into the landing when it is built: the browser fetches
 // nothing for them, and a small script in app.js only rolls briefly up to the number already in the markup (from 88%
@@ -245,22 +245,17 @@ export function trustStripHtml (tiles) {
   return `<div class="trust" id="trust" role="group" aria-label="Proof of Stock in numbers"><div class="ts-grid">${cells.map(cellHtml).join('')}</div><p class="ts-foot">${dot}<a class="ts-how" href="status">How we count</a></p></div><!--/trust-->`
 }
 
-/** Between these two marks in index.html stands the look-alikes line (the home cut, owner 24.12). */
-export const LOOK_LINE_SLOT = /<!--look-line-->[\s\S]*?<!--\/look-line-->/
 /**
- * The line that stands where the look-alike board was: the strip's own look-alike figure, on the chains it counts, and
- * the way to them. Null while that tile has no number: the page then keeps its line with no figure.
+ * The strip's own open look-alike figure and the chains it counts, for the look-alike block under the connect section
+ * (owner, 25.12; apps/stocks-home-blocks.mjs lookHtml), so the page says one number. Null while that tile has none: the
+ * block then names no open figure.
  * @param {Tile[]} tiles  trustStripOf's tiles
- * @returns {string | null}
+ * @returns {{ n: number, chains: string[] } | null}
  */
-export function lookLineHtml (tiles) {
+export function lookOpenOf (tiles) {
   const t = (Array.isArray(tiles) ? tiles : []).find((x) => x && x.key === 'lookalikes')
   if (!t || t.n == null || !Array.isArray(t.chains) || !t.chains.length) return null
-  return `<!--look-line--><p class="cut-line cut-look sec" id="findings"><span class="old-anchor" id="board-title"></span><b>${esc(fmt(t.n))}</b> open look-alike${t.n === 1 ? '' : 's'} on ${esc(andList(t.chains.map(chainName)))}, each with its evidence. <a class="inline-link" href="impostors">See them on Look-alikes →</a></p><!--/look-line-->`
-}
-/** @param {unknown} html @param {string | null | undefined} lineHtml */
-export function withLookLine (html, lineHtml) {
-  return lineHtml ? String(html).replace(LOOK_LINE_SLOT, () => lineHtml) : String(html)
+  return { n: t.n, chains: t.chains.map(String) }
 }
 
 /** The placeholder in index.html, replaced whole up to its closing marker. It already shows a dash in each cell. */
