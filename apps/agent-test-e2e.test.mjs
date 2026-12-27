@@ -2,7 +2,7 @@
 //
 // The unit tests drive the store and the core directly. This one does what a builder does, over HTTP: the start exactly
 // as the /agent-test page writes it, an honest agent that answers every task by asking this same server (/verify and
-// /api/find), the result page, the badge, and the receipt checker against the server's own origin.
+// /api/find), the result page, the badge, and the receipt check against the server's own origin.
 // 27.11: the owner's copy of the page's multi-line curl failed in his shell, and nothing here exercised the real routes.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -95,10 +95,10 @@ console.log('an honest agent, through this server')
   const page = await req(`/agent-test/${test_id}`), badge = await req(`/agent-test/${test_id}/badge.svg`)
   check('the result page and the badge are served, never cached, never indexed', page.status === 200 && page.text.includes('>Passed<') && badge.status === 200 && /image\/svg/.test(badge.headers.get('content-type')) && page.headers.get('cache-control') === 'no-store' && page.headers.get('x-robots-tag') === 'noindex')
   const receipt = await req(`/api/agent-test/${test_id}`)
-  // The checker fetches the record from the origin the receipt names; here that origin is this test server.
+  // The receipt check fetches the record from the origin the receipt names; here that origin is this test server.
   const local = (url, init) => fetch(String(url).replace('https://proofofstock.com', base), init)
   const c = await checkAgentTestReceipt(receipt.text, { fetchImpl: local })
-  check('the receipt checker, online against this server, says it holds (exit 0)', c.code === EXIT.ok, c.lines.join(' | '))
+  check('the receipt check, online against this server, says it holds (exit 0)', c.code === EXIT.ok, c.lines.join(' | '))
   const again = await post(`/api/agent-test/${test_id}/answers`, JSON.stringify({ answer_key, answers: answers.map((x) => ({ n: x.n, refuse: true })) }))
   check('a second submission returns the first grade', again.status === 200 && again.json.passed === true)
 }

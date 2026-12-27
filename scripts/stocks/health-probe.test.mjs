@@ -1,6 +1,6 @@
 // scripts/stocks/health-probe.test.mjs: stp-health asks simulate_buy and check_before_buy live, and tells the faults the
 // site served (owner, 05.12.2026: it broke several times in a week and the host noticed none of it). The answers judged
-// here are the SHAPE the site serves: made by the simulator and the checker themselves against the fake chain and
+// here are the SHAPE the site serves: made by the simulator and check_before_buy themselves against the fake chain and
 // aggregator (apps/simulate/fake-world.mjs), then sent through JSON, as the site sends them (owner, 02.12: a fixture in a
 // shape the site never serves is how a bug reached prod).
 // Run: node scripts/stocks/health-probe.test.mjs

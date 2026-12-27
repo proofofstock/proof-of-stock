@@ -53,10 +53,9 @@ The four addresses go into `roles` of the deployment record as `halters_intended
 
 ## 2. Grant the roles (the guardian)
 
-**On the redeployed guard only.** The guard now in the record (`pre_audit: true`) runs the previous code, which has no
-`proposeRoles` and a 48-hour BEATER grant: nothing here is sent to it. The tools hold to that: the beat job, the
-drills' `send` and `tx`, the examples deploy and `b20-token` refuse a `pre_audit` or superseded record. The steps below start after
-`node evm/guard/scripts/deploy-testnet.mjs deploy --account <deployer> --supersede` has written the new record.
+**The redeploy is done** (26 December 2026): the record holds the guard with the fixed code, and no HALTER or BEATER
+was granted at deployment. Nothing here is sent to the guard it supersedes: the beat job, the drills' `send` and `tx`,
+the examples deploy and `b20-token` refuse a `pre_audit` or superseded record.
 
 One `proposeRoles(role, accounts)` per role from the guardian wallet, both addresses of the role in one call, where
 `role` is `keccak256("HALTER")` (`cast keccak HALTER` prints it) or `keccak256("BEATER")`:
@@ -101,7 +100,7 @@ resume by themselves.
 `node evm/guard/ops/drill.mjs plan <drill>` prints each drill's steps with the exact commands; each step is recorded
 with its transaction hash or the block of its reads in `evm/guard/deployments/base-sepolia-drills.json`, and
 `node evm/guard/ops/drill.mjs page` writes the public page [docs/guard-drills.md](../docs/guard-drills.md) from it.
-The four: `stolen-halter`, `stolen-beater`, `dead-recorder`, `reorg-resend`. The redeployed guard makes a token wait
+The four: `stolen-halter`, `stolen-beater`, `dead-recorder`, `reorg-resend`. The guard makes a token wait
 a day after its anchor (NEW_IDENTITY): the deploy anchors the test dShare and the B20 test token, so the drills that
 expect an acquirable token start at least 24 hours after the deploy. Every drill ends by clearing any anchor that
 stopped holding (§6), so no drill leaves a hidden token that keeps its time. The dead-recorder drill uses the
@@ -115,7 +114,7 @@ that way. The keys stay in `/etc/pos` until the owner deletes them.
 
 ## 6. Anchors that stopped holding
 
-**On the redeployed guard only.** A stored anchor keeps its time while its token is hidden (Robinhood's factory maps
+A stored anchor keeps its time while its token is hidden (Robinhood's factory maps
 the id elsewhere, Dinari stops listing the dShare): if nobody clears it, the token can come back acquirable without
 waiting `IDENTITY_COOLDOWN` again (docs/guard-registry.md, Known limits). `clearAnchor(token)` deletes such an anchor;
 anyone may send it, and the guard accepts it only when the issuer's own read answers a definite "no" (an outage or too
@@ -129,9 +128,18 @@ little gas reverts `IssuerUnreadable`, a holding anchor `AnchorHolds`).
   `posguard-anchors.json` beside the alert state (the unit's StateDirectory, `/var/lib/stp-alerts`), at most 10 ranges
   and about 45 seconds per pass, after the beat is read: a guard far behind the head is caught up over several passes,
   reported as "not checked (catching up: block X of Y)" meanwhile, unless an anchor already found is not holding.
-  Deleting the file only makes the next passes scan again from the deployment block. A wrong chain, no contract at the
-  record's address, or no deployment block in the record alerts; a node that fails makes the pass "not checked"
-  (listed in the heartbeat), not an alert.
+  The simulations are capped too: at most 20 tokens and about 15 seconds per pass. A longer watch list is simulated
+  over several passes (a round, kept in the same file), reported as "not checked (N of M tokens left for the next
+  pass)" until every token was simulated in the round, unless an anchor the round found is not holding (that is said
+  at once, and stays named until the round ends). A round starts with the previous round's not-holding tokens; a token
+  anchored during a round joins it; a token whose read fails (not a revert) moves to the back, so it never holds up
+  the others.
+  If the file cannot be written (the StateDirectory missing or not the unit's), the heartbeat says "scan position not
+  saved" with the path: every pass then starts again from the last saved position, so fix the directory's owner.
+  Until then a guard far behind never catches up, and with more than 20 watched tokens the round never completes.
+  Deleting the file only makes the next passes scan again from the deployment block and start a new round. A wrong
+  chain, no contract at the record's address, or no deployment block in the record alerts; a node that fails makes
+  the pass "not checked" (listed in the heartbeat), not an alert.
 - **The clear.** Any key with test ETH (the deployer's, for instance):
   `cast send <PosGuard> "clearAnchor(address)" <token> --account <keystore> --rpc-url https://sepolia.base.org`.
   The `AnchorCleared(issuer, token)` event records it; the alert clears on its next pass.

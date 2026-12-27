@@ -522,12 +522,15 @@ console.log('a node that says 429: it rests, the third stands in, and the cycle 
   // The cycle paced for real: its batch reads on one RPC never start closer than the pace.
   const pc = setup({ paceMs: 60, paceBurst: 1 })
   const starts = []
-  // The fake node's per-method hook sees each request as it arrives: its time is the start of a batch read.
-  pc.node.downMethods.set(A, (b) => { if (b.method === 'eth_call') starts.push(performance.now()); return false })
+  // The fake node's per-method hook sees each request as it arrives. The slots are counted from the first batch read's
+  // turn, which comes after the head was read; that read itself can arrive late on a busy host, so its arrival is no
+  // start to count from: the last head request before it is, and it is never later than the turn.
+  let headAt = NaN
+  pc.node.downMethods.set(A, (b) => { if (b.method === 'eth_call') starts.push(performance.now()); else if (!starts.length) headAt = performance.now(); return false })
   await pc.cycle()
-  // A timer can fire late, never early: the k-th batch read starts no sooner than k paces after the first.
-  const offs = starts.map((x) => x - starts[0])
-  check('a paced cycle: the k-th batch read on one RPC starts no sooner than k paces after the first', starts.length >= 3 && offs.every((o, k) => o >= k * 60 - 5), JSON.stringify(offs.map(Math.round)))
+  // A timer can fire late, never early (2 ms for its rounding).
+  const offs = starts.map((x) => x - headAt)
+  check('a paced cycle: the k-th batch read on one RPC starts no sooner than k paces after its head was asked', starts.length >= 3 && offs.every((o, k) => o >= k * 60 - 2), JSON.stringify(offs.map(Math.round)))
   check('...and the cycle still reads', block(pc.reader, T1).state === 'open')
 
   // The cycle: a 429 on one of the pair's head rests it; the next cycle does not ask it, and the third stands in.

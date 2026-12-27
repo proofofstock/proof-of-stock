@@ -29,6 +29,7 @@ const head = "import fs from 'node:fs'; import os from 'node:os'; import path fr
 const clean = suite('clean.test.mjs', head + "fs.rmSync(d, { recursive: true })\nconsole.log('1 passed, 0 failed')\n")
 const leaky = suite('leaky.test.mjs', head + "console.log('1 passed, 0 failed')\n")
 const red = suite('red.test.mjs', head + "console.log('  FAIL something'); process.exit(1)\n")
+const leakyTalks = suite('leaky-talks.test.mjs', head + "console.error('closeBrowser: still there after 30000 ms (last error EBUSY)')\nconsole.log('1 passed, 0 failed')\n")
 
 {
   const host = hostTmp()
@@ -42,6 +43,12 @@ const red = suite('red.test.mjs', head + "console.log('  FAIL something'); proce
   check('a green suite that leaves a temp dir is FAIL', r.status === 1 && /^FAIL .*leaky\.test\.mjs/m.test(r.stdout), r.stdout)
   check('...and the report names what it left', /left 1 entry in its temp directory: fixture-/.test(r.stdout), r.stdout)
   check('...and the leftover does not stay on the host', fs.readdirSync(host).length === 0, fs.readdirSync(host).join(', '))
+}
+{
+  const host = hostTmp()
+  const r = run(['scripts/run-tests.mjs', leakyTalks, leaky], host)
+  check('a green suite that leaves a temp dir has its stderr shown, which says why', /^\s+stderr: closeBrowser: still there after 30000 ms \(last error EBUSY\)$/m.test(r.stdout), r.stdout)
+  check('...and a silent one shows no stderr lines', (r.stdout.match(/stderr:/g) || []).length === 1, r.stdout)
 }
 {
   const host = hostTmp()

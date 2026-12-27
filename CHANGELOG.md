@@ -41,6 +41,12 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   the MCP tool description and its `multiplier_not_pending` policy field, and the guard README's known limits.
 - **The guard README describes `failOpen` in full** (owner, 25.12): what it does, its default, the cases it lets a buy
   through and those it never does, when to set it, and the risk. README only, for the unpublished 0.7.2; no code changes.
+- **The PosGuard testnet beat unit has memory, CPU and task limits** (`pos-guard-beat@.service`). A runaway or hung beat
+  cannot take memory or CPU from the site on the same host. A host that has the unit installed installs it again and runs
+  `systemctl daemon-reload`: until then the unit drift check stops the next deploy.
+- **Test browsers run without a crash reporter.** The crash handler can leave the browser's process group, so no kill of
+  the browser reaches it. A browser that crashed first also has its process group killed on the way out, for any helper
+  left in it. Tests only: the site is unchanged.
 - **The code reader has a second free node on Robinhood Chain** (owner, 25.12). Robinhood Chain had one free node
   (its public node), so every slot it read was confirmed by the host's paid node, and its upgrade-event answer was
   taken unconfirmed. A second keyless node, run by another operator than the chain's own and the host's, now confirms
@@ -117,10 +123,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   match the bar's and every other tab's. The cards and lists on /status and /history widen and their running text keeps a
   70ch measure; on /scan the head, the form and the result stay centred and the three cards under them fill the column.
   A phone (760px and under) keeps its layout, and no text changed.
+- **Code comments and test names now name our own receipt check and check_before_buy plainly.** Wording only, no change in behaviour.
 - **PosGuard docs: what "acquirable" covers, and the known limits.** The trust statement says the guard reads no market
   hours, splits or multipliers, and names its limits: a refusal lasts only as long as a halter renews its leases (no
   admin key, no denylist, by design), and an anchored-then-hidden identity keeps its time until someone clears it. The
-  live Base Sepolia guard is still the previous version until a redeploy, which needs the owner's key.
+  fixed guard was redeployed on Base Sepolia on 26.12.2026 (testnet only).
+- **PosGuard (TESTNET ONLY): the fixed guard is redeployed on Base Sepolia** (26.12.2026), at
+  `0x07fEF10Bd1F4eEb26db3E55F37E5aE163Eed3EAC`, with new testnet stand-ins and test tokens; the contract sources are
+  verified on Sourcify. It supersedes the earlier testnet guard. No halter or beater was granted at deployment. It protects
+  nothing, and its tokens are worthless test tokens.
 - **The host's live simulate_buy probe runs about every 30 minutes instead of every 15** (owner, 25.12: fewer paid node
   calls). `stp-health` still runs every 15 minutes and reads the faults the site served on every pass; the probe's three
   calls run on every other pass, when 25 minutes or more have gone since the last run its state file keeps
@@ -182,6 +193,18 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   "Look-alike · copies …", "Stop. That is a look-alike.", "N wallets bought this look-alike".
 
 ### Fixed
+- **The buy skill's command lines no longer crash on Windows as they exit** (flaky `spend.test.mjs`, 25-26.12).
+  `agent-wallet.mjs`, `spend.mjs`, `buy.mjs`, `grant.mjs`, `sandbox.mjs` and `dashboard.mjs` ended with `process.exit()`,
+  often right after their node calls. On Windows that can race a background thread of Node that is still posting to
+  the main loop while it is torn down: libuv asserts and the process dies with `0xC0000409` after it has printed its
+  answer, so a caller reading the exit code (`agent-wallet.mjs return` exit 6: sent, outcome unknown) saw a crash
+  instead. Each now sets the exit code and lets Node end on its own; every answer, exit code and the order of what they
+  do before ending is unchanged.
+  - `grant.mjs` used to end itself 3 seconds after a grant was written; it now stops its page's server at that moment
+    instead, closing the page's open connections, and Node ends on its own.
+  - Tests hold it: `grant.test.mjs` runs the real `grant.mjs` against a stand-in node and expects it to end on its own
+    (exit 0) a few seconds after the grant, with the page's connection still open; `buy.test.mjs` fails if any script
+    of the skill calls `process.exit` again.
 - **/status says what `/denylist.json` holds, not every open flag** (site audit, 24.12). Its row named the open flags of
   both chains as the file's size, while the free file names only the look-alikes first seen in the last 14 days. It now
   says "N addresses first seen in the last 14 days, of M open flags", from the new `lookalike_feed.in_window` and
@@ -196,6 +219,28 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   updated. /now now says an issuer updates its price in steps, marks "not updated" under a row whose issuer price is
   older than the passport's own line for `reference_held_market_open`, and counts those rows under the chain heading.
   No row is hidden or moved; with the market closed, "held" works as before.
+- **Visit counter: views are counted on every page that loads the counter.** The counter dropped the page's own report (shown,
+  hidden, what was done) for most pages, while the page load was still counted. Every page that loads the counter is
+  now on its closed list, under the same name as its load. Every ticker page is counted as `/token`, without the ticker.
+  Nothing new is kept about a visitor. On the stats this is a break in the series from the deploy, not growth: a browser
+  that opened only the pages whose reports were dropped was shown as one without a report, and now counts as a person.
+- **The PosGuard testnet beat waits for its transaction by the clock, and its whole run ends before the unit's
+  timeout** (ahead of the heartbeat start, 26.12). The 90-second wait for the beat to be mined counted only its
+  2-second sleeps, not the time each receipt call took (up to 15 seconds), so a slow or hanging node could stretch it
+  past the unit's 4-minute `TimeoutStartSec`; systemd then killed the run before it wrote its status file, and the
+  reason was lost. The wait now runs from the send by the clock, each call gets no more than the wait has left, and
+  the whole run, every RPC timeout in it, ends inside a budget that leaves time to write the status: reconcile reads
+  stop where the time kept for the send begins, and a beat is sent only when the fee reads, the send and the full
+  wait still fit. A wait that runs out is `not_mined` with the seconds waited and the last call's error. The deadlines
+  run on a monotonic clock, and every failed run writes its status, one no check foresaw too (reason `error`), so the
+  last good status never stands for a run that failed.
+- **The unit drift check asks systemd about template units through their loaded instances** (26.12). It asked
+  `systemctl show` about `pos-guard-beat@.service` by its bare name, which systemd refuses, and a swallowed error read
+  as "no reload needed", so a template copied in but not reloaded passed. It now asks the instances systemd has in
+  memory (`pos-guard-beat@*.service`); one that needs a reload is drift, and with none loaded nothing runs the old
+  file. A yes wins over any other line, and stderr is never read as the answer. An answer that is not yes or no, for
+  any unit, stops a deploy and a gate like drift; `POS_UNITS_DRIFT_UNKNOWN=warn` on `scripts/ship.sh` turns it into a
+  `WARNING` naming the unit, for a transient fault checked by hand.
 - **The docs say what a held issuer price does to `check_before_buy`** (how-to and both references). The caution on a
   gap after the close, and its max(3 x the limit, 10%) cap, apply only while the reference is frozen since the close
   and still under an hour old. Once it is held, `max_premium` is `unknown`, `reference_held`, at any gap; a deny on an
@@ -219,6 +264,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   1280, two a row on a phone) ran past its bottom; tighter lines, no row gap and a smaller spark fit it at 112 px. The
   layout test now measures every period's tiles, not only the one the page opens on, and checks that the values left
   out under the bars on a phone are out of the accessibility tree too.
+- **Two test suites no longer fail on a busy machine.** The visit counter's midnight timer is checked on the test's own clock
+  and timer. The landing browser test waits for the page's own state (frames drawn, fonts in, animations ended) instead of
+  fixed sleeps, and reads at a reading pace on the hold's own clock. Tests only: the site and the counter are unchanged.
 - **The hero card's rows play for every visitor, not only on a fast first load** (coordinator, 25.12). The card played
   its row-by-row reveal only when the deferred script ran before the first paint; on a cold browser, a slow phone or a
   slow line it ran later, and the card then showed no motion at all. It now replays at once inside the boxes the page
@@ -253,6 +301,32 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     else's), and a Node suite that exits there already takes the children it started with it.
   - Tested by `scripts/mutate-lock-children.test.mjs` (a suite that starts a grandchild and hangs) and held by two new
     locks, `tests/locks/run-group.mutations.json` and `tests/locks/mutate-lock-children.mutations.json`.
+- **PosGuard testnet anchors check: the clearAnchor simulations are capped per pass** (final review of the PosGuard
+  audit fixes, before mainnet). The `posguard:anchors` pass of stp-health simulated `clearAnchor` for every watched
+  token at once, so a long watch list could run past the pass's time and call budget. It now simulates at most a fixed
+  number of tokens, for about a fixed time, per pass; the tokens left over wait for the next pass in the same state
+  file as the log scan position. Until every watched token was simulated in the round the check says "not checked
+  (N of M tokens left for the next pass)", never "every anchor holds"; an anchor the round finds not holding is said
+  at once, as before.
+  - A round starts with the previous round's not-holding tokens, so a fix on chain is seen at its first pass; a token
+    anchored during a round joins it; a token whose read keeps failing moves to the back instead of holding up the
+    others; a pass that finds nothing left to simulate starts a new round instead of saying "every anchor holds".
+  - The pass budgets use a monotonic clock, so a wall-clock step neither cuts a pass short nor lets it run on.
+- **PosGuard testnet anchors check: a scan position that cannot be saved is said.** When the state file cannot be
+  written, the heartbeat says "scan position not saved" with its path, instead of the pass going on silently and
+  starting from the same place every time.
+- **`/api/simulate`'s refusals use the free minute like every other refusal** (review of the refusals-before-pay
+  change, 26.12). A wallet in the URL, a POST with a query, a body that is not JSON or over its cap, or arguments the
+  route cannot read were answered without counting at all, so a client could send them without end. Each now uses one
+  unit of the free minute, by the rule every refusal answered before the limit follows: nothing charged to a key,
+  nothing counted on a pass, never the pass's 402 and no payment taken. A key the server refuses, or a malformed
+  on-behalf-of header sent with a key, is now answered first with its own 401, 403 or 400, as on the other routes;
+  before, such a request got the form's refusal. Every other refusal's answer is unchanged.
+- **A pass holder's refusal is no longer counted as a free caller's** (same review). When a pass ended between the
+  check of a refused `/api/check_before_buy` call and the rate gate, the gate's plain 429 was counted under the free minute in the rate-limit counts
+  (`free_refused` in `/api/status/limits` and in the daily message). It is now counted as the pass's refusal
+  (`pass_refused`). A key past its minute was and stays the key's. Counting only: who pays and what is answered do not
+  change.
 - **check_before_buy fails closed on a Robinhood record without the pending multiplier field.** On Robinhood Chain,
   `multiplier_not_pending` holds only when the issuer's record says "none pending" in Robinhood's own word (an empty
   `pendingMultiplier`). A record where the field is missing, null or not a number now answers `unknown` (`no_source`)
@@ -288,6 +362,25 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   requests runs out of its minute and is still answered the 400. A key the server refuses is answered with its own 401
   or 403 first, with the reason and `key_status` in the body as the big batch already gave them, for a batch of any
   size.
+- **Guard 0.7.2: a `200` with no verdict in it is an outage, not an answer** (review, 26.12). A captive portal's or a
+  proxy's page, a body cut short, an empty body, JSON `null`, or a content-type that is missing or not JSON (headers
+  given as a plain object included) now comes back `unknown` with the new `reason_code: no_verdict` (action
+  `ask_again_later`, in the closed `REASON_CODES`). It takes the same path as proofofstock.com unreachable: refused by
+  default, let through only with `failOpen`, and then the reason says no verdict was read and the journal marks it
+  `fail_open`. The reason names only `text/html`, `text/plain` or `missing`, otherwise "another type", never the
+  content-type as sent. This is hardening against broken middleboxes, not a fix against an attacker: whoever can serve a
+  verdict as `text/plain` can serve it as JSON. A verdict served under another content-type used to be read; the other
+  cases were already refused by default but coded `registry_unavailable`.
+  - JSON that was read but is not a verdict stays `malformed`, never bought, `failOpen` or not (08.12): no true-or-false
+    `listed`, JSON `false`, `0`, `""`, `true`, a number or a string, an answer about another address, and now an answer
+    about another chain than the one asked (its `chain`, or a registry of another chain in `registries_checked`), single
+    or in a batch.
+  - The Base prefix rule still comes first: a Base address without the issuer's form is refused with `prefix_mismatch`
+    even when the answer carried no verdict and `failOpen` is set.
+- **Known limits, guard 0.7.2 (no verdict):** with `failOpen` set, whoever stands between the agent and
+  proofofstock.com can turn a check into `no_verdict` and so let a buy through, as they always could by making an
+  outage; it is marked, never silent. A response object without headers (a hand-made `fetchImpl` stub) is not held to
+  the content-type; every real fetch has them.
 - **PosGuard (on-chain, testnet code): a new identity waits a day after its anchor** (owner, 25.12, after the audit of
   PosGuard). A listed token reads `NEW_IDENTITY` (flag 128) until `IDENTITY_COOLDOWN` (24 hours) after its stored
   anchor was written: a token the pinned issuer factory created, a Robinhood id remapped to a new token, or a dShare
@@ -308,6 +401,29 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   issuer pauses the stock, stops the vault sending it, or the stock's identity cannot be read; a halt or a stale beat
   never zeroes them. `maxDeposit` and `maxMint` also answer 0 when the issuer's rule stops the vault receiving the
   stock.
+- **No request that can only be refused is paid for, and refusals still use the caller's minute** (follow-up of the
+  chain audit, 26.12).
+  - `/api/check_before_buy`: a refusal that is not about the chain (a wallet in the URL, `signed` or `nonce`, a POST
+    with a query or a body that is not JSON or too large, a malformed token, `usd` or policy field, an unknown argument)
+    went through the rate gate: a client past its free minute was shown the pass's 402, and a payment sent with it
+    bought a pass before the 400. It is now answered with its own refusal past the free minute too, and a payment sent
+    with it is never taken. It still costs its 1 unit: a key is charged it, a pass holder's minute counts it, and
+    without either it uses the free minute while room is left there.
+  - On `/verify`, a malformed `signed` or `nonce` (or either one asked of a server that does not sign); on
+    `/api/history/registry`, a `date` that is not a real day; on `/api/history/cases`, a `since` or `until` that is not
+    an ISO time or an unknown `event`; on `/api/history/pools`, the same for `since` and `event`; on `/api/archive/at`, a
+    `date` that is not a real day or has not begun: each is refused before the limit, with the same words, by the rule
+    every such refusal follows: never a 402, no payment, nothing charged to a key or counted on a pass, one unit of the
+    free minute otherwise.
+  - Case events older than the free window asked with no key are answered their 403 before the limit as well: a client
+    past its free minute is no longer sold a pass that cannot open them.
+  - A malformed query to `/api/history/series` uses one unit of the free minute; it was free to send without end.
+  - MCP: arguments `check_before_buy`'s or `simulate_buy`'s own reading refuses where the schema does not (`usd` with
+    more than 2 decimals, a policy field out of its range or kind) are refused with `-32602` before a payment held with
+    the call is taken, as schema refusals already were, instead of an error result after the payment.
+  - Known limit: a ticker `check_before_buy` cannot resolve to one issuer-listed token (`ticker_not_exact`,
+    `ticker_ambiguous`) is read against the list after the limit, so it still costs the call's full units and can come
+    after a payment; the contract address avoids it.
 
 ## [0.12.0] - 2026-12-24
 

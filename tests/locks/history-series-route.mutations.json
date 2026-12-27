@@ -56,14 +56,14 @@
     },
     {
       "name": "the 400 echoes the query",
-      "find": "      return send(res, parsed.status, { error: parsed.error }, undefined, cors)",
-      "replace": "      return send(res, parsed.status, { error: parsed.error, asked: url.search }, undefined, cors)",
+      "find": "      return refuseSeries(parsed.status, { error: parsed.error })",
+      "replace": "      return refuseSeries(parsed.status, { error: parsed.error, asked: url.search })",
       "expect": "FAIL a garbled question gets its 400"
     },
     {
       "name": "a header echoes the query",
-      "find": "      return send(res, parsed.status, { error: parsed.error }, undefined, cors)",
-      "replace": "      return send(res, parsed.status, { error: parsed.error }, undefined, { ...cors, 'x-asked': url.search.slice(0, 200) })",
+      "find": "return send(res, status, body, undefined, cors) }\n    const parsed = parseSeriesQuery(",
+      "replace": "return send(res, status, body, undefined, { ...cors, 'x-asked': url.search.slice(0, 200) }) }\n    const parsed = parseSeriesQuery(",
       "expect": "FAIL a garbled question gets its 400"
     },
     {

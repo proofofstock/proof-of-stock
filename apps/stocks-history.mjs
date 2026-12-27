@@ -72,6 +72,19 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/
 const files = (dir, prefix) => { try { return fs.readdirSync(dir).filter((f) => f.startsWith(prefix) && f.endsWith('.jsonl')).sort() } catch (e) { if (e && e.code === 'ENOENT') return []; throw e } }
 const rowsOf = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)] } catch { return [] } })
 
+/**
+ * The registry's refusal of a date, or null for a real calendar day (YYYY-MM-DD). Date.parse rolls 2026-02-30 over to
+ * 2 March, and an answer for another day than the one asked is wrong; a day no calendar has (2026-13-45) is an Invalid
+ * Date, whose toISOString throws: a 400 too (self-audit, 10.12). The site asks it before its rate gate as well
+ * (apps/input-first.mjs), so the words are one.
+ * @param {string} date
+ * @returns {string | null}
+ */
+export function registryDateError (date) {
+  const day = DAY.test(date) ? new Date(date + 'T00:00:00Z') : null
+  return !day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date ? 'date must be YYYY-MM-DD' : null
+}
+
 /** What the public sees of a case event: the evidence and how it was learned, nothing internal. */
 export const publicEvent = (e) => ({ event: e.event, at: e.at, source: e.source, address: e.address, symbol: symbolLabel(e.symbol), name: nameLabel(e.name),
   kind: e.kind, imitates_symbol: e.registry_symbol ?? null, listed_address: e.registry_address ?? null,
@@ -182,10 +195,8 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     const s = of(chain)
     const index = s.registry.map(({ row, added_addresses, removed_addresses, changed_addresses, ...meta }) => meta)
     if (!date) return { chain, snapshots: index.slice().reverse(), count: index.length, error: s.error }
-    // A real calendar day: Date.parse rolls 2026-02-30 over to 2 March, and an answer for another day than the one asked is wrong.
-    // A day no calendar has (2026-13-45) is an Invalid Date, whose toISOString throws: a 400 too (self-audit, 10.12).
-    const day = DAY.test(date) ? new Date(date + 'T00:00:00Z') : null
-    if (!day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== date) return { status: 400, error: 'date must be YYYY-MM-DD' }
+    const dateError = registryDateError(date)
+    if (dateError) return { status: 400, error: dateError }
     const end = Date.parse(date + 'T23:59:59.999Z')
     const pick = [...s.registry].reverse().find((r) => Date.parse(r.fetched_at) <= end)
     if (!pick) return { chain, date, snapshot: null, reason: s.registry.length ? `the archive begins ${s.registry[0].fetched_at.slice(0, 10)}` : 'no snapshot recorded yet' }

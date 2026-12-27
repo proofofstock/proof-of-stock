@@ -1,4 +1,4 @@
-// scripts/agent-test-check.test.mjs: the agent test receipt checker (docs/agent-test-tz.md v3 §6), its exit codes and
+// scripts/agent-test-check.test.mjs: the agent test receipt check (docs/agent-test-tz.md v3 §6), its exit codes and
 // what it refuses. The network is a fake: the receipt is served from a store made here.
 import fs from 'node:fs'
 import os from 'node:os'
@@ -32,7 +32,7 @@ const tasks = JSON.parse(fs.readFileSync(path.join(dir, b.test_id + '.json'), 'u
 at.answer(b.test_id, { answer_key: b.answer_key, answers: tasks.map((t) => (t.right.address ? { n: t.n, address: t.right.address } : { n: t.n, refuse: true })) })
 const file = at.read(b.test_id)[1]
 const served = (body, status = 200) => async (url, init) => {
-  if (init?.redirect !== 'error') throw new Error('the checker must refuse redirects')
+  if (init?.redirect !== 'error') throw new Error('the receipt check must refuse redirects')
   if (!['https://proofofstock.xyz/api/agent-test/', 'https://proofofstock.com/api/agent-test/'].some((o) => String(url).startsWith(o))) throw new Error('only our origins: ' + url)
   return new Response(body, { status })
 }

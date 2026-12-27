@@ -6,7 +6,7 @@
 // (apps/stocks-analytics.mjs). Every one counts, catalogue scanners and third-party checkers included: the owner's
 // rule is not to guess which are "real". The one exclusion is ourselves, decided by the counter before this is asked:
 // the host's own addresses and loopback, the addresses the host is set to skip, and our own programs by name
-// (IGNORE_UA: the canary, the exam, the health check, the live invariants, the Telegram bot, the agent-test checker).
+// (IGNORE_UA: the canary, the exam, the health check, the live invariants, the Telegram bot, the agent-test receipt check).
 // A browser is never an agent here: our demo and agent-test pages call the API from a browser.
 //
 // ⚠ NO ADDRESS IS KEPT. An agent is HMAC-SHA256(salt, address + user agent), and what is

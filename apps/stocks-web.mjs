@@ -124,7 +124,7 @@ import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf } from './stocks-status.mjs'
 import { trustStripOf, trustStripHtml, withTrustStrip, lookOpenOf, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
 import { tapeItemsOf, tapeHtml, lookRowsOf, lookHtml, paidHtml, newInWeek, withSlot, TAPE_SLOT, LOOK_SLOT } from './stocks-home-blocks.mjs'
-import { archiveAt } from './stocks-archive.mjs'
+import { archiveAt, archiveDateError } from './stocks-archive.mjs'
 import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
 import { createKey30Sessions, hasPayer, NO_PAYER_ERROR, SESSION_PATH as KEY30_SESSION_PATH, SESSION_MS as KEY30_SESSION_MS } from './stocks-key-session.mjs'
 import { isBoundKey, readKeysFile, SOLD_UNITS_PER_MINUTE, DEFAULT_UNITS_PER_MINUTE } from './partner-keys.mjs'
@@ -148,7 +148,7 @@ import { bindingOf, earliestValidUntil } from '../evm/core/stocks/code-fingerpri
 import { createCodeReader } from './code-reader.mjs'
 import { CO_LIST_FRESH_S } from '../evm/core/stocks/issuers.mjs'
 import { dailySummaries, isCheckerName } from '../scripts/stocks/analytics-report.mjs'
-import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE, CLAIM, CASES_FREE_DAYS, freeFloor } from './stocks-history.mjs'
+import { createHistoryStore, historyPage, historyIndex, BULK_WINDOW_DAYS, BULK_MAX, FULL_ARCHIVE, CLAIM, CASES_FREE_DAYS, freeFloor, registryDateError } from './stocks-history.mjs'
 import { createPoolStore } from './stocks-pools.mjs'
 import { POOL_EVENTS } from '../evm/core/stocks/pool-life.mjs'
 import { createAnalytics, parseHit, verdictsOf } from './stocks-analytics.mjs'
@@ -170,7 +170,7 @@ import { landingFootRow } from './stocks-landing-foot.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
 import { PROMPTS } from './mcp-prompts.mjs'
 import { withNextBody, bodyWithFix, setDecoratorLog } from './next-steps-web.mjs'
-import { refusalBeforeGate } from './input-first.mjs'
+import { refusalBeforeGate, CASE_EVENTS } from './input-first.mjs'
 import { TICKER, resolveTokenArg, tickerRefusalBody } from '../evm/core/stocks/ticker-arg.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
 import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
@@ -1787,6 +1787,19 @@ export function createStocksWeb ({
     }
     return articlePages.get(slug)
   }
+  // Of the pages a beacon may name (pageLabel, apps/stocks-analytics.mjs), the ones that come from a set: whether this
+  // one exists now. The fixed pages and /token need no asking.
+  /**
+   * @param {string} p  a page label from pageLabel()
+   * @returns {boolean}
+   */
+  function beaconPageExists (p) {
+    if (p.startsWith('/docs/')) return docs.has(p.slice('/docs/'.length))
+    if (p.startsWith('/guides/') && p !== '/guides/') return Boolean(guideOf(p.slice('/guides/'.length)))
+    if (p.startsWith('/articles/') && p !== '/articles/') return publishedArticles().some((a) => a.slug === p.slice('/articles/'.length))
+    if (p.startsWith('/impostors/digest/')) return digestIssues().some((i) => i.date === p.slice('/impostors/digest/'.length))
+    return true
+  }
   // /status and /history, from what their own module rendered.
   function withPageHead (sub, html, description) {
     const url = site + sub, own = headOf(html)
@@ -3364,7 +3377,13 @@ export function createStocksWeb ({
   // (a partner, the limit with no payment, a live pass, the failed-payment cap) and otherwise returns a function that takes
   // the payment when called, so the route can check its request first and still have counted it (pentest, 14.12; outside
   // audit of the fix: /mcp meters before it reads the body, and pays only for a request it will answer).
-  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null, payLater = false, keyRead, countOnBehalf = true } = {}) {
+  // `noPay`: this request is a refusal (refusalGate) and is never sold anything: where the gate would show the pass's 402
+  // or take a payment, it answers the plain 429 instead, with no offer and nothing taken (outside review of #780's
+  // follow-up: a pass that ended between the caller's look and this gate must not reach the payment).
+  // `passSeen`: the caller saw a live pass on this client before asking (refusalGate). A pass that ended between that
+  // look and this gate's leaves its refusal counted as the pass's, never as the free minute's: the client was a pass
+  // holder past its own rate, not a free caller refused (review of #790). Counting only: the answer is the same.
+  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null, payLater = false, keyRead, countOnBehalf = true, noPay = false, passSeen = false } = {}) {
     // A partner key is charged to its own minute (apps/partner-keys.mjs), never to the address; a key this server does
     // not hold is refused with the reason, never quietly served on the free minute.
     // `keyRead`: the key as the route already resolved it, before a payment it may have taken (coordinator review of
@@ -3390,17 +3409,20 @@ export function createStocksWeb ({
     if (!limited(ip, units, charge)) { noteUse(req, res, clientKey(ip), units); return false }
     const key = clientKey(ip)
     const noStore = { 'cache-control': 'no-store' }
+    /** A plain 429 counted where it belongs: the pass's when the caller saw one live (passSeen), else the free minute's. */
+    const plainRefused = () => (passSeen ? limitLog.passRefused(key, units, x402.passRate) : limitLog.freeRefused(key, units, RATE.perMinute))
     if (!x402.enabled) { limitLog.freeRefused(key, units, RATE.perMinute); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '60' }); return true }
     // A pass is sold here only where it lifts the limit (coordinator review of #707, 23.12): while an owner's raise of the
     // free minute reaches the pass rate, a pass would be paid and this call refused again by the same limit. Then the
     // limit is the plain 429, with no offer, and a payment sent with the call is not taken.
-    if (!x402.passActive(key) && !(x402.passRate > RATE.perMinute)) { limitLog.freeRefused(key, units, RATE.perMinute); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '60' }); return true }
+    if (!x402.passActive(key) && !(x402.passRate > RATE.perMinute)) { plainRefused(); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '60' }); return true }
     if (x402.passActive(key)) {
       limitLog.passRefused(key, units, x402.passRate)
       const message = `your pass is active: it allows ${Math.max(x402.passRate, RATE.perMinute)} units a minute; slow down a little`
       send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message } } : { error: message }, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '5' })
       return true
     }
+    if (noPay) { plainRefused(); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '60' }); return true }
     const pay = paymentOf(req)
     if (!pay) {
       limitLog.freeRefused(key, units, RATE.perMinute)
@@ -3472,6 +3494,10 @@ export function createStocksWeb ({
     verifyArgs: (c, a) => { const r = verifyToken({ chain: c, issuer: CHAINS[c]?.issuer, address: String(a || '').toLowerCase(), records: null, registryAt: null, now: now() }); return r.status === 'bad_chain' || r.status === 'bad_address' ? r : null },
     bareVerify: bareVerifyBody,
     ticker: TICKER,
+    signed: (q) => signedAskOf(q, signedVerdicts.on).error ?? null,
+    registryDate: registryDateError,
+    archiveDate: (d) => archiveDateError(d, now()),
+    poolEvents: POOL_EVENTS,
   }
   /**
    * A request its query alone refuses (apps/input-first.mjs), answered before the rate gate: never charged to a partner
@@ -3499,23 +3525,48 @@ export function createStocksWeb ({
   }
 
   /**
-   * The charging rule of a refusal answered before the gate, shared by answeredEarly and /api/check_before_buy's unknown
-   * chain: false when the gate must answer first (a key it refuses, a malformed on-behalf-of header with a key), else
-   * true, after counting `units` on the free minute of a client with neither a key nor a live pass (never a 402, never a
-   * payment). A partner key is charged nothing and a pass holder's minute is not counted. The caller sends the 400.
+   * The charging rule of a refusal answered before the gate, shared by answeredEarly, /api/check_before_buy's unknown
+   * chain and /api/simulate's refusals (refuseSimulate): false when the gate must answer first (a key it refuses, a
+   * malformed on-behalf-of header with a key), else true, after counting `units` on the free minute of a client with
+   * neither a key nor a live pass (never a 402, never a payment). A partner key is charged nothing and a pass holder's
+   * minute is not counted. The caller sends the 400.
    * @param {import('node:http').IncomingMessage} req
    * @param {import('node:http').ServerResponse} res
    * @param {number} units
+   * @param {ReturnType<typeof signals.keys.fromRequest>} [pk]  the key as the caller already read it, so the gate it may
+   *   go to after this is handed the same one (keyRead); read here when not given
    * @returns {boolean}
    */
-  function earlyAllowed (req, res, units) {
-    const pk = signals.keys.fromRequest(req)
+  function earlyAllowed (req, res, units, pk = signals.keys.fromRequest(req)) {
     if (pk && !pk.ok) return false
     const obo = pk && req.headers[OBO_HEADER] != null ? oboCheck(req.headers[OBO_HEADER]) : null
     if (obo && !obo.ok && obo.kind === 'form') return false
     if (obo && !obo.ok) res.setHeader(OBO_STATUS_HEADER, OBO_IGNORED)
     if (!pk) { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) limited(ip, units) }
     return true
+  }
+
+  /**
+   * The charging rule of a refusal that costs its units (/api/check_before_buy's refusals other than an unknown chain: a
+   * refused call is not a free way to probe the parser, as on MCP). A key is charged them and a pass holder's minute
+   * counts them, through limitGate as before: neither path ever takes a payment, and a key past its minute is its 429. A
+   * client with neither has them counted on its free minute while room is left there and is answered the 400 even past
+   * it: never the pass's 402, and a payment it carries is never taken for a request that could only be refused (follow-up
+   * of the chain audit, 26.12). That holds by itself, not by the gate's order: the gate is asked with noPay, so a pass that
+   * ends between the look here and the gate's own is a 429, never the offer or a purchase. Returns true when the caller
+   * may send its 400; false when the gate has answered (a key it refuses, a malformed on-behalf-of header, a key or a pass
+   * past its minute, a 429).
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {{ units?: number, cors?: Record<string, string> }} [o]
+   * @returns {Promise<boolean>}
+   */
+  async function refusalGate (req, res, { units = 1, cors = {} } = {}) {
+    const pk = signals.keys.fromRequest(req)
+    if (!pk) { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) { limited(ip, units); return true } }
+    // Past here a caller with no key held a live pass at the look above: told to the gate (passSeen), so a pass that ends
+    // before the gate's own look is counted as the pass's refusal, not the free minute's.
+    return !(await limitGate(req, res, { units, cors, keyRead: pk, noPay: true, passSeen: !pk }))
   }
 
   /**
@@ -3613,8 +3664,27 @@ export function createStocksWeb ({
     const k = signals.keys.fromRequest(req)
     if (k && k.ok) return false
     if (k && !k.ok) { send(res, k.status, { error: k.error }, undefined, { ...cors, 'cache-control': 'no-store' }); return true }
-    send(res, 403, { error: `${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS, with_key: keyOnlyOf(keySale()) }, undefined, { ...cors, 'cache-control': 'no-store' })
+    olderRefused(res, cors, what)
     return true
+  }
+  /**
+   * olderGate's 403 for a request with no key: what is asked needs a 30-day key, and where to get one.
+   * @param {import('node:http').ServerResponse} res
+   * @param {Record<string, string>} cors
+   * @param {string} what
+   */
+  function olderRefused (res, cors, what) {
+    send(res, 403, { error: `${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`, free_window_days: CASES_FREE_DAYS, with_key: keyOnlyOf(keySale()) }, undefined, { ...cors, 'cache-control': 'no-store' })
+  }
+  /**
+   * Whether /api/history/cases asks for events older than the free window: a since before it, or any until (walking the
+   * archive back). Read after the query's own form is checked (apps/input-first.mjs).
+   * @param {URLSearchParams} q
+   * @returns {boolean}
+   */
+  function olderCasesAsked (q) {
+    const since = q.get('since')
+    return Boolean((since && Date.parse(since) < freeFloor(now())) || q.get('until'))
   }
 
   /**
@@ -3778,6 +3848,11 @@ export function createStocksWeb ({
     // A key sent and refused: its 401 or 403 before any offer or payment (keyRefused). Resolved once for the route.
     const sentKey = signals.keys.fromRequest(req)
     if (keyRefused(req, res, cors, sentKey)) return
+    // A malformed query: refused before any payment, as always, and charged as every refusal answered before the gate
+    // (earlyAllowed): nothing to a key, nothing on a pass, one unit of the free minute otherwise, so malformed series
+    // queries are not free to send without end. The gate answers first only what it must (a malformed on-behalf-of header
+    // with a key).
+    const refuseSeries = async (status, body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, cors) }
     const parsed = parseSeriesQuery(url.searchParams, { chains: Object.keys(CHAINS), now: now() })
     if (parsed.status) {
       // An x402 catalogue (x402scan, 17.12) probes a paid route with no query at all and lists it only if the 402 comes
@@ -3788,7 +3863,7 @@ export function createStocksWeb ({
       // Only the bare probe (no query parameter at all) gets the offer: a question that is asked and malformed gets its
       // 400 first, so no client pays for a request that could only ever be refused (outside review, 17.12).
       if ([...url.searchParams.keys()].length === 0 && !keyOpening(req, sentKey) && await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits (token-days); ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
-      return send(res, parsed.status, { error: parsed.error }, undefined, cors)
+      return refuseSeries(parsed.status, { error: parsed.error })
     }
     const pre = series.precheck(parsed)
     if (pre.status) return send(res, pre.status, { error: pre.error }, undefined, { ...cors, ...(pre.status === 503 ? { 'retry-after': '300' } : {}) })
@@ -3864,8 +3939,9 @@ export function createStocksWeb ({
       const tool = msg.method === 'tools/call' ? canonicalTool(msg.params?.name) : null
       req[PAY_ROUTE] = msg.method === 'tools/call' ? 'mcp:' + (MCP_TOOLS.includes(tool) ? tool : 'other') : MCP_METHODS.includes(msg.method) ? 'mcp:' + msg.method : 'mcp:other'
     }
-    // A tool call refused whatever happens (an unknown tool, arguments its schema refuses) is answered before a held
-    // payment is taken: nobody pays to be told the call was wrong (outside review, 15.12).
+    // A tool call refused whatever happens (an unknown tool, arguments its schema or the tool's own parser refuses) is
+    // answered before a held payment is taken: nobody pays to be told the call was wrong (outside review, 15.12; the
+    // parser's refusals since 26.12).
     if (typeof gate === 'function') {
       const refused = mcp.precheck(msg)
       if (refused) return send(res, refused.status, refused.json, undefined, MCP_HEADERS)
@@ -3895,23 +3971,46 @@ export function createStocksWeb ({
     res.once('finish', () => { if (res.statusCode < 400) analytics.api(clientIp(req), req.headers, route, n, res.verdicts || null) })
   }
 
+  /**
+   * /api/simulate's refusal of a request's form (a wallet in the URL, a POST with a query, a body that is not JSON or
+   * over its cap, arguments its parser refuses), counted by the rule of every refusal answered before the gate
+   * (earlyAllowed): one unit of the free minute for a client with neither a key nor a live pass, while room is left there;
+   * nothing charged to a key, nothing counted on a pass; never a 402 and never a payment taken. Until 26.12 these were
+   * answered without being counted at all (review of #790). A key the server refuses, or a malformed on-behalf-of header
+   * sent with a key, is now answered first with its own 401, 403 or 400 by the gate, as on the other routes that refuse
+   * before the gate; before, such a request got the form's refusal. Every other refusal's answer is unchanged. The key is
+   * read once and handed to the gate (keyRead), and the gate is asked with noPay, so a later change to earlyAllowed can
+   * never turn a refusal into the pass's 402 or a payment taken.
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {number} status
+   * @param {object} body
+   * @returns {Promise<unknown>}
+   */
+  async function refuseSimulate (req, res, status, body) {
+    const pk = signals.keys.fromRequest(req)
+    if (earlyAllowed(req, res, 1, pk) || !(await limitGate(req, res, { units: 1, cors: SIM_HEADERS, keyRead: pk, noPay: true }))) return send(res, status, body, undefined, SIM_HEADERS)
+  }
+
   async function routeSimulate (req, res, url) {
     const startedAt = now() // the answer's deadline runs from the request's arrival, before the rate gate
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', SIM_HEADERS)
     let raw
     if (req.method === 'GET' || req.method === 'HEAD') {
-      if (url.searchParams.has('wallet')) return send(res, 400, { error: WALLET_IN_URL }, undefined, SIM_HEADERS)
+      if (url.searchParams.has('wallet')) return refuseSimulate(req, res, 400, { error: WALLET_IN_URL })
       raw = Object.fromEntries(url.searchParams)
     } else if (req.method === 'POST') {
-      if (url.search) return send(res, 400, { error: 'POST the arguments as a JSON body, with nothing in the URL' }, undefined, SIM_HEADERS)
+      if (url.search) return refuseSimulate(req, res, 400, { error: 'POST the arguments as a JSON body, with nothing in the URL' })
       const b = await readJsonBody(req, SIMULATE_MAX_BODY)
-      if (b.status) return send(res, b.status, { error: b.error }, undefined, SIM_HEADERS)
+      if (b.status) return refuseSimulate(req, res, b.status, { error: b.error })
       raw = b.json
     } else return send(res, 405, { error: 'method not allowed' }, undefined, { ...SIM_HEADERS, allow: 'GET, HEAD, POST, OPTIONS' })
     const p = parseSimulate(raw, { fromText: true })
-    if (p.error) return send(res, 400, bodyWithFix('simulate_buy', 400, { error: p.error }), undefined, SIM_HEADERS)
+    if (p.error) return refuseSimulate(req, res, 400, bodyWithFix('simulate_buy', 400, { error: p.error }))
     // The arguments are checked above, before the limiter: a malformed request is a 400 and never reaches the limiter's
-    // payment path (where passes are on, a client over the free minute may buy one there, as on every route).
+    // payment path (where passes are on, a client over the free minute may buy one there, as on every route). Each such
+    // refusal is counted on the free minute by refuseSimulate, as every refusal answered before the gate is; a refused
+    // key or a malformed on-behalf-of header with a key gets its own 401, 403 or 400 first.
     const charge = {}
     const who = {}
     if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who })) return
@@ -4034,7 +4133,7 @@ export function createStocksWeb ({
     return send(res, 404, { error: 'not found' })
   }
 
-  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null, early: earlyAllowed })
+  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null, early: earlyAllowed, refusalGate })
 
   async function route (req, res) {
     let url
@@ -4392,7 +4491,7 @@ export function createStocksWeb ({
         // the gate (earlyAllowed): nothing to a key, nothing on a pass, never a 402 or a payment; one unit of the free
         // minute otherwise, so a client that sends only bad requests runs out of its minute. A request the gate must
         // answer first (a malformed on-behalf-of header with a key) goes to it.
-        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey }))) return send(res, 400, body, undefined, cors) }
+        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }
         if (url.searchParams.get('address') != null) return refuseEarly({ error: 'give address or addresses, not both' })
         const list = many.split(',').map((s) => s.trim()).filter(Boolean)
         if (!list.length) return refuseEarly({ error: 'addresses needs at least one address' })
@@ -4431,8 +4530,9 @@ export function createStocksWeb ({
         // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
         return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body }, { chain: c }), undefined, { ...cors, 'cache-control': big || signedAsk ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
       }
-      // A missing address, an unknown chain or a malformed address is refused before the gate (answeredEarly): no
-      // unit of a key or a pass, no 402, no payment taken for a request that could only be a 400.
+      // A missing address, an unknown chain, a malformed address, or a signed or nonce that can only be refused is
+      // refused before the gate (answeredEarly): no unit of a key or a pass, no 402, no payment taken for a request that
+      // could only be a 400.
       if (answeredEarly(req, res, sub, url)) return
       if (await limitGate(req, res, { cors })) return
       // A bare /verify, with no address at all, is mostly a person who clicked a link: still a 400, but one that shows
@@ -4851,11 +4951,15 @@ export function createStocksWeb ({
 
     // A query refused by its chain, address or ticker alone, before the gate (answeredEarly, apps/input-first.mjs).
     if (answeredEarly(req, res, sub, url, sub === '/api/passport' ? PASSPORT_UNITS : 1)) return
+    // Case events older than the free window, asked with no key at all: only a key opens them (olderGate; a pass does
+    // not), so that 403 is answered before the gate too, charged as every refusal answered there (earlyAllowed): never a
+    // 402, never a pass bought that could not open them. A key, valid or not, goes through the gate as before.
+    if (sub === '/api/history/cases' && !signals.keys.fromRequest(req) && olderCasesAsked(url.searchParams) && earlyAllowed(req, res, 1)) return olderRefused(res, { 'access-control-allow-origin': '*' }, `case events older than ${CASES_FREE_DAYS} days`)
     if (await limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1 })) return
 
     const chain = url.searchParams.get('chain')
     if (sub === '/api/hit') {
-      const hit = parseHit(url.searchParams, Object.keys(CHAINS), (p) => p === '/' || p === '/now' || p === '/scan' || p === '/impostors' || p === '/history' || p === '/status' || p === '/api' || p === '/demo' || (p.startsWith('/docs/') && docs.has(p.slice(6))))
+      const hit = parseHit(url.searchParams, Object.keys(CHAINS), beaconPageExists)
       if (hit) analytics.hit(clientIp(req), req.headers, hit)
       return send(res, 204, '', 'text/plain', { 'cache-control': 'no-store' })
     }
@@ -4906,7 +5010,6 @@ export function createStocksWeb ({
       const cors = { 'access-control-allow-origin': '*' }
       const chains = chain ? [chain] : Object.keys(CHAINS)
       if (chain && !CHAINS[chain]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` }, undefined, cors)
-      const floor = freeFloor(now())
       if (sub === '/api/history/registry') {
         const date = url.searchParams.get('date')
         if (date && !chain) return send(res, 400, { error: 'date needs a chain' }, undefined, cors)
@@ -4921,10 +5024,11 @@ export function createStocksWeb ({
       const until = url.searchParams.get('until')
       if (until && !isIsoTime(until)) return send(res, 400, { error: 'until must be an ISO time' }, undefined, cors)
       const event = url.searchParams.get('event')
-      if (event && !['opened', 'kind_changed', 'listed', 'gone'].includes(event)) return send(res, 400, { error: 'event must be one of opened, kind_changed, listed, gone' }, undefined, cors)
+      // The same list and words as apps/input-first.mjs CASE_EVENTS, which answers this before the gate.
+      if (event && !CASE_EVENTS.includes(event)) return send(res, 400, { error: 'event must be one of opened, kind_changed, listed, gone' }, undefined, cors)
       // Older than the free window: a since before it, or any until (walking the archive back). Without a partner key, a
       // 403 that says where the rest is, never a shorter answer that reads as "nothing older" (owner, 09.12 and 17.12).
-      const older = Boolean((since && Date.parse(since) < floor) || until)
+      const older = olderCasesAsked(url.searchParams)
       if (older && await olderGate(req, res, cors, `case events older than ${CASES_FREE_DAYS} days`)) return
       const opts = { since, until, event, full: older, limit: Math.min(BULK_MAX, Math.max(1, Number(url.searchParams.get('limit')) || BULK_MAX)) }
       const out = chains.map((c) => history.cases(c, opts))

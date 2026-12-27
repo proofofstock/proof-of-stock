@@ -16,7 +16,7 @@ contract BaseSepoliaLiveTest is Base {
     address internal dshare;
     address internal guardian;
     bool internal live;
-    /// The kept record is the guard before the fixes of 18.12 (pre_audit: true), to be replaced by a redeploy.
+    /// True only for a record of the guard before the fixes of 18.12 (pre_audit: true); the kept record is the redeploy of 26.12.
     bool internal preAudit;
     string internal record;
 
@@ -57,8 +57,8 @@ contract BaseSepoliaLiveTest is Base {
         assertEq(guard.GRANT_DELAY(), 48 hours, "grant delay");
     }
 
-    /// The deployed guard is the code under audit: the getters only the fixed code has. Skipped while the record says
-    /// it is the previous version; mandatory once a redeploy writes a fresh record.
+    /// The deployed guard is the code under audit: the getters only the fixed code has. Skipped only for a record that says
+    /// it is the previous version (pre_audit); mandatory for the kept record, written by the redeploy.
     function test_live_theAuditFixesAreWhatIsDeployed() public onlyLive {
         if (preAudit) {
             vm.skip(true);

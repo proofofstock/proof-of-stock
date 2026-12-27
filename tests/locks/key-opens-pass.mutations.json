@@ -56,8 +56,8 @@
     },
     {
       "name": "a refused key falls through to the 402 on History",
-      "find": "    const sentKey = signals.keys.fromRequest(req)\n    if (keyRefused(req, res, cors, sentKey)) return\n    const parsed = parseSeriesQuery(",
-      "replace": "    const sentKey = signals.keys.fromRequest(req)\n    const parsed = parseSeriesQuery(",
+      "find": "    const sentKey = signals.keys.fromRequest(req)\n    if (keyRefused(req, res, cors, sentKey)) return\n    // A malformed query",
+      "replace": "    const sentKey = signals.keys.fromRequest(req)\n    // A malformed query",
       "expect": "FAIL a revoked key"
     },
     {

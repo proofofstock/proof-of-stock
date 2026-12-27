@@ -517,7 +517,7 @@ export async function mutateOne (manifest, m, opts = {}) {
     } else if (r.status === 0) {
       result = { ok: false, kind: 'escaped-green', detail: 'the lock stayed GREEN with the code broken, it does not guard this failure' }
     } else if (!r.out.includes(m.expect)) {
-      result = { ok: false, kind: 'escaped-message', detail: `the lock went red, but "${m.expect}" is absent from its output, the redness may have another cause` }
+      result = { ok: false, kind: 'escaped-message', detail: `the lock went red, but "${m.expect}" is absent from its output, the redness may have another cause. End of its output: ${outputTail(r.out)}` }
     } else {
       result = { ok: true, kind: 'caught', detail: `caught (exit ${r.status}), output contains "${m.expect}"` }
     }

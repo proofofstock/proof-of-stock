@@ -26,8 +26,8 @@
     },
     {
       "name": "an exit handler leaves the browser running",
-      "find": "  if (proc && proc.pid && proc.exitCode === null && proc.signalCode === null) {\n    if (platform === 'win32')",
-      "replace": "  if (false) {\n    if (platform === 'win32')",
+      "find": "  if (proc && proc.pid) {\n    const running",
+      "replace": "  if (false) {\n    const running",
       "expect": "FAIL an exit handler kills a browser still running"
     },
     {
@@ -67,8 +67,14 @@
       "expect": "FAIL a suite's browser goes on exit and on SIGTERM"
     },
     {
+      "name": "an exit handler kills a crashed browser's group with no live helper in it",
+      "find": "      if (ours) killGroup(proc.pid, 'SIGKILL', kill)\n",
+      "replace": "      killGroup(proc.pid, 'SIGKILL', kill)\n",
+      "expect": "FAIL ...and no group kill of a crashed browser whose group has no live helper"
+    },
+    {
       "name": "closing a browser that crashed first leaves its helpers running",
-      "find": "    if (ours) killGroup(proc.pid, 'SIGKILL', kill)\n",
+      "find": "    if (left) killGroup(proc.pid, 'SIGKILL', kill)\n",
       "replace": "",
       "expect": "FAIL closing a browser that crashed first kills the helpers left in its process group"
     },
@@ -83,6 +89,90 @@
       "find": "  on.on('exit', end)\n",
       "replace": "",
       "expect": "FAIL a suite's browser goes on exit and on SIGTERM"
+    },
+    {
+      "name": "a browser that crashed first leaves its helpers' group alone",
+      "find": "      if (ours) killGroup(proc.pid, 'SIGKILL', kill)\n      if (running)",
+      "replace": "      if (ours && running) killGroup(proc.pid, 'SIGKILL', kill)\n      if (running)",
+      "expect": "FAIL ...a browser that crashed first"
+    },
+    {
+      "name": "the pid of a browser that crashed first is killed too",
+      "find": "      if (running) for (const pid of [proc.pid, ...tree])",
+      "replace": "      for (const pid of [proc.pid, ...tree])",
+      "expect": "FAIL ...a browser that crashed first"
+    },
+    {
+      "name": "closing on Windows kills the browser alone",
+      "find": "      if (platform === 'win32' && proc.pid && sig === 'SIGTERM') { killTreeWin(proc.pid, run); return }\n",
+      "replace": "",
+      "expect": "FAIL closing a running browser on Windows takes its whole tree, by taskkill, and not the browser alone"
+    },
+    {
+      "name": "closing on Windows kills the browser alone, for real",
+      "find": "      if (platform === 'win32' && proc.pid && sig === 'SIGTERM') { killTreeWin(proc.pid, run); return }\n",
+      "replace": "",
+      "expect": "FAIL closing a browser whose helper writes its profile ends the helper and leaves no profile behind",
+      "platforms": [
+        "win32"
+      ],
+      "platforms_why": "off Windows the browser leads a process group and the group kill takes the helper whatever this line says"
+    },
+    {
+      "name": "a held profile is tried once",
+      "find": "    if (Date.now() - t > removeMs) {",
+      "replace": "    if (true) {",
+      "expect": "FAIL a profile held for a while is removed once it is let go"
+    },
+    {
+      "name": "a profile still held after the limit counts as removed",
+      "find": "(last error ${lastError})` : ''}`)\n      return false",
+      "replace": "(last error ${lastError})` : ''}`)\n      return true",
+      "expect": "FAIL a profile still held after the limit is reported, not taken as removed"
+    },
+    {
+      "name": "closing on Windows leaves what still names the profile",
+      "find": "(killNamingWin).\n  if (platform === 'win32') killNamingWin(profile, run, log)\n",
+      "replace": "(killNamingWin).\n",
+      "expect": "FAIL on Windows, once the browser is gone, every process naming its profile is ended too"
+    },
+    {
+      "name": "closing on Windows leaves what still names the profile, for real",
+      "find": "(killNamingWin).\n  if (platform === 'win32') killNamingWin(profile, run, log)\n",
+      "replace": "(killNamingWin).\n",
+      "expect": "FAIL closing a browser ends a helper of it whose parent had already exited",
+      "platforms": [
+        "win32"
+      ],
+      "platforms_why": "off Windows the helper stays in the browser's process group, and the group kill takes it whatever this line says"
+    },
+    {
+      "name": "an exit handler on Windows leaves what still names the profile",
+      "find": "  if (!profile) return\n  if (platform === 'win32') killNamingWin(profile, run, log)\n",
+      "replace": "  if (!profile) return\n",
+      "expect": "FAIL on Windows, once the browser is gone, every process naming its profile is ended too"
+    },
+    {
+      "name": "the Windows sweep matches nothing",
+      "find": "$_.CommandLine.Contains($p)",
+      "replace": "$_.CommandLine.Contains('no such profile ' + $p)",
+      "expect": "FAIL closing a browser ends a helper of it whose parent had already exited",
+      "platforms": [
+        "win32"
+      ],
+      "platforms_why": "the sweep runs PowerShell, on Windows only"
+    },
+    {
+      "name": "any path is swept",
+      "find": "  if (!sweepable(profile)) return\n",
+      "replace": "",
+      "expect": "FAIL ...and a path that is not one is never swept"
+    },
+    {
+      "name": "a failed sweep is silent",
+      "find": "  if (r && (r.error || r.status !== 0)) log(",
+      "replace": "  if (false) log(",
+      "expect": "FAIL a sweep that fails is reported in one line"
     }
   ]
 }

@@ -140,7 +140,7 @@ export function publicReadError (msg) {
  */
 export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, readers = CO_READERS, checkers = readers === CO_READERS ? CO_CHECKERS : {}, enabled = true, everyMs = null, freshS = null, retryMs = CO_LIST_RETRY_MS, listBase = null, dir = null, hold = null }) {
   // An issuer with a change check, and its cadence, or null: read in full on its own clock (Ondo). An issuer whose rule
-  // has a check but that was given no checker (tests with a reader of their own) is read in full at the check's pace.
+  // has a check but that was given no check function (tests with a reader of their own) is read in full at the check's pace.
   const checkOf = (issuer) => (typeof checkers?.[issuer] === 'function' ? coListCheck(issuer) : null)
   const everyOf = (issuer) => everyMs ?? (!checkOf(issuer) && coListCheck(issuer) ? coListCheck(issuer).every_ms : coListEveryMs(issuer))
   const freshOfIssuer = (issuer) => freshS ?? coListFreshS(issuer)
@@ -231,7 +231,7 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     s.checkTriedAt = now()
     const chk = checkOf(s.issuer)
     // A node behind the last read or the last check, or whose finalized block is too old, says nothing about now (outside
-    // audit, 10.12): the checker passes such a node over and asks the next; one that still comes back here is refused,
+    // audit, 10.12): the change check passes such a node over and asks the next; one that still comes back here is refused,
     // and nothing is stamped from it.
     const minBlock = Math.max(...[s.records.block, s.checkedBlock].filter(Number.isInteger), -1)
     let got
@@ -281,7 +281,7 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   /** Read every co-issuer list that is due. Resolves when they are read; callers need not wait. */
   const refresh = () => Promise.all(pairs().map(([c, i]) => readOne(c, i)))
 
-  // checked_at: the last good change check (a full read is one), or the read itself where no checker runs; changed: a
+  // checked_at: the last good change check (a full read is one), or the read itself where no change check runs; changed: a
   // length seen to differ since the read (evm/core/stocks/issuers.mjs coListIsFresh).
   const listsOf = (chain) => pairs().filter(([c]) => c === chain).map(([c, i]) => {
     const st = state.get(`${c}:${i}`)

@@ -64,6 +64,7 @@ console.log('ship.sh stops on drift and never installs a unit')
   check('...and only a rollback: a deploy and a gate on drift stop', !!rb && onFail.indexOf('exit "$RC"') > onFail.indexOf('  else\n'))
   check('...the units come out of the archive after its hash is checked', /units-drift\.sh arrived[^\n]*sha256sum -c --status -[^\n]*tar -x -C \\\$D -f \$IN\.tar deployment\/systemd && sh \\\$D\/units-drift\.sh/.test(SHIP))
   check('...a missing units-drift.sh here is a refusal, not a skipped check', /\[ -s "\$DRIFT" \] \|\| \{ echo "REFUSED: [^"]*"; exit 2; \}/.test(SHIP))
+  check('ship.sh passes POS_UNITS_DRIFT_UNKNOWN to the host only as warn or nothing', /^case "\$UNKNOWN" in ''\|warn\) ;; \*\) echo "REFUSED: [^"]*"; exit 2 ;; esac$/m.test(SHIP) && /cat > \\\$D\/units-drift\.sh; POS_UNITS_DRIFT_UNKNOWN=\$UNKNOWN; export POS_UNITS_DRIFT_UNKNOWN;/.test(SHIP))
   check('ship.sh never copies a unit into /etc/systemd', !/(cp|install|mv|tee|>)[^\n]*\/etc\/systemd/.test(SHIP.replace(/^#.*$/gm, '').replace(/units-drift\.sh \\\$D\/deployment\/systemd \/etc\/systemd\/system/g, '')) && !/systemctl (daemon-reload|enable|link)/.test(SHIP))
   const driftCode = fs.readFileSync(DRIFT, 'utf8').replace(/^#.*$/gm, '').replace(/(?:echo|printf '%s\\n') "[^"]*"/g, '')
   check('units-drift.sh never copies, links or reloads a unit', !/\b(cp|install|ln|mv|tee)\b/.test(driftCode) && !/\b(daemon-reload|reload|enable|disable|start|stop|restart|link|mask|edit|set-property)\b/.test(driftCode))
@@ -87,8 +88,12 @@ if (!hasTools) {
      * @param {Record<string, string>} installed file name -> content
      * @param {string} [allow] NOT-INSTALLED.txt, if any
      * @param {string[]} [stale] units the fake systemctl says need a daemon-reload
+     * @param {{ loaded?: string[], fail?: string[], odd?: string[], noisy?: Record<string, string>, unknown?: string }} [sys]
+     *   instances systemd has in memory (what a pattern matches); names or patterns the fake systemctl fails on; names it
+     *   answers neither yes nor no for; names it answers with the given lines on stdout plus one line on stderr;
+     *   POS_UNITS_DRIFT_UNKNOWN for the run
      */
-    const run = (release, installed, allow, stale = []) => {
+    const run = (release, installed, allow, stale = [], sys = {}) => {
       const base = path.join(tmp, String(k++))
       const rel = path.join(base, 'release', 'deployment', 'systemd'); const etc = path.join(base, 'etc')
       fs.mkdirSync(rel, { recursive: true }); fs.mkdirSync(etc, { recursive: true })
@@ -97,8 +102,23 @@ if (!hasTools) {
       if (allow !== undefined) fs.writeFileSync(path.join(rel, 'NOT-INSTALLED.txt'), allow)
       const slash = (/** @type {string} */ p) => p.split(path.sep).join('/')
       const stub = path.join(base, 'systemctl.sh')
-      fs.writeFileSync(stub, '#!/bin/sh\n# show -p NeedDaemonReload --value <unit>\ncase " $STUB_STALE " in *" $5 "*) echo yes ;; *) echo no ;; esac\n')
-      const r = spawnSync('sh', [slash(DRIFT), slash(rel), slash(etc)], { encoding: 'utf8', env: { ...process.env, UNITS_SYSTEMCTL: 'sh ' + slash(stub), STUB_STALE: stale.join(' ') } })
+      // `show -p NeedDaemonReload --value <unit or pattern>` as systemd 255 answers it: a bare template name is refused
+      // (it is no unit), a pattern matches the instances in memory, one value each, a blank line between them.
+      fs.writeFileSync(stub, [
+        '#!/bin/sh',
+        'u=$5',
+        'case " $STUB_FAIL " in *" $u "*) echo "Failed to get properties: Access denied" >&2; exit 1 ;; esac',
+        'case " $STUB_ODD " in *" $u "*) echo maybe; exit 0 ;; esac',
+        'if [ -n "$STUB_NOISY" ] && [ "$u" = "$STUB_NOISY_UNIT" ]; then printf "%b" "$STUB_NOISY"; echo "Warning: something on stderr" >&2; exit 0; fi',
+        'stale () { case " $STUB_STALE " in *" $1 "*) echo yes ;; *) echo no ;; esac; }',
+        'case $u in',
+        '  *@.*) echo "Failed to get properties: Unit name $u is not valid." >&2; exit 1 ;;',
+        "  *'*'*) first=1; for i in $STUB_LOADED; do case $i in $u) [ $first = 1 ] || echo; first=0; stale \"$i\" ;; esac; done ;;",
+        '  *) stale "$u" ;;',
+        'esac',
+        '',
+      ].join('\n'))
+      const r = spawnSync('sh', [slash(DRIFT), slash(rel), slash(etc)], { encoding: 'utf8', env: { ...process.env, UNITS_SYSTEMCTL: 'sh ' + slash(stub), STUB_STALE: stale.join(' '), STUB_LOADED: (sys.loaded || []).join(' '), STUB_FAIL: (sys.fail || []).join(' '), STUB_ODD: (sys.odd || []).join(' '), STUB_NOISY_UNIT: Object.keys(sys.noisy || {})[0] || '', STUB_NOISY: Object.values(sys.noisy || {})[0] || '', POS_UNITS_DRIFT_UNKNOWN: sys.unknown || '' } })
       return { status: r.status, out: (r.stdout || '') + (r.stderr || '') }
     }
     const WEB = '[Service]\nEnvironment=STP_ON_BEHALF_DIR=/var/lib/stp-on-behalf\nStateDirectory=stp-on-behalf\n'
@@ -131,6 +151,61 @@ if (!hasTools) {
     {
       const r = run({ 'stp-web.service': WEB, 'stp-x.timer': T }, { 'stp-web.service': WEB, 'stp-x.timer': T }, undefined, ['stp-web.service'])
       check('a unit installed but not reloaded fails, named as not reloaded', r.status === 4 && /^unit drift: stp-web\.service installed but not reloaded/m.test(r.out) && !/stp-x\.timer/.test(r.out), r.out)
+    }
+    // Template units (26.12): `systemctl show pos-guard-beat@.service` is refused by systemd, and the old `|| true` took
+    // that for "no reload needed", so a template copied in but not reloaded passed. Its loaded instances answer now.
+    const BEAT = 'pos-guard-beat@.service'
+    const both = { [BEAT]: WEB, 'stp-web.service': WEB }
+    {
+      const r = run(both, both, undefined, ['pos-guard-beat@2.service'], { loaded: ['pos-guard-beat@1.service', 'pos-guard-beat@2.service'] })
+      check('a template whose loaded instance needs a reload fails, named as not reloaded', r.status === 4 && /^unit drift: pos-guard-beat@\.service installed but not reloaded/m.test(r.out) && !/stp-web\.service/.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, [], { loaded: ['pos-guard-beat@1.service', 'pos-guard-beat@2.service'] })
+      check('a template whose loaded instances are reloaded passes, with no warning', r.status === 0 && /^units OK: 2 in the release, 0 not installed by design \(NOT-INSTALLED\.txt\)$/m.test(r.out) && !/WARNING/.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both)
+      check('a template with no instance loaded passes: nothing runs the old file', r.status === 0 && !/WARNING/.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, ['stp-web-other@1.service'], { loaded: ['pos-guard-beat@1.service', 'stp-web-other@1.service'] })
+      check('...an instance of another template does not count for it', r.status === 0 && !/WARNING/.test(r.out), r.out)
+    }
+    {
+      // An unknown answer stops a deploy and a gate like drift (exit 4: a --rollback goes on with its WARNING).
+      const r = run(both, both, undefined, [], { fail: ['stp-web.service'] })
+      check('systemctl failing stops like drift (exit 4), naming the unit and why', r.status === 4 && /^unit drift: could not tell whether systemd has reloaded stp-web\.service \(systemctl show stp-web\.service failed: Failed to get properties: Access denied\); check it by hand/m.test(r.out) && /^REFUSED: /m.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, [], { fail: ['stp-web.service'], unknown: 'warn' })
+      check('...with POS_UNITS_DRIFT_UNKNOWN=warn it is a WARNING naming the unit, never a silent pass', r.status === 0 && /^WARNING: could not tell whether systemd has reloaded stp-web\.service \(systemctl show stp-web\.service failed: Failed to get properties: Access denied\); check it by hand \(POS_UNITS_DRIFT_UNKNOWN=warn\)$/m.test(r.out), r.out)
+      check('...and the last line counts it', /^units OK: 2 in the release, 0 not installed by design \(NOT-INSTALLED\.txt\); 1 whose reload systemd did not answer \(WARNING above\)$/m.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, [], { odd: ['stp-web.service'] })
+      check('an answer that is neither yes nor no stops like drift', r.status === 4 && /^unit drift: could not tell whether systemd has reloaded stp-web\.service \(systemctl show said "maybe"\)/m.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, [], { fail: ['pos-guard-beat@*.service'] })
+      check('a template whose instances systemctl cannot list stops like drift', r.status === 4 && /^unit drift: could not tell whether systemd has reloaded pos-guard-beat@\.service \(systemctl show pos-guard-beat@\*\.service failed: /m.test(r.out), r.out)
+    }
+    {
+      // Review of #797: stderr was read as part of the answer, and an odd line outranked a yes.
+      const r = run(both, both, undefined, [], { noisy: { 'stp-web.service': 'no\\n\\nyes\\n' } })
+      check('no, a blank line, yes, and a line on stderr: drift (a yes wins; stderr is not the answer)', r.status === 4 && /^unit drift: stp-web\.service installed but not reloaded/m.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, [], { noisy: { 'stp-web.service': 'something else\\nyes\\n' } })
+      check('a yes beside a line that is neither yes nor no is drift, not a lesser unknown', r.status === 4 && /^unit drift: stp-web\.service installed but not reloaded/m.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, [], { noisy: { 'stp-web.service': 'no\\n' } })
+      check('...and no with a line on stderr passes', r.status === 0 && !/WARNING|unit drift/.test(r.out), r.out)
+    }
+    {
+      const r = run(both, both, undefined, [], { unknown: 'maybe' })
+      check('POS_UNITS_DRIFT_UNKNOWN other than warn is refused', r.status === 2 && /^REFUSED: POS_UNITS_DRIFT_UNKNOWN is warn or unset, not maybe/m.test(r.out), r.out)
     }
     {
       const r = run({ 'stp-a.service': OLD }, {}, 'stp-a.service.bak: a name that only starts like it\nstp-a: a prefix\n')

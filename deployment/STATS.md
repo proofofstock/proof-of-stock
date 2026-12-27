@@ -58,7 +58,7 @@ uses the word "checker", and `apps/stats-redesign.test.mjs` fails if the rendere
 The front page (under "Ask it from your agent") and `GET /api/status/agents` show how many AI agents used Proof of
 Stock in the last 30 days (owner, 08.12). An agent is every program the counter writes an `mcp` or `api` row for,
 checkers and catalogues included; ourselves never, by the rules of "Not counting ourselves" below, which since 08.12
-also name the health check, the live invariants, the Telegram bot and the agent-test checker. Distinct over the
+also name the health check, the live invariants, the Telegram bot and the agent-test receipt check. Distinct over the
 window from a keyed hash of address and user agent (`apps/stocks-agent-count.mjs`), of which only a 20-bit bucket
 is written. Without the salt the files name no caller; with it, one given address and user agent can be tested
 against a day (a filled bucket almost always means it called), and the salt is never rotated, since a new one inside
@@ -80,7 +80,7 @@ agents file holds it, and `checked.since` (the day the set began). Until that da
 `counting since <date>`, and the title says so; afterwards `called_check_days` says how many days it covers.
 
 The step this brought to the counter's own numbers: from 08.12 the visit counter also leaves out the health check,
-the live invariants, the Telegram bot, the agent-test checker and the site's own self-calls by name, where before it
+the live invariants, the Telegram bot, the agent-test receipt check and the site's own self-calls by name, where before it
 left out only the canary and the exam. API use before and after that day is not counted the same way.
 
 ### Networks: where the callers call from
@@ -221,6 +221,13 @@ Its cost:
 - load rows carry `src` since 18.12, so on the days before it a utm-tagged visit with no Referer is judged on the
   other conditions alone. The public `/status` count of people on the site reads the same summary, so it
 leaves automated browsers out as well.
+
+## A break in the series: reports from every page (26.12)
+
+Until the deploy of this change the counter dropped the page's own report (view, hide, act) for most pages, while their
+load rows were written. A browser that opened only such pages was in `browsers_without_beacon`; from that deploy it
+counts among people, people of 30 s and more, time, pages and countries. Days before and after are not comparable on
+those numbers: the step is this change, not growth.
 
 ## Product, per week
 

@@ -669,8 +669,10 @@ export const lockGrant = (file, o) => lockFile(file + '.lock', o)
 export const lockAgent = (dir, address, o) => lockFile(path.join(dir, String(address).toLowerCase() + '.lock'), o)
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-  const args = process.argv.slice(2)
+// Exit codes go out through process.exitCode, never process.exit(): on Windows process.exit() right after a fetch can
+// crash Node with 0xC0000409 (see the command line of agent-wallet.mjs).
+/** @param {string[]} args @returns {Promise<number>} the exit code */
+async function cli (args) {
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] ?? '' : null }
   const checkOnly = args.includes('--check'); if (checkOnly) args.splice(args.indexOf('--check'), 1)
   const sandbox = args.includes('--sandbox'); if (sandbox) args.splice(args.indexOf('--sandbox'), 1)
@@ -687,23 +689,23 @@ if (isMain) {
   const basket = parseBasket(request)
   // A real run talks to Base over https only; a sandbox run to a fork on this machine only.
   const rpcOk = sandbox ? isLoopbackRpc(rpc) : /^https:\/\//.test(rpc)
-  if (!basket && amountHint(request)) { print({ event: 'stopped', outcome: 'bad_input', why: amountHint(request) }); process.exit(2) }
+  if (!basket && amountHint(request)) { print({ event: 'stopped', outcome: 'bad_input', why: amountHint(request) }); return 2 }
   if ((!parseRequest(request) && !basket) || (basket && handed != null) || !grantFile || !keyFile || !(maxPremium > 0 && maxPremium <= 0.1) || (handed != null && !/^0x[0-9a-fA-F]{40}$/.test(handed)) || !rpcOk || (ack != null && (!/^0x[0-9a-fA-F]{64}$/.test(ack) || checkOnly)) ||
     (approveAbove != null && !(/^\d{1,9}(\.\d{1,2})?$/.test(approveAbove))) || (approvalArg != null && (!/^[0-9a-f]{32}$/.test(approvalArg) || checkOnly)) || policyArg === '') {
     console.error('usage: node spend.mjs \'buy $5 of NVDA on Base\' | \'buy $5 of NVDA, $3 of AAPL and $2 of TSLA on Base\' --grant grant.json --key-file agent.key [--check] [--handed 0x...] [--max-premium 0.03] [--rpc https://...] [--state-dir <dir>] [--ack <hash of an earlier swap>] [--policy <file>] [--approve-above <usd>] [--approval <id>] [--sandbox (with --rpc http://127.0.0.1:<port>)]')
-    process.exit(2)
+    return 2
   }
   let signer, grant
-  try { signer = signerFromFile(keyFile) } catch (e) { print({ event: 'stopped', outcome: 'bad_key', why: `The agent's key file cannot be used (${e.message}).` }); process.exit(2) }
-  try { grant = JSON.parse(fs.readFileSync(grantFile, 'utf8')) } catch (_) { print({ event: 'stopped', outcome: 'bad_grant', why: 'The grant file cannot be read.' }); process.exit(2) }
+  try { signer = signerFromFile(keyFile) } catch (e) { print({ event: 'stopped', outcome: 'bad_key', why: `The agent's key file cannot be used (${e.message}).` }); return 2 }
+  try { grant = JSON.parse(fs.readFileSync(grantFile, 'utf8')) } catch (_) { print({ event: 'stopped', outcome: 'bad_grant', why: 'The grant file cannot be read.' }); return 2 }
   // A sandbox grant is never run against Base, and a sandbox run is never anything but a local fork.
   // A sandbox run takes only what sandbox.mjs made: a sandbox grant, and the grant and the key each in a folder marked
   // by its sandbox.json. A real agent's key or grant pointed at a fork is refused, so nothing real is ever signed there.
   const marked = (file) => { try { return fs.existsSync(path.join(path.dirname(path.resolve(file)), 'sandbox.json')) } catch (_) { return false } }
-  if (sandbox && !(grant && grant.sandbox === true && marked(grantFile) && marked(keyFile))) { print({ event: 'stopped', outcome: 'not_a_sandbox_grant', why: '--sandbox runs only a grant and a key that sandbox.mjs made (a folder with its sandbox.json). Nothing sent.' }); process.exit(2) }
-  if (grant && grant.sandbox === true && !sandbox) { print({ event: 'stopped', outcome: 'sandbox_grant', why: 'This grant was made by sandbox.mjs for a local fork: run it with --sandbox and the fork\'s --rpc. Nothing taken.' }); process.exit(2) }
+  if (sandbox && !(grant && grant.sandbox === true && marked(grantFile) && marked(keyFile))) { print({ event: 'stopped', outcome: 'not_a_sandbox_grant', why: '--sandbox runs only a grant and a key that sandbox.mjs made (a folder with its sandbox.json). Nothing sent.' }); return 2 }
+  if (grant && grant.sandbox === true && !sandbox) { print({ event: 'stopped', outcome: 'sandbox_grant', why: 'This grant was made by sandbox.mjs for a local fork: run it with --sandbox and the fork\'s --rpc. Nothing taken.' }); return 2 }
   if (sandbox) {
-    try { await forkKind(rpcClient(rpc)) } catch (e) { print({ event: 'stopped', outcome: e.message, why: e.message === 'rpc_unavailable' ? `Nothing answers at ${rpc}: start the fork (anvil --fork-url https://mainnet.base.org). Nothing sent.` : `${rpc} is not a local development fork of Base (${e.message}). Nothing sent.` }); process.exit(e.message === 'rpc_unavailable' ? 3 : 2) }
+    try { await forkKind(rpcClient(rpc)) } catch (e) { print({ event: 'stopped', outcome: e.message, why: e.message === 'rpc_unavailable' ? `Nothing answers at ${rpc}: start the fork (anvil --fork-url https://mainnet.base.org). Nothing sent.` : `${rpc} is not a local development fork of Base (${e.message}). Nothing sent.` }); return e.message === 'rpc_unavailable' ? 3 : 2 }
   }
   const stateDir = stateArg || (sandbox ? path.join(path.dirname(path.resolve(grantFile)), 'state') : DEFAULT_STATE_DIR)
   // The policy's folders: the user's own (~/.buy-stock-token, where the dashboard keeps it; no flag moves it) and the
@@ -715,16 +717,16 @@ if (isMain) {
     if (policyArg != null) extra = JSON.parse(fs.readFileSync(policyArg, 'utf8'))
     if (approveAbove != null) extra = extra ? { ...extra, approveAboveUsd: Math.min(Number(approveAbove), extra.approveAboveUsd ?? Infinity) } : { maxPerBuyUsd: 1e9, maxPerDayUsd: 1e9, approveAboveUsd: Number(approveAbove) }
     policy = loadPolicy(policyDirs, extra)
-  } catch (e) { print({ event: 'stopped', outcome: 'bad_policy', why: `The spending policy cannot be used (${/^policy_/.test(e.message) ? e.message : 'policy_unreadable'}). Nothing taken.` }); process.exit(2) }
+  } catch (e) { print({ event: 'stopped', outcome: 'bad_policy', why: `The spending policy cannot be used (${/^policy_/.test(e.message) ? e.message : 'policy_unreadable'}). Nothing taken.` }); return 2 }
   // Under a policy the day is counted from the record in the user's own folder; another --state-dir would start a new
   // day with nothing spent, so it is refused while a policy is in force.
-  if (policy && !sandbox && stateArg != null && path.resolve(stateArg) !== path.resolve(DEFAULT_STATE_DIR)) { print({ event: 'stopped', outcome: 'policy_state_dir', why: `A spending policy is in force, and its day is counted in ${DEFAULT_STATE_DIR}: --state-dir cannot move it. Nothing taken.` }); process.exit(2) }
-  const unwritable = (where) => { print({ event: 'stopped', outcome: 'state_unwritable', why: `${where} cannot be written, for the run's lock. Nothing taken.` }); process.exit(3) }
+  if (policy && !sandbox && stateArg != null && path.resolve(stateArg) !== path.resolve(DEFAULT_STATE_DIR)) { print({ event: 'stopped', outcome: 'policy_state_dir', why: `A spending policy is in force, and its day is counted in ${DEFAULT_STATE_DIR}: --state-dir cannot move it. Nothing taken.` }); return 2 }
+  const unwritable = (where) => { print({ event: 'stopped', outcome: 'state_unwritable', why: `${where} cannot be written, for the run's lock. Nothing taken.` }); return 3 }
   let unlockAgent, unlock
-  try { unlockAgent = lockAgent(stateDir, signer.address) } catch (_) { unwritable(`The state folder (${stateDir}; --state-dir for another)`) }
-  if (!unlockAgent) { print({ event: 'stopped', outcome: 'busy', why: 'Another run of this agent (a buy, a revoke or a return) is going on. Nothing taken.' }); process.exit(3) }
-  try { unlock = lockGrant(grantFile) } catch (_) { unlockAgent(); unwritable('The grant file\'s folder') }
-  if (!unlock) { unlockAgent(); print({ event: 'stopped', outcome: 'busy', why: 'Another buy under this grant is running. Nothing taken.' }); process.exit(3) }
+  try { unlockAgent = lockAgent(stateDir, signer.address) } catch (_) { return unwritable(`The state folder (${stateDir}; --state-dir for another)`) }
+  if (!unlockAgent) { print({ event: 'stopped', outcome: 'busy', why: 'Another run of this agent (a buy, a revoke or a return) is going on. Nothing taken.' }); return 3 }
+  try { unlock = lockGrant(grantFile) } catch (_) { unlockAgent(); return unwritable('The grant file\'s folder') }
+  if (!unlock) { unlockAgent(); print({ event: 'stopped', outcome: 'busy', why: 'Another buy under this grant is running. Nothing taken.' }); return 3 }
   const open = openStore(stateDir, signer.address)
   const kept = { policy, sent: sentStore(stateDir, signer.address), approvals: approvalStore(stateDir, signer.address), approval: approvalArg,
     // A smart wallet's approval is asked of Base's own RPC, never of the --rpc the agent chose; a sandbox's, of its fork.
@@ -735,5 +737,6 @@ if (isMain) {
       ? await spendBasket({ request, grant, signer, call: rpcClient(rpc), maxPremium, checkOnly, out: print, open, ack: ack && ack.toLowerCase(), ...kept })
       : await spendBuy({ request, grant, signer, call: rpcClient(rpc), handed, maxPremium, checkOnly, out: print, open, ack: ack && ack.toLowerCase(), ...kept })
   } finally { unlock(); unlockAgent() }
-  process.exit(r.code)
+  return r.code
 }
+if (isMain) process.exitCode = await cli(process.argv.slice(2))

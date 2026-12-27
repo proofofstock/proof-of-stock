@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const D = 'scripts/deploy-testnet.mjs'
+const BH = 'ops/beat-health.mjs', BHT = 'ops/beat-health.test.mjs'
 const G = 'src/PosGuard.sol', V = 'src/examples/GuardedVault.sol', H = 'src/examples/PosGuardHook.sol', VV = 'src/examples/VerdictVerifier.sol'
 
 /**
@@ -137,6 +138,25 @@ export const MUTANTS = Object.freeze([
   ['l2 an unreadable identity keeps the exit limits', V, '        if (flags & IDENTITY_UNREADABLE != 0) return true;\n', '', null, 'test_vault_unreadableIdentityZeroesTheExit'],
   ['l2 a definite NOT_LISTED shuts the exit', V, '        if (issuer == 0) return false;\n        if (flags & PAUSED', '        if (issuer == 0) return true;\n        if (flags & PAUSED', null, 'test_vault_anUnlistedStockKeepsTheExitLimits'],
   ['l2 deposit into a vault the issuer will not let receive', V, '        if (_receiver(address(this)) != 0) revert VaultNotAuthorized(address(this));\n', '', null, 'test_vault_blocklistedVaultZeroesEveryLimit'],
+  // Final review of #784, before mainnet: the anchors check's clearAnchor simulations are capped per pass and carried
+  // over (pm1), and a scan position that cannot be saved is said (pm2).
+  ['pm1 simulations uncapped', BH, '        if (sims >= maxSims || clock() - t0 >= simBudgetMs) break\n', '        if (clock() - t0 >= simBudgetMs) break\n', BHT, 'none over the cap'],
+  ['pm1 simulations untimed', BH, '        if (sims >= maxSims || clock() - t0 >= simBudgetMs) break\n', '        if (sims >= maxSims) break\n', BHT, 'time budget stops the simulations'],
+  ['pm1 round not carried', BH, '    const pending = order.filter((t) => !checked.has(t))', '    const pending = order', BHT, 'one round simulates every watched token once'],
+  ['pm1 round never ends', BH, '    if (left === 0) newRound()\n', '', BHT, 'next pass starts a new round'],
+  ['pm1 a pass with nothing left says "every anchor holds"', BH, '    if (order.every((t) => checked.has(t))) newRound()\n', '', BHT, 'nothing left to simulate as a pass starts'],
+  ['pm1 a failing token holds up the round', BH, '      if (current) order = [...order.filter((t) => t !== current), current]\n', '', BHT, 'keeps failing'],
+  ['pm1 the last round\'s not-holding tokens not first', BH, '      order = [...order.filter((t) => roundBad.has(t)), ...order.filter((t) => !roundBad.has(t))]\n', '', BHT, 'not-holding tokens first'],
+  ['pm1 a token anchored mid-round left out', BH, '    order.push(...watched.filter((t) => !inOrder.has(t)))', '    if (!order.length) order.push(...watched.filter((t) => !inOrder.has(t)))', BHT, 'joins it'],
+  ['pm1 the round order not kept', BH, 'roundBad: [...roundBad], order })', 'roundBad: [...roundBad] })', BHT, 'moved to the back'],
+  ['pm1 round findings dropped', BH, '    const roundBad = new Set(scan.round.roundBad)', '    const roundBad = new Set()', BHT, 'carried through the round'],
+  ['pm1 leftover reads as holding', BH, 'if ((read.catchingUp || read.unchecked) && !read.notHolding.length) return []', 'if (read.catchingUp && !read.notHolding.length) return []', BHT, 'tokens left over'],
+  ['pm1 leftover not said', BH, '  if (anchors && anchors.unchecked && !anchors.notHolding.length) notChecked.push(', '  if (false) notChecked.push(', BHT, 'tokens left over'],
+  ['pm1 a failed simulation drops the round', BH, '      const saved = save()\n      return { error', '      const saved = null\n      return { error', BHT, 'resumes after them'],
+  ['pm2 unsaved not said', BH, '  if (anchors && anchors.unsaved) notChecked.push(', '  if (false) notChecked.push(', BHT, 'scan position not saved'],
+  ['pm2 a failed write ignored', BH, '    if (saved === false) out.unsaved = stateFile\n', '', BHT, 'the result names it'],
+  ['pm2 the log scan hides a failed write', BH, 'if (stateFile) wrote = writeScanState(', 'if (stateFile) writeScanState(', BHT, 'saved: false'],
+  ['pm2 a node failure hides a failed write', BH, "if (wrote === false && e && typeof e === 'object') e.unsaved = true", 'if (false) e.unsaved = true', BHT, 'also when a node then fails'],
 ])
 
 function forge () {

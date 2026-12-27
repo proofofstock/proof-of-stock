@@ -4,7 +4,7 @@
 // answers are graded against the issuers' own lists as /verify reads them, FROZEN at the start (`inputs`), so the grade
 // never moves and anyone can replay it from the receipt.
 //
-// Shared by the server (apps/stocks-web.mjs) and the receipt checker (scripts/agent-test-check.mjs): one draw, one
+// Shared by the server (apps/stocks-web.mjs) and the receipt check (scripts/agent-test-check.mjs): one draw, one
 // grade, one set of sentences. ⚠ A published DRAW_VERSION is never changed in place: a new draw is a new version, and
 // drawTasks() keeps every old one, or old receipts stop replaying (TZ §1.3).
 //
@@ -416,7 +416,7 @@ export function buildReceipt ({ origin, record, answers, grade }) {
 
 /**
  * Every check that needs no network (TZ §6 steps 2 to 6). The online byte comparison and the list hashes against
- * history.mjs registryHash are the checker's (scripts/agent-test-check.mjs), which can import history.mjs.
+ * history.mjs registryHash are the receipt check's (scripts/agent-test-check.mjs), which can import history.mjs.
  * @returns [{ check, ok, detail }]
  */
 export function checkReceiptOffline (receipt, { registryHash } = {}) {

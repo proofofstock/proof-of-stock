@@ -26,7 +26,7 @@
     },
     {
       "name": "the simulated buy reads a wallet from the URL",
-      "find": "      if (url.searchParams.has('wallet')) return send(res, 400, { error: WALLET_IN_URL }, undefined, SIM_HEADERS)\n",
+      "find": "      if (url.searchParams.has('wallet')) return refuseSimulate(req, res, 400, { error: WALLET_IN_URL })\n",
       "replace": "",
       "expect": "FAIL a wallet is never read from a link"
     },

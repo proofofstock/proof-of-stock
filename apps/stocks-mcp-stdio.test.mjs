@@ -189,6 +189,16 @@ const EMPTY_ENV = process.platform === 'win32' ? { SystemRoot: process.env.Syste
   const sc = r.result && r.result.structuredContent
   check('a tool runs against the stubbed REST API and answers with the HTTP server\'s own sentence', r.result && !r.result.isError && /^1 issuer-listed token on Base has exactly that ticker or ISIN: TSLAc\./.test(r.result.content[0].text) && sc.summary === r.result.content[0].text && sc.matches[0].address === T, JSON.stringify(r).slice(0, 400))
   check('...from one GET of the public route, with the query trimmed as the tool trims it', seen.length === 1 && seen[0].path === '/api/find?chain=base&q=TSLA' && (seen[0].init.method || 'GET') === 'GET', JSON.stringify(seen.map((s) => s.path)))
+  // The tool runs on the arguments as the site's tool takes them (apps/mcp-forgiving.mjs: trimmed, a ticker's dollar sign
+  // dropped, an alias renamed), never as the caller wrote them; the spaces above are trimmed by the tool's own code too, so
+  // only what forgive() alone does tells the two apart. Then the schema's limit: a query longer than 64 characters is
+  // refused before any request.
+  const dollar = serverWith({ '/api/find?chain=base&q=TSLA': json(200, body, { date: 'Fri, 18 Dec 2026 09:59:00 GMT' }) })
+  const rd = await call(dollar.server, 'find_stock_token', { chain: 'base', q: '$TSLA' })
+  check('...asked as the site\'s tool takes the arguments: an alias renamed, a ticker\'s dollar sign dropped', dollar.seen.length === 1 && dollar.seen[0].path === '/api/find?chain=base&q=TSLA' && rd.result && !rd.result.isError, JSON.stringify(dollar.seen.map((s) => s.path)) + JSON.stringify(rd).slice(0, 300))
+  const long = serverWith({})
+  const rl = await call(long.server, 'find_stock_token', { chain: 'base', query: 'Tesla tokenized stock on Base, the one Coinbase lists, class A common' })
+  check('...a query longer than the site takes refused by the schema before any request', long.seen.length === 0 && rl.error && rl.error.code === -32602 && /query is too long/.test(rl.error.message), JSON.stringify(rl).slice(0, 300))
   check('...naming itself, and sending no key, cookie or credential when none is set', /^proof-of-stock-mcp-stdio\//.test(seen[0].init.headers['user-agent']) && Object.keys(seen[0].init.headers).every((h) => ['accept', 'user-agent', 'content-type'].includes(h)), JSON.stringify(seen[0].init.headers))
   check('...its time the site\'s (the Date header), never this machine\'s clock, and no registry age made up', sc && sc.generated_at === '2026-12-18T09:59:00.000Z' && !('registry_age_s' in sc) && !('missing' in sc), JSON.stringify(sc).slice(0, 300))
   check('the site\'s time of an answer counts the Age a cache held it', siteNow({ headers: new Headers({ date: 'Fri, 18 Dec 2026 09:59:00 GMT', age: '30' }) }) === Date.parse('2026-12-18T09:59:30Z') && siteNow({ headers: new Headers({}) }) === null)

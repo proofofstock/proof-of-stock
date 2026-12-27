@@ -61,6 +61,19 @@ console.log('what double quotes leave of a request (overnight audit, 09.12)')
   check('spend.mjs on the command line: exit 2, and the hint', s.status === 2 && /single quotes/.test(s.stdout), s.status + s.stdout + s.stderr)
 }
 
+console.log('the command lines end on their own')
+{
+  // On Windows process.exit() right after a fetch can crash Node with 0xC0000409 once the answer is printed (25-26.12):
+  // every script of the skill sets process.exitCode and lets Node end. Comment lines may name it; code may not.
+  const fs = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const scripts = fs.readdirSync(here).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs'))
+  const exits = scripts.flatMap((f) => fs.readFileSync(path.join(here, f), 'utf8').split('\n').map((line, i) => ({ f, i: i + 1, line })))
+    .filter(({ line }) => !/^\s*(\/\/|\*|\/\*)/.test(line) && /\bprocess\s*\.\s*exit\s*\(/.test(line))
+  check('no script of the skill calls process.exit (exit codes go through process.exitCode)', scripts.includes('spend.mjs') && scripts.includes('grant.mjs') && exits.length === 0, exits.map((x) => `${x.f}:${x.i}`).join(', '))
+}
+
 console.log('the request it serves')
 {
   let e = null

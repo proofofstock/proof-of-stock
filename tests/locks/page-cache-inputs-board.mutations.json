@@ -1,5 +1,5 @@
 {
-  "_finding": "Outside review of #748: the landing's board of cases is kept within one page generation, so a case a refresh read is on the next landing rather than up to 30 seconds later. The home cut (owner, 24.12) took the board off the landing (apps/stocks-board.mjs is gone): one line stands where it was, with the strip's look-alike count and a link to Look-alikes; the lock now holds that line.",
+  "_finding": "Outside review of #748: the landing's board of cases is kept within one page generation, so a case a refresh read is on the next landing rather than up to 30 seconds later. The home cut (owner, 24.12) took the board off the landing (apps/stocks-board.mjs is gone): one line stood where it was, with the strip's look-alike count and a link to Look-alikes. The home blocks came back (owner, 25.12): this week's look-alikes block now carries that count, and the lock holds the block.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -7,10 +7,10 @@
   ],
   "mutations": [
     {
-      "name": "the line back on a clock alone",
+      "name": "the look-alikes block back on a clock alone",
       "find": "    const fresh = now() - stripCache.at < STRIP_CACHE_MS && stripCache.gen === pageInputs()\n",
       "replace": "    const fresh = now() - stripCache.at < STRIP_CACHE_MS\n",
-      "expect": "FAIL a look-alike the published list gained, read by a refresh: the landing's line counts it at once"
+      "expect": "FAIL a look-alike the published list gained, read by a refresh: the landing's look-alikes block counts it at once"
     }
   ]
 }

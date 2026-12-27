@@ -1,0 +1,22 @@
+{
+  "_finding": "The site's own check on a beacon's page had a list of its own and dropped most pages. It asks only whether a page from a set exists: an article that does not is not written, and no page with the beacon is left out.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-analytics.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "articles always exist",
+      "find": "return publishedArticles().some((a) => a.slug === p.slice('/articles/'.length))",
+      "replace": "return true",
+      "expect": "FAIL an article, a guide or a digest issue that does not exist is not written"
+    },
+    {
+      "name": "the old isPage callback is put back",
+      "find": "parseHit(url.searchParams, Object.keys(CHAINS), beaconPageExists)",
+      "replace": "parseHit(url.searchParams, Object.keys(CHAINS), (p) => p === '/' || p === '/now' || p === '/scan' || p === '/impostors' || p === '/history' || p === '/status' || p === '/api' || p === '/demo' || (p.startsWith('/docs/') && docs.has(p.slice(6))))",
+      "expect": "FAIL every page with the beacon: its view is written under its load row's label"
+    }
+  ]
+}

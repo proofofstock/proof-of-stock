@@ -142,7 +142,7 @@ tool arguments, then the tool itself.
 | HTTP | Body | When |
 |---|---|---|
 | 200 | `result.isError: true` | The tool ran and could not answer: a registry or the impostor list is not loaded, the registry is too old to verify against, a whitespace-only query. Per tool below. Any other failure answers the fixed text `internal error` (the cause is logged, never returned) |
-| 200 | `error.code: -32602` | `params` is not an object with a string `name`; the tool name is unknown (`unknown tool: …`, the name repeated only when it is letters, digits, `_`, `.` and `-`); the arguments break the tool's input schema (`invalid arguments for <tool>: <what>`) |
+| 200 | `error.code: -32602` | `params` is not an object with a string `name`; the tool name is unknown (`unknown tool. tools/list names all <n>.`, or, when one of our tools is close, `unknown tool. Did you mean <ours>? Arguments that work: <example>. tools/list names all <n>.` with `did_you_mean` in `error.data`; the caller's name is never said back); the arguments break the tool's input schema, or what `check_before_buy`'s or `simulate_buy`'s own reading of them refuses (`usd` with more than 2 decimals, a policy field out of its range or kind) (`invalid arguments for <tool>: <what>`). A refusal of the call's form is answered before a payment sent with it is taken. A ticker that matches no issuer-listed token or several is not a form refusal: it is resolved after the limit, at the call's full units (see [`check_before_buy`](#tool-check_before_buy)) |
 | 200 | `error.code: -32601` | unknown JSON-RPC method (`method not found: …`, the method repeated only when it has the form of one) |
 | 202 | empty | a notification or a client response |
 | 400 | `error.code: -32700` | the body is not JSON |
@@ -303,6 +303,8 @@ effective price and minimum received), `simulate_outcome`, `wallet_checked` (the
 |---|---|
 | `isError` | `the quote source is busy; try again in a few seconds`, as `simulate_buy` |
 | `-32602` | a missing or malformed argument, a key-shaped value anywhere in the arguments or the policy (refused before anything else, never echoed), or any other argument |
+| `-32602` | a fixed rule named in the policy (`issuer_listed` and the others that are always checked): since 26.12 a `-32602` like any argument the check's own reading refuses, no longer an `isError` result |
+| `isError` | a ticker that matches no issuer-listed token exactly (`reason: "ticker_not_exact"`) or several (`ticker_ambiguous`), with `code: "bad_arguments"` and the `candidates`. **Known limit:** resolved against the issuer's list after the limit, so it costs the call's full units and, past the free minute, can come after a payment; send the contract address to avoid it |
 
 The issuer's list unreadable, or a listing the chain does not back yet, is not an error: it is `decision: "unknown"`
 with `issuer_listed` `ok: null` and its reason, and a listing the chain contradicts is `deny`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.

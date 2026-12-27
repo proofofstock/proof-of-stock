@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { guardBeatChecks, beaterOf, beatersOf, readGuardBeat, BEAT_ALERT_MIN, anchorsWatchedOf, guardAnchorChecks, readAnchors, readAnchoredTokens, guardHealthChecks, readScanState, writeScanState, anchorScanFile, ANCHORED_TOPIC, LOG_CHUNK, MAX_RANGES_PER_PASS, PASS_BUDGET_MS } from './beat-health.mjs'
+import { guardBeatChecks, beaterOf, beatersOf, readGuardBeat, BEAT_ALERT_MIN, anchorsWatchedOf, guardAnchorChecks, readAnchors, readAnchoredTokens, guardHealthChecks, readScanState, writeScanState, anchorScanFile, ANCHORED_TOPIC, LOG_CHUNK, MAX_RANGES_PER_PASS, PASS_BUDGET_MS, MAX_SIMS_PER_PASS, SIM_BUDGET_MS } from './beat-health.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -48,9 +48,10 @@ check('...a wrong chain or no contract (definite): bad', guardAnchorChecks({ rec
 
 const word = (a) => '0x' + '0'.repeat(24) + a.slice(2)
 /** A fake Base Sepolia node: `logs` are [block, token]; `clearable` the tokens whose clearAnchor would succeed;
- *  `failLogsAt`: the eth_getLogs call (counted from 1) that fails. */
-const node = ({ chainId = '0x14a34', code = '0x6080', head = 120_000, logs = [], clearable = [], down = [], seen = [], failLogsAt = 0 } = {}) => {
-  let logCalls = 0
+ *  `failLogsAt` / `failSimAt`: the eth_getLogs / clearAnchor call (counted from 1) that fails; `failTokens`: the tokens
+ *  whose clearAnchor read always fails (not a revert). */
+const node = ({ chainId = '0x14a34', code = '0x6080', head = 120_000, logs = [], clearable = [], down = [], seen = [], failLogsAt = 0, failSimAt = 0, failTokens = [] } = {}) => {
+  let logCalls = 0, simCalls = 0
   return async (url, init) => {
     if (down.some((d) => url.includes(d))) throw Object.assign(new Error('x'), { name: 'TimeoutError' })
     const body = JSON.parse(init.body)
@@ -70,6 +71,7 @@ const node = ({ chainId = '0x14a34', code = '0x6080', head = 120_000, logs = [],
       const data = body.params[0].data
       if (!data.startsWith('0x854dc556')) return res('0x' + '0'.repeat(63) + '1' + '0'.repeat(64 * 3)) // global(): a beat
       const token = '0x' + data.slice(-40)
+      if (++simCalls === failSimAt || failTokens.includes(token)) throw Object.assign(new Error('x'), { name: 'TimeoutError' })
       return { ok: true, json: async () => (clearable.includes(token) ? { result: '0x' } : { error: { code: 3, message: 'execution reverted' } }) }
     }
     if (body.method === 'eth_gasPrice') return res('0x1')
@@ -77,6 +79,8 @@ const node = ({ chainId = '0x14a34', code = '0x6080', head = 120_000, logs = [],
     throw new Error('unexpected ' + body.method)
   }
 }
+/** The tokens whose clearAnchor was simulated, in order. */
+const sims = (seen) => seen.filter(([, m, p]) => m === 'eth_call' && p[0].data.startsWith('0x854dc556')).map(([, , p]) => '0x' + p[0].data.slice(-40))
 const ranges = (seen) => seen.filter(([, m]) => m === 'eth_getLogs').map(([, , p]) => [Number(p[0].fromBlock), Number(p[0].toBlock)])
 const contiguous = (r, from) => r.length > 0 && r[0][0] === from && r.every(([f, t], i) => t - f + 1 <= LOG_CHUNK && (i === 0 || f === r[i - 1][1] + 1))
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'beat-health-'))
@@ -139,7 +143,7 @@ try {
     const blocker = path.join(tmpRoot, 'not-a-dir')
     fs.writeFileSync(blocker, 'x')
     check('...a write that cannot land says so and leaves nothing behind', writeScanState(path.join(blocker, 'f.json'), { guard: X, to: 1, tokens: [] }) === false)
-    for (const bad of ['{not json', JSON.stringify({ v: 1, guard: 'nope', to: 1, tokens: [] }), JSON.stringify({ v: 1, guard: X, to: -1, tokens: [] }), JSON.stringify({ v: 1, guard: X, to: 1, tokens: ['0x12'] }), JSON.stringify({ v: 2, guard: X, to: 1, tokens: [] })]) {
+    for (const bad of ['{not json', JSON.stringify({ v: 1, guard: X, to: 1, tokens: [], checked: ['0x12'] }), JSON.stringify({ v: 1, guard: X, to: 1, tokens: [], roundBad: 'x' }), JSON.stringify({ v: 1, guard: 'nope', to: 1, tokens: [] }), JSON.stringify({ v: 1, guard: X, to: -1, tokens: [] }), JSON.stringify({ v: 1, guard: X, to: 1, tokens: ['0x12'] }), JSON.stringify({ v: 2, guard: X, to: 1, tokens: [] })]) {
       fs.writeFileSync(file, bad)
       if (readScanState(file) !== null) check('a corrupt state file is ignored: ' + bad.slice(0, 30), false)
     }
@@ -172,6 +176,106 @@ try {
     await guardHealthChecks({ record: arec, notChecked: [], stateFile: stateFile(), fetchImpl: node({ seen: seen2 }) })
     const firstLogs = seen2.findIndex(([, m]) => m === 'eth_getLogs'), firstBeat = seen2.findIndex(([, m, p]) => m === 'eth_call' && !p[0].data.startsWith('0x854dc556'))
     check('the beat is read before the anchors scan starts', firstBeat >= 0 && firstLogs > firstBeat)
+  }
+  // Final review of #784: the clearAnchor simulations are capped per pass like the log ranges, the rest carried over.
+  // 45 watched tokens: the record's three and 42 from the logs.
+  const many = Array.from({ length: 42 }, (_, i) => '0x' + (0x100 + i).toString(16).padStart(40, '0'))
+  const manyLogs = many.map((t, i) => [GUARD_AT + 1 + i, t])
+  const ALL = [DS, CB, X, ...many]
+  const pass = async (file, opts = {}) => {
+    const seen = [], notChecked = []
+    const checks = await guardHealthChecks({ record: arec, stateFile: file, notChecked, fetchImpl: node({ head: GUARD_AT + 100, logs: manyLogs, seen, ...opts }) })
+    return { sims: sims(seen), notChecked, anchors: checks.filter((c) => c.key === 'posguard:anchors') }
+  }
+  {
+    const file = stateFile()
+    const p = [], left = []
+    for (let i = 0; i < 4; i++) { p.push(await pass(file)); left.push(readScanState(file).checked.length) }
+    check('more watched tokens than the cap: the simulations are spread over passes, none over the cap', p.map((x) => x.sims.length).join() === '20,20,5,20' && p.every((x) => x.sims.length <= MAX_SIMS_PER_PASS), p.map((x) => x.sims.length).join())
+    check('...one round simulates every watched token once, in order', JSON.stringify([...p[0].sims, ...p[1].sims, ...p[2].sims]) === JSON.stringify(ALL))
+    check('...tokens left over: "not checked (N of M tokens left)", never "every anchor holds"', p[0].anchors.length === 0 && p[0].notChecked.some((t) => t.includes('25 of 45 tokens left')) && p[1].anchors.length === 0 && p[1].notChecked.some((t) => t.includes('5 of 45 tokens left')))
+    check('...the round complete: the anchors line comes back, and the next pass starts a new round from the first token', p[2].anchors.length === 1 && !p[2].anchors[0].bad && p[2].notChecked.length === 0 && p[3].sims[0] === DS && p[3].notChecked.some((t) => t.includes('25 of 45')) && left.join() === '20,40,0,20', left.join())
+    const st = readScanState(file)
+    check('...the round is kept in the state file beside the scan position', st && st.checked.length === 20 && st.roundBad.length === 0 && st.to === GUARD_AT + 100)
+  }
+  {
+    // An anchor found not holding early in a round is said at once and stays said until the round ends.
+    const file = stateFile(), late = many[30]
+    const p1 = await pass(file, { clearable: [DS] }), p2 = await pass(file, { clearable: [DS, late] }), p3 = await pass(file, { clearable: [DS, late] })
+    check('a not-holding anchor in a partial round: bad at once, no "tokens left" line', p1.anchors.length === 1 && p1.anchors[0].bad && p1.anchors[0].text.includes(DS) && !p1.notChecked.some((t) => /tokens left/.test(t)))
+    check('...carried through the round (not simulated again) and joined by one found later', !p2.sims.includes(DS) && p2.anchors[0].bad && p2.anchors[0].text.includes(DS) && p2.anchors[0].text.includes(late))
+    check('...the round ends with both named', p3.anchors.length === 1 && p3.anchors[0].bad && p3.anchors[0].text.includes(DS) && p3.anchors[0].text.includes(late))
+    const p4 = await pass(file), p5 = await pass(file), p6 = await pass(file)
+    check('...the next round simulates the last round\'s not-holding tokens first', p4.sims[0] === DS && p4.sims[1] === late, p4.sims.slice(0, 2).join())
+    check('...cleared since: the new round stays silent while partial, then clears', p4.anchors.length === 0 && p5.anchors.length === 0 && p6.anchors.length === 1 && !p6.anchors[0].bad)
+  }
+  {
+    const file = stateFile()
+    await pass(file) // the log scan reaches the head; this pass is about the simulations only
+    let t = 0, seen = []
+    const r = await readAnchors({ record: arec, stateFile: file, clock: () => (t += 5_000), fetchImpl: node({ head: GUARD_AT + 100, logs: manyLogs, seen }) })
+    check('the time budget stops the simulations early, between calls', sims(seen).length >= 1 && sims(seen).length < MAX_SIMS_PER_PASS && r.unchecked && r.unchecked.left === 25 - sims(seen).length && SIM_BUDGET_MS + PASS_BUDGET_MS <= 60_000, String(sims(seen).length))
+    seen = []
+    const r2 = await readAnchors({ record: arec, stateFile: stateFile(), maxSims: 3, fetchImpl: node({ head: GUARD_AT + 100, logs: manyLogs, seen }) })
+    check('...and the call cap is the one given', sims(seen).length === 3 && r2.unchecked.left === 42 && r2.unchecked.of === 45)
+  }
+  {
+    const file = stateFile()
+    const r = await readAnchors({ record: arec, stateFile: file, fetchImpl: node({ head: GUARD_AT + 100, logs: manyLogs, failSimAt: 5 }) })
+    const st = readScanState(file)
+    const seen = []
+    await readAnchors({ record: arec, stateFile: file, fetchImpl: node({ head: GUARD_AT + 100, logs: manyLogs, seen }) })
+    check('a node failing mid-round: not checked, the tokens simulated before it kept, the next pass resumes after them', r.error && !r.definite && st && st.checked.join() === ALL.slice(0, 4).join() && sims(seen)[0] === ALL[5])
+    check('...the token whose read failed is moved to the back of the round (kept in the file)', st.order[st.order.length - 1] === ALL[4] && st.order.length === 45)
+  }
+  {
+    // One token whose read always fails (not a revert) must not hold up the round: it goes to the back each time.
+    const file = stateFile()
+    const p = []
+    for (let i = 0; i < 4; i++) p.push(await pass(file, { failTokens: [DS] }))
+    check('a token whose read keeps failing: that pass is not checked, then the others are simulated first', p[0].sims.join() === DS && p[0].notChecked.some((t) => /anchors \(/.test(t)) && p[1].sims.length === 20 && p[1].sims[0] === CB && !p[1].sims.includes(DS) && p[2].sims.length === 20, p.map((x) => x.sims.length).join())
+    check('...every other token gets simulated; the failing one is reached last and the round waits for it', p[3].sims.length === 5 && p[3].sims[4] === DS && new Set([...p[1].sims, ...p[2].sims, ...p[3].sims]).size === 45 && p[3].anchors.length === 0)
+  }
+  {
+    // A round left complete but never reset (a hand-edited file): a new round starts, never "every anchor holds" unread.
+    const file = stateFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ v: 1, guard: arec.contracts.PosGuard.address, to: GUARD_AT + 100, tokens: many, checked: ALL, roundBad: [] }))
+    const p = await pass(file)
+    check('nothing left to simulate as a pass starts: a new round, not "every anchor holds" from no simulation', p.sims.length === 20 && p.sims[0] === DS && p.anchors.length === 0 && p.notChecked.some((t) => t.includes('25 of 45')))
+  }
+  {
+    // A token anchored mid-round joins the round: the round cannot complete before it is simulated.
+    const file = stateFile(), NEW = '0x' + '66'.repeat(20)
+    const more = { head: GUARD_AT + 200, logs: [...manyLogs, [GUARD_AT + 150, NEW]] }
+    const p1 = await pass(file), p2 = await pass(file, more), p3 = await pass(file, more)
+    check('a token anchored mid-round joins it: simulated before the round completes', p1.sims.length === 20 && p2.sims.length === 20 && p2.notChecked.some((t) => t.includes('6 of 46')) && p3.sims.length === 6 && p3.sims[5] === NEW && p3.anchors.length === 1 && !p3.anchors[0].bad, [p1, p2, p3].map((x) => x.sims.length).join())
+  }
+  {
+    // The scan position cannot be written: the pass says so.
+    const blocker = path.join(tmpRoot, 'blocks-the-state-dir')
+    fs.writeFileSync(blocker, 'x')
+    const file = path.join(blocker, 'posguard-anchors.json')
+    const r = await readAnchors({ record: arec, stateFile: file, fetchImpl: node({ head: GUARD_AT + 100, logs: manyLogs }) })
+    check('a state file that cannot be written: the result names it (unsaved), the anchors still read', r.unsaved === file && Array.isArray(r.watched) && !r.error)
+    const t = await readAnchoredTokens({ guard: X, fromBlock: GUARD_AT, head: GUARD_AT + 10, stateFile: file, fetchImpl: node() })
+    const ok = await readAnchoredTokens({ guard: X, fromBlock: GUARD_AT, head: GUARD_AT + 10, stateFile: stateFile(), fetchImpl: node() })
+    check('...the log scan reports the failed write (saved: false), a landed one saved: true', t.saved === false && ok.saved === true)
+    const notChecked = []
+    await guardHealthChecks({ record: arec, stateFile: file, notChecked, fetchImpl: node({ head: GUARD_AT + 100, logs: manyLogs }) })
+    check('...stp-health says "scan position not saved" in the heartbeat', notChecked.some((x) => /scan position not saved/.test(x) && x.includes(file)), JSON.stringify(notChecked))
+    const e = await readAnchors({ record: arec, stateFile: file, fetchImpl: node({ head: GUARD_AT + 3 * LOG_CHUNK, failLogsAt: 2 }) })
+    check('...also when a node then fails: the error and the unsaved position both said', e.error && !e.definite && e.unsaved === file)
+    const fine = []
+    await guardHealthChecks({ record: arec, stateFile: stateFile(), notChecked: fine, fetchImpl: node({ head: GUARD_AT + 100 }) })
+    check('...a pass whose file lands says nothing of it', !fine.some((x) => /not saved/.test(x)))
+  }
+  {
+    const file = stateFile()
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ v: 1, guard: arec.contracts.PosGuard.address, to: GUARD_AT + 100, tokens: many }))
+    const st = readScanState(file)
+    check('a state file from before the round was kept: read, and a new round starts', st && st.checked.length === 0 && st.roundBad.length === 0 && st.tokens.length === 42)
   }
 } finally { fs.rmSync(tmpRoot, { recursive: true, force: true }) }
 console.log(`\n${passed} passed, ${failed} failed`)

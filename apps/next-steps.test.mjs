@@ -197,7 +197,11 @@ try {
 
   console.log('fix lines')
   const bad = await mcp('check_before_buy', { chain: 'base', token: NV, usd: 1.234 })
-  check('a bad_arguments error says how to fix it, in text and as fix', bad.result?.isError === true && bad.result.content[0].text.endsWith(FIX_OF.check_before_buy) && bad.result.structuredContent.fix === FIX_OF.check_before_buy, J(bad.result))
+  // Refused by the tool's own parser before the call runs (and before a held payment is taken, 26.12): -32602, its fix line last.
+  // A refusal the tool itself gives (a ticker no issuer lists on the chain): the error result carries the fix line too.
+  const nf = await mcp('check_before_buy', { chain: 'base', token: 'ZZQQX', usd: 100 })
+  check('a bad_arguments error result from the tool says how to fix it, in text and as fix', nf.result?.isError === true && nf.result.structuredContent?.code === 'bad_arguments' && nf.result.content[0].text.endsWith(FIX_OF.check_before_buy) && nf.result.structuredContent.fix === FIX_OF.check_before_buy, J(nf))
+  check('a bad_arguments error says how to fix it, in text and as fix', bad.error?.code === -32602 && bad.error.data?.code === 'bad_arguments' && bad.error.message.endsWith(FIX_OF.check_before_buy) && !bad.result, J(bad))
   const schema = await mcp('get_stock_passport', { chain: 'base', address: 'nope' })
   check('a schema refusal (-32602) says it too', schema.error?.code === -32602 && schema.error.message.endsWith(FIX_OF.get_stock_passport), J(schema))
   check('every tool that takes a token has a fix line on both transports', ['check_before_buy', 'simulate_buy', 'get_stock_passport', 'verify_stock_tokens', 'find_stock_token'].every((t) => /^To fix: /.test(FIX_OF[t]) && /^To fix: /.test(FIX_HTTP_OF[t])))

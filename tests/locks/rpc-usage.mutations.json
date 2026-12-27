@@ -83,6 +83,18 @@
       "find": "const sameNode = (u) => String(u ?? '').trim().replace(/\\/+$/, '')",
       "replace": "const sameNode = (u) => String(u ?? '').trim()",
       "expect": "FAIL ...the same node written with a trailing slash"
+    },
+    {
+      "name": "the hour is a thousand hours long",
+      "find": "subLines('1h') } catch (_) {} }, everyMs)",
+      "replace": "subLines('1h') } catch (_) {} }, everyMs * 1000)",
+      "expect": "FAIL the line is written once an hour, by a timer that does not keep the process running"
+    },
+    {
+      "name": "the timer keeps a finished process running",
+      "find": "    if (t.unref) t.unref()\n",
+      "replace": "",
+      "expect": "FAIL the line is written once an hour, by a timer that does not keep the process running"
     }
   ]
 }

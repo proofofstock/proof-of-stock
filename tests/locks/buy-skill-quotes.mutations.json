@@ -14,7 +14,7 @@
     },
     {
       "name": "buy.mjs prints only the usage line",
-      "find": "  if (amountHint(request)) { console.error(amountHint(request)); process.exit(2) }\n",
+      "find": "  if (amountHint(request)) { console.error(amountHint(request)); return 2 }\n",
       "replace": "",
       "expect": "FAIL buy.mjs on the command line: exit 2, and the hint"
     }

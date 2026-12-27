@@ -123,16 +123,24 @@ const CHECK_HEADERS = Object.freeze({ 'access-control-allow-origin': '*', 'acces
 // `early`: null, or (req, res, units) → true when the site's rule for a refusal answered before the gate lets this one be
 // answered now (apps/stocks-web.mjs earlyAllowed: no key unit, no pass minute, never a 402 or a payment taken; counted
 // on the free minute as the gate would). An unknown chain goes that way: a request for a chain not served is refused
-// first and costs nothing a client paid for. Every other refusal still costs its one unit through the gate, as below.
-export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clientIp, now = Date.now, signed = null, early = null }) {
+// first and costs nothing a client paid for. Every other refusal still costs its one unit, as below.
+// `refusalGate`: null, or (req, res, { units, cors }) → true when the route may send a refusal that costs its unit
+// (apps/stocks-web.mjs refusalGate: a key is charged it and a pass holder's minute counts it, as through the gate; a
+// client with neither has it counted on its free minute while room is left and is answered the 400 past it, never the
+// pass's 402 and never a payment taken). Null: the plain gate, as before.
+export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clientIp, now = Date.now, signed = null, early = null, refusalGate = null }) {
   return async function routeCheck (req, res, url) {
     const startedAt = now()
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', CHECK_HEADERS)
     let raw, fromText = true
-    // A refused call costs one unit, as on MCP (batchUnits): refusals are not a free way to probe the parser.
-    const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return send(res, status, bodyWithFix('check_before_buy', status, { error }), undefined, CHECK_HEADERS) }
+    // A refused call costs one unit, as on MCP (batchUnits): refusals are not a free way to probe the parser. Never a 402
+    // and never a payment taken for it: a request that could only be refused is that 400 (refusalGate).
+    const mayRefuse = refusalGate
+      ? () => refusalGate(req, res, { units: 1, cors: CHECK_HEADERS })
+      : async () => !(await limitGate(req, res, { units: 1, cors: CHECK_HEADERS }))
+    const refuse = async (status, error) => { if (!(await mayRefuse())) return; return send(res, status, bodyWithFix('check_before_buy', status, { error }), undefined, CHECK_HEADERS) }
     // A signature asked of a server that does not sign now: the same refusal, with its closed reason beside the words.
-    const refuseOff = async () => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return; return send(res, 400, bodyWithFix('check_before_buy', 400, { error: SIGNING_OFF_ERROR, signed_verdict_refused: 'signing_off' }), undefined, CHECK_HEADERS) }
+    const refuseOff = async () => { if (!(await mayRefuse())) return; return send(res, 400, bodyWithFix('check_before_buy', 400, { error: SIGNING_OFF_ERROR, signed_verdict_refused: 'signing_off' }), undefined, CHECK_HEADERS) }
     let signedAsk = false, nonce = null
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (url.searchParams.has('wallet')) return refuse(400, WALLET_IN_URL)

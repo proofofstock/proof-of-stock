@@ -734,9 +734,9 @@ Everything above is checked by our service, off chain. PosGuard is the same iden
 contract, at the moment another contract calls it: it reads the issuer's own factory live, and our keys can only stop
 buying for a while, never make a token pass. It is deployed on **Base Sepolia, a testnet only**, for public testing
 before an outside audit. It protects nothing yet, its tokens are worthless test tokens, and it pins testnet stand-ins
-where Coinbase's and Dinari's factories would be. The testnet contract now at
-`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933` on Base Sepolia is the previous version, from before the fixes of
-18 December 2026, and is to be replaced by a redeploy of the fixed code. What it proves, what it does not, and every address are in
+where Coinbase's and Dinari's factories would be. The testnet contract is at
+`0x07fEF10Bd1F4eEb26db3E55F37E5aE163Eed3EAC` on Base Sepolia, deployed on 26 December 2026 with the fixed
+code. What it proves, what it does not, and every address are in
 `docs/guard-registry.md` ("PosGuard on Base Sepolia (testnet)") in the public repository. It is not on any mainnet.
 
 <a id="assumptions"></a>

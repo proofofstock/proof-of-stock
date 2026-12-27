@@ -65,6 +65,12 @@
       "find": "    echo \"STOPPED before deploy.sh: $SHORT is neither gated nor switched (see above)\"\n    ssh \"$HOST\" \"rm -rf $IN $IN.tar\" || true; exit \"$RC\"\n",
       "replace": "    ssh \"$HOST\" \"rm -rf $IN $IN.tar\"\n    echo \"STOPPED before deploy.sh: $SHORT is neither gated nor switched (see above)\"; exit \"$RC\"\n",
       "expect": "FAIL ...the STOPPED line comes before the cleanup"
+    },
+    {
+      "name": "the override reaches the host as any word",
+      "find": "case \"$UNKNOWN\" in ''|warn) ;; *) echo \"REFUSED: POS_UNITS_DRIFT_UNKNOWN is warn or unset, not $UNKNOWN\"; exit 2 ;; esac\n",
+      "replace": "",
+      "expect": "FAIL ship.sh passes POS_UNITS_DRIFT_UNKNOWN to the host only as warn or nothing"
     }
   ]
 }

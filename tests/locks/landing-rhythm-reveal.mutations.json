@@ -73,6 +73,18 @@
       "expect": "FAIL ...and once a sliver of it shows with no scroll after, after 1.5 s it stands"
     },
     {
+      "name": "the wait is not started again on a scroll",
+      "find": "      if (showing) wait()\n",
+      "replace": "",
+      "expect": "FAIL 375 px at 30 px/s: a section read at a reading pace plays"
+    },
+    {
+      "name": "the hold the pace check drives is not the one the page arms",
+      "find": "go(false) }, HOLD_MAX_MS) }",
+      "replace": "go(false) }, HOLD_MAX_MS + 1) }",
+      "expect": "FAIL 375 px at 30 px/s: the hold's timer ran on the test's clock"
+    },
+    {
       "name": "one the reader jumps past stays held",
       "find": "      if (el.getBoundingClientRect().bottom < 0) { go(false); return }\n",
       "replace": "",

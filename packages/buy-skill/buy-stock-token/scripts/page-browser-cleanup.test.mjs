@@ -36,7 +36,7 @@ async function run (env, { signal = null, limitMs = 150000 } = {}) {
   const tmp = fs.mkdtempSync(path.join(root, 'pos-buy-chrome-t'))
   const base = { ...process.env }
   // A lock running this file passes its own expectation; the children get only the case's.
-  for (const k of ['MUTATE_LOCK_EXPECT', 'POS_BROWSER_TEST_FAIL', 'POS_BROWSER_TEST_WATCHDOG_MS', 'POS_BROWSER_TEST_BAD_STARTS']) delete base[k]
+  for (const k of ['MUTATE_LOCK_EXPECT', 'POS_BROWSER_TEST_FAIL', 'POS_BROWSER_TEST_WATCHDOG_MS', 'POS_BROWSER_TEST_BAD_STARTS', 'POS_BROWSER_TEST_BAD_PORTS']) delete base[k]
   const child = spawn(process.execPath, [TEST], { env: { ...base, TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
   child.stdout.on('data', (d) => { out += d }); child.stderr.on('data', (d) => { out += d })
@@ -88,6 +88,14 @@ console.log('a browser that does not start the first time')
   const r = await run({ MUTATE_LOCK_EXPECT: 'FAIL ' + label, POS_BROWSER_TEST_FAIL: label, POS_BROWSER_TEST_BAD_STARTS: '1' })
   check('is started again, and the run goes on to the first scene', /retry: the browser did not start/.test(r.out) && r.code === 1 && /stopped at the line the mutation lock expects/.test(r.out), JSON.stringify({ code: r.code, tail: r.out.slice(-300) }))
   check('...from a fresh profile', profiles(r.seen).length === 2, [...r.seen].join(', '))
+  check('...and nothing is left in the temp folder', r.left.length === 0, r.left.join(', '))
+}
+// The port file is there before the number is in it, and a browser can die right after writing it (a CI run, 27.12).
+console.log('a browser whose port file is empty at first, and whose port then does not answer')
+{
+  const label = 'the page loads with the request and a Connect button'
+  const r = await run({ MUTATE_LOCK_EXPECT: 'FAIL ' + label, POS_BROWSER_TEST_FAIL: label, POS_BROWSER_TEST_BAD_PORTS: '1' })
+  check('an empty port file is waited for, a port that does not answer is a start that failed, and the run goes on', /retry: the browser did not start \(it wrote its port and did not answer/.test(r.out) && r.code === 1 && /stopped at the line the mutation lock expects/.test(r.out), JSON.stringify({ code: r.code, tail: r.out.slice(-300) }))
   check('...and nothing is left in the temp folder', r.left.length === 0, r.left.join(', '))
 }
 console.log('a browser that never starts')

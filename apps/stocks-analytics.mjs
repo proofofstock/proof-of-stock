@@ -1,6 +1,6 @@
 // apps/stocks-analytics.mjs: our own visit counter (docs/legal.md "What we count"). No cookies, no third party, no
 // stored address. Three kinds of row, appended per UTC day to <dir>/hits-YYYY-MM-DD.jsonl:
-//   load  the server sent a page (/, a docs page, /history, /status), with the requester's class: browser, bot or tool,
+//   load  the server sent a page (/, a docs page, /history, /status and the rest), with the requester's class: browser, bot or tool,
 //         and `ref_host`, the host of the page that linked here from its Referer (host only: no path, no query, no
 //         port; null for none, an address or our own site). Since 10.12, so a day's spike can be traced to where it
 //         came from even when the visitors ran no script (the beacon's own ref_host counts people only).
@@ -10,7 +10,8 @@
 //         bot, `bot`, its crawler's name from BOTS ("gptbot", "claudebot"...; "other" otherwise), never the user agent.
 //         A Referer host of an AI assistant's own site is already in ref_host; aiRefLabel() names it with the same
 //         labels when the counts are read. No new per-visitor field
-//   view / hide   apps/stocks-web/beacon.js: a page was shown, or hidden after N visible seconds
+//   view / hide   apps/stocks-web/beacon.js: a page was shown, or hidden after N visible seconds. Its page label is the
+//         load row's (pageLabel), so the two compare
 //   act   an action on the page, as a KIND from ACTIONS (which button, which kind of search and whether it found
 //         anything, which question opened, how far down the page): never the text typed, never a position on screen
 //   mcp   an MCP call: the JSON-RPC method and, for tools/call, the tool name, and the network it came from as its
@@ -71,7 +72,34 @@ import { ARG_RULES } from '../scripts/lib/mcp-args.mjs'
 import { ALIAS_NAMES, FORGIVEN_META_KEY } from './mcp-forgiving.mjs'
 
 export const BOT_UA = /bot|crawl|spider|slurp|preview|curl|wget|python|go-http|headless|httpx|axios|node-fetch|undici|scan|monitor|uptime|facebookexternalhit|whatsapp|telegram|discord|slack|embedly|okhttp|java\/|libwww|zgrab|masscan|nuclei|lighthouse|pingdom/i
-const PAGE = /^\/(|history|status|scan|docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80})$/
+// The pages that load beacon.js, as a closed list: a beacon naming anything else is dropped. A page added to the site
+// with the beacon is added here (apps/stocks-analytics.test.mjs asks the site for each).
+export const BEACON_PAGES = Object.freeze([
+  '/', '/now', '/scan', '/impostors', '/impostors/digest', '/history', '/status', '/record', '/api', '/demo', '/widget',
+  '/pricing', '/integrators', '/about', '/terms', '/privacy', '/security', '/guides/', '/articles/',
+])
+const BEACON_PAGE_SET = new Set(BEACON_PAGES)
+const DOC_PAGE = /^\/docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80}\.md$/
+// A guide's or an article's slug, in the articles module's charset (apps/stocks-articles.mjs SLUG). The length cap,
+// SLUG_MAX, is the counter's own: that module sets none.
+const SLUG_PAGE = /^\/(?:guides|articles)\/([a-z0-9]+(?:-[a-z0-9]+)*)$/
+export const SLUG_MAX = 80
+const DIGEST_PAGE = /^\/impostors\/digest\/\d{4}-\d{2}-\d{2}$/
+const TOKEN_PAGE = /^\/token\/[A-Z0-9][A-Z0-9.-]{0,11}$/ // apps/stocks-token-page.mjs TICKER_RE
+/**
+ * The label of the page a beacon's path names, the same one the page's load row carries; null when no page with the
+ * beacon has that path. /docs/ is its README.md, and every ticker page is /token (no ticker is written).
+ * @param {string} p  the beacon's path under the site's root
+ * @returns {string|null}
+ */
+export function pageLabel (p) {
+  if (BEACON_PAGE_SET.has(p)) return p
+  if (p === '/docs/') return '/docs/README.md'
+  if (DOC_PAGE.test(p) || DIGEST_PAGE.test(p)) return p
+  const m = SLUG_PAGE.exec(p)
+  if (m) return m[1].length <= SLUG_MAX ? p : null
+  return TOKEN_PAGE.test(p) ? '/token' : null
+}
 const ADDRESS = /^0x[0-9a-f]{40}$/
 const SYMBOL = /^[A-Za-z0-9.]{1,12}$/
 const HOST = /^[a-z0-9.-]{1,80}$/
@@ -263,7 +291,7 @@ export const DEFAULT_IGNORE = Object.freeze(['127.0.0.0/8', '::1/128'])
 // Our own programs: the outside canary and the daily public exam (scripts/exam.mjs asks about some 340 tokens a day).
 // Counted, they would be most of the API use the site reports, all of it ours.
 // Since 08.12 (the 30-day agent count, apps/stocks-agent-count.mjs, which must never count us): every program of ours
-// that calls the site by name, the health check, the live invariants, the Telegram bot and the agent-test checker too.
+// that calls the site by name, the health check, the live invariants, the Telegram bot and the agent-test receipt check too.
 // The live probe of simulate_buy and check_before_buy (scripts/stocks/simulate-probe.mjs) is one of them.
 // Not the guard (proofofstock-guard/) or its examples: those run in other people's agents and count.
 export const IGNORE_UA = /proofofstock-(canary|exam|health|invariants|probe|tg-bot|agent-test-check|site|asn-db)\b/i
@@ -563,21 +591,22 @@ export function ignoredAddress (entries, ip) {
   return entries.some((e) => e.bytes.length === bytes.length && samePrefix(e.bytes, bytes, e.bits))
 }
 
-/** Parses and checks a beacon query; null when it is not one we take. */
+/** Parses and checks a beacon query; null when it is not one we take. isPage is asked with the page's label. */
 export function parseHit (sp, chains, isPage = () => true) {
   const event = sp.get('k')
   if (event !== 'view' && event !== 'hide' && event !== 'act') return null
-  const page = String(sp.get('p') || '')
-  if (!PAGE.test(page) || !isPage(page)) return null
+  const page = pageLabel(String(sp.get('p') || ''))
+  if (!page || !isPage(page)) return null
   if (event === 'act') {
     const x = String(sp.get('x') || ''), v = String(sp.get('v') || '')
     if (!Object.hasOwn(ACTIONS, x) || !ACTIONS[x].test(v)) return null
     return { event, page, action: x, value: v }
   }
   const t = Math.floor(Number(sp.get('t')))
-  const chain = chains.includes(sp.get('c')) ? sp.get('c') : null
-  const a = String(sp.get('a') || '').toLowerCase()
-  const s = String(sp.get('s') || '')
+  const chain = page === '/' && chains.includes(sp.get('c')) ? sp.get('c') : null
+  // Which passport was open: the terminal's own, so read from the landing's beacon alone.
+  const a = page === '/' ? String(sp.get('a') || '').toLowerCase() : ''
+  const s = page === '/' ? String(sp.get('s') || '') : ''
   const r = String(sp.get('r') || '').toLowerCase()
   return {
     event, page,

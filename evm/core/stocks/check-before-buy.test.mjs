@@ -118,9 +118,9 @@ console.log('the arguments and the policy')
   const key = '0x' + 'ab'.repeat(32)
   const k1 = parseInput({ chain: 'base', token: A, usd: 25, wallet: key }), k2 = parseInput({ chain: 'base', token: A, usd: 25, policy: { note: key } })
   check('a private key, as the wallet or inside the policy, is refused with the warning and never echoed', k1.error === KEY_WARNING && k2.error === KEY_WARNING && !JSON.stringify([k1, k2]).includes('abab'))
-  // A ticker is taken (owner, 15.12) and kept as written for the checker to resolve; an address is lowercased.
+  // A ticker is taken (owner, 15.12) and kept as written for the server to resolve; an address is lowercased.
   const tk = parseInput({ chain: 'base', token: 'TSLAc', usd: 25 }).input
-  check('a ticker is taken as written, byAddress false, for the checker to resolve', tk && tk.token === 'TSLAc' && tk.byAddress === false)
+  check('a ticker is taken as written, byAddress false, for the server to resolve', tk && tk.token === 'TSLAc' && tk.byAddress === false)
   const lc = parseInput({ chain: 'base', token: '0x' + 'AB'.repeat(20), usd: 25 }).input
   check('an address is lowercased, byAddress true', lc?.byAddress === true && lc.token === '0x' + 'ab'.repeat(20), JSON.stringify(lc))
   check('anything else is refused, naming both forms', /^token must be a contract address \(0x and 40 hex digits\) or a ticker/.test(parseInput({ chain: 'base', token: 'TSLA!', usd: 25 }).error || '') && /or a ticker/.test(parseInput({ chain: 'base', token: 'X'.repeat(17), usd: 25 }).error || ''))

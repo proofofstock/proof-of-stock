@@ -7,7 +7,7 @@
   ],
   "mutations": [
     {
-      "name": "the site checker gets no search",
+      "name": "the site's check_before_buy gets no search",
       "find": "find: (c, q) => simData.find(c, q), now,",
       "replace": "now,",
       "expect": "FAIL check_before_buy by ticker on the site"

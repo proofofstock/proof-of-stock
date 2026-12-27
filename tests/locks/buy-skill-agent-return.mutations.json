@@ -37,6 +37,12 @@
       "expect": "FAIL ...both locks given up on the way out"
     },
     {
+      "name": "the command line keeps both locks on the exit-6 path",
+      "find": "      } catch (e) { failed = e } finally { unlock(); unlockAgent() }",
+      "replace": "      } catch (e) { failed = e } finally { if (!(failed && failed.hash)) { unlock(); unlockAgent() } }",
+      "expect": "FAIL ...both locks given up on the way out"
+    },
+    {
       "name": "C6: a return goes to any wallet a grant names",
       "find": "  if (src && src !== account) {",
       "replace": "  if (false) {",

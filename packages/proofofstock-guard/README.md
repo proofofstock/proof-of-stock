@@ -8,7 +8,9 @@ A pre-trade check for agents that buy tokenized stocks on **Base** (Coinbase's t
 answer comes from [proofofstock.com](https://proofofstock.com).
 
 - **Never trades.** The guard reads public endpoints (and, on Base, the chain) and returns a decision.
-- **Fails closed.** If the registry cannot be read, it does not allow the buy, unless you set `failOpen`.
+- **Fails closed.** If the registry cannot be read, it does not allow the buy, unless you set `failOpen`. A `200` that
+  carries no JSON verdict (a captive portal's or a proxy's page, a body cut short, an empty one, a content-type that is
+  not JSON) counts as not read (0.7.2, `reason_code: no_verdict`).
 - **No evidence, no buy.** A listed answer must carry the issuer list it was decided against (`list_proof`), not stale
   and read within `maxRegistryAgeS` (900 s).
 - **It does not take our word for it (0.3.0).** A listed answer is believed only if, on Base, the address has the
@@ -53,7 +55,7 @@ answer comes from [proofofstock.com](https://proofofstock.com).
   Ondo token in a batch read as Robinhood's in a browser, where the issuer's list is not read.
 - **The issuer's word over the site's, for the stock and for the look-alike (0.4.2).** The guard keeps the symbol the
   issuer's own list gives each address. A listed answer whose symbol is not the issuer's is `unknown` and never bought,
-  `failOpen` or not, so a site that was broken into cannot sell one listed stock as another. This holds where the guard reads the issuer's list itself (`crossCheck`, on by default outside a browser). An issuer record with no ticker-shaped symbol is not bought either, and neither is a malformed answer (0.4.3). **What `failOpen: true` still allows:** an answer the guard could not check at all (proofofstock.com unreachable or answering 5xx, the issuer's list unreadable, or a `list_proof` missing, stale or too old) is bought on the site's word, its symbol included. That is what failing open means; leave it off when that word is not enough. It never covers, on Base, an address without the issuer's address form (`0xb200000000000000000000…`), nor a check refused for the rate limit (`429`): the first is no issuer token whatever the outage, the second is the server answering (0.6.3). A look-alike answer about
+  `failOpen` or not, so a site that was broken into cannot sell one listed stock as another. This holds where the guard reads the issuer's list itself (`crossCheck`, on by default outside a browser). An issuer record with no ticker-shaped symbol is not bought either, and neither is a malformed answer (0.4.3). **What `failOpen: true` still allows:** an answer the guard could not check at all (proofofstock.com unreachable, answering 5xx or a `200` with no JSON verdict in it, the issuer's list unreadable, or a `list_proof` missing, stale or too old) is bought on the site's word, its symbol included. That is what failing open means; leave it off when that word is not enough. It never covers, on Base, an address without the issuer's address form (`0xb200000000000000000000…`), nor a check refused for the rate limit (`429`): the first is no issuer token whatever the outage, the second is the server answering (0.6.3). A look-alike answer about
   an address the issuer's own list has is `unknown`, not `impostor`. `use_instead` is only a well-formed address of the
   issuer's form that is on the issuer's list as the guard read it, under the symbol of the stock imitated (and of the
   stock asked for, when `claimedSymbol` is given); otherwise it is `null`. A reason repeats only a ticker-shaped symbol, a checked address and a reason code, never other text of the answer.
@@ -127,7 +129,7 @@ if (!d.allow) {
 | `not_listed` | false | not on the registry, and no mimicry seen |
 | `wrong_stock` | false | issuer-listed, but a different stock from `claimedSymbol` |
 | `paused` | false | issuer-listed on Base, but the issuer has paused TRANSFER, MINT or BURN on chain; `failOpen` does not change it |
-| `unknown` | `failOpen` | could not check: the service is down, the answer carries no `list_proof`, or on Base a pause that could not be read. Never bought, `failOpen` or not (`allow: false`): the issuer's list stale, too old, unreadable or throttled (0.6.9), a new listing in its hold (0.6.9), a malformed answer, a contradiction from the chain or the issuer's own list, an issuer record with no ticker, and on Base a sequencer not known to be up (down, back less than an hour, unread, a stale block, a node that could not be read or is not Base) |
+| `unknown` | `failOpen` | could not check: the service is down, a `200` carries no JSON verdict (`no_verdict`, 0.7.2), the answer carries no `list_proof`, or on Base a pause that could not be read. Never bought, `failOpen` or not (`allow: false`): the issuer's list stale, too old, unreadable or throttled (0.6.9), a new listing in its hold (0.6.9), a malformed answer (JSON without a true-or-false `listed`, or about another address or chain than the one asked), a contradiction from the chain or the issuer's own list, an issuer record with no ticker, and on Base a sequencer not known to be up (down, back less than an hour, unread, a stale block, a node that could not be read or is not Base) |
 | `invalid_input` | false | the chain or the address is not one the guard can check |
 
 ## Install
@@ -248,7 +250,7 @@ a typo never switches a limit off.
 |---|---|---|
 | `endpoint` | `https://proofofstock.com` | since 0.4.0; 0.3.x and earlier ask `https://proofofstock.xyz`, which keeps answering `/verify` directly, forever |
 | `timeoutMs` | `8000` | per request; a network error or a 503 is asked once more, a 429 never |
-| `failOpen` | `false` | allow the buy when proofofstock.com itself cannot be reached; never when the issuer's own list cannot be read (0.6.9). In full: [below](#failopen) |
+| `failOpen` | `false` | allow the buy when proofofstock.com itself cannot be reached, or answers `200` with no JSON verdict in it (`no_verdict`, 0.7.2); never when the issuer's own list cannot be read (0.6.9). In full: [below](#failopen) |
 | `maxRegistryAgeS` | `900` | a listed answer from a list read longer ago is `unknown` |
 | `crossCheck` | `true` (`false` in a browser) | also read the issuer's own list, once a minute at most, and require the address on it |
 | `policy` | none | a spending policy (above); every `beforeBuy` then needs `usd` |
@@ -263,16 +265,19 @@ a typo never switches a limit off.
 
 **What it does.** A decision the guard could not make is `unknown`, and by default (`failOpen: false`) `unknown` is
 never a buy: `allow: false`. With `failOpen: true`, some of those `unknown` decisions come back with `allow: true`.
-The decision stays `unknown`, the reason ends "Allowed because failOpen is set.", and the journal record carries
+The decision stays `unknown`, the reason says it was allowed because failOpen is set, and the journal record carries
 `fail_open: true`. It is set once, in `createGuard`, never per call, and applies to `beforeBuy` and `beforeBuyMany` alike.
 
 **Where it lets a buy through.** Only where a check could not run:
 
 - proofofstock.com could not be reached, or answered with an outage (`reason_code: registry_unavailable`, without
   `source_down`): a network error or a timeout (`timeoutMs`) before the answer arrives, or a `503` that is not a hold
-  or a contradiction (these two are asked once more); any other status except `429`; or a `200` whose body cannot be
-  read as JSON (an HTML page such as a captive portal, a body over the size limit, a body cut off by the timeout). A `200`
-  JSON answer of the wrong shape (`malformed`) is never allowed;
+  or a contradiction (these two are asked once more); any other status except `429`;
+- proofofstock.com answered `200` with no verdict in it (`reason_code: no_verdict`, 0.7.2): a content-type that is
+  missing or not JSON (an HTML page such as a captive portal or a proxy's error page), a body that cannot be read as
+  JSON (empty, over the size limit, cut off by the timeout), or JSON `null`. The reason says no verdict was read. A
+  `200` JSON answer of the wrong shape (`malformed`: JSON `false`, `0`, `""`, an object without a true-or-false
+  `listed`, an answer about another address or chain) is never allowed;
 - on Base, with `chainCheck`, a TRANSFER, MINT or BURN pause that did not answer true or false while the sequencer is
   up and the head current (`pause_unread`);
 - on Robinhood Chain, with `chainCheck`, Robinhood's asset or price list that could not be read, is too old or did not
@@ -309,7 +314,7 @@ guard.journal() // [{ at, kind, chain, token, symbol, usd, allow, decision, code
 Every `beforeBuy` and `beforeBuyMany` outcome, allowed or refused, is one record (`beforeBuyMany`: one per token, in
 order; a call that throws: `decision: 'error'`). `code` is the decision's `reason_code`, a stable word for why:
 `listed`, `impostor`, `not_listed`, `wrong_stock`, `paused`, `invalid_input`, the policy's rule (`max_per_day`,
-`max_gap`, `needs_approval`, …) or, for `unknown`, what could not be checked (`registry_unavailable`, `rate_limited`,
+`max_gap`, `needs_approval`, …) or, for `unknown`, what could not be checked (`registry_unavailable`, `no_verdict`, `rate_limited`,
 `identity_unreadable`, `list_too_old`, `sequencer_down`, …). The list is closed and exported, `REASON_CODES`, each
 with what to do: `action` is `buy_ok`, `do_not_buy`, `ask_human` or `ask_again_later` (a check that could not run),
 on every decision too (`actionOf(decision)`). The reason text may be reworded; the code is not. `fail_open` marks a buy allowed only because `failOpen` is set; `human` says whether a
@@ -348,7 +353,8 @@ refused by the release tool.
   read on chain refuses, `failOpen` or not (test: "a pause read true is told before a pause not read, and failOpen still refuses it").
 - **L3, a compromised upstream** (our API, an RPC, an issuer's list). A listed answer without its list proof is
   refused (test: "a listed answer without list_proof is unknown and refused"); a malformed one is not bought even with `failOpen`
-  (test: "a malformed listed answer is not bought with failOpen: the server answered, wrongly"); an RPC whose chain has stopped is not believed (test: "a latest block ten minutes old: unknown, the chain or the RPC has stopped; failOpen does not let it through");
+  (test: "a malformed listed answer is not bought with failOpen: the server answered, wrongly"), nor is one about another chain than the one asked (test: "an answer about another chain is malformed and not bought, even with failOpen");
+  a verdict served under a content-type that is not JSON is not read (test: "a listed verdict served as text/plain is not read: refused without failOpen, coded no_verdict"); an RPC whose chain has stopped is not believed (test: "a latest block ten minutes old: unknown, the chain or the RPC has stopped; failOpen does not let it through");
   an answer that says listed and delisted is refused (test: "a listed answer delisted in the past is refused, code delisted, whatever failOpen says"); an answer too large is
   not read (test: "a declared Content-Length past the cap throws before anything is read").
 - **L4, your own agent, with the same permissions as the code that calls the guard.** The guard holds the spending
@@ -369,7 +375,11 @@ refused by the release tool.
   test: "...a start cut off, with no rotated file, is caught: exit 1, never a note"). But whoever can write the file can rewrite the whole chain and its head, and
   it still verifies (test: "KNOWN LIMIT (L4): whoever can write the file can rewrite the whole chain and its head, and it still verifies"). To prove more, copy the head where the agent cannot write.
 - **`failOpen`.** With it set, a registry that cannot be read lets the buy through, marked (test: "...unless the caller chose failOpen, and then it says so"). It never
-  overrides a contradiction, a pause, a stopped chain or the policy, but an outage it does.
+  overrides a contradiction, a pause, a stopped chain or the policy, but an outage it does. A `200` with no JSON verdict
+  in it is an outage too (0.7.2): a captive portal, a proxy's page or a body cut short is refused without `failOpen` and
+  let through with it, coded `no_verdict` and marked `fail_open` in the journal (test: "a captive portal page with failOpen is let through as an outage, coded no_verdict and said as no verdict read").
+  Whoever stands between the agent and proofofstock.com can always make an outage, so with `failOpen` set they can make
+  that buy go through; leave it off where that path is not trusted.
 - **No halt and no pending multiplier on Base.** Coinbase publishes neither, and may change a Base token's multiplier
   with no notice, so read the multiplier yourself right before the swap. On Base the guard asks the issuer's
   list (`/verify`) and the chain's pause and sequencer, and its allow says nothing of a halt or a pending change of the

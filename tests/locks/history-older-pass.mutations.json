@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "an older since or an until is not seen as older",
-      "find": "const older = Boolean((since && Date.parse(since) < floor) || until)",
-      "replace": "const older = false",
+      "find": "    return Boolean((since && Date.parse(since) < freeFloor(now())) || q.get('until'))",
+      "replace": "    return false",
       "expect": "FAIL 403 for older data without a key, no rows, never cached"
     },
     {
-      "name": "the key check is skipped for older case events",
-      "find": "if (older && await olderGate(req, res, cors, `case events older than ${CASES_FREE_DAYS} days`)) return",
-      "replace": "if (false && older) return",
+      "name": "the older-events refusal serves rows (both the gate before the limit and olderGate send it)",
+      "find": "    send(res, 403, { error: `${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`",
+      "replace": "    send(res, 200, { events: [], error: `${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`",
       "expect": "FAIL 403 for older data without a key, no rows, never cached"
     },
     {
@@ -31,9 +31,9 @@
       "expect": "FAIL a registry snapshot of a day older than 14 days stays free"
     },
     {
-      "name": "the x402 pass opens the older archive again",
-      "find": "    const k = signals.keys.fromRequest(req)\n    if (k && k.ok) return false\n",
-      "replace": "    const k = signals.keys.fromRequest(req)\n    if (k && k.ok) return false\n    if (x402.enabled && !(await passGate(req, res, { cors, why: what, brief: true }))) return false\n",
+      "name": "the x402 pass is sold for the older archive again (before the limit, where no-key requests are answered since 26.12)",
+      "find": "olderCasesAsked(url.searchParams) && earlyAllowed(req, res, 1)) return olderRefused(",
+      "replace": "olderCasesAsked(url.searchParams) && earlyAllowed(req, res, 1) && !(x402.enabled && !(await passGate(req, res, { cors: {}, why: 'older', brief: true })))) return olderRefused(",
       "expect": "FAIL an x402 pass does not open older events, and buys nothing"
     },
     {

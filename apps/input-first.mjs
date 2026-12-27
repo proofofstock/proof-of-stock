@@ -8,7 +8,14 @@
 // after the gate, in the same order and with the same words: the route code after the gate is unchanged, and for a
 // request these checks pass it answers exactly as before.
 //
+// The query's own form is checked here too where a route checked it after the gate (follow-up of the chain audit,
+// 26.12): /verify's signed and nonce, the registry's date, the cases' and pools' since, until and event, and the archive's
+// date. Each is still the exact prefix of its route's checks, in its order and words, with one exception said where it
+// is: /verify read its list's state (a 503) before signed and nonce, and a request that can only be a 400 is now that 400
+// first.
+//
 // Pure: no state, no clock, no I/O. Everything the server knows is passed in.
+import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 
 /**
  * What a route's own code would answer, as it sends it: the status, the body before the route's decorators, and how the
@@ -28,7 +35,17 @@
  *   verifyToken's own argument checks for a chain the route knows: its bad_chain or bad_address, else null
  * @property {() => Record<string, unknown>} bareVerify  the body of a bare /verify (no address): its example and docs
  * @property {RegExp} ticker  the ticker form (evm/core/stocks/ticker-arg.mjs TICKER)
+ * @property {(q: URLSearchParams) => (Record<string, unknown> | null)} signed  /verify's signed and nonce as the route reads
+ *   them (apps/signed-verdicts.mjs signedAskOf with this server's signing state): its 400 body, else null
+ * @property {(date: string) => (string | null)} registryDate  the registry's own words for a date that is not a real day
+ *   (apps/stocks-history.mjs registryDateError), else null
+ * @property {(date: string | null) => (string | null)} archiveDate  /api/archive/at's words for its date (not a real day,
+ *   or a day in the future by the server's clock: apps/stocks-archive.mjs archiveDateError), else null
+ * @property {readonly string[]} poolEvents  the pool events /api/history/pools takes (evm/core/stocks/pool-life.mjs)
  */
+
+/** The case events /api/history/cases takes, in the words it names them (the route reads this list too). */
+export const CASE_EVENTS = Object.freeze(['opened', 'kind_changed', 'listed', 'gone'])
 
 /** The routes this module answers for, as their path below the base path. */
 export const EARLY_ROUTES = Object.freeze(['/verify', '/api/verify', '/api/passport', '/api/find', '/api/overview', '/api/impostors', '/api/history/cases', '/api/history/registry', '/api/history/pools', '/api/archive/at'])
@@ -68,6 +85,10 @@ export function refusalBeforeGate (sub, q, ctx) {
     if (!ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, true)
     const r = ctx.verifyArgs(String(chain), q.get('address'))
     if (r && (r.status === 'bad_address' || r.status === 'bad_chain')) return refusal(r.body, true, 'verify_fix')
+    // signed and nonce: the route read them after its list's state (a 503 while the list is not loaded). A request whose
+    // signed or nonce can only be refused is that 400 first, before the gate, whatever the list's state.
+    const signed = ctx.signed(q)
+    if (signed) return refusal(signed, true)
     return null
   }
   if (sub === '/api/passport') {
@@ -88,8 +109,18 @@ export function refusalBeforeGate (sub, q, ctx) {
   }
   if (sub === '/api/history/cases' || sub === '/api/history/registry') {
     if (chain && !ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, true)
-    // The registry on a date names one chain's list; the date's own form is read after the gate, by the archive.
-    if (sub === '/api/history/registry' && q.get('date') && !chain) return refusal({ error: 'date needs a chain' }, true)
+    if (sub === '/api/history/registry') {
+      // The registry on a date names one chain's list, and the date is a real calendar day.
+      const date = q.get('date')
+      if (date && !chain) return refusal({ error: 'date needs a chain' }, true)
+      const dateError = date ? ctx.registryDate(date) : null
+      if (dateError) return refusal({ error: dateError }, true)
+      return null
+    }
+    const since = q.get('since'), until = q.get('until'), event = q.get('event')
+    if (since && !isIsoTime(since)) return refusal({ error: 'since must be an ISO time' }, true)
+    if (until && !isIsoTime(until)) return refusal({ error: 'until must be an ISO time' }, true)
+    if (event && !CASE_EVENTS.includes(event)) return refusal({ error: `event must be one of ${CASE_EVENTS.join(', ')}` }, true)
     return null
   }
   if (sub === '/api/history/pools') {
@@ -98,13 +129,20 @@ export function refusalBeforeGate (sub, q, ctx) {
     if (token != null) {
       if (!chain) return refusal({ error: 'token needs a chain' }, true)
       if (!HEX40.test(token)) return refusal({ error: 'token must be a 0x address' }, true)
+      // A token's pools are answered with no further argument read.
+      return null
     }
+    const since = q.get('since'), event = q.get('event')
+    if (since && !isIsoTime(since)) return refusal({ error: 'since must be an ISO time' }, true)
+    if (event && !ctx.poolEvents.includes(event)) return refusal({ error: `event must be one of ${ctx.poolEvents.join(', ')}` }, true)
     return null
   }
   if (sub === '/api/archive/at') {
     // apps/stocks-archive.mjs archiveAt: the chain against the list it is given, then the address lowercased.
     if (chain == null || !ctx.chains.includes(chain)) return refusal({ error: chainWords(ctx.chains) }, true)
     if (!HEX40_LOWER.test(String(q.get('address') || '').toLowerCase())) return refusal({ error: 'address must be 0x followed by 40 hex characters' }, true)
+    const dateError = ctx.archiveDate(q.get('date'))
+    if (dateError) return refusal({ error: dateError }, true)
     return null
   }
   return null

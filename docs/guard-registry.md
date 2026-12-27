@@ -111,9 +111,15 @@ Each is a property of the design as deployed, written down so nobody reads more 
   `test_preAging_clearedComebackWaits`). What watches for it, on the testnet guard only: the health check
   `posguard:anchors`, every 15 minutes, over every token the guard's own `Anchored` logs name since its deployment
   block plus the tokens the deployment record names. It simulates `clearAnchor` for each and alerts on any that would
-  succeed. It reads the logs from one public node, a bounded number of ranges per pass; a pass where that node fails,
-  or one still catching up with the chain, is reported as not checked, not as an alert, so the window between a hide
-  and the next complete pass is not covered. There is no such watch on any
+  succeed. It reads the logs from one public node, a bounded number of ranges per pass, and simulates a bounded number
+  of tokens per pass: a longer watch list is simulated over several passes (a round), the rest carried over. A pass
+  where that node fails, one still catching up with the chain, or one that leaves tokens of the round for later is
+  reported as not checked, not as an alert (an anchor the round already found not holding is said at once). So the
+  window between a hide and the next complete round is not covered, and it grows with the watch list; an anchor
+  cleared during a round is still named until that round ends. A state file the pass cannot write is reported
+  ("scan position not saved"): each pass then starts again from the last saved position, and until the file is
+  writable a guard far behind never catches up and a watch list longer than one pass's simulations never completes a
+  round. There is no such watch on any
   mainnet: there is no mainnet guard.
 - **Only the pinned beacons are watched.** The guard cannot read a token's own beacon slot. It watches the code behind
   `RH_BEACON` and `DSHARE_BEACON`, and for Dinari also that the factory still names `DSHARE_BEACON` (another name, or
@@ -181,27 +187,24 @@ node scripts/live-check.mjs   # the precompile reads a fork cannot run, against 
 **TESTNET ONLY.** This deployment is for testing the contract in public. It protects nothing and nobody should
 integrate it.
 
-> **Previous version, to be replaced.** The PosGuard address below runs the code from before the fixes of the full
-> outside review of 18 December 2026 (no pin probes, `isB20` rather than `isB20Initialized`, a 48-hour BEATER grant,
-> no `proposeRoles`), and from before the fixes of the audit of 25 December 2026 (no wait for a new identity, no
-> `anchorDinari` or `clearAnchor`, no watch of Dinari's beacon, six pins rather than seven). The trust statement above describes the
-> fixed code, which is not yet deployed; the redeploy needs the owner's key. A redeploy will
-> replace this address; the 14 days of beats and the drills run only on the new one, and "What this deployment shows"
-> below applies to the new one only. The tokens it lists are worthless test tokens, and it pins testnet stand-ins in place of the
-issuers' factories.
+The fixed code was deployed on 26 December 2026, with new stand-ins and new test tokens. The tokens listed here are
+worthless test tokens, and the guard pins testnet stand-ins in place of the issuers' factories. The guard before it,
+`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933`, ran the code from before the fixes and is superseded; its record is
+[`evm/guard/deployments/superseded/base-sepolia-73420902.json`](../evm/guard/deployments/superseded/base-sepolia-73420902.json).
 
 | Contract (Base Sepolia, chain 84532) | Address |
 |---|---|
-| PosGuard (testnet, **previous version, to be replaced**) | [`0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933`](https://base-sepolia.blockscout.com/address/0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933) |
-| TestnetB20Issuer (stand-in for Coinbase's factory) | [`0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB`](https://base-sepolia.blockscout.com/address/0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB) |
-| TestnetDShareFactory (stand-in for Dinari's factory) | [`0xA83479080bd9e9a0A96f81D37Be25f305A12774B`](https://base-sepolia.blockscout.com/address/0xA83479080bd9e9a0A96f81D37Be25f305A12774B) |
-| Test dShare `TESTDS` (worthless) | [`0x806Cb7318048b02ad9ABae8809A5D23034D3f6d1`](https://base-sepolia.blockscout.com/address/0x806Cb7318048b02ad9ABae8809A5D23034D3f6d1) |
-| Test B20 `TESTB20` (worthless; created through Base's B20 precompile by the stand-in, salt 1, anchored) | [`0xb2000000000000000000008407498E75e530E220`](https://base-sepolia.blockscout.com/address/0xb2000000000000000000008407498E75e530E220) |
+| PosGuard (testnet) | [`0x07fEF10Bd1F4eEb26db3E55F37E5aE163Eed3EAC`](https://base-sepolia.blockscout.com/address/0x07fEF10Bd1F4eEb26db3E55F37E5aE163Eed3EAC) |
+| TestnetB20Issuer (stand-in for Coinbase's factory) | [`0xb633058d9E5D727dc82e787E4d5385c210B11bd0`](https://base-sepolia.blockscout.com/address/0xb633058d9E5D727dc82e787E4d5385c210B11bd0) |
+| TestnetDShareFactory (stand-in for Dinari's factory) | [`0xa1CE497085a22457c25372D8DFA9EAB405BceA0A`](https://base-sepolia.blockscout.com/address/0xa1CE497085a22457c25372D8DFA9EAB405BceA0A) |
+| TestnetDShareBeacon (stand-in for Dinari's dShare beacon) | [`0x2a6bB4505113eAe19e09A8c925D90FfB325d736A`](https://base-sepolia.blockscout.com/address/0x2a6bB4505113eAe19e09A8c925D90FfB325d736A) |
+| Test dShare `TESTDS` (worthless) | [`0x1Bc87C99A6Df86E26e38970Cc366ed3a586D28e7`](https://base-sepolia.blockscout.com/address/0x1Bc87C99A6Df86E26e38970Cc366ed3a586D28e7) |
+| Test B20 `TESTB20` (worthless; created through Base's B20 precompile by the stand-in, salt 1, anchored) | [`0xB20000000000000000000087F0Ed07e4bbf37E23`](https://base-sepolia.blockscout.com/address/0xB20000000000000000000087F0Ed07e4bbf37E23) |
 | Guardian | `0x1Fc9a653A5922891EF32F327dAd6Ec49FE72a63f` |
 
 Blocks, transactions, compiler settings and the commit deployed are in
 [`evm/guard/deployments/base-sepolia.json`](../evm/guard/deployments/base-sepolia.json). Each contract's source is
-verified on [Sourcify](https://repo.sourcify.dev/84532/0xAc9c9e13bB406632a33a928A88C6F9Ae19E71933).
+verified on [Sourcify](https://repo.sourcify.dev/84532/0x07fEF10Bd1F4eEb26db3E55F37E5aE163Eed3EAC).
 
 What is pinned:
 
@@ -211,7 +214,7 @@ What is pinned:
 | B20 policy registry | the real precompile `0x8453000000000000000000000000000000000002` | the same |
 | Coinbase's factory | `TestnetB20Issuer`, a stand-in: Coinbase's factory is not on Base Sepolia | Coinbase's token factory |
 | Dinari's factory | `TestnetDShareFactory`, a stand-in: Dinari's factory is not on Base Sepolia | Dinari's DShareFactory |
-| Dinari's dShare beacon | `TestnetDShareBeacon`, a stand-in the factory stand-in creates (from the redeploy on; the test dShares do not delegate through it, it lets the code watch run) | `0x6Aa1BDa7e764BC62589E64F371A4022B80B3c72a` |
+| Dinari's dShare beacon | `TestnetDShareBeacon`, a stand-in the factory stand-in creates (the test dShares do not delegate through it, it lets the code watch run) | `0x6Aa1BDa7e764BC62589E64F371A4022B80B3c72a` |
 | Robinhood | none (Robinhood Chain only) | none |
 
 The stand-ins (`src/testnet/TestnetIssuers.sol`) have one owner, the deployer, who plays the issuer: only it can
@@ -220,7 +223,7 @@ runs end to end here: `isB20Initialized`, the address derived from (ASSET, the f
 `isPaused`. A local fork cannot run that path. The deploy script refuses any chain but Base Sepolia, and no mainnet
 deployment pins a stand-in.
 
-**What this deployment shows** (once redeployed with the fixed code; not the previous version above). The contract as written runs on a real chain, against Base's real B20 precompile:
+**What this deployment shows.** The contract as written runs on a real chain, against Base's real B20 precompile:
 - identity is read live, and a token that the pinned factory did not create is NOT_LISTED, even with the same name and
   symbol;
 - keys can only restrict, and the guardian grants roles only after the delay;
@@ -235,9 +238,10 @@ beats with no unplanned STALE, and four drills (a stolen halter, a stolen beater
 then, the trust statement above describes the code, not a running service. The mainnet trust statement adds the
 issuer: its factory admin can still add a token to its own map. On this testnet the "issuer" is our deployer.
 
-Roles: the guardian is set at deployment. Two HALTER and two BEATER keys are granted later through `proposeRoles` and
-the delays (48 hours for a halter, 6 hours for a beater); the deployer holds no role. The guardian is the owner's own
-wallet on this testnet (the deploy tool deploys to Base Sepolia only); a mainnet guardian is a multisig. Every key was created by the owner, and the deploy tools read none.
+Roles: the guardian is set at deployment, and no other role is granted then. Two HALTER and two BEATER keys are
+granted later through `proposeRoles` and the delays (48 hours for a halter, 6 hours for a beater); the deployer holds
+no role. The guardian is the owner's own wallet on this testnet (the deploy tool deploys to Base Sepolia only); a
+mainnet guardian is a multisig. Every key was created by the owner, and the deploy tools read none.
 
 Operations: a beat every 5 minutes from its own host and user, sent only after every intended halt is confirmed on
 chain at the safe head by two public nodes ([deployment/GUARD-OPS.md](../deployment/GUARD-OPS.md),

@@ -41,6 +41,18 @@
       "find": "if (env.CI && env.POS_BROWSER_TEST !== 'required') {",
       "replace": "if (env.CI) {",
       "expect": "FAIL two failures in CI with POS_BROWSER_TEST=required are a failure"
+    },
+    {
+      "name": "the crash reporter is left on",
+      "find": ", '--disable-crash-reporter', '--disable-breakpad', NO_OS_PASSWORD_PROBE]",
+      "replace": ", NO_OS_PASSWORD_PROBE]",
+      "expect": "FAIL ...and no crash reporter"
+    },
+    {
+      "name": "breakpad is left on",
+      "find": ", '--disable-breakpad', NO_OS_PASSWORD_PROBE]",
+      "replace": ", NO_OS_PASSWORD_PROBE]",
+      "expect": "FAIL ...and no crash reporter"
     }
   ]
 }

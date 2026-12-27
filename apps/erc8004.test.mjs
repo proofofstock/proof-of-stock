@@ -71,9 +71,9 @@ console.log('the registration file')
   check('...and names check_before_buy, which is a tool', TOOLS.includes('check_before_buy') && j?.description.includes('check_before_buy'))
   check('...x402 support, as the paid pass is', j?.x402Support === true)
   check('...registrations is an array (empty until the owner registers and the agentId is known)', Array.isArray(j?.registrations))
-  check('the checker refuses a wrong registry in registrations', registrationProblems({ ...j, registrations: [{ agentId: 1, agentRegistry: 'eip155:1:' + IDENTITY_REGISTRY }] }).length > 0)
+  check('the registration check refuses a wrong registry in registrations', registrationProblems({ ...j, registrations: [{ agentId: 1, agentRegistry: 'eip155:1:' + IDENTITY_REGISTRY }] }).length > 0)
   check('...and accepts the right one', registrationProblems({ ...j, registrations: [{ agentId: 1, agentRegistry: AGENT_REGISTRY_ID }] }).length === 0)
-  check('the checker catches a tool name the server does not have', registrationProblems({ ...j, description: j.description + ' Try get_everything.' }, { toolNames: TOOLS }).some((p) => p.includes('get_everything')))
+  check('the registration check catches a tool name the server does not have', registrationProblems({ ...j, description: j.description + ' Try get_everything.' }, { toolNames: TOOLS }).some((p) => p.includes('get_everything')))
 }
 
 console.log('served')

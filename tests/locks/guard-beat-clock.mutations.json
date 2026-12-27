@@ -1,0 +1,52 @@
+{
+  "_finding": "26.12: the beat's 90 s mined wait counted only its 2 s sleeps, not the time its RPC calls took (up to 15 s each), so a slow node could run it past the unit's TimeoutStartSec=4min and systemd killed the run before it wrote POSGUARD_STATUS. The wait and every call now run by the clock against deadlines inside RUN_BUDGET_MS. Review of #797: a refused last call no longer hides the real reason, every failure writes a status, deadlines run on a monotonic clock.",
+  "target": "evm/guard/ops/beat.mjs",
+  "runner": [
+    "node",
+    "evm/guard/ops/beat.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the mined wait counts its sleeps again",
+      "find": "    for (let calls = 0; calls <= RECEIPT_WAIT_MS / 2000; calls++) {\n      if (waitUntil - clock() < MIN_CALL_MS) break\n      receipt = await Promise.resolve().then(() => rpc(url, 'eth_getTransactionReceipt', [signed.hash], { fetchImpl, timeoutMs: callTimeout(waitUntil, clock) })).catch((e) => { lastError = String(e && e.message || e).slice(0, 120); return null })\n      if (receipt) break\n      const spare = waitUntil - clock() - MIN_CALL_MS\n      if (spare <= 0) break\n      await sleep(Math.min(2000, spare))\n    }\n",
+      "replace": "    for (let waited = 0; waited <= RECEIPT_WAIT_MS; waited += 2000) {\n      receipt = await rpc(url, 'eth_getTransactionReceipt', [signed.hash], { fetchImpl }).catch((e) => { lastError = String(e && e.message || e).slice(0, 120); return null })\n      if (receipt) break\n      await sleep(2000)\n    }\n",
+      "expect": "FAIL hanging receipt calls: the wait gives up at 90 s by the clock, no later"
+    },
+    {
+      "name": "a receipt call gets the full 15 s whatever the wait has left",
+      "find": "{ fetchImpl, timeoutMs: callTimeout(waitUntil, clock) }",
+      "replace": "{ fetchImpl, timeoutMs: RPC_TIMEOUT_MS }",
+      "expect": "FAIL ...each receipt call ends by the wait's deadline, the last one given only what was left"
+    },
+    {
+      "name": "reconcile reads ignore the send reserve",
+      "find": "const readTimeout = () => callTimeout(readDeadline, clock)",
+      "replace": "const readTimeout = () => RPC_TIMEOUT_MS",
+      "expect": "FAIL ...reconcile reads stop where the send reserve starts"
+    },
+    {
+      "name": "a call may start past its deadline",
+      "find": "  if (left < MIN_CALL_MS) throw new Error(",
+      "replace": "  if (false) throw new Error(",
+      "expect": "FAIL no call starts past the deadline"
+    },
+    {
+      "name": "the last sleep runs into the deadline and a refused call names the reason",
+      "find": "    for (let calls = 0; calls <= RECEIPT_WAIT_MS / 2000; calls++) {\n      if (waitUntil - clock() < MIN_CALL_MS) break\n      receipt = await Promise.resolve().then(() => rpc(url, 'eth_getTransactionReceipt', [signed.hash], { fetchImpl, timeoutMs: callTimeout(waitUntil, clock) })).catch((e) => { lastError = String(e && e.message || e).slice(0, 120); return null })\n      if (receipt) break\n      const spare = waitUntil - clock() - MIN_CALL_MS\n      if (spare <= 0) break\n      await sleep(Math.min(2000, spare))\n    }\n",
+      "replace": "    for (let calls = 0; calls <= RECEIPT_WAIT_MS / 2000; calls++) {\n      receipt = await Promise.resolve().then(() => rpc(url, 'eth_getTransactionReceipt', [signed.hash], { fetchImpl, timeoutMs: callTimeout(waitUntil, clock) })).catch((e) => { lastError = String(e && e.message || e).slice(0, 120); return null })\n      if (receipt) break\n      const spare = waitUntil - clock()\n      if (spare <= 0) break\n      await sleep(Math.min(2000, spare))\n    }\n",
+      "expect": "FAIL fast \"not mined\" answers: not_mined after the 90 s wait, the reason not \"out of time\""
+    },
+    {
+      "name": "a failure no check names leaves the last status in place",
+      "find": "    if (!(e && e.reason)) writeStatus(statusFile, { at, ok: false, reason: 'error',",
+      "replace": "    if (false) writeStatus(statusFile, { at, ok: false, reason: 'error',",
+      "expect": "FAIL no credential: the status file says error, not the last ok"
+    },
+    {
+      "name": "a beat is sent however little of the run is left",
+      "find": "    if (runDeadline - clock() < SEND_RESERVE_MS) fail('out_of_time'",
+      "replace": "    if (false) fail('out_of_time'",
+      "expect": "FAIL a reconcile that leaves too little time for the send and the wait: no beat, out_of_time"
+    }
+  ]
+}

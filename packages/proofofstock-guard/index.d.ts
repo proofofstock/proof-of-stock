@@ -44,8 +44,8 @@ export interface VerifyBody {
   [key: string]: unknown
 }
 
-export interface VerifyResult { status: 'ok' | 'unavailable' | 'error', body: VerifyBody | { error: string } | null }
-export interface VerifyManyResult { status: 'ok' | 'unavailable' | 'error', body: { results: VerifyBody[], list_proofs: (ListProof | null)[] } | { error: string } | null }
+export interface VerifyResult { status: 'ok' | 'unavailable' | 'rate_limited' | 'no_verdict' | 'error', body: VerifyBody | { error: string } | null }
+export interface VerifyManyResult { status: 'ok' | 'unavailable' | 'rate_limited' | 'no_verdict' | 'error', body: { results: VerifyBody[], list_proofs: (ListProof | null)[] } | { error: string } | null }
 
 /** Why the issuer's own source counts as unread (0.6.9). */
 export type SourceDown = 'registry_unavailable' | 'no_list_proof' | 'stale' | 'too_old' | 'unknown_age' | 'cross_check_throttled' | 'cross_check_unavailable' | 'cross_check_no_recipe'
@@ -105,7 +105,7 @@ export interface Decision {
   /** a stable code for why (0.6.6): listed, impostor, not_listed, wrong_stock, paused, invalid_input, the policy_rule, or for
    *  unknown one of no_list_proof, list_stale, list_too_old, issuer_list_unconfirmed, not_on_issuer_list, identity_unreadable,
    *  issuer_names_other, issuer_contradicts, prefix_mismatch, other_issuer, other_issuer_list, registry_unavailable,
-   *  rate_limited, malformed, factory_conflict, issuer_prefix_mismatch, chain_unreadable, head_ahead, head_stale,
+   *  rate_limited, no_verdict (0.7.2: a 200 with no JSON verdict in it, an outage that failOpen decides), malformed, factory_conflict, issuer_prefix_mismatch, chain_unreadable, head_ahead, head_stale,
    *  sequencer_down, sequencer_grace, sequencer_unknown, pause_unread, newly_listed, listing_burst, chain_unconfirmed (0.6.9), delisted (also on not_listed, when the answer says
    *  when). The reason text may change; this does not. */
   reason_code?: ReasonCode
@@ -267,7 +267,7 @@ export type ReasonCode =
   | 'other_issuer_list' | 'not_on_issuer_list' | 'identity_unreadable' | 'issuer_names_other' | 'issuer_contradicts' | 'malformed'
   | 'factory_conflict' | 'issuer_prefix_mismatch'
   | 'no_amount' | 'max_per_buy' | 'max_per_day' | 'ticker_denied' | 'ticker_not_allowed' | 'max_gap' | 'needs_approval'
-  | 'registry_unavailable' | 'rate_limited' | 'no_list_proof' | 'list_stale' | 'list_too_old' | 'issuer_list_unconfirmed'
+  | 'registry_unavailable' | 'rate_limited' | 'no_verdict' | 'no_list_proof' | 'list_stale' | 'list_too_old' | 'issuer_list_unconfirmed'
   | 'chain_unreadable' | 'head_ahead' | 'head_stale' | 'sequencer_down' | 'sequencer_grace' | 'sequencer_unknown' | 'pause_unread'
   | 'issuer_status_unread'
   | 'newly_listed' | 'listing_burst' | 'chain_unconfirmed' | 'listing_held'

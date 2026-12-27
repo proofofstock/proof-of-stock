@@ -26,6 +26,13 @@ export async function launchBrowser ({ launch, env = process.env, log = console.
 // profile of its own passes this; apps/browser-launch-flags.test.mjs holds that.
 export const NO_OS_PASSWORD_PROBE = '--disable-features=AutofillAiWalletPrivatePasses,AutofillAmbientAutofill'
 
-// Flags for a hosted runner: no sandbox (no user namespaces in a container) and a /tmp-backed shared memory, because
-// /dev/shm is small there and Chrome dies in it. Both are already the safe choice for a test browser on loopback.
-export const CHROME_FLAGS = ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', NO_OS_PASSWORD_PROBE]
+// The flags every test browser starts with.
+//
+// Hosted runner (--no-sandbox, --disable-dev-shm-usage): no sandbox (no user namespaces in a container) and a
+// /tmp-backed shared memory, because /dev/shm is small there and Chrome dies in it. Both are already the safe choice for
+// a test browser on loopback.
+//
+// No crash reporter (--disable-crash-reporter, --disable-breakpad): chrome_crashpad_handler can leave the browser's
+// process group and tree both (setsid), so no kill of the browser reaches it, and a test browser has no crash to report
+// (outside review of #704).
+export const CHROME_FLAGS = ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--disable-crash-reporter', '--disable-breakpad', NO_OS_PASSWORD_PROBE]

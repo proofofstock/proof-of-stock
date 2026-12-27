@@ -73,7 +73,7 @@
       "expect": "FAIL a check whose block is below the last check's is refused: nothing stamped, said as a failed check"
     },
     {
-      "name": "the checker is not told the floor or the bound",
+      "name": "the change check is not told the floor or the bound",
       "find": "{ chainId: chainIds[s.chain], minBlock: minBlock >= 0 ? minBlock : null, maxLagS: chk.max_lag_s ?? null, now }",
       "replace": "{ chainId: chainIds[s.chain] }",
       "expect": "FAIL a check is told the floor (the read, then the last check) and the lag bound"

@@ -11,7 +11,8 @@
 // For page-browser-cleanup.test.mjs only, which runs this file to its early exits: POS_BROWSER_TEST_FAIL makes the check
 // whose label contains it fail, POS_BROWSER_TEST_WATCHDOG_MS shortens the watchdog, and POS_BROWSER_TEST_BAD_STARTS=n
 // makes the first n browser starts fail (a process that exits at once, as a browser that dies on a busy runner does).
-// All three only make a run fail or take the retry path.
+// POS_BROWSER_TEST_BAD_PORTS=n makes them write a port that nobody answers on. All four only make a run fail or take the
+// retry path.
 //
 // Run: node packages/buy-skill/buy-stock-token/scripts/page-browser.test.mjs
 import fs from 'node:fs'
@@ -35,6 +36,9 @@ const STOP_AT = process.env.MUTATE_LOCK_EXPECT || null
 const FORCE_FAIL = process.env.POS_BROWSER_TEST_FAIL || null
 const WATCHDOG_MS = Number(process.env.POS_BROWSER_TEST_WATCHDOG_MS) || 280000
 let badStarts = Number(process.env.POS_BROWSER_TEST_BAD_STARTS) || 0
+// This many first starts are a stand-in that makes the port file empty, then writes a port nobody answers on.
+let badPorts = Number(process.env.POS_BROWSER_TEST_BAD_PORTS) || 0
+const BAD_PORT_JS = "const fs = require('fs'), f = process.argv[1]; fs.writeFileSync(f, ''); setTimeout(() => fs.writeFileSync(f, '1\\n/devtools'), 1500); setTimeout(() => {}, 60000)"
 let stopNow = null, stopping = false
 const check = (label, cond, detail) => {
   if (stopping) return // the run is being closed: what the scenes still say is the noise of a browser going away
@@ -147,7 +151,7 @@ const temps = new Set()
 const startBrowser = () => {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-buy-chrome-'))
   temps.add(profile)
-  proc = spawn(badStarts-- > 0 ? process.execPath : BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--disable-features=AutofillAiWalletPrivatePasses,AutofillAmbientAutofill', 'about:blank'], { stdio: 'ignore' })
+  proc = badPorts-- > 0 ? spawn(process.execPath, ['-e', BAD_PORT_JS, path.join(profile, 'DevToolsActivePort')], { stdio: 'ignore' }) : spawn(badStarts-- > 0 ? process.execPath : BROWSER, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage', '--disable-features=AutofillAiWalletPrivatePasses,AutofillAmbientAutofill', 'about:blank'], { stdio: 'ignore' })
   const p = proc
   browserExited = new Promise((resolve) => { p.once('exit', resolve); p.once('error', (e) => { p.failedToSpawn = e; resolve() }) })
 }
@@ -189,23 +193,29 @@ const pending = new Map(), handlers = []
 // the browser runs, and starts a fresh one up to twice more. A browser that never comes up still fails the suite, with
 // the reason: a run that never reached the page is never a pass.
 const START_ATTEMPTS = 3, START_WAIT_MS = 30000
+/** The port the browser wrote, or 0. The file exists before the number is in it: an empty file is not a port yet. */
+const devPort = () => { try { return Number(fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0]) || 0 } catch (_) { return 0 } }
+/** One attempt at a connection to the page: a socket, or the reason there is none (a browser can also die right after). */
+async function attach (port) {
+  try {
+    const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+    const socket = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('its socket did not open')) })
+    return { socket, why: '' }
+  } catch (e) { return { socket: null, why: `it wrote its port and did not answer (${e?.cause?.code || e?.message || e})` } }
+}
 async function connect () {
   for (let attempt = 1; ; attempt++) {
-    const file = path.join(profile, 'DevToolsActivePort')
-    for (const t = Date.now(); !fs.existsSync(file) && running() && Date.now() - t < START_WAIT_MS;) await sleep(100)
-    if (fs.existsSync(file)) break
-    const why = running() ? `no DevToolsActivePort within ${START_WAIT_MS / 1000} s` : `it exited first (${proc.exitCode ?? proc.signalCode ?? 'did not run'})`
-    if (attempt >= START_ATTEMPTS) throw new Error(`the browser did not start in ${attempt} attempts: ${why}`)
-    console.log(`  retry: the browser did not start (${why}), starting a fresh one`)
+    for (const t = Date.now(); !devPort() && running() && Date.now() - t < START_WAIT_MS;) await sleep(100)
+    const port = devPort()
+    const got = port ? await attach(port) : { socket: null, why: running() ? `no DevToolsActivePort within ${START_WAIT_MS / 1000} s` : `it exited first (${proc.exitCode ?? proc.signalCode ?? 'did not run'})` }
+    if (got.socket) { ws = got.socket; break }
+    if (attempt >= START_ATTEMPTS) throw new Error(`the browser did not start in ${attempt} attempts: ${got.why}`)
+    console.log(`  retry: the browser did not start (${got.why}), starting a fresh one`)
     try { proc.kill('SIGKILL') } catch (_) {}
     await within(browserExited, 5000)
     startBrowser()
   }
-  const file = path.join(profile, 'DevToolsActivePort')
-  const devPort = Number(fs.readFileSync(file, 'utf8').split('\n')[0])
-  const targets = await (await fetch(`http://127.0.0.1:${devPort}/json/list`)).json()
-  ws = new WebSocket(targets.find((t) => t.type === 'page').webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data)
     if (msg.id && pending.has(msg.id)) { const { resolve, reject } = pending.get(msg.id); pending.delete(msg.id); msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result) }

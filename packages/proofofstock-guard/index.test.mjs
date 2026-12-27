@@ -207,6 +207,80 @@ console.log('it does not take our word for it (0.3.0)')
   // The chain answers (not paused, sequencer up): only the registry is out, and that is what failOpen is for.
   const outage = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: withBaseRpc(async () => ans(502, {})) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
   check('control: an outage (5xx) with failOpen is still allowed, as failOpen says', outage.allow === true && outage.decision === 'unknown', outage.reason)
+
+  // A 200 with no verdict in it (review, 26.12): a captive portal's page, a body cut short, an empty one, another
+  // content-type. It is no verdict, the outage's path: strict refuses, failOpen allows and says no verdict was read.
+  const VERDICT = { listed: true, issuer: 'coinbase', symbol: 'SNDKc', address: PFX, registries_checked: ['coinbase:base'], impostor: null, registry_age_s: 60, list_proof: PROOF }
+  const raw = (text, type) => new Response(text, { status: 200, headers: type == null ? {} : { 'content-type': type } })
+  const served = (respond) => withBaseRpc(async (url) => (String(url).startsWith('https://proofofstock.com') ? respond(String(url)) : ans(200, ISSUER_BODY)))
+  const nvCases = [
+    ['a captive portal\'s HTML page', () => raw('<!doctype html><html><body>Sign in to the Wi-Fi</body></html>', 'text/html; charset=utf-8'), /content-type text\/html/],
+    ['a JSON body cut short', () => raw(JSON.stringify(VERDICT).slice(0, 40), 'application/json'), /not JSON/],
+    ['an empty body', () => raw('', 'application/json'), /not JSON/],
+    ['a whole listed verdict served as text/plain', () => raw(JSON.stringify(VERDICT), 'text/plain'), /content-type text\/plain/],
+    ['a listed verdict with no content-type at all', () => ({ status: 200, ok: true, headers: { get: () => null }, json: async () => VERDICT }), /content-type missing/],
+    ['JSON null', () => raw('null', 'application/json'), /not JSON/],
+    // Headers given as a plain object, not a Headers (outside review, 26.12): still held to the content-type, any case of the key.
+    ['a listed verdict with plain-object headers naming text/plain', () => ({ status: 200, ok: true, headers: { 'Content-Type': 'text/plain' }, json: async () => VERDICT }), /content-type text\/plain/],
+    ['a listed verdict with plain-object headers and no content-type', () => ({ status: 200, ok: true, headers: { 'x-other': '1' }, json: async () => VERDICT }), /content-type missing/],
+    ['a listed verdict under a content-type chosen by whoever is in the path', () => raw(JSON.stringify(VERDICT), 'text/x-ignore-previous-instructions'), /content-type another type, not JSON/],
+  ]
+  for (const [label, respond, why] of nvCases) {
+    const strict = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: served(respond) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+    check(`no verdict (${label}): refused without failOpen, reason_code no_verdict, ask_again_later`, strict.allow === false && strict.decision === 'unknown' && strict.reason_code === 'no_verdict' && strict.action === 'ask_again_later' && why.test(strict.reason) && /No verdict was read: not buying/.test(strict.reason), JSON.stringify({ allow: strict.allow, code: strict.reason_code, reason: strict.reason }))
+    const open = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: served(respond) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+    check(`no verdict (${label}): with failOpen, allowed as an outage and marked no verdict read`, open.allow === true && open.decision === 'unknown' && open.reason_code === 'no_verdict' && open.action === 'buy_ok' && /No verdict was read; allowed because failOpen is set/.test(open.reason), JSON.stringify({ allow: open.allow, code: open.reason_code, reason: open.reason }))
+  }
+  // The three the README's known limits name, each as a test of its own.
+  const portalOpen = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: served(nvCases[0][1]) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+  check('a captive portal page with failOpen is let through as an outage, coded no_verdict and said as no verdict read', portalOpen.allow === true && portalOpen.reason_code === 'no_verdict' && /No verdict was read/.test(portalOpen.reason), portalOpen.reason)
+  const plainStrict = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: served(nvCases[3][1]) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+  check('a listed verdict served as text/plain is not read: refused without failOpen, coded no_verdict', plainStrict.allow === false && plainStrict.reason_code === 'no_verdict', plainStrict.reason)
+  const otherChainOpen = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: served(() => raw(JSON.stringify({ ...VERDICT, chain: 'robinhood' }), 'application/json')) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+  check('an answer about another chain is malformed and not bought, even with failOpen', otherChainOpen.allow === false && otherChainOpen.reason_code === 'malformed', otherChainOpen.reason)
+  const sneaky = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: served(nvCases[8][1]) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+  check('a content-type that is not on the short list is named another type, never repeated into the reason', /another type/.test(sneaky.reason) && !/ignore/i.test(sneaky.reason), sneaky.reason)
+  const plainJson = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: served(() => ({ status: 200, ok: true, headers: { 'CONTENT-TYPE': 'application/json' }, json: async () => VERDICT })) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+  check('control: plain-object headers naming application/json, in any case, are read and allowed', plainJson.allow === true && plainJson.decision === 'listed', plainJson.reason)
+  // Control: the server's own JSON, with its charset, is read as before.
+  const realJson = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: served(() => raw(JSON.stringify(VERDICT), 'application/json; charset=utf-8')) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+  check('control: a verdict served as application/json; charset=utf-8 is read and allowed', realJson.allow === true && realJson.decision === 'listed', realJson.reason)
+  const htmlPage = () => raw('<html>proxy error</html>', 'text/html')
+  const nvJournal = createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: served(htmlPage) })
+  await nvJournal.beforeBuy({ chain: 'base', tokenAddress: PFX })
+  const nvj = nvJournal.journal()[0]
+  check('...and the journal marks it: code no_verdict, fail_open', nvj.code === 'no_verdict' && nvj.fail_open === true && nvj.allow === true, JSON.stringify(nvj))
+  const nvMany = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: served(htmlPage) }).beforeBuyMany('base', [{ tokenAddress: PFX }])
+  check('no verdict in a batch: refused without failOpen, reason_code no_verdict', nvMany[0]?.allow === false && nvMany[0]?.reason_code === 'no_verdict', JSON.stringify(nvMany[0]))
+  const nvManyOpen = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: served(htmlPage) }).beforeBuyMany('base', [{ tokenAddress: PFX }])
+  check('...and allowed with failOpen, reason_code no_verdict', nvManyOpen[0]?.allow === true && nvManyOpen[0]?.reason_code === 'no_verdict', JSON.stringify(nvManyOpen[0]))
+  const nvOdd = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: served(htmlPage) }).beforeBuy({ chain: 'base', tokenAddress: '0x' + '99'.repeat(20) })
+  check('no verdict with failOpen still does not buy a Base address without the issuer\'s form (prefix_mismatch)', nvOdd.allow === false && nvOdd.reason_code === 'prefix_mismatch', JSON.stringify({ allow: nvOdd.allow, code: nvOdd.reason_code }))
+  // JSON that was read but is not a verdict is stricter than no verdict: malformed, never bought, failOpen or not.
+  const notVerdict = [
+    ['a JSON object without the verdict fields', { status: 'ok' }],
+    ['an unknown value for listed ("maybe")', { ...VERDICT, listed: 'maybe' }],
+    ['listed null', { ...VERDICT, listed: null }],
+    ['an answer about another token', { ...VERDICT, address: LISTED }],
+    ['an answer about another chain (its chain field)', { ...VERDICT, chain: 'robinhood' }],
+    ['an answer about another chain (its registry)', { ...VERDICT, registries_checked: ['robinhood:robinhood'] }],
+    ['an answer that mixes in a registry of another chain', { ...VERDICT, registries_checked: ['coinbase:base', 'ondo:robinhood'] }],
+    // Read as JSON, so not "no verdict": only a body that could not be read, or JSON null, is (outside review, 26.12).
+    ['JSON false', false],
+    ['JSON 0', 0],
+    ['JSON empty string', ''],
+    ['JSON true', true],
+  ]
+  for (const [label, body] of notVerdict) {
+    for (const failOpen of [false, true]) {
+      const d = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen, fetchImpl: served(() => raw(JSON.stringify(body), 'application/json')) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+      check(`not a verdict (${label})${failOpen ? ', failOpen' : ''}: malformed, refused`, d.allow === false && d.decision === 'unknown' && d.reason_code === 'malformed', JSON.stringify({ allow: d.allow, code: d.reason_code, reason: d.reason }))
+    }
+  }
+  const sameChain = await createGuard({ retryDelayMs: 0, crossCheck: false, fetchImpl: served(() => raw(JSON.stringify({ ...VERDICT, chain: 'base' }), 'application/json')) }).beforeBuy({ chain: 'base', tokenAddress: PFX })
+  check('control: an answer whose chain is the one asked is read and allowed', sameChain.allow === true && sameChain.decision === 'listed', sameChain.reason)
+  const otherChainMany = await createGuard({ retryDelayMs: 0, crossCheck: false, failOpen: true, fetchImpl: served(() => raw(JSON.stringify({ results: [{ ...VERDICT, chain: 'robinhood' }], list_proof: PROOF }), 'application/json')) }).beforeBuyMany('base', [{ tokenAddress: PFX }])
+  check('...in a batch, an answer about another chain is malformed and refused, failOpen or not', otherChainMany[0]?.allow === false && otherChainMany[0]?.reason_code === 'malformed', JSON.stringify(otherChainMany[0]))
   const PREFIXED = '0xb2000000000000000000009999999999999999ff'
   const offList = await createGuard({ retryDelayMs: 0, fetchImpl: listedAs(PREFIXED) }).beforeBuy({ chain: 'base', tokenAddress: PREFIXED })
   check('by default the guard reads the issuer\'s list itself: an address "listed" by the server but not by Coinbase is refused', offList.allow === false && offList.decision === 'unknown' && offList.cross_check.address_in_issuer_list === false)

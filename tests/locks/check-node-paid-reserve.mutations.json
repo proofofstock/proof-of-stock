@@ -7,7 +7,7 @@
   ],
   "mutations": [
     {
-      "name": "the checker drops the partner",
+      "name": "check_before_buy drops the partner",
       "find": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true, partnerId })",
       "replace": "    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partnerId })",
       "expect": "FAIL ...a verified partner key still gets its answer"

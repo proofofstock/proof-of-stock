@@ -88,7 +88,7 @@
       "name": "--list changes things (behaviour)",
       "find": "        if listing:\n            return\n",
       "replace": "",
-      "expect": "FAIL --list names the strays and changes nothing",
+      "expect": "FAIL --list names the strays, only them, and changes nothing",
       "platforms": [
         "linux"
       ],

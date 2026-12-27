@@ -148,7 +148,7 @@ So a proofofstock.com that was broken into can still refuse a buy, but cannot ma
 | `paused` | `false` | issuer-listed on Base, but the issuer has paused TRANSFER, MINT or BURN on chain (the guard reads `isPaused` itself, 0.5.0); `failOpen` does not change it |
 | `impostor` | `false` | not listed, and copies a listed symbol or the issuer's naming |
 | `not_listed` | `false` | not listed, no mimicry seen |
-| `unknown` | `failOpen`, with exceptions below | the check could not be made: a 503, a 429, a timeout or a network error, a listed answer without its issuer-list proof, an issuer list the guard could not read, or, on Base, a pause that could not be read while the sequencer is up |
+| `unknown` | `failOpen`, with exceptions below | the check could not be made: a 503, a timeout or a network error, a `200` with no JSON verdict in it (a captive portal's or a proxy's page, a body cut short or empty, a content-type that is not JSON: `reason_code: no_verdict`, 0.7.2), a listed answer without its issuer-list proof, an issuer list the guard could not read, or, on Base, a pause that could not be read while the sequencer is up |
 | `unknown` | `false` | a listed answer that fails the Base prefix, or that names another issuer's list |
 | `invalid_input` | `false` | the chain or the address is not one the guard can check |
 
@@ -161,7 +161,10 @@ These `unknown` answers are refused whatever `failOpen` says, because they are a
 - from 0.3.1 (in this repository), a `503` whose `reason` is `factory_conflict` or `issuer_prefix_mismatch`: the chain
   contradicts the issuer's list;
 - from 0.6.9, a `503` whose `reason` is `newly_listed`, `listing_burst` or `chain_unconfirmed`: a new listing in its
-  hold.
+  hold;
+- a `429` (from 0.6.3): the caller over its rate limit, not an outage;
+- a `200` whose JSON is not a verdict (`reason_code: malformed`): no true-or-false `listed`, or an answer about another
+  address, or (from 0.7.2) about another chain than the one asked.
 
 Any other `503`, an outage or a listing only `awaiting_factory_confirmation`, is still decided by `failOpen`, and the
 `reason` is named in the decision.

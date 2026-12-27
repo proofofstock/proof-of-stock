@@ -1,0 +1,34 @@
+{
+  "_finding": "26.12 (follow-up of the chain audit): refusals that could only be refused went through the rate gate on /api/check_before_buy, the history routes, the archive and /verify's signed and nonce, and through a held payment on MCP: a client past its free minute was shown the pass's 402 and a payment it carried bought a pass before the refusal. Some refusals cost nothing at all.",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/refusals-before-pay.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the tool's own parser is not asked before the payment",
+      "find": "    if (own) return error(-32602,",
+      "replace": "    if (false) return error(-32602,",
+      "expect": "FAIL MCP check_before_buy, usd with three decimals"
+    },
+    {
+      "name": "simulate_buy's parser is not asked",
+      "find": ": tool.name === 'simulate_buy' ? parseSimulateArgs(f.args).error",
+      "replace": ": tool.name === 'simulate_buy' ? null",
+      "expect": "FAIL MCP simulate_buy, usd with three decimals"
+    },
+    {
+      "name": "signed and nonce reach the check's parser",
+      "find": "parseCheckArgs(offered ? withoutSignedArgs(f.args) : f.args)",
+      "replace": "parseCheckArgs(f.args)",
+      "expect": "FAIL check_before_buy with signed and a nonce, signing on: not refused by the parser check"
+    },
+    {
+      "name": "the parser's refusal loses its fix line",
+      "find": "return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${own}. Arguments that work: ${JSON.stringify(tool.inputSchema.examples?.[0] ?? {})}`))",
+      "replace": "return error(-32602, `invalid arguments for ${tool.name}: ${own}. Arguments that work: ${JSON.stringify(tool.inputSchema.examples?.[0] ?? {})}`)",
+      "expect": "FAIL MCP check_before_buy, usd with three decimals"
+    }
+  ]
+}

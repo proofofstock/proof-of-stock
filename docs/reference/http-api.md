@@ -745,6 +745,11 @@ A 503 of the server's own says why in `cause`: `node_busy`, `aggregator_busy` or
 token, which `check_before_buy` turns into a no-verdict answer. A cause never does.
 
 Each call costs 10 units of the rate limit, 15 with a wallet: it reaches outside, and a free minute holds six of them.
+A refusal of the request's form (400, 413 for a body over its cap, or 415 for a body not declared JSON: a wallet in the
+URL, a POST with a query, a body that is not JSON, arguments it cannot read) is [answered before the limit](#paid-passes)
+like the other such refusals: 1 unit of the free minute without a key or a pass, nothing charged to a key or counted on
+a pass, never the pass's 402. A key the server refuses, or a malformed on-behalf-of header sent with a key, is answered
+first with its own 401, 403 or 400, as on the other routes.
 A refused call is answered before any outside call, so a stream of look-alikes costs the aggregator nothing. While the
 [kill switch](#kill-switch) is tripped, `/api/simulate` answers 503 like every other `/api/*` route.
 
@@ -939,7 +944,7 @@ quote's rules `not_reached`: a look-alike is never priced. When the issuer's lis
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
 quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
 
-**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refused call (400) costs 1 unit, as on MCP. An unknown chain is the exception: it is [never priced](#paid-passes), nothing is charged to a key or counted on a pass, and without either it uses its 1 unit of the free minute.
+**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refusal of the request's form (400, or 413 for a body over its cap: a wallet in the URL, `signed` or `nonce`, a POST with a query, a body that is not JSON, a malformed token, `usd` or policy field, an unknown argument) costs 1 unit, as on MCP: a key is charged it and a pass holder's minute counts it; without either it uses 1 unit of the free minute while room is left there, and past it the answer is still the refusal, never the pass's 402, and a payment sent with it is never taken. **Known limit:** a ticker is resolved against the issuer's list after the limit, so a ticker refused there (no exact match, `ticker_not_exact`; several, `ticker_ambiguous`; or tickers not taken on this server) costs the call's full units, and past the free minute it can come after the pass's 402 and a payment; send the contract address to avoid it. An unknown chain is the exception: it is [never priced](#paid-passes), nothing is charged to a key or counted on a pass, and without either it uses its 1 unit of the free minute.
 
 ---
 
@@ -1487,7 +1492,7 @@ Four more status routes are for monitoring. Like the payment state, they cost no
 
 - `GET /api/status/b20/events?after=<seq>&limit=<n>`: the B20 reader's outbox, the transfer-rule changes it saw on Base's trusted tokens, oldest first; our health check (stp-health) reads it with its own cursor. `after` is a sequence number (default 0), `limit` is 1 to 200 (default 200). The answer is `{ reader, durable, events, oldest, last, epoch }`: `oldest` is the lowest sequence still held (null when none is), `last` the highest ever given, and `epoch` changes when the outbox file is lost and the sequence starts again. Each event has `seq`, `id`, `token`, `symbol`, `block`, `block_hash`, `at`, `kind` (`policy_id`, `paused`, `feature_paused` or `answer`), `scope`, `account`, `address`, `from` and `to`. The outbox keeps the latest 5,000 events; a reader whose `after` is below `oldest - 1` has missed the events between the two. With the reader off: `{ "reader": "off", "durable": false, "events": [], "oldest": null, "last": 0 }`.
 - `GET /api/status/heartbeat`: when our health check last finished a pass, `{ health_at, age_s }`, both null when it has written none. Nothing else is in it. A watchdog on another host alerts when it goes old or the route does not answer.
-- `GET /api/status/limits`: how many requests the rate limit refused in the current UTC hour, as totals per class: `{ hour, partner_refused, free_refused, pass_refused, updated_at }`. No partner's name or id, no pass, no caller: a public total. Our health check reads the host's own counts file, not this route.
+- `GET /api/status/limits`: how many requests the rate limit refused in the current UTC hour, as totals per class: `{ hour, partner_refused, free_refused, pass_refused, updated_at }`. A refusal is counted by who the caller is: a key's under `partner_refused`, a paid pass past its own rate under `pass_refused` (also a pass that ended while a refused `/api/check_before_buy` call was being answered), and only a caller with neither under `free_refused`. No partner's name or id, no pass, no caller: a public total. Our health check reads the host's own counts file, not this route.
 - `GET /api/status/sitemap`: the last sitemap build's dating, read by our health check. `{ "built": false }` until the first request for the sitemap since the site started, from anyone (so again after each restart); then `{ built, at, age_s, tickers, undated, error }`: how many ticker pages the build had to date, how many it left without a `lastmod` because dating them failed, and the first failure's error class (null when none failed). No ticker and no address.
 
 | Field | Type | Unit | Null means |
@@ -2024,10 +2029,19 @@ offered, and no payment taken, for a key that every later request would refuse t
 `/verify`, no address, an unknown chain or a malformed address; on `/api/passport`, an unknown chain, a malformed
 ticker, or both address and ticker (a malformed address there is still metered: whether the issuer list is loaded is
 answered first); on `/api/find`, `/api/overview`, `/api/impostors`, `/api/history/cases` and `/api/history/registry`,
-an unknown chain, and on `/api/history/registry` also a `date` without a chain; on `/api/check_before_buy`, an unknown
-chain (its other refusals cost 1 unit, below); on `/api/history/pools`, an unknown chain, or a `token` without a chain or not in 0x form; on
-`/api/archive/at`, an unknown chain or a malformed address; on a `/verify` batch (`addresses`), an unknown chain, an
-empty list, a malformed address, `address` beside `addresses`, or more addresses than allowed. Such a request is never
+an unknown chain; on `/verify` also a malformed `signed` or `nonce`, or either one asked of a server that does not sign
+(before a `503` for a list not loaded); on `/api/history/registry` also a `date` without a chain or not a real day; on
+`/api/history/cases` also a `since` or `until` that is not an ISO time or an unknown `event`; on
+`/api/check_before_buy`, an unknown chain (its other refusals cost 1 unit, below); on `/api/history/pools`, an unknown
+chain, a `token` without a chain or not in 0x form, or without a token a `since` that is not an ISO time or an unknown
+`event`; on `/api/archive/at`, an unknown chain, a malformed address, or a `date` that is not a real day or has not
+begun; on a `/verify` batch (`addresses`), an unknown chain, an
+empty list, a malformed address, `address` beside `addresses`, or more addresses than allowed. Case events older than
+the free window asked with no key at all (`/api/history/cases` with an older `since`, or any `until`) are answered the
+same way with their `403`: only a key opens them, so no pass is offered for them. A malformed query to the paid
+`/api/history/series` is answered with its `400` before any offer, as always, and counted the same way, and so is a
+refusal of a request's form on [`/api/simulate`](#route-simulate) (a wallet in the URL, a POST with a query, a body that
+is not JSON, not declared JSON or over its cap, arguments it cannot read), each with its 1 unit. Such a request is never
 answered with a 402, no payment is taken for it, nothing is charged to a key and nothing is counted on a pass. Without a key or a pass it still
 uses its units of the free minute, as before, so a client that sends only bad requests runs out of its minute; even then
 it is answered the 400, not the offer.

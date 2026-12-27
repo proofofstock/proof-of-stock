@@ -163,12 +163,16 @@ export async function returnUsdc ({ signer, grant, call, send = sendAndWait, ope
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-  const args = process.argv.slice(2)
+// The command line answers with process.exitCode and lets Node end on its own, never with process.exit(). On Windows,
+// process.exit() right after a fetch can race a V8 background thread posting to the main loop while it is torn down:
+// libuv asserts (UV_HANDLE_CLOSING, src/win/async.c) and the process dies with 0xC0000409 after printing its answer, so
+// a caller reading the exit code (exit 6: sent, outcome unknown) gets a crash instead (spend.test.mjs, 25-26.12).
+/** @param {string[]} args @returns {Promise<number>} the exit code */
+async function cli (args) {
   const sd = args.indexOf('--state-dir'), stateArg = sd >= 0 ? args.splice(sd, 2)[1] : null
   const [cmd, file, grantFile] = args
   const withGrant = cmd === 'revoke' || cmd === 'return'
-  if (!['new', 'address', 'seal', 'revoke', 'return'].includes(cmd) || !file || withGrant !== Boolean(grantFile) || (sd >= 0 && !stateArg)) { console.error('usage: node agent-wallet.mjs new|address|seal <key file>  |  revoke|return <key file> <grant.json> [--state-dir <dir>]'); process.exit(2) }
+  if (!['new', 'address', 'seal', 'revoke', 'return'].includes(cmd) || !file || withGrant !== Boolean(grantFile) || (sd >= 0 && !stateArg)) { console.error('usage: node agent-wallet.mjs new|address|seal <key file>  |  revoke|return <key file> <grant.json> [--state-dir <dir>]'); return 2 }
   try {
     if (withGrant) {
       // The same locks a buy takes: the agent's (its key sends one thing at a time), then the grant's.
@@ -189,26 +193,28 @@ if (isMain) {
       } catch (e) { failed = e } finally { unlock(); unlockAgent() }
       // Out only once both locks are gone (outside review, 08.12: exit inside the catch skipped the finally, and every
       // run of the agent answered "busy" for ten minutes while nothing ran).
-      if (failed && failed.hash) { console.log(JSON.stringify({ event: 'stopped', why: `Sent, but its outcome is not known: look at ${`https://basescan.org/tx/${failed.hash}`} before running it again. The next run of the agent reads it first.`, hash: failed.hash })); process.exit(6) }
-      if (failed && failed.message === 'mixed_sources') { console.log(JSON.stringify({ event: 'stopped', outcome: 'mixed_sources', sources: failed.sources, why: 'The USDC the agent holds came from more than one wallet, and the agent keeps no record of whose is whose. Nothing sent: the user splits it by hand with the agent’s key, after looking at the transfers on Basescan.' })); process.exit(2) }
-      if (failed && failed.message === 'no_source') { console.log(JSON.stringify({ event: 'stopped', outcome: 'no_source', why: 'The agent keeps no record of the wallet its USDC came from, and the USDC sent to it in about the last eight days does not cover what it holds. Nothing sent: look at the agent’s address on Basescan to see which wallet sent it, then move it with the agent’s key to that wallet.' })); process.exit(2) }
-      if (failed && failed.message === 'other_wallet') { console.log(JSON.stringify({ event: 'stopped', why: `The agent's USDC came from ${failed.from}, not from the wallet this grant names. Nothing sent: run it again with the grant of ${failed.from}.`, from: failed.from })); process.exit(2) }
+      if (failed && failed.hash) { console.log(JSON.stringify({ event: 'stopped', why: `Sent, but its outcome is not known: look at ${`https://basescan.org/tx/${failed.hash}`} before running it again. The next run of the agent reads it first.`, hash: failed.hash })); return 6 }
+      if (failed && failed.message === 'mixed_sources') { console.log(JSON.stringify({ event: 'stopped', outcome: 'mixed_sources', sources: failed.sources, why: 'The USDC the agent holds came from more than one wallet, and the agent keeps no record of whose is whose. Nothing sent: the user splits it by hand with the agent’s key, after looking at the transfers on Basescan.' })); return 2 }
+      if (failed && failed.message === 'no_source') { console.log(JSON.stringify({ event: 'stopped', outcome: 'no_source', why: 'The agent keeps no record of the wallet its USDC came from, and the USDC sent to it in about the last eight days does not cover what it holds. Nothing sent: look at the agent’s address on Basescan to see which wallet sent it, then move it with the agent’s key to that wallet.' })); return 2 }
+      if (failed && failed.message === 'other_wallet') { console.log(JSON.stringify({ event: 'stopped', why: `The agent's USDC came from ${failed.from}, not from the wallet this grant names. Nothing sent: run it again with the grant of ${failed.from}.`, from: failed.from })); return 2 }
       if (failed) throw failed
       if (cmd === 'revoke') console.log(JSON.stringify({ event: 'revoked', hash: r.hash, explorer: `https://basescan.org/tx/${r.hash}` }))
       else console.log(JSON.stringify({ event: 'returned', usd: Number(r.amount) / 1e6, to: r.to, ...(r.hash ? { hash: r.hash, explorer: `https://basescan.org/tx/${r.hash}` } : { note: 'The agent holds no USDC: nothing sent.' }) }))
-      process.exit(0)
+      return 0
     }
     if (cmd === 'seal') {
       const address = sealKeyFile(file)
       console.log(JSON.stringify({ event: 'sealed', address, file: path.resolve(file), note: 'Opens only for this Windows user on this computer. A copy of the key elsewhere (where it came from, a backup) is not sealed: delete those you do not need. Before reinstalling Windows, move the ETH out.' }))
-      process.exit(0)
+      return 0
     }
     const sealIt = cmd === 'new' && process.platform === 'win32' ? sealKey : null
     const address = cmd === 'new' ? newAgentKey(file, { seal: sealIt }) : signerFromFile(file).address
     console.log(JSON.stringify({ event: cmd === 'new' ? 'created' : 'address', address, file: path.resolve(file), ...(cmd === 'new' ? { sealed: Boolean(sealIt) } : {}) }))
+    return 0
   } catch (e) {
     const why = { exists: 'That file exists: not overwriting a key.', already_sealed: 'That key file is sealed already.', sealing_needs_windows: 'Sealing uses Windows (DPAPI): run it on Windows.', busy: 'A buy, a revoke or a return of this agent is running: wait for it.', lock_unwritable: 'The state folder (--state-dir) or the grant file\'s folder cannot be written, for the lock. Nothing was sent.', not_recorded: 'The agent\'s record of its open transactions cannot be written. Nothing was sent.', key_file_busy: 'Another program holds the key file open: close it and run seal again. Nothing was changed.' }
     console.log(JSON.stringify({ event: 'stopped', why: why[e.message] || `It could not be done (${e.message}).` }))
-    process.exit(2)
+    return 2
   }
 }
+if (isMain) process.exitCode = await cli(process.argv.slice(2))

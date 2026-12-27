@@ -136,9 +136,19 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
 `deployment/systemd/` byte for byte with the unit of the same name in `/etc/systemd/system`. It stops on a unit that
 differs, on one that is not installed unless `deployment/systemd/NOT-INSTALLED.txt` names it with a reason (an
 allowlisted unit that is installed and differs still stops it), and on one whose file matches but which systemd says
-needs a reload (`systemctl show -p NeedDaemonReload --value <unit>` is `yes`: "installed but not reloaded"). On 23.12 the installed `stp-web.service` had fallen
-behind the release's and two Environment lines and a StateDirectory had not taken effect for a day: a deploy ships code
-and never a unit, so a unit change in a PR is live only after this step.
+needs a reload (`systemctl show -p NeedDaemonReload --value <unit>` is `yes`: "installed but not reloaded"). A template
+such as `pos-guard-beat@.service` is asked through the instances systemd has loaded (`pos-guard-beat@*.service`), since
+systemd refuses its bare name; with none loaded it passes. An answer that is not yes or no (systemctl failing, or
+printing something else) stops the deploy like drift, as `unit drift: could not tell whether systemd has reloaded
+<unit>`, so `--rollback` goes on past it with its warning as for any drift. On 23.12 the installed `stp-web.service` had
+fallen behind the release's and two Environment lines and a StateDirectory had not taken effect for a day: a deploy
+ships code and never a unit, so a unit change in a PR is live only after this step.
+
+**An unknown reload state that is a transient fault.** Check the unit by hand on the host
+(`systemctl show -p NeedDaemonReload <unit>`, for a template one of its instances), then ship again with
+`POS_UNITS_DRIFT_UNKNOWN=warn sh scripts/ship.sh <sha> ...`: the unknown answer becomes a `WARNING` naming the unit, and
+the last line counts them. ship.sh passes only `warn` or nothing to the host and refuses any other value. It never turns
+a "needs a reload" answer, a difference or a missing unit into a warning.
 
 **Drop-ins are not compared.** A `/etc/systemd/system/<unit>.d/*.conf` on the host is outside the check and can
 override any setting of a unit that matches the release byte for byte (`systemctl cat <unit>` shows them all). When a

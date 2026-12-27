@@ -22,14 +22,18 @@ import { fileURLToPath } from 'node:url'
 import { tempDir } from './lib/test-tmp.mjs'
 import { runGroup, activePids, MAX_TIMER_MS, clampTimerMs } from './lib/run-group.mjs'
 import { totalLimitMs, deadlineMs, mutateOne, baseline } from './mutate-lock.mjs'
+import { stopAtExpect } from './lib/stop-at-expect.mjs'
 
 const WIN = process.platform === 'win32'
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 let passed = 0, failed = 0
 /** @param {string} label @param {unknown} cond @param {string} [detail] */
+// Under a mutation lock the required FAIL line ends the run (scripts/lib/stop-at-expect.mjs): a mutation that leaves the
+// runs unended makes every later case wait out its own limit, and the lock's run would time out before the end, which is
+// no verdict (outside review of #793).
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
-  failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : ''))
+  failed++; const line = '  FAIL ' + label + (detail ? ': ' + detail : ''); console.log(line); stopAtExpect(line)
 }
 
 /** @param {number} pid */
@@ -37,13 +41,20 @@ const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { r
 /** @param {number} ms */
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 /**
+ * A turn of the event loop, before each case that blocks it (spawnSync). stopAtExpect ends the run from a write callback,
+ * and an await that settles at once (allGone with nothing left alive) never lets one run: a run whose required line came
+ * early went on through every later case to the end (seen re-timing the locks for #793).
+ */
+const turn = () => sleep(20)
+/**
  * A killed process is visible until it is reaped: give it a moment. What a broken harness left alive is killed here,
  * at once, while it has just been seen alive, and never later: by the time the test exits a pid found here may
  * already have ended and been given to an unrelated process.
  * @param {number[]} pids
  */
 async function allGone (pids) {
-  const until = Date.now() + 5000
+  // Long enough for a loaded host; a sound run is out at once, so only a broken one ever waits it out.
+  const until = Date.now() + 15000
   while (pids.some(alive) && Date.now() < until) await sleep(50)
   const left = pids.filter(alive)
   for (const p of left) { try { process.kill(p, 'SIGKILL') } catch (_) {} }
@@ -87,7 +98,7 @@ if (${o.flood ? 'true' : 'false'}) {
   // a catch.
   const line = 'FAIL the flag is true\\n'
   const chunk = line.repeat(Math.ceil(16384 / line.length))
-  setInterval(() => process.stdout.write(chunk), 5)
+  setInterval(() => process.stdout.write(chunk), 20)
 }
 `)
   const manifest = path.join(dir, 'hang.mutations.json')
@@ -129,23 +140,32 @@ const HARNESS = path.join(ROOT, 'scripts', 'mutate-lock.mjs')
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
-// 0b. The output cap, on runGroup alone: a command that prints without end is ended on the cap, well before its time
-//     limit, reported as 'overflow', with no more than the cap kept, and its cleanup has run.
+// 0b. The output cap, on runGroup alone: a command that prints without end is ended on the cap, before its time limit,
+//     reported as 'overflow', with no more than the cap kept, and its cleanup has run.
+//     Waited for on the run itself, never on a clock of its own. This check used to require the run over within 10 s
+//     and race it against 25 s, and on a loaded Windows PC a node start plus a taskkill took longer than that (26.12):
+//     a sound run, reported as still running. The only clock now is the run's own time limit, long enough that only a
+//     cap that does not end the run reaches it; the flood is slow enough that what an uncapped run would collect in
+//     that time stays well inside what a string can hold.
 {
+  const CAP_RUN_LIMIT_MS = 40000
   let cleaned = 0
   const t0 = Date.now()
   // It ignores a broken pipe, so it is the cap's kill that ends it, not its own write error.
-  const flood = "process.stdout.on('error', () => {}); const c = 'x'.repeat(16384); setInterval(() => process.stdout.write(c), 2)"
+  const flood = "process.stdout.on('error', () => {}); const c = 'x'.repeat(16384); setInterval(() => process.stdout.write(c), 20)"
   const before = new Set(activePids())
-  const pending = runGroup(process.execPath, ['-e', flood], { timeoutMs: 15000, maxOutputBytes: 100000, cleanup: () => { cleaned++ } })
-  // Bounded here as well: a runGroup that could reach neither the group nor the command would otherwise wait for ever.
-  // The command is then killed by its own pid, which is still its own while it runs.
+  const pending = runGroup(process.execPath, ['-e', flood], { timeoutMs: CAP_RUN_LIMIT_MS, maxOutputBytes: 100000, cleanup: () => { cleaned++ } })
+  // Bounded here as well, past the run's own limit: a runGroup that could reach neither the group nor the command would
+  // otherwise wait for ever. The command is then killed by its own pid, which is still its own while it runs.
   /** @type {NodeJS.Timeout | undefined} */ let bound
-  const r = await Promise.race([pending, new Promise((resolve) => { bound = setTimeout(() => resolve(null), 25000) })])
+  const r = await Promise.race([pending, new Promise((resolve) => { bound = setTimeout(() => resolve(null), CAP_RUN_LIMIT_MS + 15000) })])
   clearTimeout(bound)
+  const took = Date.now() - t0
   // Only a run still pending is killed, and only while it is alive: a run that has finished is out of activePids().
   if (r === null) for (const p of activePids()) if (!before.has(p) && alive(p)) { try { process.kill(p, 'SIGKILL') } catch (_) {} }
-  check('a run past its output cap is ended and reported as overflow', !!r && r.status === 'overflow' && Date.now() - t0 < 10000, `${r ? r.status : 'still running'} after ${Date.now() - t0} ms`)
+  // Before its time limit: a cap that only marks the run, and leaves it to the limit, ends it there, reported as
+  // 'overflow' all the same.
+  check('a run past its output cap is ended and reported as overflow', !!r && r.status === 'overflow' && took < CAP_RUN_LIMIT_MS, `${r ? r.status : 'still running'} after ${took} ms`)
   check('...with no more than the cap kept', !!r && Buffer.byteLength(r.out) <= 100000 && r.out.length > 0, r ? String(Buffer.byteLength(r.out)) : 'still running')
   check('...and its cleanup run once', !!r && cleaned === 1, String(cleaned))
   check('...and nothing left of it', !!r && r.pid !== undefined && await allGone([r.pid]), r ? String(r.pid) : 'still running')
@@ -172,12 +192,14 @@ const HARNESS = path.join(ROOT, 'scripts', 'mutate-lock.mjs')
   fs.rmSync(dir, { recursive: true, force: true })
 }
 
+await turn()
 // 1. The time limit: the mutated suite and its grandchild hang; both are gone after it, with its temp directory.
 //    The limit covers the green baseline too, so it leaves room for a node start on a busy host.
 {
   const f = fixture(6000)
-  // A deadline well past the run's limit: a harness that could not end the group still finishes, and fails here.
-  const r = spawnSync(process.execPath, [HARNESS, f.manifest], { cwd: ROOT, encoding: 'utf8', env: { ...f.env, MUTATE_LOCK_TOTAL_MS: '30000' } })
+  // A deadline well past the run's limit: a harness that could not end the group still finishes, and fails here. Past
+  // what a loaded host takes for the harness, the baseline and the run at its limit (30 s was reached on 26.12).
+  const r = spawnSync(process.execPath, [HARNESS, f.manifest], { cwd: ROOT, encoding: 'utf8', env: { ...f.env, MUTATE_LOCK_TOTAL_MS: '60000' } })
   const out = (r.stdout || '') + (r.stderr || '')
   const green = f.read('green'), red = f.read('red')
   check('a hung run is reported as a timeout, and the harness exits 1', r.status === 1 && /FAIL \[the flag is off\] timeout:/.test(out), `exit ${r.status}: ${out.slice(-600)}`)
@@ -192,11 +214,15 @@ const HARNESS = path.join(ROOT, 'scripts', 'mutate-lock.mjs')
   check('the fixture is back as it was after a timeout', fs.readFileSync(f.target, 'utf8') === 'flag = true\n')
 }
 
+await turn()
 // 1b. The output cap, through the harness: the mutated suite prints the very line the lock expects and then prints
 //     without end. That is ended on the cap, long before the run's time limit, and is no verdict: not caught, exit 1.
+//     Waited for on the harness's exit. The run's limit and the whole-run deadline are there only to end a harness
+//     that does not cap (it then reports a timeout, not an overflow), and are far past what a sound run takes on a
+//     loaded host: a 45 s deadline once ended a sound run before its mutated suite had even started (26.12).
 {
-  const f = fixture(20000, { flood: true })
-  const r = spawnSync(process.execPath, [HARNESS, f.manifest], { cwd: ROOT, encoding: 'utf8', env: { ...f.env, MUTATE_LOCK_TOTAL_MS: '45000', MUTATE_LOCK_MAX_OUTPUT_BYTES: '262144' } })
+  const f = fixture(40000, { flood: true })
+  const r = spawnSync(process.execPath, [HARNESS, f.manifest], { cwd: ROOT, encoding: 'utf8', env: { ...f.env, MUTATE_LOCK_TOTAL_MS: '120000', MUTATE_LOCK_MAX_OUTPUT_BYTES: '262144' } })
   const out = (r.stdout || '') + (r.stderr || '')
   const red = f.read('red')
   await reapGreen(f.read('green'))
@@ -207,6 +233,7 @@ const HARNESS = path.join(ROOT, 'scripts', 'mutate-lock.mjs')
   check('...and the fixture restored', fs.readFileSync(f.target, 'utf8') === 'flag = true\n')
 }
 
+await turn()
 // 2. The whole-run deadline: well past the baseline and the mutated run's start, well short of that run's own limit,
 //    so it is the deadline that ends it.
 {
@@ -222,6 +249,7 @@ const HARNESS = path.join(ROOT, 'scripts', 'mutate-lock.mjs')
   check('...and restores the fixture', fs.readFileSync(f.target, 'utf8') === 'flag = true\n')
 }
 
+await turn()
 // 3. A SIGTERM to the harness alone (a cancelled job, `kill <pid>`): the run in flight is in its own group and does not
 //    get the signal itself, so the harness has to end it. Node on Windows cannot deliver a catchable SIGTERM.
 if (!WIN) {

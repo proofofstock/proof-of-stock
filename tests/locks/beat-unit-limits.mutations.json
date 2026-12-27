@@ -1,0 +1,34 @@
+{
+  "_finding": "The PosGuard beat shares its host with stp-web and had no resource limits: a runaway or hung run could take memory, CPU or tasks from the site.",
+  "target": "deployment/systemd/pos-guard-beat@.service",
+  "runner": [
+    "node",
+    "deployment/layout.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the memory limit is removed",
+      "find": "MemoryMax=256M\n",
+      "replace": "",
+      "expect": "FAIL ...capped in memory, CPU and tasks"
+    },
+    {
+      "name": "the memory limit is infinity",
+      "find": "MemoryMax=256M\n",
+      "replace": "MemoryMax=infinity\n",
+      "expect": "FAIL ...capped in memory, CPU and tasks"
+    },
+    {
+      "name": "the CPU quota is removed",
+      "find": "CPUQuota=50%\n",
+      "replace": "",
+      "expect": "FAIL ...capped in memory, CPU and tasks"
+    },
+    {
+      "name": "the task limit is removed",
+      "find": "TasksMax=64\n",
+      "replace": "",
+      "expect": "FAIL ...capped in memory, CPU and tasks"
+    }
+  ]
+}

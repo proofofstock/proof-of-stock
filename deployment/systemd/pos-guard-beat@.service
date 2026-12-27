@@ -34,6 +34,10 @@ ExecStart=/usr/bin/node evm/guard/ops/beat.mjs
 Nice=5
 # Under the 5 minutes of the timer: a run that hangs does not overlap the next one.
 TimeoutStartSec=4min
+# A runaway or hung beat must not take memory or CPU from stp-web on this host: a beat is one node process, a few RPC calls.
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=64
 NoNewPrivileges=true
 CapabilityBoundingSet=
 AmbientCapabilities=

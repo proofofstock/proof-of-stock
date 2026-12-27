@@ -1,0 +1,16 @@
+{
+  "_finding": "The buy skill's command lines end through process.exitCode, never process.exit (25-26.12): on Windows process.exit() right after a fetch can crash Node with 0xC0000409 once the answer is printed, and a caller reading the exit code (agent-wallet.mjs return, exit 6) saw a crash instead.",
+  "target": "packages/buy-skill/buy-stock-token/scripts/spend.mjs",
+  "runner": [
+    "node",
+    "packages/buy-skill/buy-stock-token/scripts/buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "spend.mjs ends with process.exit again",
+      "find": "  return r.code\n}\nif (isMain) process.exitCode = await cli(process.argv.slice(2))\n",
+      "replace": "  process.exit(r.code)\n}\nif (isMain) process.exitCode = await cli(process.argv.slice(2))\n",
+      "expect": "FAIL no script of the skill calls process.exit"
+    }
+  ]
+}

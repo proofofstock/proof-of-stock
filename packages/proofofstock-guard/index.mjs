@@ -238,15 +238,59 @@ export async function checkListProof (proof, { address = null, fetchImpl = globa
 
 // Coinbase's symbols carry a trailing "c" (NVDAc); Robinhood's are the bare ticker (NVDA). A claim of either is the same.
 // ⚠ AN ANSWER IS CHECKED BEFORE IT IS BELIEVED. A buy is allowed on `listed === true` for the address asked about, never
-// on a truthy field or an answer about another contract; anything malformed is "could not check", like an outage.
-const malformed = (b, address) => {
+// on a truthy field or an answer about another contract; anything malformed is "could not check", and never bought,
+// failOpen or not (pre-merge audit, 08.12).
+// An answer about another chain than the one asked (its `chain`, or a registry of another chain) is malformed too, like
+// one about another address (review, 26.12): a listed answer for Robinhood Chain never decides a buy on Base.
+const malformed = (b, address, chain) => {
   if (!b || typeof b !== 'object' || Array.isArray(b)) return 'the answer is not an object'
   if (typeof b.listed !== 'boolean') return 'listed is not true or false'
   if (String(b.address || '').toLowerCase() !== address) return 'the answer is about another address'
   if (!Array.isArray(b.registries_checked) || !b.registries_checked.length || !b.registries_checked.every((r) => typeof r === 'string' && REGISTRY_ID.test(r))) return 'registries_checked is missing or not issuer:chain'
+  if ((b.chain != null && b.chain !== chain) || !b.registries_checked.every((r) => r.slice(r.indexOf(':') + 1) === chain)) return 'the answer is about another chain'
   if (b.listed && (typeof b.symbol !== 'string' || !SYMBOL.test(b.symbol))) return 'a listed answer has no symbol in the shape of a ticker'
   if (b.impostor != null && (typeof b.impostor !== 'object' || Array.isArray(b.impostor))) return 'impostor is not an object'
   return null
+}
+/** What readJsonCapped gave when the body could not be read as JSON at all (empty, cut short, another format). */
+const UNREAD = Symbol('unread')
+/** The content-types a reason may name; any other is "another type", never the text a server or a proxy sent. */
+const NAMED_TYPES = new Set(['text/html', 'text/plain'])
+/**
+ * The content-type of a response: through headers.get when there is one, otherwise from a plain object, in any case of
+ * the key. Null when none is given.
+ * @param {unknown} h
+ * @returns {string | null}
+ */
+const contentTypeOf = (h) => {
+  if (!h || typeof h !== 'object') return null
+  const o = /** @type {Record<string, unknown> & { get?: unknown }} */ (h)
+  if (typeof o.get === 'function') { const v = o.get('content-type'); return v == null ? null : String(v) }
+  const k = Object.keys(o).find((x) => x.toLowerCase() === 'content-type')
+  return k == null || o[k] == null ? null : String(o[k])
+}
+/**
+ * Why a 200 from proofofstock.com carries no verdict, or null when its body was read as JSON (review, 26.12): a
+ * content-type that is not JSON (a captive portal's or a proxy's HTML page), a missing one, or a body that could not be
+ * read as JSON at all (UNREAD: empty, cut short, another format) or is JSON null. No verdict is an outage, never an
+ * answer: failOpen decides it. Anything else that was read is held to the verdict's shape: false, 0, "", true, a
+ * number, a string, an object without `listed`, an answer about another address or chain are `malformed`, never bought.
+ * Only a response with no headers at all (a test's fake) is not held to the content-type; every fetch gives them. The
+ * reason names only text/html, text/plain or missing, never the type as sent (outside review, 26.12).
+ * @param {{ headers?: unknown }} r
+ * @param {unknown} body  what readJsonCapped read, or UNREAD when it could not
+ * @returns {string | null}
+ */
+const noVerdictOf = (r, body) => {
+  const h = r ? r.headers : null
+  if (h != null) {
+    const type = contentTypeOf(h)
+    if (type == null || !/^application\/(?:[\w.-]+\+)?json\s*(?:;|$)/i.test(type)) {
+      const base = type == null ? '' : type.split(';')[0].trim().toLowerCase()
+      return `content-type ${!base ? 'missing' : NAMED_TYPES.has(base) ? base : 'another type'}, not JSON`
+    }
+  }
+  return body === UNREAD || body === null ? 'the body is not JSON (empty, cut short or another format) or is JSON null' : null
 }
 // What an answer says, repeated only in its own shape; anything else is said as absent.
 const symbolOf = (s) => (typeof s === 'string' && SYMBOL.test(s) ? s : null)
@@ -423,6 +467,8 @@ export const REASON_CODES = Object.freeze({
   ticker_not_allowed: 'do_not_buy', max_gap: 'do_not_buy', needs_approval: 'ask_human',
   // a check that could not run now: nothing is known against the buy, and nothing for it
   registry_unavailable: 'ask_again_later', rate_limited: 'ask_again_later', no_list_proof: 'ask_again_later',
+  // a 200 from proofofstock.com with no verdict in it (a portal's page, a body cut short, not JSON): an outage (0.7.2)
+  no_verdict: 'ask_again_later',
   list_stale: 'ask_again_later', list_too_old: 'ask_again_later', issuer_list_unconfirmed: 'ask_again_later',
   chain_unreadable: 'ask_again_later', head_ahead: 'ask_again_later', head_stale: 'ask_again_later',
   sequencer_down: 'ask_again_later', sequencer_grace: 'ask_again_later', sequencer_unknown: 'ask_again_later',
@@ -763,20 +809,32 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
         if (attempt === 0) { await sleep(retryDelayMs); continue }
         return { status: 'error', http: null, body: { error: String(e && e.message || e) } }
       }
-      const body = await readJsonCapped(r).catch(() => null)
+      const read = await readJsonCapped(r).catch(() => UNREAD)
       if (r.status === 503 && attempt === 0) { await sleep(retryDelayMs); continue }
-      return { status: r.status === 200 && body ? 'ok' : r.status === 503 ? 'unavailable' : r.status === 429 ? 'rate_limited' : 'error', http: r.status, body: body || { error: `HTTP ${r.status}` } }
+      // A 200 that carries no JSON verdict (a captive portal's or a proxy's page, a body cut short, an empty one, another
+      // content-type) is no verdict: the same as an outage, so failOpen decides, with its own code (review, 26.12).
+      if (r.status === 200) {
+        const nv = noVerdictOf(r, read)
+        if (nv) return { status: 'no_verdict', http: 200, body: { error: `HTTP 200 with no verdict in it: ${nv}` } }
+        // Read, and not null: held to the verdict's shape by the caller (false, 0 and "" are malformed, not no verdict).
+        return { status: 'ok', http: 200, body: read }
+      }
+      const body = read === UNREAD ? null : read
+      return { status: r.status === 503 ? 'unavailable' : r.status === 429 ? 'rate_limited' : 'error', http: r.status, body: body || { error: `HTTP ${r.status}` } }
     }
   }
 
-  /** The raw verify answer: { status: 'ok'|'unavailable'|'error', body }. Throws on a chain or address that cannot be. */
+  /**
+   * The raw verify answer: { status: 'ok'|'unavailable'|'rate_limited'|'no_verdict'|'error', body }. 'no_verdict': a 200
+   * that carried no JSON verdict (noVerdictOf). Throws on a chain or address that cannot be.
+   */
   async function verify (chain, address) {
     if (!CHAINS.has(chain)) throw new Error(`chain must be base or robinhood, not ${chain}`)
     if (!ADDRESS.test(String(address))) throw new Error('address must be 0x followed by 40 hex characters')
     const a = String(address).toLowerCase()
     const g = await get(`${base}/verify?chain=${chain}&address=${a}`)
     if (g.status !== 'ok') return { status: g.status, http: g.http, body: g.body }
-    const bad = malformed(g.body, a)
+    const bad = malformed(g.body, a, chain)
     return bad ? { status: 'error', malformed: true, body: { error: `malformed answer: ${bad}` } } : { status: 'ok', body: g.body }
   }
 
@@ -794,7 +852,7 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
       const rs = g.body.results
       if (!Array.isArray(rs) || rs.length !== part.length) return { status: 'error', malformed: true, body: { error: 'malformed answer: results do not match the addresses asked' } }
       for (let k = 0; k < part.length; k++) {
-        const m = malformed(rs[k], part[k])
+        const m = malformed(rs[k], part[k], chain)
         if (m) return { status: 'error', malformed: true, body: { error: `malformed answer for ${part[k]}: ${m}` } }
         // A result's own proof wins: a token another issuer lists on this chain carries that issuer's list, and the
         // batch's proof (the chain's own issuer) would make it look listed by the chain's issuer (outside audit, 06.12).
@@ -1157,10 +1215,13 @@ export function createGuard ({ endpoint = DEFAULT_ENDPOINT, fetchImpl = globalTh
     const prefix = ISSUER_ADDRESS_PREFIX[chain]
     const wrongForm = Boolean(prefix) && !String(tokenAddress).toLowerCase().startsWith(prefix)
     const limited = v.status === 'rate_limited'
+    // A 200 with no verdict in it (noVerdictOf) takes the outage's path: failOpen decides, under its own code (review, 26.12).
+    const noVerdict = v.status === 'no_verdict'
     const allow = contradicted || heldNew || wrongShape || wrongForm || limited ? false : failOpen
-    // The server's own error text is not repeated: only its reason code, or what this guard saw (status, HTTP code).
-    const saw = v.http ? `HTTP ${v.http}` : String(v.body && v.body.error || v.status).replace(/[^\w .,:()'-]/g, '').slice(0, 120)
-    return { allow, decision: 'unknown', reason_code: contradicted || NEW_LISTING_HELD.has(reason) ? reason : heldNew ? 'listing_held' : wrongShape ? 'malformed' : wrongForm ? 'prefix_mismatch' : limited ? 'rate_limited' : 'registry_unavailable', reason: `Could not check ${tokenAddress} on ${chain} (${reason ? 'no verdict: ' + reason : saw}). ${contradicted ? 'The chain contradicts the issuer list for it: not buying, whatever failOpen says.' : heldNew ? 'A new listing still in its hold: not buying, whatever failOpen says; a genuine listing leaves the hold by itself.' : wrongShape ? 'The answer is malformed: not buying, whatever failOpen says.' : wrongForm ? `It does not have the address form of every ${ISSUER_OF[chain]} stock token (${prefix}…): not buying, whatever failOpen says.` : limited ? 'The check was refused for the rate limit, which is not an outage: not buying, whatever failOpen says.' : allow ? 'Allowed because failOpen is set.' : 'Not buying a token that could not be checked.'}`, use_instead: null, verify: v.body }
+    // The server's own error text is not repeated: only its reason code, or what this guard saw (status, HTTP code, and
+    // for no verdict the guard's own words on why).
+    const saw = noVerdict ? String(v.body && v.body.error || 'HTTP 200 with no verdict in it').replace(/[^\w .,:()'/+-]/g, '').slice(0, 160) : v.http ? `HTTP ${v.http}` : String(v.body && v.body.error || v.status).replace(/[^\w .,:()'-]/g, '').slice(0, 120)
+    return { allow, decision: 'unknown', reason_code: contradicted || NEW_LISTING_HELD.has(reason) ? reason : heldNew ? 'listing_held' : wrongShape ? 'malformed' : wrongForm ? 'prefix_mismatch' : limited ? 'rate_limited' : noVerdict ? 'no_verdict' : 'registry_unavailable', reason: `Could not check ${tokenAddress} on ${chain} (${reason ? 'no verdict: ' + reason : saw}). ${contradicted ? 'The chain contradicts the issuer list for it: not buying, whatever failOpen says.' : heldNew ? 'A new listing still in its hold: not buying, whatever failOpen says; a genuine listing leaves the hold by itself.' : wrongShape ? 'The answer is malformed: not buying, whatever failOpen says.' : wrongForm ? `It does not have the address form of every ${ISSUER_OF[chain]} stock token (${prefix}…): not buying, whatever failOpen says.` : limited ? 'The check was refused for the rate limit, which is not an outage: not buying, whatever failOpen says.' : noVerdict ? (allow ? 'No verdict was read; allowed because failOpen is set.' : 'No verdict was read: not buying a token that could not be checked.') : allow ? 'Allowed because failOpen is set.' : 'Not buying a token that could not be checked.'}`, use_instead: null, verify: v.body }
   }
 
   /**

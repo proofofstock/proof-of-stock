@@ -118,20 +118,24 @@ export function createGrantServer ({ idleMs, out = () => {}, ...o }) {
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-  const args = process.argv.slice(2)
+// Exit codes go out through process.exitCode, never process.exit(): on Windows process.exit() right after a fetch can
+// crash Node with 0xC0000409 (see the command line of agent-wallet.mjs).
+/** @param {string[]} args @returns {Promise<number>} the exit code */
+async function cli (args) {
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] ?? '' : null }
   const keyFile = opt('--key-file'), perDay = opt('--per-day'), daysArg = opt('--days'), totalArg = opt('--total')
   const outFile = opt('--out') || 'grant.json', rpc = opt('--rpc') || process.env.BASE_RPC_URL || DEFAULT_RPC
-  const usage = () => { console.error(`usage: node grant.mjs --key-file agent.key (--per-day 5 --days 7 | --total 25) [--out grant.json]  (at most $${MAX_GRANT_USD} a day, ${MAX_GRANT_DAYS} days, $${MAX_GRANT_TOTAL_USD} in all)`); process.exit(2) }
-  if (!keyFile || (perDay == null) === (totalArg == null) || !/^https:\/\//.test(rpc)) usage()
-  if (fs.existsSync(outFile)) { console.error(`${outFile} exists: a grant file is never overwritten. Pass --out for a new one.`); process.exit(2) }
+  const usage = () => { console.error(`usage: node grant.mjs --key-file agent.key (--per-day 5 --days 7 | --total 25) [--out grant.json]  (at most $${MAX_GRANT_USD} a day, ${MAX_GRANT_DAYS} days, $${MAX_GRANT_TOTAL_USD} in all)`); return 2 }
+  if (!keyFile || (perDay == null) === (totalArg == null) || !/^https:\/\//.test(rpc)) return usage()
+  if (fs.existsSync(outFile)) { console.error(`${outFile} exists: a grant file is never overwritten. Pass --out for a new one.`); return 2 }
   let spender
-  try { spender = signerFromFile(keyFile).address } catch (e) { console.error(`The agent's key file cannot be used (${e.message}).`); process.exit(2) }
+  try { spender = signerFromFile(keyFile).address } catch (e) { console.error(`The agent's key file cannot be used (${e.message}).`); return 2 }
   let s
   try {
-    s = createGrantServer({ spender, usdPerDay: perDay == null ? null : Number(perDay), days: daysArg == null ? null : Number(daysArg), total: totalArg == null ? null : Number(totalArg), outFile, call: rpcClient(rpc), out: (e) => { console.log(JSON.stringify(e)); if (e.event === 'granted') setTimeout(() => process.exit(0), 3000).unref() } })
-  } catch (_) { usage() }
+    s = createGrantServer({ spender, usdPerDay: perDay == null ? null : Number(perDay), days: daysArg == null ? null : Number(daysArg), total: totalArg == null ? null : Number(totalArg), outFile, call: rpcClient(rpc), out: (e) => { console.log(JSON.stringify(e)); if (e.event === 'granted') setTimeout(() => { s.stop() }, 3000).unref() } })
+  } catch (_) { return usage() }
   const { url } = await s.start(0)
   console.log(`open ${url}`)
+  return 0
 }
+if (isMain) process.exitCode = await cli(process.argv.slice(2))

@@ -25,10 +25,11 @@
       "expect": "FAIL tools/list equals the HTTP MCP server's tools/list"
     },
     {
-      "name": "the search is sent untrimmed",
-      "find": "q: String(args.query || '').trim().slice(0, 64)",
-      "replace": "q: String(args.query || '')",
-      "expect": "FAIL ...from one GET of the public route"
+      "name": "the search is sent as the caller wrote it, not as the site's tool takes it",
+      "_why": "Since the forgiving arguments (22.12) the server trims the query and checks its 64-character limit before the tool's code runs, so removing the tool's own trim and cut changes no request: that mutation could not be caught. The guarantee now lives in the server running each tool on base.argumentsOf(msg); this mutation drops that.",
+      "find": "const args = base.argumentsOf(msg)",
+      "replace": "const args = (msg.params && msg.params.arguments) || {}",
+      "expect": "FAIL ...asked as the site's tool takes the arguments: an alias renamed, a ticker's dollar sign dropped"
     },
     {
       "name": "the public MCP route's answer keeps its own id",

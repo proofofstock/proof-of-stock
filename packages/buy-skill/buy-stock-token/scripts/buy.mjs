@@ -341,24 +341,28 @@ export function createBuyServer ({ request, handed = null, maxPremium = 0.03, fe
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-  const args = process.argv.slice(2)
+// Exit codes go out through process.exitCode, never process.exit(): on Windows process.exit() right after a fetch can
+// crash Node with 0xC0000409 (see the command line of agent-wallet.mjs).
+/** @param {string[]} args @returns {Promise<number>} the exit code */
+async function cli (args) {
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] ?? '' : null }
   const handed = opt('--handed'), mp = opt('--max-premium')
   const maxPremium = mp == null ? 0.03 : Number(mp)
   const request = args[0]
-  if (amountHint(request)) { console.error(amountHint(request)); process.exit(2) }
+  if (amountHint(request)) { console.error(amountHint(request)); return 2 }
   if (!parseRequest(request) || !(maxPremium > 0 && maxPremium <= 0.1) || (handed != null && !ADDRESS.test(handed))) {
     console.error('usage: node buy.mjs \'buy $20 of NVDA on Base\' [--handed 0x...] [--max-premium 0.03]  (Base only; max premium at most 0.1)')
-    process.exit(2)
+    return 2
   }
   let s
   try {
     s = createBuyServer({ request, handed, maxPremium, out: (e) => console.log(JSON.stringify(e)) })
   } catch (e) {
     console.error(e.message === 'base_only' ? 'This skill buys on Base only.' : 'usage: node buy.mjs \'buy $20 of NVDA on Base\'')
-    process.exit(2)
+    return 2
   }
   const { url } = await s.start(0)
   console.log(`open ${url}`)
+  return 0
 }
+if (isMain) process.exitCode = await cli(process.argv.slice(2))

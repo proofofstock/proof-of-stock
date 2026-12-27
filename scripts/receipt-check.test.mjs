@@ -132,7 +132,7 @@ console.log('the command line')
   check('exit 4 when the key set is not there', run(stamp, '--keys', path.join(dir, 'none.json'), '--now', String(T0 + 10)).status === 4)
   {
     // A receipt carrying an EAS attestation, saved under a name built to break a shell: the script points to the other
-    // checker in words and never prints the name, so nothing a user copies can carry it into a command.
+    // receipt check in words and never prints the name, so nothing a user copies can carry it into a command.
     const name = "rc $(echo PWNED);'q'`x`.json"
     const f = write(name, { ...stampDoc().receipt, attestation: { format: 'proofofstock-eas/1' } })
     const out = run(f)

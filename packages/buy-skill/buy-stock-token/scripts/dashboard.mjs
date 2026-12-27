@@ -308,8 +308,10 @@ export function createDashboard ({ signer, dir, call, fetchImpl = globalThis.fet
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-  const args = process.argv.slice(2)
+// Exit codes go out through process.exitCode, never process.exit(): on Windows process.exit() right after a fetch can
+// crash Node with 0xC0000409 (see the command line of agent-wallet.mjs).
+/** @param {string[]} args @returns {Promise<number>} the exit code */
+async function cli (args) {
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] ?? '' : null }
   const keyFile = opt('--key-file'), dirArg = opt('--dir'), portArg = opt('--port'), mp = opt('--max-premium'), stateDir = opt('--state-dir') || DEFAULT_STATE_DIR
   const rpc = opt('--rpc') || process.env.BASE_RPC_URL || DEFAULT_RPC
@@ -317,13 +319,15 @@ if (isMain) {
   const maxPremium = mp == null ? 0.03 : Number(mp)
   if (!keyFile || !/^https:\/\//.test(rpc) || !(Number.isInteger(port) && port >= 0 && port < 65536) || !(maxPremium > 0 && maxPremium <= 0.1)) {
     console.error('usage: node dashboard.mjs --key-file agent.key [--dir <folder of grant files>] [--port 54510] [--max-premium 0.03] [--rpc https://...] [--state-dir <dir>]')
-    process.exit(2)
+    return 2
   }
   let signer
-  try { signer = signerFromFile(keyFile) } catch (e) { console.error(`The agent's key file cannot be used (${e.message}).`); process.exit(2) }
+  try { signer = signerFromFile(keyFile) } catch (e) { console.error(`The agent's key file cannot be used (${e.message}).`); return 2 }
   const dir = dirArg || path.dirname(path.resolve(keyFile))
   fs.mkdirSync(dir, { recursive: true })
   const d = createDashboard({ signer, dir, call: rpcClient(rpc), maxPremium, stateDir, policyDir: DEFAULT_STATE_DIR, verifyCall: rpcClient(DEFAULT_RPC), out: (e) => console.log(JSON.stringify(e)) })
   const { url } = await d.start(port)
   console.log(`open ${url}`)
+  return 0
 }
+if (isMain) process.exitCode = await cli(process.argv.slice(2))

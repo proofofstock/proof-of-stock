@@ -28,8 +28,9 @@
 #    an older commit does not know the archive and would leave it behind.
 # 7. Before deploy.sh, a deploy and a gate alike, scripts/units-drift.sh compares every unit of the release's
 #    deployment/systemd with /etc/systemd/system on the host, and stops on one that differs or is not installed (unless
-#    deployment/systemd/NOT-INSTALLED.txt names it), or is installed but not reloaded: no switch, no "gate OK". On
-#    --rollback a drift is a WARNING and the rollback goes on. It never installs a unit (23.12).
+#    deployment/systemd/NOT-INSTALLED.txt names it), or is installed but not reloaded, or whose reload state systemd
+#    does not tell (POS_UNITS_DRIFT_UNKNOWN=warn makes that a warning): no switch, no "gate OK". On --rollback a drift
+#    is a WARNING and the rollback goes on. It never installs a unit (23.12).
 set -eu
 HOST=${STP_HOST:-$(git config --get stp.host || true)}
 [ -n "$HOST" ] || { echo "set STP_HOST or: git config stp.host <ssh alias>" >&2; exit 2; }
@@ -75,7 +76,11 @@ ssh "$HOST" "rm -rf $IN $IN.tar && mkdir -p /opt/stp/incoming && cat > $IN.tar" 
 # deploy.sh. It reports only: ship.sh never copies a unit.
 DRIFT=$(dirname "$0")/units-drift.sh
 [ -s "$DRIFT" ] || { echo "REFUSED: no $DRIFT here to compare the host's units with"; exit 2; }
-ssh "$HOST" "set -e; D=\$(mktemp -d); trap 'rm -rf \"\$D\"' EXIT; cat > \$D/units-drift.sh; [ -s \$D/units-drift.sh ] || { echo 'REFUSED: no units-drift.sh arrived from the shipping checkout'; exit 3; }; printf '%s  %s\n' $HASH $IN.tar | sha256sum -c --status - || { echo 'REFUSED: the archive on the host does not hash to the one sent; no unit compared'; exit 3; }; tar -x -C \$D -f $IN.tar deployment/systemd && sh \$D/units-drift.sh \$D/deployment/systemd /etc/systemd/system </dev/null" < "$DRIFT" || {
+# A reload state systemd does not tell stops like drift; POS_UNITS_DRIFT_UNKNOWN=warn here makes it a WARNING on the host
+# for a transient fault (deployment/RELEASING.md). Only `warn` or nothing is passed on, never another word.
+UNKNOWN=${POS_UNITS_DRIFT_UNKNOWN:-}
+case "$UNKNOWN" in ''|warn) ;; *) echo "REFUSED: POS_UNITS_DRIFT_UNKNOWN is warn or unset, not $UNKNOWN"; exit 2 ;; esac
+ssh "$HOST" "set -e; D=\$(mktemp -d); trap 'rm -rf \"\$D\"' EXIT; cat > \$D/units-drift.sh; POS_UNITS_DRIFT_UNKNOWN=$UNKNOWN; export POS_UNITS_DRIFT_UNKNOWN; [ -s \$D/units-drift.sh ] || { echo 'REFUSED: no units-drift.sh arrived from the shipping checkout'; exit 3; }; printf '%s  %s\n' $HASH $IN.tar | sha256sum -c --status - || { echo 'REFUSED: the archive on the host does not hash to the one sent; no unit compared'; exit 3; }; tar -x -C \$D -f $IN.tar deployment/systemd && sh \$D/units-drift.sh \$D/deployment/systemd /etc/systemd/system </dev/null" < "$DRIFT" || {
   RC=$?
   # A rollback is an emergency, and every commit older than the host's units would drift: on --rollback a drift (exit 4,
   # never a hash or upload failure) is a warning, the units named above, and the rollback goes on (outside review, 23.12).

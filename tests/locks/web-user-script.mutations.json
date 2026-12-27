@@ -237,9 +237,15 @@
       "expect": "FAIL ...the site is stopped first"
     },
     {
-      "name": "a write to a terminal gone stops the script (behaviour)",
+      "name": "a write to a terminal gone stops the script",
       "find": "say () { printf '%s\\n' \"$*\" 2>/dev/null || true; }",
       "replace": "say () { printf '%s\\n' \"$*\"; }",
+      "expect": "FAIL ...every output is one that cannot stop the script"
+    },
+    {
+      "name": "a write that fails ends the starting (behaviour)",
+      "find": "  say \"starting again:$WAS\"\n",
+      "replace": "  printf 'starting again:%s\\n' \"$WAS\" || return 1\n",
       "expect": "FAIL with every write failing, a run cut short still starts again",
       "platforms": [
         "linux"

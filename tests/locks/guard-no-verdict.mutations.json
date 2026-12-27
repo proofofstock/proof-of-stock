@@ -1,0 +1,82 @@
+{
+  "_finding": "Review, 26.12: a 200 from proofofstock.com whose body is not a JSON verdict (a captive portal's or a proxy's page, a body cut short, an empty one, another content-type) must be no verdict, the outage's path, so failOpen decides it under its own code no_verdict; a verdict served as text/plain was read and could allow a buy without failOpen. An answer about another chain than the one asked is malformed, like one about another address. Outside review of the fix, 26.12: headers given as a plain object skipped the content-type check, the reason repeated the content-type as sent, and JSON false, 0 or \"\" counted as no verdict (which failOpen buys) instead of malformed.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/index.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the content-type is not looked at",
+      "find": "  if (h != null) {",
+      "replace": "  if (false) {",
+      "expect": "FAIL no verdict (a whole listed verdict served as text/plain): refused without failOpen"
+    },
+    {
+      "name": "a 200 with no verdict is not told apart",
+      "find": "        if (nv) return { status: 'no_verdict',",
+      "replace": "        if (false) return { status: 'no_verdict',",
+      "expect": "FAIL no verdict (a captive portal's HTML page): refused without failOpen"
+    },
+    {
+      "name": "JSON null is read as a body",
+      "find": "  return body === UNREAD || body === null ? ",
+      "replace": "  return body === UNREAD ? ",
+      "expect": "FAIL no verdict (JSON null): refused without failOpen"
+    },
+    {
+      "name": "no verdict is coded as an outage of the registry",
+      "find": "limited ? 'rate_limited' : noVerdict ? 'no_verdict' : 'registry_unavailable'",
+      "replace": "limited ? 'rate_limited' : 'registry_unavailable'",
+      "expect": "FAIL no verdict (a captive portal's HTML page): refused without failOpen"
+    },
+    {
+      "name": "failOpen no longer decides no verdict",
+      "find": "    const allow = contradicted || heldNew || wrongShape || wrongForm || limited ? false : failOpen",
+      "replace": "    const allow = contradicted || heldNew || wrongShape || wrongForm || limited || noVerdict ? false : failOpen",
+      "expect": "FAIL no verdict (a captive portal's HTML page): with failOpen, allowed as an outage"
+    },
+    {
+      "name": "an answer's chain field is not compared",
+      "find": "  if ((b.chain != null && b.chain !== chain) || ",
+      "replace": "  if (",
+      "expect": "FAIL not a verdict (an answer about another chain (its chain field)): malformed, refused"
+    },
+    {
+      "name": "the registries' chain is not compared",
+      "find": " || !b.registries_checked.every((r) => r.slice(r.indexOf(':') + 1) === chain)) return 'the answer is about another chain'",
+      "replace": ") return 'the answer is about another chain'",
+      "expect": "FAIL not a verdict (an answer about another chain (its registry)): malformed, refused"
+    },
+    {
+      "name": "plain-object headers skip the content-type check",
+      "find": "  if (h != null) {",
+      "replace": "  if (h && typeof h.get === 'function') {",
+      "expect": "FAIL no verdict (a listed verdict with plain-object headers naming text/plain): refused without failOpen"
+    },
+    {
+      "name": "a plain-object header is matched in one case only",
+      "find": "const k = Object.keys(o).find((x) => x.toLowerCase() === 'content-type')",
+      "replace": "const k = Object.keys(o).find((x) => x === 'content-type')",
+      "expect": "FAIL no verdict (a listed verdict with plain-object headers naming text/plain): refused without failOpen"
+    },
+    {
+      "name": "the reason repeats the content-type as sent",
+      "find": "NAMED_TYPES.has(base) ? base : 'another type'",
+      "replace": "base",
+      "expect": "FAIL a content-type that is not on the short list is named another type"
+    },
+    {
+      "name": "any falsy JSON is no verdict again",
+      "find": "  return body === UNREAD || body === null ? ",
+      "replace": "  return !body ? ",
+      "expect": "FAIL not a verdict (JSON false): malformed, refused"
+    },
+    {
+      "name": "a body that could not be read is not no verdict",
+      "find": "  return body === UNREAD || body === null ? ",
+      "replace": "  return body === null ? ",
+      "expect": "FAIL no verdict (a JSON body cut short): refused without failOpen"
+    }
+  ]
+}

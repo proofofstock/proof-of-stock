@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { keccak_256 } from '@noble/hashes/sha3.js'
-import { parseIntended, missingHalts, beatDecision, feesFor, runBeat, KEY_CREDENTIAL, MAX_FEE_PER_GAS } from './beat.mjs'
+import { parseIntended, missingHalts, beatDecision, feesFor, runBeat, callTimeout, KEY_CREDENTIAL, MAX_FEE_PER_GAS, RECEIPT_WAIT_MS, RPC_TIMEOUT_MS, RUN_BUDGET_MS, SEND_RESERVE_MS } from './beat.mjs'
 import { calldata, selector, BEATER, words, decodeGlobal } from './guard-chain.mjs'
 import { addressOfKey, checksumAddress } from '../../core/stocks/evm-tx.mjs'
 
@@ -68,7 +68,7 @@ const rec = path.join(dir, 'rec.json')
 fs.writeFileSync(rec, JSON.stringify({ testnet: true, chain_id: 84532, contracts: { PosGuard: { address: GUARD } } }))
 const w = (v) => '0x' + BigInt(v).toString(16).padStart(64, '0')
 
-function fakeFetch ({ role = true, lease = 0, chainId = 84532, down = [], revert = false, mined = true } = {}) {
+function fakeFetch ({ role = true, lease = 0, chainId = 84532, down = [], revert = false, mined = true, priority = '0xf4240' } = {}) {
   const sent = []
   const f = async (url, opts) => {
     const host = new URL(url).host
@@ -86,7 +86,7 @@ function fakeFetch ({ role = true, lease = 0, chainId = 84532, down = [], revert
     }
     if (method === 'eth_getTransactionCount') return ok('0x3')
     if (method === 'eth_getBlockByNumber') return ok({ baseFeePerGas: '0x4c4b40' })
-    if (method === 'eth_maxPriorityFeePerGas') return ok('0xf4240')
+    if (method === 'eth_maxPriorityFeePerGas') return ok(priority)
     if (method === 'eth_getBalance') return ok('0x38d7ea4c68000')
     if (method === 'eth_estimateGas') return ok('0x7530')
     if (method === 'eth_sendRawTransaction') { sent.push(params[0]); const { keccak256 } = await import('../../core/stocks/evm-tx.mjs'); return ok('0x' + keccak256(Buffer.from(params[0].slice(2), 'hex')).toString('hex')) }
@@ -97,7 +97,8 @@ function fakeFetch ({ role = true, lease = 0, chainId = 84532, down = [], revert
   return f
 }
 const env = (extra = {}) => ({ CREDENTIALS_DIRECTORY: dir, POSGUARD_RECORD: rec, POSGUARD_INTENDED: path.join(dir, 'intended.json'), POSGUARD_STATUS: path.join(dir, 'status.json'), ...extra })
-const run = async (o, e = env()) => { try { return { r: await runBeat({ env: e, fetchImpl: o, now: () => NOW * 1000, sleep: async () => {} }) } } catch (err) { return { err } } }
+// The clock moves only when the run sleeps (or a slow fake node below moves it): no real waiting.
+const run = async (o, e = env()) => { let t = NOW * 1000; try { return { r: await runBeat({ env: e, fetchImpl: o, now: () => t, clock: () => t, sleep: async (ms) => { t += ms } }) } } catch (err) { return { err } } }
 
 {
   const fx = fakeFetch()
@@ -137,6 +138,120 @@ const run = async (o, e = env()) => { try { return { r: await runBeat({ env: e, 
   const fx7 = fakeFetch()
   const r7 = await runBeat({ env: env(), fetchImpl: fx7, now: () => NOW * 1000, dryRun: true })
   check('run: dry run sends nothing', r7.dry_run && fx7.sent.length === 0)
+}
+// 7. The run by the clock (26.12): RPC calls take time too. A slow or hanging node used to stretch the 90 s mined wait,
+// which counted only its 2 s sleeps, past the unit's TimeoutStartSec=4min; systemd then killed the run before it wrote
+// its status file. A fake node here moves an injected clock by the time each call takes, cut at the timeout the call was
+// given, as a real abort would be: AbortSignal.timeout is swapped for one that only records its milliseconds.
+{
+  // The unit's own TimeoutStartSec, read from the unit file, not copied here.
+  const unit = fs.readFileSync(new URL('../../../deployment/systemd/pos-guard-beat@.service', import.meta.url), 'utf8')
+  const tm = unit.match(/^TimeoutStartSec=(\d+)(min|s)?$/m)
+  const unitTimeoutMs = tm ? Number(tm[1]) * (tm[2] === 'min' ? 60_000 : 1_000) : NaN
+  check('the run budget, every timeout in it, ends 20 s or more before the unit\'s TimeoutStartSec', unitTimeoutMs > 0 && RUN_BUDGET_MS + 20_000 <= unitTimeoutMs, `TimeoutStartSec ${tm && tm[0]}`)
+  check('the send reserve holds the fee reads, the send and the whole mined wait', SEND_RESERVE_MS >= 2 * RPC_TIMEOUT_MS + RECEIPT_WAIT_MS && SEND_RESERVE_MS < RUN_BUDGET_MS)
+  check('a call gets at most 15 s, and no more than the deadline leaves', callTimeout(100_000, () => 0) === RPC_TIMEOUT_MS && callTimeout(100_000, () => 95_000) === 5_000)
+  check('no call starts past the deadline', throws(() => callTimeout(100_000, () => 99_500)) && throws(() => callTimeout(100_000, () => 120_000)))
+
+  const realTimeout = AbortSignal.timeout
+  AbortSignal.timeout = (ms) => /** @type {any} */ ({ aborted: false, ms, addEventListener () {}, removeEventListener () {} })
+  /**
+   * A fake node whose calls take `slow(method)` ms on the clock `clock.t`; a call slower than its timeout is cut there
+   * and fails as a TimeoutError, unless `overrun` (a node that answers late anyway, so the clock jumps past the timeout).
+   * The first `pending` receipt calls answer "not mined yet". Every call is recorded with its start, timeout and end.
+   */
+  const slowFetch = (clock, slow, { pending = 0, overrun = false, ...opts } = {}) => {
+    const inner = fakeFetch(opts)
+    const calls = []
+    const f = async (url, init) => {
+      const { method } = JSON.parse(init.body)
+      const ms = init.signal.ms, start = clock.t, takes = slow(method, calls.length)
+      clock.t += overrun ? takes : Math.min(takes, ms)
+      calls.push({ method, start, ms, end: clock.t })
+      if (takes > ms && !overrun) throw Object.assign(new Error('timeout'), { name: 'TimeoutError' })
+      if (method === 'eth_getTransactionReceipt' && calls.filter((c) => c.method === method).length <= pending) return { ok: true, json: async () => ({ result: null }) }
+      return inner(url, init)
+    }
+    f.sent = inner.sent
+    f.calls = calls
+    return f
+  }
+  const runAt = async (fx, clock) => { try { return { r: await runBeat({ env: env(), fetchImpl: fx, now: () => clock.t, clock: () => clock.t, sleep: async (ms) => { clock.t += ms } }) } } catch (err) { return { err } } }
+  const T0 = NOW * 1000
+  const statusNow = () => JSON.parse(fs.readFileSync(path.join(dir, 'status.json'), 'utf8'))
+  try {
+    // (a) The receipt calls hang to their full timeout and the beat is never mined.
+    {
+      const clock = { t: T0 }
+      const fx = slowFetch(clock, (m) => m === 'eth_getTransactionReceipt' ? 60_000 : 0, { mined: false })
+      const { err } = await runAt(fx, clock)
+      const sentAt = fx.calls.find((c) => c.method === 'eth_sendRawTransaction')?.end
+      const rc = fx.calls.filter((c) => c.method === 'eth_getTransactionReceipt')
+      check('hanging receipt calls: the wait gives up at 90 s by the clock, no later', err?.reason === 'not_mined' && sentAt != null && clock.t <= sentAt + RECEIPT_WAIT_MS && clock.t >= sentAt + RECEIPT_WAIT_MS - 2_000, err && err.message + ` waited ${sentAt != null ? (clock.t - sentAt) / 1000 : '?'} s`)
+      check('...each receipt call ends by the wait\'s deadline, the last one given only what was left', rc.length > 1 && rc.every((c) => c.start + c.ms <= sentAt + RECEIPT_WAIT_MS && c.ms <= RPC_TIMEOUT_MS) && rc[rc.length - 1].ms < RPC_TIMEOUT_MS, JSON.stringify(rc.map((c) => [c.start - sentAt, c.ms])))
+      check('...the whole run ends well inside the unit\'s 4 minutes', clock.t - T0 <= RUN_BUDGET_MS)
+      const st = statusNow()
+      check('...and the status file says so: not_mined, the hash, the wait by the clock, the last call\'s error', st.ok === false && st.reason === 'not_mined' && /^0x[0-9a-f]{64} not in a block \d+ s after the send \(the wait is 90 s by the clock\); last receipt call: .*eth_getTransactionReceipt failed \(TimeoutError\)/.test(st.detail), st.detail)
+    }
+    // (b) Slow calls, and the beat is mined within the wait: still ok.
+    {
+      const clock = { t: T0 }
+      const fx = slowFetch(clock, (m) => m === 'eth_getTransactionReceipt' ? 10_000 : 500, { pending: 3 })
+      const { r, err } = await runAt(fx, clock)
+      const receipts = fx.calls.filter((c) => c.method === 'eth_getTransactionReceipt').length
+      check('slow calls, a beat mined on the 4th receipt call inside the wait: ok, one beat', !err && r?.ok === true && fx.sent.length === 1 && receipts === 4, err && err.message)
+      check('...and the status file is ok with the tx', statusNow().ok === true && statusNow().tx === r?.tx)
+    }
+    // (c) Every node slow on every call: the run still ends, and writes why, long before the unit's timeout.
+    {
+      const clock = { t: T0 }
+      const fx = slowFetch(clock, () => 14_000)
+      const { err } = await runAt(fx, clock)
+      const lastEnd = Math.max(...fx.calls.map((c) => c.start + c.ms))
+      check('every call slow: no beat, a status file with the reason, every call ended inside the run budget', !!err && fx.sent.length === 0 && statusNow().ok === false && statusNow().reason === err.reason && lastEnd - T0 <= RUN_BUDGET_MS && clock.t - T0 <= RUN_BUDGET_MS, err && err.message)
+      check('...reconcile reads stop where the send reserve starts', fx.calls.every((c) => c.start + c.ms <= T0 + RUN_BUDGET_MS - SEND_RESERVE_MS))
+    }
+    // (d) Receipt calls answer fast, "not mined yet", to the end: the wait ends on the last real answer, and the reason
+    // never reads "out of time" (review of #797: the last sleep landed on the deadline and a refused call overwrote it).
+    {
+      const clock = { t: T0 }
+      const fx = slowFetch(clock, () => 0, { mined: false })
+      const { err } = await runAt(fx, clock)
+      const sentAt = fx.calls.find((c) => c.method === 'eth_sendRawTransaction')?.end
+      const st = statusNow()
+      check('fast "not mined" answers: not_mined after the 90 s wait, the reason not "out of time"', err?.reason === 'not_mined' && st.reason === 'not_mined' && !/out of time/.test(st.detail) && sentAt != null && clock.t >= sentAt + RECEIPT_WAIT_MS - 2_000 && clock.t <= sentAt + RECEIPT_WAIT_MS, st.detail)
+    }
+    // (e) A reconcile that overruns its time (a node answering after its timeout): no beat, out_of_time, a status file.
+    {
+      const clock = { t: T0 }
+      const fx = slowFetch(clock, (m, i) => i === 7 ? 20_000 : 12_000, { overrun: true })
+      const { err } = await runAt(fx, clock)
+      check('a reconcile that leaves too little time for the send and the wait: no beat, out_of_time', err?.reason === 'out_of_time' && fx.sent.length === 0 && statusNow().reason === 'out_of_time', err && err.message)
+    }
+  } finally {
+    AbortSignal.timeout = realTimeout
+  }
+}
+// 8. A failure no check names still writes a status file (review of #797): never the previous ok left standing.
+{
+  const statusFile = path.join(dir, 'status.json')
+  const okBefore = () => fs.writeFileSync(statusFile, JSON.stringify({ at: 'before', ok: true, tx: '0xold' }))
+  const after = () => JSON.parse(fs.readFileSync(statusFile, 'utf8'))
+  okBefore()
+  const r1 = await run(fakeFetch(), env({ CREDENTIALS_DIRECTORY: '' }))
+  check('no credential: the status file says error, not the last ok', !!r1.err && after().ok === false && after().reason === 'error' && /CREDENTIALS_DIRECTORY/.test(after().detail), JSON.stringify(after()))
+  okBefore()
+  const bare = path.join(dir, 'rec-bare.json')
+  fs.writeFileSync(bare, JSON.stringify({ testnet: true, chain_id: 84532 }))
+  const r2 = await run(fakeFetch(), env({ POSGUARD_RECORD: bare }))
+  check('a record without the guard\'s address: the status file says error', !!r2.err && after().ok === false && after().reason === 'error', JSON.stringify(after()))
+  okBefore()
+  const fx3 = fakeFetch({ priority: null })
+  const r3 = await run(fx3)
+  check('a node answer of the wrong shape (no priority fee): no beat, the status file says error', !!r3.err && fx3.sent.length === 0 && after().ok === false && after().reason === 'error' && after().detail.length <= 160, JSON.stringify(after()))
+  okBefore()
+  const r4 = await run(fakeFetch({ role: false }))
+  check('...while a named refusal keeps its own reason', r4.err?.reason === 'no_role' && after().reason === 'no_role')
 }
 check('BEATER is keccak("BEATER")', BEATER === '0x' + Buffer.from(keccak_256(Buffer.from('BEATER'))).toString('hex'))
 // The source never reads the key from the environment or a path argument.

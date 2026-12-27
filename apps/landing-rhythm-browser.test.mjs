@@ -34,14 +34,17 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
-import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
+import { chromeEnv, closeBrowser, killOnExit, BROWSER_SPAWN } from './browser-teardown.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 import { ledgerAnswer } from './landing-ledger.fixture.mjs'
 import { trustStripHtml, withTrustStrip } from './stocks-trust-strip.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
-  failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : ''))
+  const l = '  FAIL ' + label + (detail ? ': ' + detail : '')
+  failed++; console.log(l)
+  stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -80,7 +83,7 @@ let profile = null, proc = null, ws = null, nextId = 1
 const pending = new Map(), handlers = []
 async function connect () {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-rhythm-chrome-'))
-  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile) })
+  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore', env: chromeEnv(profile), ...BROWSER_SPAWN })
   let exited = null
   proc.on('exit', (c) => { exited = c }); proc.on('error', (e) => { exited = String(e) })
   const file = path.join(profile, 'DevToolsActivePort')
@@ -102,6 +105,9 @@ const dropBrowser = async () => {
   ws = null
   await closeBrowser(proc, profile)
 }
+// A run that ends early (the required line of a lock, a signal) leaves no browser and no profile behind
+// (apps/browser-teardown.mjs killOnExit). After dropBrowser this finds nothing left to do.
+killOnExit(() => [proc, profile])
 const send = (method, params = {}) => new Promise((resolve, reject) => {
   if (!ws || ws.readyState !== 1) { reject(new Error('the DevTools socket is not open')); return }
   const id = nextId++
@@ -248,7 +254,37 @@ const HERO = `(() => {
   return { beside, numPx, strip, spill, inside, lines: Math.round(h1.getBoundingClientRect().height / lh), labels, heights, off, how: Math.round(how.height), hidRh, kNoRh, kRh, seps, labelPx, hero: Math.round(document.querySelector('.hero').getBoundingClientRect().height), sw: document.documentElement.scrollWidth, w: innerWidth }
 })()`
 const FONTS = `Promise.all([...document.fonts].map((f) => f.load().catch(() => null))).then(() => document.fonts.ready).then(() => true)`
-const SCROLL = `(async () => { const h = document.documentElement.scrollHeight; for (let y = 0; y <= h; y += Math.round(innerHeight * 0.6)) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 90)) } await new Promise((r) => setTimeout(r, 900)); scrollTo(0, 0); return true })()`
+// Waits are for the page's own state, never for a length of time: a loaded machine draws frames late, and a fixed sleep
+// then measures a page that has not caught up. FRAMES: the page has drawn two frames and run what they queued, so the
+// observers have heard of a scroll. SETTLED: the fonts are in and every animation that ends has ended (the pulsing dot
+// never does, so it is not waited for).
+const FRAMES = `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => r(true), 0))))`
+const SETTLED = `(async () => {
+  await ${FRAMES}
+  await document.fonts.ready
+  await Promise.all(document.getAnimations().filter((a) => Number.isFinite(a.effect.getComputedTiming().endTime)).map((a) => a.finished.catch(() => null)))
+  return ${FRAMES}
+})()`
+const SCROLL = `(async () => {
+  const h = document.documentElement.scrollHeight
+  for (let y = 0; y <= h; y += Math.round(innerHeight * 0.6)) { scrollTo(0, y); await ${FRAMES} }
+  await ${SETTLED}
+  scrollTo(0, 0)
+  return ${SETTLED}
+})()`
+// The longest hold, as motion.js writes it: its last `var HOLD_MAX_MS`, the value the section waits are armed with.
+const HOLD_MS = Number([...fs.readFileSync(new URL('./stocks-web/motion.js', import.meta.url), 'utf8').matchAll(/var HOLD_MAX_MS = (\d+)/g)].pop()?.[1])
+// The hold's own clock, for the reading-pace check: motion.js's HOLD_MAX_MS timers run on a clock that moves only when
+// the test says so, so the pace read is the pace written however late a frame comes. Every other timer is the browser's.
+// __caught counts the timers it took: none would mean the check ran on real time, and fails it.
+const HOLD_CLOCK = `(() => {
+  const set = window.setTimeout.bind(window), clear = window.clearTimeout.bind(window), held = new Map()
+  let now = 0, id = 1e9
+  window.__caught = 0
+  window.setTimeout = (fn, ms, ...a) => { if (ms !== ${HOLD_MS}) return set(fn, ms, ...a); window.__caught++; held.set(++id, { fn, at: now + ms }); return id }
+  window.clearTimeout = (t) => { if (!held.delete(t)) clear(t) }
+  window.__advance = (ms) => { now += ms; for (const [t, h] of [...held]) if (h.at <= now && held.delete(t)) h.fn() }
+})()`
 
 try {
   check('the app serves the landing', LANDING != null)
@@ -256,7 +292,26 @@ try {
   if (launched.skipped && process.env.POS_BROWSER_TEST === 'required') throw new Error('the browser did not start, and POS_BROWSER_TEST=required: ' + (launched.error && launched.error.message))
   if (launched.skipped) { await dropBrowser(); await app.stop(); fs.rmSync(empty, { recursive: true, force: true }); console.log('\n0 passed, 0 failed'); process.exit(0) }
   if (!launched.ok) throw launched.error
-  await send('Page.enable'); await send('Runtime.enable')
+  await send('Page.enable'); await send('Runtime.enable'); await send('Network.enable')
+  // The requests in flight, and when one last started or ended: what quiet() waits out.
+  const inFlight = new Map()
+  let lastNetwork = Date.now()
+  handlers.push((msg) => {
+    if (msg.method === 'Network.requestWillBeSent') inFlight.set(msg.params.requestId, msg.params.request.url)
+    else if (msg.method === 'Network.loadingFinished' || msg.method === 'Network.loadingFailed') inFlight.delete(msg.params.requestId)
+    else return
+    lastNetwork = Date.now()
+  })
+  // Before a layout is read: nothing in flight for NET_QUIET_MS (what a late answer draws has then been drawn), and the
+  // page settled. A page that never goes quiet fails by name.
+  const NET_QUIET_MS = 1000
+  const quiet = async (label) => {
+    await js(SETTLED)
+    const t = Date.now()
+    while ((inFlight.size || Date.now() - lastNetwork < NET_QUIET_MS) && Date.now() - t < 15000) await sleep(50)
+    if (inFlight.size || Date.now() - lastNetwork < NET_QUIET_MS) check(`${label}: the network goes quiet`, false, JSON.stringify([...inFlight.values()].slice(0, 5)))
+    await js(SETTLED)
+  }
   await send('Page.addScriptToEvaluateOnNewDocument', { source: SPY })
   // The page holds nothing for a program (motion.js NOT_A_READER), and a headless browser names itself in its user
   // agent: the reader's path is driven with the name a desktop Chrome gives, the program's path with its own.
@@ -404,6 +459,7 @@ try {
     // A 390 px phone is 844 tall (iPhone 12 to 15); the bar on a phone has a row for "Scan a wallet" since 17.12.
     const H = w < 768 ? 844 : 800
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: H, deviceScaleFactor: 1, mobile: w < 768 })
+    inFlight.clear()
     await send('Page.navigate', { url: LANDING })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#mcp')`))) { check(`${w}: the landing loads`, false); continue }
     await js(FONTS)
@@ -412,7 +468,7 @@ try {
     const onScreen = atLoad.filter((s) => s.top < H), far = atLoad.filter((s) => s.top > H * 1.15)
     check(`${w}: at load a section on screen stands as it is, and one far below is not held either (a program that never scrolls sees it)`, onScreen.every((s) => !s.held) && far.length >= 3 && far.every((s) => !s.held), JSON.stringify(atLoad))
     await js(SCROLL)
-    await sleep(200)
+    await quiet(`${w}`)
     const m = await js(MEASURE)
     const secs = m.secs, between = secs.filter((s) => s.gap != null)
     check(`${w}: every section stands one gap below the last, ${rule.gap[0]}-${rule.gap[1]} px`, between.length >= 5 && between.every((s) => s.gap >= rule.gap[0] && s.gap <= rule.gap[1]), between.map((s) => `${s.name}:${s.gap}`).join(' '))
@@ -430,7 +486,7 @@ try {
     const rises = anims.filter((a) => a.el.split(' ').includes('sec'))
     check(`${w}: each came in by fading and rising: transform and opacity only`, rises.length >= 5 && rises.every((a) => a.props.every((p) => ['offset', 'opacity', 'transform', 'easing'].includes(p))), rises.length + ' ' + [...new Set(rises.flatMap((a) => a.props))].join())
     await js(SCROLL)
-    await sleep(200)
+    await quiet(`${w}, scrolled again`)
     const again = (await js('window.__anims')).filter((a) => a.el.split(' ').includes('sec'))
     check(`${w}: scrolled through a second time, no section fades in again: once only`, again.length === rises.length, `${rises.length} then ${again.length}`)
     check(`${w}: nothing shifts the layout as the page is scrolled through (CLS 0)`, (await js('window.__cls')) === 0, String(await js('window.__cls')) + ' ' + JSON.stringify(await js('window.__shifts')))
@@ -443,9 +499,10 @@ try {
   for (const w of [1024, 800]) {
     console.log(`${w} px`)
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false })
+    inFlight.clear()
     await send('Page.navigate', { url: LANDING })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#mcp')`))) { check(`${w}: the landing loads`, false); continue }
-    await js(FONTS); await js(SCROLL); await sleep(200); footCheck(w, await js(FOOT_ROW))
+    await js(FONTS); await js(SCROLL); await quiet(`${w}`); footCheck(w, await js(FOOT_ROW))
   }
 
   // The column footer of every other page, on /now: under its cap at 1280 and on a phone, and its long column in two
@@ -454,9 +511,10 @@ try {
   for (const w of [1280, 1024, 800, 390]) {
     console.log(`${w} px, /now`)
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: w <= 640 })
+    inFlight.clear()
     await send('Page.navigate', { url: COLS_PAGE })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('.site-foot .sf-col')`))) { check(`${w}: /now loads with the column footer`, false); continue }
-    await js(FONTS); await sleep(200)
+    await js(FONTS); await quiet(`${w}, /now`)
     const cap = RULES[w]?.foot
     if (cap) { const h = await js(`Math.round(document.querySelector('.site-foot').getBoundingClientRect().height)`); check(`${w}: the footer stays under ${cap} px on a page with the columns (/now)`, h > 120 && h <= cap, String(h)) }
     if (w > 640) footColCheck(w, await js(FOOT_COLS))
@@ -494,17 +552,23 @@ try {
     // (24.12); the same wait holds every section, so a section read at a reading pace must play: the wait is counted only
     // while some of it shows, and starts again on each scroll, so a reader who keeps scrolling, however slowly, gets it.
     await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
+    const clock = (await send('Page.addScriptToEvaluateOnNewDocument', { source: HOLD_CLOCK })).identifier
     for (const pxs of [150, 60, 30]) {
       await fresh()
       const from = await js(`(() => { const r = document.getElementById('mcp').getBoundingClientRect(); const y = Math.max(0, r.top + scrollY - innerHeight * 1.4); scrollTo(0, y); return y })()`)
       const to = await js(`Math.round(document.getElementById('mcp').getBoundingClientRect().top + scrollY - innerHeight * 0.66)`)
-      await sleep(120)
+      await js(FRAMES)
       const STEP_MS = 50, step = pxs * STEP_MS / 1000
-      for (let y = from; y < to; y += step) { await js(`scrollTo(0, ${Math.round(y)}); true`); await sleep(STEP_MS) }
-      await sleep(1200)
-      const read = await js(mid)
+      // One step: the scroll, the frames that tell the observers of it, then STEP_MS on the hold's clock.
+      for (let y = from; y < to; y += step) { await js(`scrollTo(0, ${Math.round(y)}); ${FRAMES}`); await js(`window.__advance(${STEP_MS}); true`) }
+      // The reader stops, for less than the longest hold; then the section has played, or never will.
+      await js(`window.__advance(1200); true`)
+      await until(`(() => { const s = document.getElementById('mcp'); return !s.classList.contains('sec-wait') && window.__anims.some((a) => a.el.split(' ').includes('agents')) })()`)
+      const read = await js(mid), caught = await js('window.__caught')
+      check(`375 px at ${pxs} px/s: the hold's timer ran on the test's clock`, caught > 0, JSON.stringify({ HOLD_MS, caught }))
       check(`375 px at ${pxs} px/s: a section read at a reading pace plays, and ends as written`, read.rose > 0 && !read.held, JSON.stringify({ read, from, to }))
     }
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clock })
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await fresh()
     await js(BAND); await sleep(250)

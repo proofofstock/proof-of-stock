@@ -20,6 +20,12 @@
       "find": "  } finally { tmp.remove() }\n  const last",
       "replace": "  } finally { }\n  const last",
       "expect": "FAIL ...and the leftover does not stay on the host"
+    },
+    {
+      "name": "a leftover-only failure hides what the suite said",
+      "find": "    if (said) console.log(",
+      "replace": "    if (false) console.log(",
+      "expect": "FAIL a green suite that leaves a temp dir has its stderr shown, which says why"
     }
   ]
 }

@@ -153,7 +153,7 @@ console.log('a ticker, one call (owner, 15.12)')
   const z = site(), rz = await z.checker.run({ chain: 'base', token: 'ZZZZ', usd: 25 })
   check('a ticker with no match at all is ticker_not_exact with no candidates, and says to search', rz.status === 400 && rz.body.reason === 'ticker_not_exact' && rz.body.candidates.length === 0 && /find_stock_token/.test(rz.body.error), rz.body.error)
   const nf = site({ withFind: false }), rf = await nf.checker.run({ chain: 'base', token: 'TSLAc', usd: 25 })
-  check('a checker without the search refuses a ticker, never quotes it', rf.status === 400 && nf.calls.length === 0)
+  check('check_before_buy without the search refuses a ticker, never quotes it', rf.status === 400 && nf.calls.length === 0)
   const bad = site(), rb = await bad.checker.run({ chain: 'base', token: 'not a ticker!', usd: 25 })
   check('a token that is neither an address nor a ticker is refused as before', rb.status === 400 && /^token must be a contract address \(0x and 40 hex digits\) or a ticker/.test(rb.body.error))
   check('the refusal reasons are simulate_buy\'s own, closed', TICKER_REFUSALS.join() === 'ticker_not_exact,ticker_ambiguous')
@@ -242,15 +242,19 @@ console.log('over MCP')
   const dflt = await call({ chain: 'base', token: A, usd: 25 })
   check('MCP, Base, no policy: UNKNOWN, buy_unverified and ask_human in both representations, the lead says strict: false is the weaker check', s.calls.length > strictCalls && /^UNKNOWN /.test(dflt.result.content[0].text) && /strict: false, the weaker check/.test(dflt.result.content[0].text) && dflt.result.structuredContent.code === 'buy_unverified' && dflt.result.structuredContent.action === 'ask_human' && JSON.parse(dflt.result.content[1].text).action === 'ask_human', dflt.result && dflt.result.content[0].text)
   const kp = await call({ chain: 'base', token: A, usd: 25, policy: { max_premium: 'ab'.repeat(32) } })
-  check('...and a key inside the policy, the same', kp.error && kp.error.code === -32602 && kp.error.message.includes(KEY_WARNING))
+  // The same refusal as a key at the top level, before anything else: never the parser's later refusal of the policy
+  // (which carries a call that works), so the key check itself holds.
+  check('...and a key inside the policy, the same', kp.error && kp.error.code === -32602 && kp.error.message === `invalid arguments for check_before_buy: ${KEY_WARNING}`, kp.error && kp.error.message)
   const fx = await call({ chain: 'base', token: A, usd: 25, policy: { issuer_listed: false } })
-  check('a fixed rule in the policy: an error result, not a decision', fx.result && fx.result.isError === true && /always checked/.test(fx.result.content[0].text))
+  // Refused by the tool's own parser in the server's precheck, before a held payment is taken (26.12): -32602, as the
+  // schema's refusals are, never a result.
+  check('a fixed rule in the policy: -32602 bad_arguments, not a decision', fx.error && fx.error.code === -32602 && fx.error.data?.code === 'bad_arguments' && /always checked/.test(fx.error.message) && !fx.result, JSON.stringify(fx).slice(0, 300))
   const busy = site({ busy: true })
   const bm = createMcpHttp({ chains: ['base'], maxHours: 24, check: (a, c) => busy.checker.run(a, c) })
   const b = (await bm.handle(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'check_before_buy', arguments: { chain: 'base', token: A, usd: 25 } } }), {})).json
   check('busy: an error result that says when to retry', b.result.isError === true && /retry after 2 s/.test(b.result.content[0].text))
   const none = await checkToolCall(undefined, {}, {}, { text: (o) => o, fail: (m) => ({ isError: true, m }) })
-  check('a server without the checker says so', none.isError && /not available/.test(none.m))
+  check('a server without the check says so', none.isError && /not available/.test(none.m))
   const units = (args) => batchUnits(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'check_before_buy', arguments: args } }))
   check('the MCP charge: 10, 15 with a wallet, 1 for arguments that do not parse', units({ chain: 'base', token: A, usd: 25 }) === 10 && units({ chain: 'base', token: A, usd: 25, wallet: W }) === 15 && units({ chain: 'base', token: 'not a ticker!', usd: 25 }) === 1 && units({ chain: 'base', token: 'TSLAc', usd: 25 }) === 10)
 }

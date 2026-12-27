@@ -1,4 +1,4 @@
-// evm/core/stocks/evidence-rule.test.mjs: the checker finds a claim without its evidence, and passes one with it.
+// evm/core/stocks/evidence-rule.test.mjs: the evidence rule finds a claim without its evidence, and passes one with it.
 //
 // Run: node evm/core/stocks/evidence-rule.test.mjs
 import { evidenceViolations, RULES } from './evidence-rule.mjs'

@@ -38,12 +38,15 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { serveStatsFixture } from './stats-layout-fixture.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
-import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
+import { chromeEnv, closeBrowser, killOnExit, BROWSER_SPAWN } from './browser-teardown.mjs'
+import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
-  failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : ''))
+  const l = '  FAIL ' + label + (detail ? ': ' + detail : '')
+  failed++; console.log(l)
+  stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -84,7 +87,7 @@ async function connect () {
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-statslay-chrome-'))
   // Chrome's own words, kept for a start that fails (its D-Bus complaints on a host without a session bus left out).
   let said = ''
-  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: chromeEnv(profile) })
+  proc = spawn(BROWSER, [...CHROME_FLAGS, `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], env: chromeEnv(profile), ...BROWSER_SPAWN })
   proc.stderr.on('data', (d) => { said = (said + String(d).split(/\r?\n/).filter((l) => l && !/dbus/i.test(l)).join(' ') + ' ').slice(-600) })
   let exited = null
   proc.on('exit', (c) => { exited = c }); proc.on('error', (e) => { exited = String(e) })
@@ -107,6 +110,9 @@ const dropBrowser = async () => {
   ws = null
   await closeBrowser(proc, profile)
 }
+// A run that ends early (the required line of a lock, a signal) leaves no browser and no profile behind
+// (apps/browser-teardown.mjs killOnExit). After dropBrowser this finds nothing left to do.
+killOnExit(() => [proc, profile])
 const send = (method, params = {}) => new Promise((resolve, reject) => { const id = nextId++; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })) })
 const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception?.description || '')); return r.result.value }
 const until = async (expr, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(100) } return false }

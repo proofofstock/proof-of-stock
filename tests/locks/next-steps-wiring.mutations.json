@@ -16,7 +16,7 @@
       "name": "an error says no fix",
       "find": "withDeprecation(withNext(tool.name, args, withFix(tool.name, await call(tool.name, args, ctx))), p.name)",
       "replace": "withDeprecation(withNext(tool.name, args, await call(tool.name, args, ctx)), p.name)",
-      "expect": "FAIL a bad_arguments error says how to fix it"
+      "expect": "FAIL a bad_arguments error result from the tool says how to fix it"
     },
     {
       "name": "a schema refusal says no fix",

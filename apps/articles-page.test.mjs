@@ -10,6 +10,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { ARTICLES, ARTICLES_DIR, REQUIREMENTS, LEAKS, articleLeaks, readArticle, loadArticles, publishedArticles, articleSitemapEntries, renderArticleBody, articlePage, articlesIndexPage, safeHref, ARTICLE_DISCLAIMER, leadDescription } from './stocks-articles.mjs'
 import { articleJsonLd } from './stocks-seo.mjs'
 import { closedArticleFiles, requirementMet } from './stocks-articles-gate.mjs'
@@ -178,15 +179,46 @@ console.log('an article that waits for code')
   check('the export gate names the files whose requirement is unmet, and one whose requirement is unknown, never the others',
       JSON.stringify(closedArticleFiles(gdir, () => false)) === '["unknown.md","waits.md"]' && JSON.stringify(closedArticleFiles(gdir, (k) => k === 'listed-asks-check-before-buy')) === '["unknown.md"]' && closedArticleFiles(gdir).includes('unknown.md'))
   } finally { fs.rmSync(gdir, { recursive: true, force: true }) }
+  // The gate asked in a tree of its own, as the public export asks it: a copy of the gate beside stand-in modules,
+  // one tree without the changes the requirements wait for and one with them. Once a change is in here, a requirement
+  // that stopped reading the code answers just as the real one does in this tree; only the tree without the change
+  // tells them apart, whichever way the code here stands.
+  /**
+   * @param {string} codes the stand-in evm/core/stocks/answer-codes.mjs
+   * @param {string} impostor the stand-in evm/core/stocks/impostor.mjs
+   * @returns {Promise<{ listed: unknown, word: unknown }>}
+   */
+  const gateIn = async (codes, impostor) => {
+    const troot = fs.mkdtempSync(path.join(os.tmpdir(), 'articles-gate-tree-'))
+    try {
+      fs.mkdirSync(path.join(troot, 'apps'))
+      fs.mkdirSync(path.join(troot, 'evm', 'core', 'stocks'), { recursive: true })
+      fs.copyFileSync(new URL('./stocks-articles-gate.mjs', import.meta.url), path.join(troot, 'apps', 'stocks-articles-gate.mjs'))
+      fs.writeFileSync(path.join(troot, 'evm', 'core', 'stocks', 'answer-codes.mjs'), codes)
+      fs.writeFileSync(path.join(troot, 'evm', 'core', 'stocks', 'impostor.mjs'), impostor)
+      const g = await import(pathToFileURL(path.join(troot, 'apps', 'stocks-articles-gate.mjs')).href)
+      /** @param {string} key */
+      const ask = (key) => { try { return g.REQUIREMENTS[key].met() } catch (e) { return `threw: ${e}` } }
+      return { listed: ask('listed-asks-check-before-buy'), word: ask('word-ticker-not-a-claim') }
+    } finally { fs.rmSync(troot, { recursive: true, force: true }) }
+  }
+  // Without: a listed answer still says buy_ok; the impostor module has a word-ticker rule of the wrong shape (it calls
+  // "Root, Inc." a word ticker too). Older: an impostor module from before the change, with no isWordTicker at all (the
+  // tree the gate's namespace import is for). With: both answering as the changes do.
+  const without = await gateIn("export const ACTION_OF = Object.freeze({ issuer_listed: 'buy_ok' })\n", 'export const isWordTicker = () => true\n')
+  const older = await gateIn("export const ACTION_OF = Object.freeze({ issuer_listed: 'buy_ok' })\n", 'export const isImpostor = () => false\n')
+  const withChange = await gateIn("export const ACTION_OF = Object.freeze({ issuer_listed: 'check_before_buy' })\n", "export const isWordTicker = (symbol, name, ticker) => name === symbol && symbol.toUpperCase() === ticker\n")
   // Each requirement reads the code it names: here, the action an issuer-listed answer carries.
   const r = REQUIREMENTS['listed-asks-check-before-buy']
   const codes = fs.readFileSync(new URL('../evm/core/stocks/answer-codes.mjs', import.meta.url), 'utf8')
   const live = /issuer_listed: '([a-z_]+)'/.exec(codes)?.[1]
-  check('the requirement of the pull request that makes a listed token ask for check_before_buy is met exactly when the code says so', r && r.pr > 0 && r.met() === (live === 'check_before_buy'), `${live}`)
+  check('the requirement of the pull request that makes a listed token ask for check_before_buy is met exactly when the code says so',
+    r && r.pr > 0 && r.met() === (live === 'check_before_buy') && without.listed === false && withChange.listed === true, `here ${live}; without the change ${without.listed}, with it ${withChange.listed}`)
   // The second requirement: the word-ticker rule of its pull request, read from the impostor module's own exports.
   const w = REQUIREMENTS['word-ticker-not-a-claim']
   const imp = fs.readFileSync(new URL('../evm/core/stocks/impostor.mjs', import.meta.url), 'utf8')
-  check('the requirement of the pull request that makes an ordinary-word ticker no claim is met exactly when the code has that rule', w && w.pr > 0 && w.met() === /export const isWordTicker = /.test(imp), String(w && w.met()))
+  check('the requirement of the pull request that makes an ordinary-word ticker no claim is met exactly when the code has that rule',
+    w && w.pr > 0 && w.met() === /export const isWordTicker = /.test(imp) && without.word === false && older.word === false && withChange.word === true, `here ${w && w.met()}; without the change ${without.word}, with no such export ${older.word}, with it ${withChange.word}`)
   const waiting = ARTICLES.filter((x) => x.requires && !REQUIREMENTS[x.requires].met()).map((x) => x.slug)
   check('an article whose requirement is unmet in this build is not published', waiting.every((s) => !publishedArticles().some((x) => x.slug === s)))
 }

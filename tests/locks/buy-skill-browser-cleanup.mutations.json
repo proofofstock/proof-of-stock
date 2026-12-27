@@ -39,7 +39,7 @@
     },
     {
       "name": "a browser that never starts is not the reason given",
-      "find": "    if (attempt >= START_ATTEMPTS) throw new Error(`the browser did not start in ${attempt} attempts: ${why}`)",
+      "find": "    if (attempt >= START_ATTEMPTS) throw new Error(`the browser did not start in ${attempt} attempts: ${got.why}`)",
       "replace": "    if (attempt >= START_ATTEMPTS) break",
       "expect": "FAIL fails the run, saying so, after three tries"
     },
@@ -48,6 +48,18 @@
       "find": "    if (attempt >= START_ATTEMPTS) throw",
       "replace": "    if (false) throw",
       "expect": "FAIL fails the run, saying so, after three tries"
+    },
+    {
+      "name": "an empty port file is taken for a browser that is up",
+      "find": "for (const t = Date.now(); !devPort() && running()",
+      "replace": "for (const t = Date.now(); !fs.existsSync(path.join(profile, 'DevToolsActivePort')) && running()",
+      "expect": "FAIL an empty port file is waited for, a port that does not answer is a start that failed"
+    },
+    {
+      "name": "a port that does not answer ends the run instead of a new start",
+      "find": "  } catch (e) { return { socket: null, why:",
+      "replace": "  } catch (e) { throw e; return { socket: null, why:",
+      "expect": "FAIL an empty port file is waited for, a port that does not answer is a start that failed"
     }
   ]
 }

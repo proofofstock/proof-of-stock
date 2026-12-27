@@ -195,7 +195,7 @@ console.log("Dinari's change check (owner, 10.12): the lengths every 15 min, a f
   }
 
   {
-    // A stuck or lagging node (outside audit, 10.12): it may not stamp a check, and the checker is told the floor.
+    // A stuck or lagging node (outside audit, 10.12): it may not stamp a check, and the change check is told the floor.
     const dir5 = path.join(tmp, 'chk5'), clk5 = { t: T0 }
     const ans = { block: 520, lag: 20 * 60e3 }, seen = []
     const lag = createCoLists({ chainIds: { base: 8453 }, fetchImpl: null, now: () => clk5.t, dir: dir5,

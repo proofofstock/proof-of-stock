@@ -1,5 +1,5 @@
 {
-  "_finding": "23.12: the stp-web.service installed on the host had fallen behind the release's, so two Environment lines and a StateDirectory never took effect and a feature was off for a day. ship.sh deploys code and never a unit; scripts/units-drift.sh now stops a deploy and a gate on a unit that differs or is not installed, unless deployment/systemd/NOT-INSTALLED.txt names it with a reason. A unit whose file matches but which systemd says needs a daemon-reload is drift too (outside review of #747).",
+  "_finding": "23.12: the stp-web.service installed on the host had fallen behind the release's, so two Environment lines and a StateDirectory never took effect and a feature was off for a day. ship.sh deploys code and never a unit; scripts/units-drift.sh now stops a deploy and a gate on a unit that differs or is not installed, unless deployment/systemd/NOT-INSTALLED.txt names it with a reason. A unit whose file matches but which systemd says needs a daemon-reload is drift too (outside review of #747). 26.12: a template unit (pos-guard-beat@.service) was asked by its bare name, which systemctl show refuses, and the swallowed error passed it; its loaded instances are asked now, and an answer that is not yes or no is a WARNING. Review of #797: a yes wins over any other line, stderr is not the answer, and an unknown answer stops like drift unless POS_UNITS_DRIFT_UNKNOWN=warn.",
   "target": "scripts/units-drift.sh",
   "runner": [
     "node",
@@ -74,15 +74,57 @@
     },
     {
       "name": "a unit not reloaded passes",
-      "find": "    elif reload_pending \"$n\"; then printf '%s\\n' \"unit drift: $n installed but not reloaded (systemctl daemon-reload)\"; BAD=1\n",
-      "replace": "",
+      "find": "        yes) printf '%s\\n' \"unit drift: $n installed but not reloaded (systemctl daemon-reload)\"; BAD=1 ;;\n",
+      "replace": "        yes) ;;\n",
       "expect": "FAIL a unit installed but not reloaded fails"
     },
     {
       "name": "the reload check reloads",
-      "find": "reload_pending () { [ \"$($SYSTEMCTL show -p NeedDaemonReload --value \"$1\"",
-      "replace": "reload_pending () { $SYSTEMCTL daemon-reload; [ \"$($SYSTEMCTL show -p NeedDaemonReload --value \"$1\"",
+      "find": "reload_state () { $SYSTEMCTL show -p NeedDaemonReload --value \"$1\"; }",
+      "replace": "reload_state () { $SYSTEMCTL daemon-reload; $SYSTEMCTL show -p NeedDaemonReload --value \"$1\"; }",
       "expect": "FAIL units-drift.sh never copies, links or reloads a unit"
+    },
+    {
+      "name": "a template is asked by its bare name",
+      "find": "  case $1 in *@.*) q=\"${1%%@.*}@*.${1##*@.}\"; tpl=1 ;; *) q=$1; tpl=0 ;; esac\n",
+      "replace": "  q=$1; tpl=0\n",
+      "expect": "FAIL a template whose loaded instance needs a reload fails, named as not reloaded"
+    },
+    {
+      "name": "a template with no instance loaded is unknown",
+      "find": "else if (n || ENVIRON[\"TPL\"] == 1) print \"no\"",
+      "replace": "else if (n) print \"no\"",
+      "expect": "FAIL a template with no instance loaded passes: nothing runs the old file"
+    },
+    {
+      "name": "an unknown reload answer only warns by default",
+      "find": "            printf '%s\\n' \"unit drift: could not tell whether systemd has reloaded $n (${a#unknown: }); check it by hand, then ship again (POS_UNITS_DRIFT_UNKNOWN=warn only for a transient fault)\"; BAD=1\n",
+      "replace": "            printf '%s\\n' \"WARNING: could not tell whether systemd has reloaded $n\"; WARN=$((WARN + 1))\n",
+      "expect": "FAIL systemctl failing stops like drift (exit 4), naming the unit and why"
+    },
+    {
+      "name": "with the override an unknown answer passes in silence",
+      "find": "            printf '%s\\n' \"WARNING: could not tell whether systemd has reloaded $n (${a#unknown: }); check it by hand (POS_UNITS_DRIFT_UNKNOWN=warn)\"; WARN=$((WARN + 1))\n",
+      "replace": "            :\n",
+      "expect": "FAIL ...with POS_UNITS_DRIFT_UNKNOWN=warn it is a WARNING naming the unit, never a silent pass"
+    },
+    {
+      "name": "an odd line outranks a yes",
+      "find": "      if (y) print \"yes\"\n      else if (odd != \"\") print \"unknown: systemctl show said \\\"\" odd \"\\\"\"\n",
+      "replace": "      if (odd != \"\") print \"unknown: systemctl show said \\\"\" odd \"\\\"\"\n      else if (y) print \"yes\"\n",
+      "expect": "FAIL a yes beside a line that is neither yes nor no is drift, not a lesser unknown"
+    },
+    {
+      "name": "stderr is read as part of the answer",
+      "find": "out=$(reload_state \"$q\" 2>\"$ERRF\")",
+      "replace": "out=$(reload_state \"$q\" 2>&1)",
+      "expect": "FAIL ...and no with a line on stderr passes"
+    },
+    {
+      "name": "the override takes any word",
+      "find": "case $UNKNOWN in ''|warn) ;; *) printf '%s\\n' \"REFUSED: POS_UNITS_DRIFT_UNKNOWN is warn or unset, not $UNKNOWN\"; exit 2 ;; esac\n",
+      "replace": "",
+      "expect": "FAIL POS_UNITS_DRIFT_UNKNOWN other than warn is refused"
     }
   ]
 }

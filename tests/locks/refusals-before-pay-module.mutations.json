@@ -1,0 +1,82 @@
+{
+  "_finding": "26.12 (follow-up of the chain audit): refusals that could only be refused went through the rate gate on /api/check_before_buy, the history routes, the archive and /verify's signed and nonce, and through a held payment on MCP: a client past its free minute was shown the pass's 402 and a payment it carried bought a pass before the refusal. Some refusals cost nothing at all.",
+  "target": "apps/input-first.mjs",
+  "runner": [
+    "node",
+    "apps/input-first.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/verify's signed is not read",
+      "find": "    if (signed) return refusal(signed, true)\n",
+      "replace": "",
+      "expect": "FAIL verify: signed and nonce after the address"
+    },
+    {
+      "name": "/verify's signed refusal gets a fix line it never had",
+      "find": "    if (signed) return refusal(signed, true)\n",
+      "replace": "    if (signed) return refusal(signed, true, 'verify_fix')\n",
+      "expect": "FAIL verify: signed and nonce after the address"
+    },
+    {
+      "name": "the registry's date form is not read",
+      "find": "      if (dateError) return refusal({ error: dateError }, true)\n      return null\n",
+      "replace": "      return null\n",
+      "expect": "FAIL registry: a date that is not a day"
+    },
+    {
+      "name": "an empty registry date is read as a date",
+      "find": "const dateError = date ? ctx.registryDate(date) : null",
+      "replace": "const dateError = date != null ? ctx.registryDate(date) : null",
+      "expect": "FAIL registry: a date that is not a day"
+    },
+    {
+      "name": "the cases' since is not read",
+      "find": "    if (since && !isIsoTime(since)) return refusal({ error: 'since must be an ISO time' }, true)\n    if (until",
+      "replace": "    if (until",
+      "expect": "FAIL cases: since, until and event"
+    },
+    {
+      "name": "the cases' until is not read",
+      "find": "    if (until && !isIsoTime(until)) return refusal({ error: 'until must be an ISO time' }, true)\n",
+      "replace": "",
+      "expect": "FAIL cases: since, until and event"
+    },
+    {
+      "name": "the cases' event is not read",
+      "find": "    if (event && !CASE_EVENTS.includes(event)) return refusal(",
+      "replace": "    if (false) return refusal(",
+      "expect": "FAIL cases: since, until and event"
+    },
+    {
+      "name": "a case event is lost from the list",
+      "find": "['opened', 'kind_changed', 'listed', 'gone']",
+      "replace": "['opened', 'kind_changed', 'listed']",
+      "expect": "FAIL cases: since, until and event"
+    },
+    {
+      "name": "the pools' since is not read",
+      "find": "    if (since && !isIsoTime(since)) return refusal({ error: 'since must be an ISO time' }, true)\n    if (event && !ctx.poolEvents",
+      "replace": "    if (event && !ctx.poolEvents",
+      "expect": "FAIL pools: since and event"
+    },
+    {
+      "name": "the pools' event is not read",
+      "find": "    if (event && !ctx.poolEvents.includes(event)) return refusal(",
+      "replace": "    if (false) return refusal(",
+      "expect": "FAIL pools: since and event"
+    },
+    {
+      "name": "a token's pools read since and event",
+      "find": "      // A token's pools are answered with no further argument read.\n      return null\n",
+      "replace": "",
+      "expect": "FAIL pools: since and event after the token rules"
+    },
+    {
+      "name": "the archive's date is not read",
+      "find": "    if (dateError) return refusal({ error: dateError }, true)\n    return null\n  }\n  return null\n}",
+      "replace": "    return null\n  }\n  return null\n}",
+      "expect": "FAIL archive: the date after the address"
+    }
+  ]
+}

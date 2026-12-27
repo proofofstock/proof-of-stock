@@ -209,7 +209,7 @@ console.log('the receipt (6)')
     check(`editing ${what} fails the offline check`, checkReceiptOffline(r, { registryHash }).some((c) => !c.ok))
   }
   // A forgery that recomputes every hash still replays only if it is internally consistent; the online step (the
-  // checker) is what proves it is ours. Here: a re-hashed forgery passes offline, which is why offline never says "passed".
+  // receipt check) is what proves it is ours. Here: a re-hashed forgery passes offline, which is why offline never says "passed".
   const forged = JSON.parse(JSON.stringify(receipt)); delete forged.receipt_sha256
   forged.receipt_sha256 = hex(jcs(forged))
   check('a re-hashed copy is consistent offline: only the online step can tell it apart', checkReceiptOffline(forged, { registryHash }).every((c) => c.ok))

@@ -1,12 +1,10 @@
 {
   "testnet": true,
   "notice": "TESTNET ONLY. Base Sepolia. Not a mainnet deployment; the issuer contracts below are testnet stand-ins, not Coinbase or Dinari.",
-  "pre_audit": true,
-  "status": "PREVIOUS VERSION (before the fixes of the full outside review of 18.12 and of the audit of 25.12), to be replaced by a redeploy. This address runs the earlier code: no pin probes, isB20 rather than isB20Initialized, a 48-hour BEATER grant, no proposeRoles, no wait for a new identity, no anchorDinari or clearAnchor, no watch of the dShare beacon (six pins, not seven). The 14 days of beats and the drills do not run on it.",
   "network": "base-sepolia",
   "chain_id": 84532,
   "rpc": "https://sepolia.base.org",
-  "commit": "bb8650ce46d16c365c8c4a80fce7b32c5e432118",
+  "commit": "f187819f1d76b63a16242c3324c9a67ab1ba2a3e",
   "compiler": {
     "solc": "0.8.30",
     "evm_version": "cancun",
@@ -15,37 +13,45 @@
     "bytecode_hash": "none",
     "cbor_metadata": false
   },
-  "deployed_at_block": 73420902,
+  "deployed_at_block": 76805420,
   "contracts": {
     "PosGuard": {
-      "address": "0xac9c9e13bb406632a33a928a88c6f9ae19e71933",
-      "tx": "0xa14c3bf0c2d2dbab1a99c24cdc8ca6a862ba4e3f7c9fa6252c40882858b18065",
-      "block": 73420902,
+      "address": "0x07fef10bd1f4eeb26db3e55f37e5ae163eed3eac",
+      "tx": "0x5aacb29740c86129027eba100f87bbde8537efd1c37523337caf9028c91386a9",
+      "block": 76805420,
       "constructor_args": [
-        "(0x0000000000000000000000000000000000000000, 0x0000000000000000000000000000000000000000, 0xB20f000000000000000000000000000000000000, 0x8453000000000000000000000000000000000002, 0xA1E72bE43d9cCEFf6CE8958cB85Ba416440DDceB, 0xA83479080bd9e9a0A96f81D37Be25f305A12774B)",
-        "0x1Fc9a653A5922891EF32F327dAd6Ec49FE72a63f"
+        "(0x0000000000000000000000000000000000000000,0x0000000000000000000000000000000000000000,0xb20f000000000000000000000000000000000000,0x8453000000000000000000000000000000000002,0xb633058d9e5d727dc82e787e4d5385c210b11bd0,0xa1ce497085a22457c25372d8dfa9eab405bcea0a,0x2a6bb4505113eae19e09a8c925d90ffb325d736a)",
+        "0x1fc9a653a5922891ef32f327dad6ec49fe72a63f"
       ],
       "source": "src/PosGuard.sol"
     },
     "TestnetB20Issuer": {
-      "address": "0xa1e72be43d9cceff6ce8958cb85ba416440ddceb",
-      "tx": "0x0a7ed2380c571608f1a194b7bb4451d68e3430ea8da56955c5ac745099a0c1fb",
-      "block": 73420894,
+      "address": "0xb633058d9e5d727dc82e787e4d5385c210b11bd0",
+      "tx": "0x6394a445a1762ec3030f0781764395d01e1fc50a5266a34840d1be933bbefe2f",
+      "block": 76805297,
       "constructor_args": [
-        "0x1Abe9E7e407bDeA1E62693eB5E31BC0b40f1B55E"
+        "0x4ED7dF2f9C613bCaD24412A68C8B4AD894ACe89c"
       ],
       "source": "src/testnet/TestnetIssuers.sol",
       "stands_in_for": "Coinbase token factory (pinned as CB_FACTORY)"
     },
     "TestnetDShareFactory": {
-      "address": "0xa83479080bd9e9a0a96f81d37be25f305a12774b",
-      "tx": "0x4e73a5906a4495443e514f0f68268d6477c95e264b79e21368a430127d8fe56f",
-      "block": 73420898,
+      "address": "0xa1ce497085a22457c25372d8dfa9eab405bcea0a",
+      "tx": "0xfbe96653618b98db7ae5d0bfcc926fafd4b4bfc8fa817e50824919e6de4a610e",
+      "block": 76805302,
       "constructor_args": [
-        "0x1Abe9E7e407bDeA1E62693eB5E31BC0b40f1B55E"
+        "0x4ED7dF2f9C613bCaD24412A68C8B4AD894ACe89c"
       ],
       "source": "src/testnet/TestnetIssuers.sol",
       "stands_in_for": "Dinari DShareFactory (pinned as DSHARE_FACTORY)"
+    },
+    "TestnetDShareBeacon": {
+      "address": "0x2a6bb4505113eae19e09a8c925d90ffb325d736a",
+      "created_by": "0xa1ce497085a22457c25372d8dfa9eab405bcea0a",
+      "tx": "0xfbe96653618b98db7ae5d0bfcc926fafd4b4bfc8fa817e50824919e6de4a610e",
+      "block": 76805302,
+      "source": "src/testnet/TestnetIssuers.sol",
+      "stands_in_for": "Dinari dShare beacon (pinned as DSHARE_BEACON); the test dShares do not delegate through it"
     }
   },
   "pins": {
@@ -53,30 +59,34 @@
     "rh_beacon": null,
     "b20_factory": "0xb20f000000000000000000000000000000000000",
     "b20_policy_registry": "0x8453000000000000000000000000000000000002",
-    "cb_factory": "0xa1e72be43d9cceff6ce8958cb85ba416440ddceb",
-    "dshare_factory": "0xa83479080bd9e9a0a96f81d37be25f305a12774b"
+    "cb_factory": "0xb633058d9e5d727dc82e787e4d5385c210b11bd0",
+    "dshare_factory": "0xa1ce497085a22457c25372d8dfa9eab405bcea0a",
+    "dshare_beacon": "0x2a6bb4505113eae19e09a8c925d90ffb325d736a"
   },
   "roles": {
     "guardian": "0x1fc9a653a5922891ef32f327dad6ec49fe72a63f",
-    "deployer": "0x1abe9e7e407bdea1e62693eb5e31bc0b40f1b55e",
-    "halters_intended": [],
-    "beater_intended": null,
-    "note": "HALTER and BEATER are granted by the guardian through proposeRole, executable 48 hours later; none is granted at deployment."
+    "deployer": "0x4ed7df2f9c613bcad24412a68c8b4ad894ace89c",
+    "halters_intended": ["0x48f48bc4c2d2b50e0439850a7f1030519b49b918", "0xc8a088b5e9e36b43c2c3c81e5c147c57dedd00cc"],
+    "beaters_intended": ["0x3a2983a02b5869814415d74ed6f0c386a923fb97", "0xe3c91e01c793f78c3897f6a51994147ea5709c55"],
+    "note": "HALTER and BEATER are granted by the guardian through proposeRoles, a HALTER executable 48 hours later and a BEATER 6 hours later, each within 7 days after; none is granted at deployment."
   },
   "test_tokens": {
     "dinari_standin": {
-      "address": "0x806cb7318048b02ad9abae8809a5d23034d3f6d1",
-      "tx": "0xd2856a4e35b0ad566a1404736eb9f0fe55e4e5d47d7091d64b5a5337818bc0d2",
-      "block": 73420906,
-      "symbol": "TESTDS"
+      "address": "0x1bc87c99a6df86e26e38970cc366ed3a586d28e7",
+      "tx": "0x10fd973303384079fd034ab278d7697895a86cc718ab3df65a4eb69ce358e862",
+      "block": 76805306,
+      "symbol": "TESTDS",
+      "anchor_tx": "0x08aa6934aadc4c595c7ee253b02fe7b72a85a7ac0c9fad4ef5b27d0d452ee6ff"
     },
     "coinbase_standin": {
-      "address": "0xb2000000000000000000008407498e75e530e220",
+      "address": "0xb20000000000000000000087f0ed07e4bbf37e23",
       "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
-      "tx": "0x3568e9d5c7b671903e4d9922e1f59580caba92e736d15e6a56d338575f3ba946",
-      "block": 73423709,
-      "anchor_tx": "0x9cd4a282cde7b54a281176c3f768d1988f975ef4d597ee4ff2c6dda781152c2b",
-      "symbol": "TESTB20"
+      "tx": "0x05b4ce74c986c231ae06782c14002afea105d2cc3caa802c3ced0fe273f3080a",
+      "block": 76805657,
+      "anchor_tx": "0x7afd8ec74000fd144a6afdb4aae65a8a0f9a3d00262ef6069724024a47cdf624",
+      "symbol": "TESTB20",
+      "non_zero_policy_path": "untested: the stand-in sets no receiver policy, so only policy 0 is read on the real precompile"
     }
-  }
+  },
+  "supersedes": "0xac9c9e13bb406632a33a928a88c6f9ae19e71933"
 }

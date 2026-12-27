@@ -1,5 +1,5 @@
 {
-  "_finding": "Only the online step proves an agent test receipt is ours: every hash in a receipt can be recomputed by its author. A checker that follows redirects, trusts a foreign origin or accepts a differing record would vouch for a forgery (docs/agent-test-tz.md v3 §6).",
+  "_finding": "Only the online step proves an agent test receipt is ours: every hash in a receipt can be recomputed by its author. A receipt check that follows redirects, trusts a foreign origin or accepts a differing record would vouch for a forgery (docs/agent-test-tz.md v3 §6).",
   "target": "scripts/agent-test-check.mjs",
   "runner": [
     "node",

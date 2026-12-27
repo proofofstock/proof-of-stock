@@ -2,13 +2,13 @@
   "version": "0.7.2",
   "files": {
     "package.json": "71e71d227963dc91dfce3331177d96aabfccc8ab97a6908af9c25f0ca5263473",
-    "index.mjs": "df8f451fd84d31536254d48b5f1f5e3658c97f016ac548eeb5b6acb105907173",
-    "index.d.ts": "42f8a13ba0f11b8a79b77bf276d973c13ffc6607b319d38c48478f065ac97bec",
+    "index.mjs": "95de4f9bb4d9158224260c8b0fd979c1d3fed9ac728e8579e43d4362044b5ccc",
+    "index.d.ts": "1e65f953c42d255de9e7cf86e5224cb300039ad716e764c430ad06c0bef3e9b6",
     "agentkit.mjs": "53f0f6daaf5531bae04e7c2649c73bd2d5e9515422a0630c6aed1f6aaf55328c",
     "agentkit.d.ts": "d22f096717f3b2601decf40253bbc947927132dc3024ee041fd0a12405d0eec1",
     "cli.mjs": "cfdeafe9bf921312c88e2a0fcc179df88db78d8713d5b3837a65b129e5486c14",
     "doctor.mjs": "8425f8b1a9898cdcaf28f94aa10a10845217aa62deece3b0fce7a8b724a11fab",
-    "README.md": "aae4430e5765c2fc7b3b304bfc1c513ed3dc63c1f2e78ebdb9d8661659bdcd5f",
+    "README.md": "2f48a0dfddf79e5a867425977bca2eef73554873133747dc67bf7cf4f978cf08",
     "LICENSE": "112d711d4b499124c7e3d074fa0828e1b7f592dab19ffce8f8c8f70384251f8b"
   }
 }

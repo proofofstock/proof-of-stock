@@ -150,7 +150,7 @@ console.log('a new listing waits out its window')
     await s.again()
     const un = await v(NEW)
     check('past the window, unconfirmed on chain: 503 chain_unconfirmed', un.status === 503 && un.json.reason === 'chain_unconfirmed', JSON.stringify(un.json))
-    // The checker said "nodes down", free text: no answer carries it (coordinator, 11.12).
+    // The on-chain check said "nodes down", free text: no answer carries it (coordinator, 11.12).
     const unText = JSON.stringify(un.json) + JSON.stringify((await s.status()).raw)
     check('free text from the check never reaches an answer or the status', !/nodes down/.test(unText), unText.slice(0, 300))
     const st2 = await s.status()

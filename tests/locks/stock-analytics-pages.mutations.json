@@ -1,0 +1,28 @@
+{
+  "_finding": "The counter dropped the beacon rows of most public pages while their load rows arrived. Every page with the beacon is on the closed list, and nothing off it is taken.",
+  "target": "apps/stocks-analytics.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-analytics.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "articles drop out of the allowlist",
+      "find": "const SLUG_PAGE = /^\\/(?:guides|articles)\\/",
+      "replace": "const SLUG_PAGE = /^\\/(?:guides)\\/",
+      "expect": "FAIL an article, a guide and a digest issue are taken"
+    },
+    {
+      "name": "a slug of any length is taken",
+      "find": "if (m) return m[1].length <= SLUG_MAX ? p : null",
+      "replace": "if (m) return p",
+      "expect": "FAIL nothing else is"
+    },
+    {
+      "name": "a ticker is written in the page label",
+      "find": "return TOKEN_PAGE.test(p) ? '/token' : null",
+      "replace": "return TOKEN_PAGE.test(p) ? p : null",
+      "expect": "FAIL a ticker page is /token"
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "_finding": "26.12 (follow-up of the chain audit): refusals that could only be refused went through the rate gate on /api/check_before_buy, the history routes, the archive and /verify's signed and nonce, and through a held payment on MCP: a client past its free minute was shown the pass's 402 and a payment it carried bought a pass before the refusal. Some refusals cost nothing at all.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/refusals-before-pay.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the route ignores the site's refusal rule",
+      "find": "    const mayRefuse = refusalGate\n      ? () =>",
+      "replace": "    const mayRefuse = false\n      ? () =>",
+      "expect": "FAIL check_before_buy, a wallet in the URL, past the free minute"
+    },
+    {
+      "name": "a refusal goes back through the plain gate",
+      "find": "const refuse = async (status, error) => { if (!(await mayRefuse())) return;",
+      "replace": "const refuse = async (status, error) => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return;",
+      "expect": "FAIL check_before_buy, a wallet in the URL, past the free minute"
+    },
+    {
+      "name": "signing_off goes back through the plain gate",
+      "find": "const refuseOff = async () => { if (!(await mayRefuse())) return;",
+      "replace": "const refuseOff = async () => { if (await limitGate(req, res, { units: 1, cors: CHECK_HEADERS })) return;",
+      "expect": "FAIL check_before_buy, signed on a server that does not sign, past the free minute"
+    },
+    {
+      "name": "a refusal costs no unit",
+      "find": "refusalGate(req, res, { units: 1, cors: CHECK_HEADERS })",
+      "replace": "refusalGate(req, res, { units: 0, cors: CHECK_HEADERS })",
+      "expect": "FAIL check_before_buy refusals, no key: counted on the free minute"
+    },
+    {
+      "name": "a refusal is sent without asking whether it may",
+      "find": "const refuse = async (status, error) => { if (!(await mayRefuse())) return;",
+      "replace": "const refuse = async (status, error) => {",
+      "expect": "FAIL check_before_buy refusals, no key: counted on the free minute"
+    }
+  ]
+}

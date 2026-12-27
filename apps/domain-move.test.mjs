@@ -1,5 +1,5 @@
 // apps/domain-move.test.mjs: proofofstock.com is the canonical host (docs/domain-move-tz.md step H), and
-// proofofstock.xyz stays one of ours. The app writes .com into every link by default; the receipt checker, the
+// proofofstock.xyz stays one of ours. The app writes .com into every link by default; the receipt check, the
 // canary's old host and the registry name keep .xyz, because receipts already issued name it inside their own hash and
 // the registry proves its name on it. And the served docs name .xyz only as the mailbox or to say it keeps answering.
 //

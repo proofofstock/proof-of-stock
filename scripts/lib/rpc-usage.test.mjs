@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { createRpcUsage, countingFetch, paidNodesOf, methodsOf, usageLine, installRpcUsage, FREE_NODES, asService, serviceNow } from './rpc-usage.mjs'
+import { createRpcUsage, countingFetch, paidNodesOf, methodsOf, usageLine, installRpcUsage, FREE_NODES, asService, serviceNow, RPC_USAGE_EVERY_MS } from './rpc-usage.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok   ' + label) } else { failed++; console.log('  FAIL ' + label + (detail ? ': ' + detail : '')) } }
@@ -66,17 +66,27 @@ console.log('a collector: one line when it exits')
   check('...stdout stays the run\'s own, and no URL is written', r.stdout.trim() === 'report on stdout' && !/SECRETKEY|https?:/.test(r.stderr))
 }
 
+// The hour is turned by hand: a real short timer went off in the middle of the calls on a busy machine (27.12).
+const withHour = (install) => {
+  const real = globalThis.setInterval
+  let hour = null
+  const timer = { ms: 0, unrefed: false }
+  globalThis.setInterval = (fn, ms) => { hour = fn; timer.ms = ms; return { unref () { timer.unrefed = true } } }
+  try { return { usage: install(), hour: () => hour(), timer } } finally { globalThis.setInterval = real }
+}
+
 console.log('stp-web: one line an hour')
 {
   const before = globalThis.fetch
   globalThis.fetch = async () => ({ ok: true })
   const lines = []
-  const usage = installRpcUsage({ service: 'stp-web', hourly: true, env, write: (l) => lines.push(l), everyMs: 20 })
+  const { usage, hour, timer } = withHour(() => installRpcUsage({ service: 'stp-web', hourly: true, env, write: (l) => lines.push(l) }))
+  check('the line is written once an hour, by a timer that does not keep the process running', timer.ms === RPC_USAGE_EVERY_MS && timer.ms === 3600e3 && timer.unrefed, JSON.stringify(timer))
   await fetch(KEYED, { method: 'POST', body: body('eth_getLogs') })
-  await new Promise((r) => setTimeout(r, 60))
+  hour(); hour()
   globalThis.fetch = before
   const first = lines.length ? JSON.parse(lines[0].slice(12)) : null
-  check('the hour\'s counts are logged, then start again; the totals since start are kept', first && first.window === '1h' && first.paid.eth_getLogs === 1 && lines.slice(1).every((l) => JSON.parse(l.slice(12)).paid.eth_getLogs === undefined) && usage.totals().paid.eth_getLogs === 1, JSON.stringify(lines))
+  check('the hour\'s counts are logged, then start again; the totals since start are kept', first && first.window === '1h' && first.paid.eth_getLogs === 1 && lines.length === 2 && lines.slice(1).every((l) => JSON.parse(l.slice(12)).paid.eth_getLogs === undefined) && usage.totals().paid.eth_getLogs === 1, JSON.stringify(lines))
 }
 
 console.log('a service inside a service: the wallet watch\'s scans in stp-web (22.12)')
@@ -84,12 +94,12 @@ console.log('a service inside a service: the wallet watch\'s scans in stp-web (2
   const before = globalThis.fetch
   globalThis.fetch = async () => { await new Promise((r) => setTimeout(r, 5)); return { ok: true } }
   const lines = []
-  const usage = installRpcUsage({ service: 'stp-web', script: 'stocks-web', hourly: true, env, write: (l) => lines.push(l), everyMs: 40 })
+  const { usage, hour } = withHour(() => installRpcUsage({ service: 'stp-web', script: 'stocks-web', hourly: true, env, write: (l) => lines.push(l) }))
   await fetch(KEYED, { method: 'POST', body: body('eth_call') })
   // Awaited deep inside, and one call started after an await: both are the watch's.
   await asService('wallet-watch', async () => { await fetch(KEYED, { method: 'POST', body: batch('eth_call', 'eth_call') }); await new Promise((r) => setTimeout(r, 2)); await fetch('https://mainnet.base.org', { method: 'POST', body: body('eth_getBlockByNumber') }) })
   check('...outside it, no service is set', serviceNow() === null)
-  await new Promise((r) => setTimeout(r, 70))
+  hour(); hour()
   globalThis.fetch = before
   const parsed = lines.map((l) => JSON.parse(l.slice(12)))
   const web = parsed.find((x) => x.service === 'stp-web'), watch = parsed.find((x) => x.service === 'wallet-watch')

@@ -50,6 +50,19 @@ export function caseOn (events, endMs) {
 }
 
 /**
+ * The archive's refusal of a date, or null: not a real calendar day, or a day that has not begun by `now`. The site asks
+ * it before its rate gate as well (apps/input-first.mjs), so the words are one.
+ * @param {string | null | undefined} date
+ * @param {number} now
+ * @returns {string | null}
+ */
+export function archiveDateError (date, now) {
+  if (!realDay(date)) return 'date must be a real calendar day, YYYY-MM-DD'
+  if (Date.parse(date + 'T00:00:00Z') > now) return 'date is in the future'
+  return null
+}
+
+/**
  * The answer, or { status, error } for a question that cannot be asked.
  * @param {object} p
  * @param {object} p.history   apps/stocks-history.mjs store
@@ -62,9 +75,9 @@ export function archiveAt ({ history, anchorOf = () => null, claimNow = null, or
   if (!chains.includes(chain)) return { status: 400, error: `chain must be one of ${chains.join(', ')}` }
   address = String(address || '').toLowerCase()
   if (!ADDRESS.test(address)) return { status: 400, error: 'address must be 0x followed by 40 hex characters' }
-  if (!realDay(date)) return { status: 400, error: 'date must be a real calendar day, YYYY-MM-DD' }
+  const dateError = archiveDateError(date, now)
+  if (dateError) return { status: 400, error: dateError }
   const end = Date.parse(date + 'T23:59:59.999Z')
-  if (Date.parse(date + 'T00:00:00Z') > now) return { status: 400, error: 'date is in the future' }
   // Today is not over: the answer is as of now, and says so (it may change before midnight UTC).
   const partial = end > now
 

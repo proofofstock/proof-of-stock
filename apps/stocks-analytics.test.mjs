@@ -4,9 +4,11 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import os from 'node:os'
 import path from 'node:path'
-import { createAnalytics, parseHit, uaClass, ipBytes, parseIgnore, parseIgnoreEntry, ignoredAddress, selfEntries, DAY_CAP_BYTES, KEEP_DAYS, SALT_DIR, SALT_FILE, LOADS_PER_VISITOR_DAY, BEACONS_PER_VISITOR_DAY, CALLERS_MAX } from './stocks-analytics.mjs'
+import { createAnalytics, parseHit, uaClass, ipBytes, parseIgnore, parseIgnoreEntry, ignoredAddress, selfEntries, DAY_CAP_BYTES, KEEP_DAYS, SALT_DIR, SALT_FILE, LOADS_PER_VISITOR_DAY, BEACON_PAGES, SLUG_MAX, pageLabel, BEACONS_PER_VISITOR_DAY, CALLERS_MAX } from './stocks-analytics.mjs'
 import { CANARY_UA } from '../scripts/canary.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
+import { GUIDES } from './stocks-guides.mjs'
+import { ARTICLES, publishedArticles } from './stocks-articles.mjs'
 import { summarise, report, isCheckerName } from '../scripts/stocks/analytics-report.mjs'
 
 let passed = 0, failed = 0
@@ -38,6 +40,24 @@ console.log('what a beacon may carry')
   check('an action on a page the site does not have is dropped', parseHit(sp('k=act&p=/api/find&x=chip&v=NVDA'), CH) === null)
   check('a referrer that is not a host name is dropped', parseHit(sp('k=view&p=/&r=<script>'), CH).ref_host === null)
   check('user agents are classed', uaClass(CHROME) === 'browser' && uaClass('Googlebot/2.1') === 'bot' && uaClass('Mozilla/5.0 HeadlessChrome/120') === 'bot' && uaClass('curl/8.5') === 'bot' && uaClass('') === 'tool' && uaClass('Go-http-client/2.0') === 'bot')
+}
+
+console.log('every page with the beacon is a page (26.12)')
+{
+  const page = (p) => parseHit(sp(`k=view&p=${encodeURIComponent(p)}`), CH)?.page ?? null
+  check('each fixed page is taken under its own name', BEACON_PAGES.every((p) => page(p) === p), BEACON_PAGES.filter((p) => page(p) !== p).join())
+  check('an article, a guide and a digest issue are taken', ['/articles/some-long-read', '/guides/some-guide', '/impostors/digest/2026-11-02'].every((p) => page(p) === p))
+  check('...an article slug up to the longest length', page('/articles/' + 'a'.repeat(SLUG_MAX)) !== null)
+  check('...and hide and act rows take them too', parseHit(sp('k=hide&p=/articles/some-long-read&t=5'), CH)?.page === '/articles/some-long-read' && parseHit(sp('k=act&p=/pricing&x=copy&v=mcp-url'), CH)?.page === '/pricing')
+  const slugs = [...GUIDES.map((g) => `/guides/${g.slug}`), ...ARTICLES.map((a) => `/articles/${a.slug}`)]
+  check('every guide and every article, published or not, has a label', GUIDES.length > 0 && ARTICLES.length > 0 && slugs.every((p) => pageLabel(p) === p), slugs.filter((p) => pageLabel(p) !== p).join(' '))
+  const passport = `c=base&a=${A}&s=NVDA`
+  const other = parseHit(sp(`k=view&p=/now&${passport}`), CH), own = parseHit(sp(`k=view&p=/&${passport}`), CH)
+  check('a passport is read from the landing\'s beacon alone', own.chain === 'base' && own.token === A && own.symbol === 'NVDA' && other.page === '/now' && other.chain === null && other.token === null && other.symbol === null, JSON.stringify([own, other]))
+  check('a ticker page is /token, as its load row: no ticker written', page('/token/NVDA') === '/token' && page('/token/BRK.B') === '/token')
+  check('the docs index is its README.md, as its load row', page('/docs/') === '/docs/README.md')
+  const bad = ['/articles/../x', '/articles/..', '/articles/' + 'a'.repeat(SLUG_MAX + 1), '/articles/Upper', '/articles/a--b', '/articles/-a', '/articles/a/b', '/articles/a/', '/articles/a?x=1', '/articles', '/guides/../x', '/guides/a_b', '/token', '/token/', '/token/nvda', '/token/' + 'A'.repeat(13), '/token/NVDA/card.png', '/impostors/card.png', '/impostors/digest/', '/impostors/digest/x', '/impostors/digest.xml', '/pricing/', '/pricing/x', '/stats', '/terminal', '/agent-test', '/lab', '/mcp', '/docs/a.json', 'pricing', '']
+  check('nothing else is', bad.every((p) => pageLabel(p) === null), bad.filter((p) => pageLabel(p) !== null).join(' '))
 }
 
 console.log('what a row holds')
@@ -224,14 +244,27 @@ console.log('today\'s callers\' addresses, in memory only')
   check('...gone at UTC midnight, before any new request, from memory itself and not only from the view', an.held.callers === 4 && an.callersToday().callers.length === 0 && an.held.callers === 0 && an.callersToday().day === '2026-11-11')
   an.mcp('203.0.113.7', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
   check('...the new day starts empty and holds its own', JSON.stringify(an.callersToday().callers.map((x) => x.ip)) === '["203.0.113.7"]' && an.callersToday().since === '2026-11-11T00:00:00.000Z')
-  // The midnight timer, on a clock set 50 ms before midnight: with no request and nobody reading the page, the map is
-  // empty a second later.
-  const offset = Date.parse('2026-11-12T00:00:00Z') - 50 - Date.now()
-  const night = createAnalytics({ dir: path.join(tmp, 'held-night'), now: () => Date.now() + offset, log: () => {} })
-  night.mcp('203.0.113.9', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
-  const heldBefore = night.held.callers
-  await new Promise((r) => setTimeout(r, 1400))
-  check('...and a timer drops them at midnight on a quiet night, with no request and no read of the page', heldBefore === 1 && night.held.callers === 0, `${heldBefore} -> ${night.held}`)
+  // The midnight timer, on a clock and a timer of the test's own, with no request and nobody reading the page. The
+  // clock stands 50 ms before midnight and moves only when told, so no load on the machine can carry it past midnight
+  // before the timer is set.
+  let clock = Date.parse('2026-11-12T00:00:00Z') - 50
+  const midnight = clock + 50
+  const armed = []
+  const realSetTimeout = globalThis.setTimeout
+  let heldBefore, heldAfter, night
+  globalThis.setTimeout = /** @type {any} */ ((fn, ms) => { armed.push({ fn, at: clock + ms }); return { unref () {} } })
+  try {
+    night = createAnalytics({ dir: path.join(tmp, 'held-night'), now: () => clock, log: () => {} })
+    night.mcp('203.0.113.9', U('a/1'), J('tools/call', { name: 'stock_passport' }), ['stock_passport'])
+    heldBefore = night.held.callers
+    if (armed.length === 1 && armed[0].at > midnight && armed[0].at <= midnight + 1000) {
+      clock = armed[0].at
+      armed[0].fn()
+    }
+    heldAfter = night.held.callers
+  } finally { globalThis.setTimeout = realSetTimeout }
+  check('...and a timer drops them at midnight on a quiet night, with no request and no read of the page', heldBefore === 1 && heldAfter === 0, `${heldBefore} -> ${heldAfter}; armed for ${armed.map((x) => new Date(x.at).toISOString())}`)
+  check('...and is set again for the midnight after', armed.length === 2 && armed[1].at > midnight + 86400e3 - 1 && armed[1].at <= midnight + 86400e3 + 1000, armed.map((x) => new Date(x.at).toISOString()).join())
   const again = createAnalytics({ dir, now: () => t, log: () => {} })
   check('...and gone on restart: a new process holds nothing, whatever the files hold', again.callersToday().callers.length === 0 && again.callersToday().since === new Date(t).toISOString())
   const off = createAnalytics({ dir: null, now: () => t, log: () => {} })
@@ -369,6 +402,24 @@ console.log('in the site')
   check('a beacon is answered 204, not cached', r.status === 204 && r.headers.get('cache-control') === 'no-store')
   check('a bad beacon is answered 204 too, and not written', (await get('/stocks/api/hit?k=nope')).status === 204)
   check('a beacon naming a docs page that does not exist is not written', (await get('/stocks/api/hit?k=view&p=/docs/nope/nope.md')).status === 204)
+  // Every page the site serves with the beacon: the page carries the script, and its beacon is written under the label
+  // of its load row. Each asks as its own visitor, so no cap is near.
+  const paths = [...BEACON_PAGES, '/docs/', '/docs/reference/tools.md', ...GUIDES.map((g) => `/guides/${g.slug}`), ...publishedArticles().map((a) => `/articles/${a.slug}`), '/token/NVDA']
+  const wrong = []
+  for (const [n, p] of paths.entries()) {
+    const who = { 'x-real-ip': `198.51.101.${n + 1}`, accept: 'text/html' }
+    const before = rowsOf(dir).length
+    const res = await get('/stocks' + p, who), body = await res.text()
+    await get(`/stocks/api/hit?k=view&p=${encodeURIComponent(p)}`, who)
+    const added = rowsOf(dir).slice(before)
+    const load = added.find((x) => x.kind === 'load'), view = added.find((x) => x.kind === 'view')
+    // A ticker page needs the issuers' lists, which this test does not serve: its labels alone are compared.
+    if (!load || !view || load.page !== view.page || (res.status === 200 && !/beacon\.js\?v=/.test(body))) wrong.push(`${p} ${res.status} load=${load?.page} view=${view?.page}`)
+  }
+  check('every page with the beacon: its view is written under its load row\'s label', wrong.length === 0, wrong.join('; '))
+  const beforeNone = rowsOf(dir).length
+  for (const p of ['/articles/no-such-article', '/guides/no-such-guide', '/impostors/digest/2026-11-02']) await get(`/stocks/api/hit?k=view&p=${p}`)
+  check('an article, a guide or a digest issue that does not exist is not written', rowsOf(dir).length === beforeNone)
   const mcpPost = (body, ip = '198.51.100.7') => fetch(`http://127.0.0.1:${port}/stocks/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-real-ip': ip }, body })
   await mcpPost(JSON.stringify(Array.from({ length: 50 }, (_, i) => ({ jsonrpc: '2.0', id: i, method: 'm' }))))
   await mcpPost(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }))
@@ -379,8 +430,9 @@ console.log('in the site')
   const rows = rowsOf(dir)
   check('an ignored visitor is served like anyone else and counted nowhere', quiet.map((r) => r.status).join() === '200,204,200,200' && rows.length === beforeQuiet, `${beforeQuiet} -> ${rows.length}`)
   check('a rejected MCP batch writes no row; an accepted request writes one', rows.filter((x) => x.kind === 'mcp').length === 1 && rows.find((x) => x.kind === 'mcp').method === 'ping')
-  check('only real pages were counted from beacons', rows.filter((x) => x.kind === 'view').every((x) => x.page === '/'))
-  check('the site wrote loads and the one good beacon', rows.filter((x) => x.kind === 'view').length === 1 && rows.filter((x) => x.kind === 'load').length >= 3)
+  const mine = rows.filter((x) => x.kind === 'view' && x.visitor === rows.find((r) => r.kind === 'view').visitor)
+  check('only real pages were counted from beacons', mine.every((x) => x.page === '/'))
+  check('the site wrote loads and the one good beacon', mine.length === 1 && rows.filter((x) => x.kind === 'load').length >= 3)
   const page = fs.readFileSync(new URL('./stocks-web/beacon.js', import.meta.url), 'utf8')
   check('the counter sets no cookie and keeps nothing in the browser', !/document\.cookie|localStorage|sessionStorage|indexedDB/.test(page) && /credentials: 'omit'/.test(page))
   const unit = fs.readFileSync(new URL('../deployment/systemd/stp-web.service', import.meta.url), 'utf8')

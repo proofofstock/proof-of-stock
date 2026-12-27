@@ -142,7 +142,7 @@ try {
   if (fs.existsSync(kept)) {
     const k = JSON.parse(fs.readFileSync(kept, 'utf8'))
     check('kept record: testnet, Base Sepolia, no rehearsal', k.testnet === true && k.chain_id === 84532 && !k.rehearsal && /^0x[0-9a-f]{40}$/.test(k.contracts.PosGuard.address))
-    // The record of the guard before the fixes of 18.12 says so until a redeploy replaces it; a record written by this
+    // A record of the guard before the fixes of 18.12 says so (pre_audit); a record written by this
     // wrapper (no pre_audit) must have the shape it writes: two beaters, the 6-hour note, the anchored B20 token.
     if (k.pre_audit === true) {
       check('kept record: the pre-audit guard is labelled as the previous version, to be replaced', /PREVIOUS VERSION/.test(k.status || '') && /to be replaced/.test(k.status || ''))

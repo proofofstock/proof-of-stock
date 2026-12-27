@@ -53,6 +53,12 @@
       "find": "  if (kind === 'allowance' && !limitAllowed({ kind, usd: total })) throw new Error('bad_limit')\n",
       "replace": "",
       "expect": "FAIL more than $250 in total: refused before anything listens"
+    },
+    {
+      "name": "the command line does not stop its server after a grant",
+      "find": "setTimeout(() => { s.stop() }, 3000).unref()",
+      "replace": "setTimeout(() => {}, 3000).unref()",
+      "expect": "FAIL ...and ends on its own a few seconds after it (exit 0)"
     }
   ]
 }

@@ -21,6 +21,8 @@ const check = (label, cond, detail) => {
 const AGENT = '0x' + 'a9'.repeat(20)
 const W = (v) => '0x' + BigInt(v).toString(16).padStart(64, '0')
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-grant-'))
+// Removed on exit, red or green: a red run exits before the cleanup at the end, and mutation locks run this red on purpose.
+process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }) } catch (_) {} })
 let n = 0
 const fresh = () => path.join(dir, `grant-${++n}.json`)
 
@@ -145,6 +147,55 @@ console.log('an allowance')
   const r = await t.post('granted', { account: WALLET })
   check('once it is: granted, and the agent can read the file', r.status === 200 && readGrant(JSON.parse(fs.readFileSync(t.outFile, 'utf8')), { spender: AGENT }).cap === 50000000n)
   await t.s.stop()
+}
+
+console.log('grant.mjs on the command line')
+{
+  // The real command line, its node a stand-in loaded before it (--import): once the grant is written it stops its page's
+  // server and Node ends on its own, though the page still holds a connection open. It used to end with process.exit,
+  // which on Windows can crash Node right after a fetch (25-26.12).
+  const { spawn } = await import('node:child_process')
+  const { fileURLToPath, pathToFileURL } = await import('node:url')
+  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'grant.mjs')
+  const keyFile = path.join(dir, 'cli-agent.key'), outFile = path.join(dir, 'cli-grant.json'), stub = path.join(dir, 'stub-rpc.mjs')
+  fs.writeFileSync(keyFile, '0x' + '42'.repeat(32) + '\n') // made up for the test
+  // The stand-in node: every call to https://rpc.invalid/ answers the allowance of exactly $25; nothing leaves the machine.
+  fs.writeFileSync(stub, `const real = globalThis.fetch
+globalThis.fetch = async (url, init) => {
+  if (!String(url).startsWith('https://rpc.invalid/')) return real(url, init)
+  const { id } = JSON.parse(init.body)
+  return new Response(JSON.stringify({ jsonrpc: '2.0', id, result: '0x' + (25000000n).toString(16).padStart(64, '0') }), { headers: { 'content-type': 'application/json' } })
+}
+`)
+  const p = spawn(process.execPath, ['--import', pathToFileURL(stub).href, cli, '--key-file', keyFile, '--total', '25', '--out', outFile, '--rpc', 'https://rpc.invalid/'], { stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = '', err = ''
+  p.stderr.on('data', (d) => { err += d })
+  const ended = new Promise((resolve) => p.on('close', (code) => resolve(code)))
+  const url = await new Promise((resolve) => {
+    p.stdout.on('data', (d) => { out += d; const m = /^open (\S+)$/m.exec(out); if (m) resolve(m[1]) })
+    ended.then(() => resolve(null))
+  })
+  // A browser keeps its connection to the page open: so does this agent.
+  const agent = new http.Agent({ keepAlive: true })
+  const post = (name, body) => new Promise((resolve) => {
+    const u = new URL(name, url), data = JSON.stringify(body)
+    const req = http.request(u, { method: 'POST', agent, headers: { host: u.host, origin: 'http://' + u.host, 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, (res) => {
+      let s = ''; res.on('data', (c) => { s += c }); res.on('end', () => resolve({ status: res.statusCode, text: s }))
+    })
+    req.on('error', () => resolve({ status: 0 }))
+    req.end(data)
+  })
+  const asked = url ? await post('ask', { account: WALLET }) : { status: 0 }
+  const granted = url ? await post('granted', { account: WALLET }) : { status: 0 }
+  const t0 = Date.now()
+  let timer
+  const code = await Promise.race([ended, new Promise((resolve) => { timer = setTimeout(() => resolve('still running'), 7000) })])
+  clearTimeout(timer)
+  const took = Date.now() - t0
+  if (code === 'still running') p.kill()
+  agent.destroy()
+  check('the command line writes the grant once Base has the allowance', asked.status === 200 && granted.status === 200 && /"event":"granted"/.test(out) && fs.existsSync(outFile), `${asked.status} ${granted.status} ${out}${err}`)
+  check('...and ends on its own a few seconds after it (exit 0), the page\'s connection still open', code === 0 && took < 7000, `${code} after ${took} ms ${err}`)
 }
 
 console.log('the limits it will ask for')

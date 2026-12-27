@@ -20,7 +20,7 @@
     },
     {
       "name": "a GET with wallet is accepted",
-      "find": "      if (url.searchParams.has('wallet')) return send(res, 400, { error: WALLET_IN_URL }, undefined, SIM_HEADERS)\n",
+      "find": "      if (url.searchParams.has('wallet')) return refuseSimulate(req, res, 400, { error: WALLET_IN_URL })\n",
       "replace": "",
       "expect": "FAIL a GET with wallet is refused with the 400 that says why"
     },

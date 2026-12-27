@@ -111,11 +111,13 @@ sys.exit(walk.main(sys.argv[5:]))
     fr(`chown sys:sys '${T}/tree/g'`)
     r = run('none', '-', 'true', ARGS)
     check('a file of another owner is left as it is, named, and its mode untouched', /LEFT .*\/tree\/g \(sys:sys\)/.test(r.out) && look(path.join(T, 'tree/g')) === 'sys:sys 600', r.out)
-    // 9. --list changes nothing.
+    // 9. --list changes nothing. It takes no --map or mode, so nothing could change even if it went on to the change
+    // step; what shows that it stopped short is its output: the strays only, never a LEFT line for each entry, which the
+    // change step prints for an owner it was given no target for (with --list, every owner).
     fresh()
     fr(`ln -s '${OUT}' '${T}/tree/peek'`)
     r = run('none', '-', 'true', `'${path.join(T, 'tree')}' --list`)
-    check('--list names the strays and changes nothing', r.code === 0 && /STRAY .*\/tree\/peek/.test(r.out) && look(path.join(T, 'tree/sub/f')) === 'bin:bin 600' && look(path.join(T, 'tree')) === 'bin:bin 700', r.out)
+    check('--list names the strays, only them, and changes nothing', r.code === 0 && /STRAY .*\/tree\/peek/.test(r.out) && !/^LEFT /m.test(r.out) && look(path.join(T, 'tree/sub/f')) === 'bin:bin 600' && look(path.join(T, 'tree')) === 'bin:bin 700', r.out)
     // 10. A tree whose parent is not root's alone: its entry could be swapped, so it is refused whole.
     fresh()
     fr(`chown bin:bin '${T}'`)

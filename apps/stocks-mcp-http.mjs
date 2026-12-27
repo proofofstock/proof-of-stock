@@ -20,6 +20,8 @@ import { canonicalTool, withDeprecation, TOOL_ALIASES } from '../scripts/lib/mcp
 import { LIMITS, judge, extraParts } from './stocks-status.mjs'
 import { TYPE_NAMES as SIGNAL_TYPE_NAMES, PREMIUM_SIGNAL_AT } from '../evm/core/stocks/signals.mjs'
 import { CHECK_TOOLS, checkToolCall, keyIn } from './stocks-check-before-buy.mjs'
+import { parseInput as parseCheckArgs } from '../evm/core/stocks/check-before-buy.mjs'
+import { parseInput as parseSimulateArgs } from '../evm/core/stocks/simulate.mjs'
 import { looksLikeKey, KEY_WARNING, USD_MIN, USD_MAX, SLIPPAGE_MIN, SLIPPAGE_MAX, MAX_PREMIUM_MAX, DEFAULT_SLIPPAGE_BPS, DEFAULT_MAX_PREMIUM, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, QUOTE_TTL_S } from '../evm/core/stocks/simulate.mjs'
 // A batch holds as long as its shortest answer (evm/core/stocks/code-fingerprint.mjs).
 import { earliestValidUntil } from '../evm/core/stocks/code-fingerprint.mjs'
@@ -35,6 +37,9 @@ import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from 
 import { withNextResult, withFix, messageWithFix } from './next-steps-web.mjs'
 import { heldError, OWN_SENTENCE_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 import { chainsFor, chainWords } from '../evm/core/stocks/chains.mjs'
+
+/** Arguments with a signed verdict's two taken out (check_before_buy on a server that signs): what its parser reads. */
+const withoutSignedArgs = (a) => { if (!a || typeof a !== 'object' || Array.isArray(a)) return a; const { signed: _s, nonce: _n, ...rest } = a; return rest }
 
 /** Why a record has no verdict, in the words verify gives: a new listing in its hold says so, never "the chain does not back it". */
 const heldWhy = (reason) => (OWN_SENTENCE_REASONS.includes(reason) ? heldError(reason).replace(/^no verdict( yet)?: /, '') : 'the issuer\'s list names it, but the chain does not back it')
@@ -868,6 +873,14 @@ export function createMcpHttp (data) {
       const message = messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${problem.message}${missingChain ? '.' + missingChain : ''}. Arguments that work: ${JSON.stringify(example ?? {})}`)
       return { status: 200, json: { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message, data: { ...codeFields('bad_arguments'), rule: problem.rule, ...(problem.field ? { field: problem.field } : {}), ...(candidate ? { chain_candidates: [candidate] } : where && where.candidates.length > 1 ? { chain_candidates: where.candidates } : {}), example } } } }
     }
+    // The tool's own parser, for what the schema cannot say (usd's two decimals, a policy field's range or kind): refused
+    // here as well, so a call held with a payment is refused before the payment is taken, never paid for and then refused
+    // for its arguments (follow-up of the chain audit, 26.12). There is no refund of a payment to fall back on, so the
+    // refusal comes first. The parser's words never echo a value.
+    const own = tool.name === 'check_before_buy' ? parseCheckArgs(offered ? withoutSignedArgs(f.args) : f.args).error
+      : tool.name === 'simulate_buy' ? parseSimulateArgs(f.args).error
+        : null
+    if (own) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${own}. Arguments that work: ${JSON.stringify(tool.inputSchema.examples?.[0] ?? {})}`))
     return null
   }
 

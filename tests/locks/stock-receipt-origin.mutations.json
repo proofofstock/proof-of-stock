@@ -1,5 +1,5 @@
 {
-  "_finding": "A receipt is a file somebody handed you. Its own hash proves only that nobody edited it after it was made, and anyone can make one: write a verdict, serve a list that hashes to what it claims, rehash the receipt. The one thing that ties a receipt to us is where its list is served from, so the origin is pinned. Without the pin, our own checker printed \"The receipt holds\" over an impostor's bytes, and fetched the author's URL from the reader's machine.",
+  "_finding": "A receipt is a file somebody handed you. Its own hash proves only that nobody edited it after it was made, and anyone can make one: write a verdict, serve a list that hashes to what it claims, rehash the receipt. The one thing that ties a receipt to us is where its list is served from, so the origin is pinned. Without the pin, our own receipt check printed \"The receipt holds\" over an impostor's bytes, and fetched the author's URL from the reader's machine.",
   "target": "evm/core/stocks/receipt.mjs",
   "runner": [
     "node",

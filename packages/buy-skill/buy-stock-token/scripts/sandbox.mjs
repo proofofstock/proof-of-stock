@@ -109,8 +109,10 @@ export function approveInSandbox ({ dir = DEFAULT_SANDBOX_DIR, stateDir = path.j
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
-  const args = process.argv.slice(2)
+// Exit codes go out through process.exitCode, never process.exit(): on Windows process.exit() right after a fetch can
+// crash Node with 0xC0000409 (see the command line of agent-wallet.mjs).
+/** @param {string[]} args @returns {Promise<number>} the exit code */
+async function cli (args) {
   const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] ?? '' : null }
   const rpc = opt('--rpc') || DEFAULT_FORK_RPC, dir = opt('--dir') || DEFAULT_SANDBOX_DIR, u = opt('--usd'), l = opt('--limit')
   const print = (e) => console.log(JSON.stringify(e))
@@ -122,12 +124,14 @@ if (isMain) {
     } catch (e) {
       const why = { not_a_fork: 'The RPC is not a local development fork (it answers neither anvil_nodeInfo nor hardhat_metadata). Start one: anvil --fork-url https://mainnet.base.org', not_base: 'The fork is not of Base (chain 8453).', rpc_unavailable: `Nothing answers at ${rpc}. Start the fork first: anvil --fork-url https://mainnet.base.org`, usdc_layout_changed: 'USDC on the fork does not keep its balances where the sandbox writes them. Nothing to try with.', not_a_sandbox_folder: `${dir} holds a key that the sandbox did not make. Pick another --dir.`, bad_amount: '--usd and --limit must be positive, the limit no more than the USDC.' }
       print({ event: 'stopped', outcome: e.message, why: why[e.message] || e.message })
-      process.exit(e.message === 'rpc_unavailable' ? 3 : 2)
+      return e.message === 'rpc_unavailable' ? 3 : 2
     }
   } else if (cmd === 'approve' && /^[0-9a-f]{32}$/.test(String(id || ''))) {
-    try { print({ event: 'approval_given', ...approveInSandbox({ dir, id }) }) } catch (e) { print({ event: 'stopped', outcome: e.message }); process.exit(2) }
+    try { print({ event: 'approval_given', ...approveInSandbox({ dir, id }) }) } catch (e) { print({ event: 'stopped', outcome: e.message }); return 2 }
   } else {
     console.error('usage: node sandbox.mjs setup [--rpc http://127.0.0.1:8545] [--dir ~/.pos-sandbox] [--usd 100] [--limit 50]\n       node sandbox.mjs approve <id> [--dir ~/.pos-sandbox]')
-    process.exit(2)
+    return 2
   }
+  return 0
 }
+if (isMain) process.exitCode = await cli(process.argv.slice(2))

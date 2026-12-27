@@ -230,7 +230,7 @@ export function parseInput (raw, { fromText = false } = {}) {
   const num = (v, re) => (typeof v === 'number' ? v : fromText && typeof v === 'string' && re.test(v.trim()) ? Number(v.trim()) : NaN)
   const { chain, token } = raw
   if (typeof chain !== 'string' || !chainsFor('check_before_buy').includes(chain) || !Object.hasOwn(CHAINS, chain)) return { error: CHAIN_ERROR }
-  // An address, or a ticker the checker resolves to exactly one issuer-listed address first (owner, 15.12: one call per
+  // An address, or a ticker the server resolves to exactly one issuer-listed address first (owner, 15.12: one call per
   // purchase, as simulate_buy takes it). byAddress says which; a ticker keeps its spelling until it is resolved.
   if (typeof token !== 'string' || !(ADDRESS.test(token) || TICKER.test(token))) return { error: TOKEN_ERROR }
   if (raw.usd === undefined) return { error: 'usd is required' }

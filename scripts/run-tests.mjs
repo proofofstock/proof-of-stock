@@ -46,6 +46,10 @@ for (const t of tests) {
     bad++
     console.log(`       left ${left.length} entr${left.length === 1 ? 'y' : 'ies'} in its temp directory: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ', …' : ''}` +
       ' (remove them in a finally or an exit handler; a browser test closes its browser and removes its profile)')
+    // What the suite said on stderr, where a cleanup that gave up says so (apps/browser-teardown.mjs). Without it a
+    // leftover-only failure showed its passing summary and nothing else (26.12).
+    const said = r.stderr.trim()
+    if (said) console.log(said.slice(-2000).split('\n').map((l) => '       stderr: ' + l).join('\n'))
   } else if (r.status !== 0) { bad++; process.stdout.write(r.stdout.slice(-2000) + r.stderr.slice(-2000)) }
 }
 console.log(`\n${tests.length - bad}/${tests.length} suites passed`)

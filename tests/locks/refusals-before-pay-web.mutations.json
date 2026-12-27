@@ -1,0 +1,136 @@
+{
+  "_finding": "26.12 (follow-up of the chain audit): refusals that could only be refused went through the rate gate on /api/check_before_buy, the history routes, the archive and /verify's signed and nonce, and through a held payment on MCP: a client past its free minute was shown the pass's 402 and a payment it carried bought a pass before the refusal. Some refusals cost nothing at all.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/refusals-before-pay.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the check route is not handed the refusal rule",
+      "find": "early: earlyAllowed, refusalGate })",
+      "replace": "early: earlyAllowed })",
+      "expect": "FAIL check_before_buy, a wallet in the URL, past the free minute"
+    },
+    {
+      "name": "a refusal with neither key nor pass goes to the gate",
+      "find": "    if (!pk) { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) { limited(ip, units); return true } }\n",
+      "replace": "",
+      "expect": "FAIL check_before_buy, a wallet in the URL, past the free minute"
+    },
+    {
+      "name": "a refusal with neither key nor pass is not counted",
+      "find": "{ limited(ip, units); return true }",
+      "replace": "{ return true }",
+      "expect": "FAIL check_before_buy refusals, no key: counted on the free minute"
+    },
+    {
+      "name": "a key's refusal is taken for a free client's",
+      "find": "    if (!pk) { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) { limited(ip, units); return true } }\n",
+      "replace": "    { const ip = clientIp(req); if (!(x402.enabled && x402.passActive(clientKey(ip)))) { limited(ip, units); return true } }\n",
+      "expect": "FAIL check_before_buy, a refusal with a key the server does not hold: its 401 first"
+    },
+    {
+      "name": "/verify's signed and nonce are left after the gate",
+      "find": "    signed: (q) => signedAskOf(q, signedVerdicts.on).error ?? null,\n",
+      "replace": "    signed: () => null,\n",
+      "expect": "FAIL /verify, signed on a server that does not sign, past the free minute"
+    },
+    {
+      "name": "the registry's date is left after the gate",
+      "find": "    registryDate: registryDateError,\n",
+      "replace": "    registryDate: () => null,\n",
+      "expect": "FAIL registry, a date that is not a day, past the free minute"
+    },
+    {
+      "name": "the archive's future day is left after the gate",
+      "find": "    archiveDate: (d) => archiveDateError(d, now()),\n",
+      "replace": "    archiveDate: (d) => archiveDateError(d, Infinity),\n",
+      "expect": "FAIL archive, a day in the future, past the free minute"
+    },
+    {
+      "name": "the pools' events are not the route's",
+      "find": "    poolEvents: POOL_EVENTS,\n",
+      "replace": "    poolEvents: [...POOL_EVENTS, 'closed'],\n",
+      "expect": "FAIL pools, an unknown event, past the free minute"
+    },
+    {
+      "name": "older cases with no key go back through the gate",
+      "find": "    if (sub === '/api/history/cases' && !signals.keys.fromRequest(req) && olderCasesAsked(url.searchParams) && earlyAllowed(req, res, 1)) return olderRefused(",
+      "replace": "    if (false) return olderRefused(",
+      "expect": "FAIL older cases with no key past the free minute"
+    },
+    {
+      "name": "older cases with a key are refused before the gate too",
+      "find": "    if (sub === '/api/history/cases' && !signals.keys.fromRequest(req) && olderCasesAsked(",
+      "replace": "    if (sub === '/api/history/cases' && olderCasesAsked(",
+      "expect": "FAIL ...with a key: through the gate and served"
+    },
+    {
+      "name": "older cases with no key are not counted",
+      "find": "olderCasesAsked(url.searchParams) && earlyAllowed(req, res, 1)) return olderRefused",
+      "replace": "olderCasesAsked(url.searchParams) && earlyAllowed(req, res, 0)) return olderRefused",
+      "expect": "FAIL ...counted on the free minute like every refusal answered before the gate"
+    },
+    {
+      "name": "a malformed series query is free again",
+      "find": "      return refuseSeries(parsed.status, { error: parsed.error })\n",
+      "replace": "      return send(res, parsed.status, { error: parsed.error }, undefined, cors)\n",
+      "expect": "FAIL ...counted on the free minute: after a minute of them a valid request is the 402"
+    },
+    {
+      "name": "a malformed series query is charged to a key",
+      "find": "const refuseSeries = async (status, body) => { if (earlyAllowed(req, res, 1) ||",
+      "replace": "const refuseSeries = async (status, body) => { if (false ||",
+      "expect": "FAIL ...with a key: no unit charged"
+    },
+    {
+      "name": "the gate may sell to a refusal again",
+      "find": "    if (noPay) { plainRefused(); send(res, 429,",
+      "replace": "    if (false) { plainRefused(); send(res, 429,",
+      "expect": "FAIL check_before_buy refusal, a pass that ends mid-request"
+    },
+    {
+      "name": "refusalGate does not ask the gate never to sell",
+      "find": "keyRead: pk, noPay: true, passSeen: !pk }))",
+      "replace": "keyRead: pk, passSeen: !pk }))",
+      "expect": "FAIL check_before_buy refusal, a pass that ends mid-request"
+    },
+    {
+      "name": "the cases' since, until and event are left after the gate",
+      "find": "    if (answeredEarly(req, res, sub, url, sub === '/api/passport' ? PASSPORT_UNITS : 1)) return\n",
+      "replace": "    if (sub !== '/api/history/cases' && answeredEarly(req, res, sub, url, sub === '/api/passport' ? PASSPORT_UNITS : 1)) return\n",
+      "expect": "FAIL cases, since not an ISO time, past the free minute"
+    },
+    {
+      "name": "/api/simulate's refusals are free again",
+      "find": "    if (earlyAllowed(req, res, 1, pk) || !(await limitGate(req, res, { units: 1, cors: SIM_HEADERS, keyRead: pk, noPay: true }))) return send(res, status, body, undefined, SIM_HEADERS)\n",
+      "replace": "    if (earlyAllowed(req, res, 0, pk) || !(await limitGate(req, res, { units: 1, cors: SIM_HEADERS, keyRead: pk, noPay: true }))) return send(res, status, body, undefined, SIM_HEADERS)\n",
+      "expect": "FAIL /api/simulate refusals, no key: counted on the free minute"
+    },
+    {
+      "name": "/api/simulate's parser refusal is answered without being counted",
+      "find": "    if (p.error) return refuseSimulate(req, res, 400, bodyWithFix('simulate_buy', 400, { error: p.error }))\n",
+      "replace": "    if (p.error) return send(res, 400, bodyWithFix('simulate_buy', 400, { error: p.error }), undefined, SIM_HEADERS)\n",
+      "expect": "FAIL /api/simulate refusals, no key: counted on the free minute"
+    },
+    {
+      "name": "/api/simulate's refusals are charged to a key",
+      "find": "    if (earlyAllowed(req, res, 1, pk) || !(await limitGate(req, res, { units: 1, cors: SIM_HEADERS, keyRead: pk, noPay: true }))) return",
+      "replace": "    if (false || !(await limitGate(req, res, { units: 1, cors: SIM_HEADERS, keyRead: pk, noPay: true }))) return",
+      "expect": "FAIL ...with a key: no unit charged, as every refusal before the gate"
+    },
+    {
+      "name": "refusalGate does not tell the gate it saw a pass",
+      "find": "keyRead: pk, noPay: true, passSeen: !pk }))",
+      "replace": "keyRead: pk, noPay: true }))",
+      "expect": "FAIL ...and that 429 is counted as the pass's refusal, not the free minute's"
+    },
+    {
+      "name": "a pass seen before the gate is still counted on the free minute",
+      "find": "const plainRefused = () => (passSeen ? limitLog.passRefused(key, units, x402.passRate) : limitLog.freeRefused(key, units, RATE.perMinute))",
+      "replace": "const plainRefused = () => limitLog.freeRefused(key, units, RATE.perMinute)",
+      "expect": "FAIL ...and that 429 is counted as the pass's refusal, not the free minute's"
+    }
+  ]
+}
