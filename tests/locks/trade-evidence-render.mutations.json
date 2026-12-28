@@ -1,0 +1,46 @@
+{
+  "_finding": "Trade evidence, step one: no form of the report lets out a control character, markup or a request.",
+  "target": "scripts/lib/trade-evidence/render.ts",
+  "runner": [
+    "node",
+    "scripts/trade-evidence.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any character goes out",
+      "find": "s.replace(/[^\\x20-\\x7e]/g, '?')",
+      "replace": "s",
+      "expect": "FAIL the last lock: no form lets a control character or markup out"
+    },
+    {
+      "name": "markup goes out",
+      "find": ".replace(/</g, '&lt;')",
+      "replace": "",
+      "expect": "FAIL the last lock: no form lets a control character or markup out"
+    },
+    {
+      "name": "the text leaves out whose request it was",
+      "find": ", wrap(r.whose_request, W, '')]",
+      "replace": "]",
+      "expect": "FAIL beside every conclusion, in every form: whose request this was is not proven"
+    },
+    {
+      "name": "the page leaves out whose request it was",
+      "find": "<p class=\"w\">${esc(r.whose_request)}</p>",
+      "replace": "",
+      "expect": "FAIL beside every conclusion, in every form: whose request this was is not proven"
+    },
+    {
+      "name": "the page has no policy",
+      "find": "default-src 'none'; ",
+      "replace": "",
+      "expect": "FAIL the page carries a policy that refuses anything it could load"
+    },
+    {
+      "name": "the page leaves out whose nodes they were",
+      "find": "[r.standing, r.nodes_note].map(",
+      "replace": "[r.standing].map(",
+      "expect": "FAIL ...in the JSON and on the page too"
+    }
+  ]
+}

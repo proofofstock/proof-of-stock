@@ -24,7 +24,7 @@ import { HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
-export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
+export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari', xstocks: 'xStocks' })
 /** The suffix each issuer puts after the share's ticker; an issuer not named here uses the bare ticker. */
 const SUFFIX = Object.freeze({ coinbase: /c$/, ondo: /on$/i, dinari: /\.dw$/i })
 /** What a ticker in a URL may be: letters, digits, a dot or a hyphen (BRK.B), at most 12. */

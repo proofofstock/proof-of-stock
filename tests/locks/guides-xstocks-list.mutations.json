@@ -1,0 +1,15 @@
+{
+  "target": "apps/stocks-guides-content.mjs",
+  "runner": [
+    "node",
+    "apps/guides-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the contract list points at the documentation home again",
+      "find": "const XSTOCKS_PRODUCTS = 'https://xstocks.fi/products'",
+      "replace": "const XSTOCKS_PRODUCTS = 'https://docs.xstocks.fi'",
+      "expect": "FAIL where a guide sends a reader to the xStocks contracts, it is the products page, never the documentation"
+    }
+  ]
+}

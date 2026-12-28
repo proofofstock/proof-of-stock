@@ -1,0 +1,13 @@
+# deployment/systemd/stp-lookalikes.timer: not installed (NOT-INSTALLED.txt); see stp-lookalikes.service.
+[Unit]
+Description=Proof of Stock: look-alikes on BNB Chain and Solana, once a day
+
+[Timer]
+# Once a day at a quiet hour. A run takes more than an hour at its own pace (PACE_MS), and never overlaps itself: a oneshot.
+OnCalendar=*-*-* 02:17:00
+RandomizedDelaySec=15min
+Persistent=true
+Unit=stp-lookalikes.service
+
+[Install]
+WantedBy=timers.target

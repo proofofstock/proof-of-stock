@@ -79,6 +79,7 @@ const PLAN = [
   { chain: 'base', token: '0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703', usd: 250 },
 ]
 for (const p of PLAN) {
+  const askedAt = performance.now() // the answer's life counts from here, whatever this computer's clock says
   const a = await checkBeforeBuy(p.chain, p.token, p.usd)
   console.log(`${a.decision.toUpperCase().padEnd(7)} ${p.token}  ${a.summary}`)
   if (a.decision !== 'allow') {
@@ -89,7 +90,7 @@ for (const p of PLAN) {
     continue
   }
   // Right before signing: still in time, and still the code that was checked (how-to/re-check-before-signing.md).
-  // if (Date.now() > Date.parse(a.valid_until) || !(await stillTheSame(RPC, p.token, a))) continue // ask again
+  // if (!(await stillTheSame(RPC, p.token, a, askedAt))) continue // ask again
   // await mySwap(p.chain, p.token, p.usd, a.quote.min_received) // your own swap, signed by your own wallet
 }
 ```
@@ -102,8 +103,9 @@ The second address is a look-alike: it is denied on `issuer_listed` and `not_loo
 - **A quote lives seconds.** `quote.quoted_at` and `quote.valid_for_s` say how long; ask again right before the swap,
   rather than acting on an `allow` from minutes ago.
 - **An allow expires, and names the code it was about.** Never sign after `valid_until` (the verdict's limit, cut to
-  the quote's life). Before you sign, compare `code_fingerprint` with your own node's `eth_getCode` and the proxy
-  slot it names, in one batch: a proxy upgraded since the check shows as a difference. With `code_fingerprint: null`
+  the quote's life). Do not rest that on your own clock alone: a slow one makes an expired answer look fresh, so count
+  the answer's life (`valid_until` minus `generated_at`) from the moment you asked as well.
+  Before you sign, compare `code_fingerprint` with your own node's `eth_getCode` and the proxy slot it names, in one batch: a proxy upgraded since the check shows as a difference. With `code_fingerprint: null`
   (`code_fingerprint_status` `unavailable` or `off`) the answer is not bound to the token's code: read `eth_getCode`
   yourself or check again right before signing, as `code_fingerprint_note` says. The recipe:
   [Re-check before you sign](re-check-before-signing.md).

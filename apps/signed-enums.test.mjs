@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ANSWER_CODES, ACTION_OF } from '../evm/core/stocks/answer-codes.mjs'
 import { SESSIONS } from '../evm/core/stocks/market-session.mjs'
-import { ISSUERS, CO_ISSUERS } from '../evm/core/stocks/issuers.mjs'
+import { ISSUERS, CO_ISSUERS, VERIFY_ONLY_ISSUERS } from '../evm/core/stocks/issuers.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import {
   VERDICT_NUM, DEFINITE_VERDICTS, SIGNED_ACTION_NUM, COVERAGE_NUM, SESSION_NUM, ISSUER_NUM, CHAIN_ISSUERS, CODE_NUM,
@@ -58,7 +58,11 @@ console.log('in step with the sources')
 // As sets: a code answer-codes.mjs lists in its middle still takes the next free number here (append-only).
 check('every answer code has a number, and nothing else does', [...Object.keys(CODE_NUM)].sort().join() === [...ANSWER_CODES].sort().join(), { missing: ANSWER_CODES.filter((c) => !(c in CODE_NUM)), extra: Object.keys(CODE_NUM).filter((c) => !ANSWER_CODES.includes(c)) })
 check('every market session has a number, and nothing else does', [...Object.keys(SESSION_NUM)].sort().join() === [...SESSIONS].sort().join(), SESSIONS)
-check('every issuer read has a number, and nothing else does', Object.keys(ISSUER_NUM).sort().join() === Object.keys(ISSUERS).sort().join(), Object.keys(ISSUERS))
+// An issuer read only on a chain without the `signed` capability is in no statement, so it has no number to keep forever.
+const signedIssuers = [...new Set(Object.entries(CHAINS).flatMap(([c, C]) => [C.issuer, ...(CO_ISSUERS[c] || [])]))].sort()
+check('every issuer read on a signed chain has a number, and nothing else does', Object.keys(ISSUER_NUM).sort().join() === signedIssuers.join(), signedIssuers)
+const unsigned = Object.keys(ISSUERS).filter((i) => !signedIssuers.includes(i)), verifyOnly = Object.values(VERIFY_ONLY_ISSUERS).flatMap((x) => [x.primary, ...x.co])
+check('...and an issuer without one is read on a chain served for verify alone', unsigned.length === 1 && unsigned.every((i) => verifyOnly.includes(i)), unsigned)
 for (const [slug, C] of Object.entries(CHAINS)) {
   const want = [C.issuer, ...(CO_ISSUERS[slug] || [])].sort()
   check(`${slug} (${C.chainId}): its primary issuer and its co-issuers, sorted by id as a statement names them`, (CHAIN_ISSUERS[C.chainId] || []).join() === want.join(), { have: CHAIN_ISSUERS[C.chainId], want })

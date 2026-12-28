@@ -1,0 +1,40 @@
+{
+  "_finding": "One pass over the xStocks list serves every chain asked (27.12): one network's fault is its own, a page's fault is everyone's, and the issuer's wallets are read whole or not at all.",
+  "target": "evm/core/stocks/xstocks.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/xstocks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one network's bad deployment is passed over",
+      "find": "catch (e) { p.failed = e; p.records = [] }",
+      "replace": "catch (e) { /* passed over */ }",
+      "expect": "FAIL an address that is none of Solana's fails Solana and not BNB Chain"
+    },
+    {
+      "name": "another network's wallets count",
+      "find": "    if (w.networkType !== kind) continue\n",
+      "replace": "    if (w.networkType !== kind && w.networkType !== 'Evm') continue\n",
+      "expect": "FAIL the issuer's wallets: those of the chain's own kind"
+    },
+    {
+      "name": "no wallet at all is a list",
+      "find": "  if (!out.size) throw bad('the wallets list names none on this chain')\n",
+      "replace": "",
+      "expect": "FAIL ...and none at all, another form, a next page or a failed read throws"
+    },
+    {
+      "name": "a next page of wallets is not looked for",
+      "find": " || (isObject(body.page) && body.page.hasNextPage !== false)",
+      "replace": "",
+      "expect": "FAIL ...and none at all, another form, a next page or a failed read throws"
+    },
+    {
+      "name": "a redirect of the wallets' read is followed",
+      "find": "AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json' }, redirect: 'error' })\n  if (!r.ok) throw bad(`the wallets",
+      "replace": "AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json' } })\n  if (!r.ok) throw bad(`the wallets",
+      "expect": "FAIL the issuer's wallets: those of the chain's own kind"
+    }
+  ]
+}

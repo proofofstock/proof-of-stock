@@ -7,8 +7,11 @@
 // answer carries, never a fixed text: a co-issuer list not read lately is left out of it and said so.
 // An address that copies a listed token stays a different case: "looks like X, not X".
 import { ISSUER_LABEL } from './verify.mjs'
+import { UNREAD_ISSUERS } from './issuers.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
+/** The chains served for verify alone, by name: apart from CHAIN_LABEL, whose keys are the chains with every page. */
+export const VERIFY_ONLY_LABEL = Object.freeze({ bsc: 'BNB Chain', solana: 'Solana' })
 const issuerOf = (entry) => String(entry).split(':')[0]
 const label = (id) => ISSUER_LABEL[id] || id
 
@@ -29,14 +32,15 @@ export function issuersOf (registriesChecked) {
  * @param {{symbol: string|null}|null} [o.imitates]  the address copies a listed token (symbol null: the issuer's naming)
  */
 export function coverageNote ({ chain, issuers, unread = [], stale = false, imitates = null }) {
-  const where = CHAIN_LABEL[chain] || chain
+  const where = CHAIN_LABEL[chain] || VERIFY_ONLY_LABEL[chain] || chain
   if (!issuers.length) return 'No verdict: no issuer list was read for this answer, so it says nothing about whether the token is listed.'
   const un = [...new Set(unread.map(issuerOf))]
   if (un.length) return `No verdict: the ${un.map(label).join(' and ')} list on ${where} was not read lately and may name this address.`
   if (stale) return `No verdict: the latest read of the issuer list for ${where} failed, so this answer comes from its last good copy and does not confirm the token is absent from it.`
   const head = `Not on the issuer lists we check for ${where} (${issuers.map(label).join(', ')}).`
   if (imitates) return `${head} It looks like ${imitates.symbol || 'an issuer token'}, not ${imitates.symbol || 'one'}: it copies a listed token's symbol or name.`
-  return `${head} A token from another issuer is not covered; this alone does not mean it is fake.`
+  const missing = UNREAD_ISSUERS[chain] ? ` (${UNREAD_ISSUERS[chain].map(label).join(', ')} among them)` : ''
+  return `${head} A token from another issuer${missing} is not covered; this alone does not mean it is fake.`
 }
 
 /**

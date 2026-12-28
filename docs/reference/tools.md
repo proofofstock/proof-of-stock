@@ -304,7 +304,7 @@ effective price and minimum received), `simulate_outcome`, `wallet_checked` (the
 | `isError` | `the quote source is busy; try again in a few seconds`, as `simulate_buy` |
 | `-32602` | a missing or malformed argument, a key-shaped value anywhere in the arguments or the policy (refused before anything else, never echoed), or any other argument |
 | `-32602` | a fixed rule named in the policy (`issuer_listed` and the others that are always checked): since 26.12 a `-32602` like any argument the check's own reading refuses, no longer an `isError` result |
-| `isError` | a ticker that matches no issuer-listed token exactly (`reason: "ticker_not_exact"`) or several (`ticker_ambiguous`), with `code: "bad_arguments"` and the `candidates`. **Known limit:** resolved against the issuer's list after the limit, so it costs the call's full units and, past the free minute, can come after a payment; send the contract address to avoid it |
+| `isError` | a ticker that matches no issuer-listed token exactly (`reason: "ticker_not_exact"`) or several (`ticker_ambiguous`), with `code: "bad_arguments"` and the `candidates`. **Known limit:** resolved against the issuer's list after the limit, so it costs the call's full units of the free minute; send the contract address to avoid it. A payment sent with it is not taken, and a key or a pass keeps 1 unit |
 
 The issuer's list unreadable, or a listing the chain does not back yet, is not an error: it is `decision: "unknown"`
 with `issuer_listed` `ok: null` and its reason, and a listing the chain contradicts is `deny`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
@@ -1048,7 +1048,7 @@ and the fields are described under [`/api/simulate`](./http-api.md#route-simulat
 |---|---|
 | `isError` | the registry cannot be read: the same sentence as `verify_stock_tokens`; no quote without a verdict |
 | `isError` | a record held by the list locks: the address and its `reason`, as `verify_stock_tokens` names it |
-| `isError` | `the quote source is busy; try again in a few seconds`: the server's shared cap on outgoing aggregator calls (Robinhood Chain, when Uniswap's line has no quote either; otherwise only the aggregator's line is lost). Only 3 units of the call are kept |
+| `isError` | `the quote source is busy; try again in a few seconds`: the server's shared cap on outgoing aggregator calls (Robinhood Chain, when Uniswap's line has no quote either; otherwise only the aggregator's line is lost). Only 3 units of the call are kept, and 1 of a key's or a pass's |
 | `-32602` | a missing or malformed argument, a key-shaped value (refused before anything else, never echoed), or any other argument |
 
 A held record is reached by any name the search takes as exact (its symbol, bare ticker or ISIN) and gets its error

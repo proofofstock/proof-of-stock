@@ -93,6 +93,9 @@ try {
     // Every mutation of every exported lock must find its line in the exported tree (run-locks.test runs there): the
     // closing-run lock names lines only the private workflow has.
     check('the closing-run lock of the private workflow is not exported', !fs.existsSync(path.join(r.dest, CLOSING_LOCK)))
+    const weighed = Object.keys(JSON.parse(fs.readFileSync(path.join(r.dest, 'scripts/lock-weights.json'), 'utf8')).lock_s)
+    const gone = weighed.filter((k) => !fs.existsSync(path.join(r.dest, 'tests/locks', k)))
+    check('...and the exported weight table names only locks that are exported', weighed.length > 100 && gone.length === 0, gone.join(', '))
     const pubCi = fs.readFileSync(path.join(r.dest, '.github/workflows/ci.yml'), 'utf8')
     const strayLocks = fs.readdirSync(path.join(r.dest, 'tests/locks')).filter((f) => f.endsWith('.mutations.json')).filter((f) => {
       const j = JSON.parse(fs.readFileSync(path.join(r.dest, 'tests/locks', f), 'utf8'))

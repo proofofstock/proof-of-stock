@@ -1,7 +1,7 @@
 // @ts-check
 // scripts/mutate-lock-children.test.mjs: a mutation run ends with everything it started, and takes its temp directory
 // with it, on its time limit, when it finishes, on its output cap, on the harness's whole-run deadline and on a SIGTERM
-// to the harness. A run ended on its cap is no verdict. The whole-run deadline stays within setTimeout's range.
+// to the harness. A run ended on its cap is no verdict. All a run printed before process.exit() arrives. The whole-run deadline stays within setTimeout's range.
 //
 // Why: on the self-hosted CI host a lock's `web-user.sh apply` and the `web-user-walk.py` under it were found alive two
 // days after their run. The harness ran each suite with spawnSync and a timeout, which killed the suite and nothing it
@@ -175,6 +175,27 @@ const HARNESS = path.join(ROOT, 'scripts', 'mutate-lock.mjs')
 {
   const r = await runGroup(process.execPath, ['-e', "setTimeout(() => console.log('done'), 300)"], { timeoutMs: 2 ** 32 })
   check('a time limit past setTimeout\'s range does not end the run at once', r.status === 0 && r.out.includes('done'), `${r.status}: ${r.out.slice(-200)}`)
+}
+
+await turn()
+// What a suite prints right before process.exit() arrives, also when the reader is late (on Linux a pipe holds a few
+// hundred short lines, and the rest used to be thrown away with the process).
+{
+  const dir = tempDir('whole-output-')
+  const suite = path.join(dir, 'suite.mjs')
+  fs.writeFileSync(suite, `import { spawnSync } from 'node:child_process'
+const child = spawnSync(process.execPath, ['-p', 'process.env.NODE_OPTIONS || "none"'], { encoding: 'utf8' }).stdout.trim()
+for (let i = 0; i < 3000; i++) console.log('  ok   line ' + i)
+console.log('options here: ' + (process.env.NODE_OPTIONS || 'none') + ', in its child: ' + child)
+console.log('  FAIL the last line')
+process.exit(1)
+`)
+  const run = runGroup(process.execPath, [suite], { env: { ...process.env, NODE_OPTIONS: '--no-deprecation  --trace-uncaught' }, timeoutMs: 60000 })
+  // The reader is this event loop, and it is late: longer than the suite needs to print it all.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500)
+  const r = await run
+  check('all a suite printed before process.exit() arrives, its last line too', r.status === 1 && r.out.split('\n').length === 3003 && r.out.endsWith('  FAIL the last line\n'), `exit ${r.status}, ${r.out.split('\n').length - 1} lines, the end: ${r.out.slice(-80)}`)
+  check('...and the suite and what it starts keep the NODE_OPTIONS they were given, and no more', r.out.includes('options here: --no-deprecation  --trace-uncaught, in its child: --no-deprecation  --trace-uncaught\n'), r.out.slice(-300))
 }
 
 // 0c. An overflow is no verdict, in mutateOne and in the baseline, even when what was kept holds the expected line.

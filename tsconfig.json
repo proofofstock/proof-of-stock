@@ -1,10 +1,13 @@
 {
-  "//": "Type check of the server-side JavaScript: no build, no emit. A TypeScript module is always checked; a JavaScript file opts in with // @ts-check on its first line (after a shebang); checkJs stays off so a file without it is read for its types but never reported. scripts/typecheck.mjs finds the opted-in files and runs tsc on exactly those. The browser scripts in apps/stocks-web/ have their own config: tsconfig.browser.json.",
+  "//": "Type check of the server-side JavaScript: no build, no emit. A TypeScript module is always checked; a JavaScript file opts in with // @ts-check on its first line (after a shebang); checkJs stays off so a file without it is read for its types but never reported. scripts/typecheck.mjs finds the opted-in files and runs tsc on exactly those. Node runs a TypeScript module as it is (type stripping, on by default from Node 22.18), so an import names the .ts file and only erasable types are allowed: no enum, no namespace, no parameter property. The browser scripts in apps/stocks-web/ have their own config: tsconfig.browser.json.",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": false,
     "strict": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
     "target": "es2022",
     "module": "nodenext",
     "moduleResolution": "nodenext",

@@ -154,6 +154,8 @@ try {
       check('bad address past the free minute with a payment: 400, and no pass is bought', a.status === 400 && a.j?.error === 'address must be 0x followed by 40 hex characters' && state.purchases === before, a.status + ' ' + a.t.slice(0, 120))
       const pp = await get('/api/passport?chain=solana&address=' + A, H(ip, PAY))
       check('/api/passport with an unknown chain past the free minute: 400, no pass bought', pp.status === 400 && /^chain must be one of/.test(pp.j?.error || '') && state.purchases === before, pp.status + ' ' + pp.t.slice(0, 120))
+      const pn = await get('/api/passport?chain=solana&address=' + A, H(ip))
+      check('/api/passport with an unknown chain past the free minute, no payment: 400, not 402', pn.status === 400 && /^chain must be one of/.test(pn.j?.error || ''), pn.status + ' ' + pn.t.slice(0, 120))
       const others = []
       for (const p of ['/api/find?chain=solana&q=x', '/api/impostors?chain=solana', '/api/history/cases?chain=solana', '/api/history/pools?chain=base&token=0x1', '/api/archive/at?chain=base&address=0x1&date=2026-11-01']) others.push([p, (await get(p, H(ip, PAY))).status])
       check('the other metered routes with a bad chain or address past the free minute: 400, no pass bought', others.every(([, s]) => s === 400) && state.purchases === before, JSON.stringify(others))

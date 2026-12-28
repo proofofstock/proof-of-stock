@@ -38,7 +38,7 @@ console.log('every guide')
     const words = text(first).split(/\s+/).length
     check(`${g.slug}: the first paragraph after the title is the direct answer, one to three sentences`, first && words >= 20 && words <= 90 && (text(first).match(/[.?!](\s|$)/g) || []).length <= 4, `${words} words`)
     check(`${g.slug}: a "Checked on" line with its date`, html.includes(`Checked on <time datetime="${g.checked}">`) && /^\d{4}-\d{2}-\d{2}$/.test(g.checked))
-    check(`${g.slug}: primary sources, each an https link to the issuer's or regulator's own site`, g.sources.length >= 2 && g.sources.every((s) => /^https:\/\/(api\.coinbase\.com|docs\.base\.org|docs\.robinhood\.com|docs\.ondo\.finance|docs\.xstocks\.fi|docs\.dinari\.com|github\.com\/dinaricrypto|www\.sec\.gov)(\/|$)/.test(s.url)), g.sources.map((s) => s.url).join(' '))
+    check(`${g.slug}: primary sources, each an https link to the issuer's or regulator's own site`, g.sources.length >= 2 && g.sources.every((s) => /^https:\/\/(api\.coinbase\.com|docs\.base\.org|docs\.robinhood\.com|docs\.ondo\.finance|docs\.xstocks\.fi|xstocks\.fi|docs\.dinari\.com|github\.com\/dinaricrypto|www\.sec\.gov)(\/|$)/.test(s.url)), g.sources.map((s) => s.url).join(' '))
     // Three to five; two only for the three guides of 23.12, which carry the two questions the owner approved.
     const faqMin = APPROVED_2312.includes(g.slug) ? 2 : 3
     check(`${g.slug}: ${faqMin === 2 ? 'two' : 'three'} to five questions, each on the page in the same words`, g.faq.length >= faqMin && g.faq.length <= 5 && g.faq.every((f) => html.includes(`<h3>${esc(f.q)}</h3>`) && html.includes(`<p>${esc(f.a)}</p>`)))
@@ -68,6 +68,10 @@ console.log('every guide')
   check('the guide "Which tokenized stocks are authorized by their issuer?" links the Impostor Report as the list of tokens not authorized', auth && auth.h1 === 'Which tokenized stocks are authorized by their issuer?' && /<p class="tk-answer">[^<]*(<(?!\/p>)[^<]*)*<a href="\.\.\/impostors">/.test(authHtml) && /not authorized by the issuer/.test(text(authHtml)))
   check('the sitemap entries: the index with the newest check, then each guide with its own', JSON.stringify(guideSitemapEntries().map((e) => e.path)) === JSON.stringify(['/guides/', ...GUIDES.map((g) => `/guides/${g.slug}`)]) && guideSitemapEntries()[0].lastmod === GUIDES.map((g) => g.checked).sort().pop())
   check('inline marks: our links are made relative, https opens apart, anything else stays text, and the text is escaped', inline('[a](/token/NVDA) [b](https://x.example/p) [c](javascript:alert(1)) <i> `x`') === '<a href="../token/NVDA">a</a> <a href="https://x.example/p" rel="noopener">b</a> [c](javascript:alert(1)) &lt;i&gt; <code>x</code>')
+  // The documentation has no list of contracts; the products page does (site review, 27.12). Where a guide sends a reader for
+  // the xStocks list, it names that page; the documentation stays a source for what it says.
+  const pages = GUIDES.map((g) => guidePage({ guide: g, assets })).join('')
+  check('where a guide sends a reader to the xStocks contracts, it is the products page, never the documentation', pages.includes('<a href="https://xstocks.fi/products" rel="noopener">xStocks products</a>, under Contracts') && pages.includes('<a href="https://xstocks.fi/products" rel="noopener">its products page</a>, under Contracts') && !/>(xStocks docs|its documentation)<\/a>[^<]{0,40}Proof of Stock does not read it|>xStocks docs<\/a>/.test(pages))
   const index = guidesIndexPage({ assets })
   check('the index links every guide', GUIDES.every((g) => index.includes(`<a href="${g.slug}">`)))
 }

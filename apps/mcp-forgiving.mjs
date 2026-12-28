@@ -37,7 +37,7 @@ export const ALIASES = Object.freeze({
 /** Every alias this module takes, for the analytics row's closed list. */
 export const ALIAS_NAMES = Object.freeze([...new Set([...Object.values(ALIASES).flatMap((a) => Object.keys(a)), ...CHAIN_NAMES])])
 /** The chain's own names, as agents write them: lower-cased, spaces, dashes and underscores as one space. */
-const CHAIN_WORDS = Object.freeze({ base: 'base', 'base mainnet': 'base', 'coinbase base': 'base', 8453: 'base', robinhood: 'robinhood', 'robinhood chain': 'robinhood', 'robinhood mainnet': 'robinhood', both: 'both', all: 'both' })
+const CHAIN_WORDS = Object.freeze({ base: 'base', 'base mainnet': 'base', 'coinbase base': 'base', 8453: 'base', robinhood: 'robinhood', 'robinhood chain': 'robinhood', 'robinhood mainnet': 'robinhood', solana: 'solana', 'solana mainnet': 'solana', both: 'both', all: 'both' })
 
 /** A chain as the schema's enum spells it, or null. */
 export function chainWord (v, allowed) {

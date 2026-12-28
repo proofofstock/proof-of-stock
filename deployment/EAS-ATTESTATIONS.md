@@ -110,5 +110,5 @@ From the owner, each a separate yes:
    a public delay for new keys, instant revocation), which a verifier reads beside `/.well-known/pos-eas-attesters.json`.
 4. **The transparency record:** every signed digest into the daily anchored manifest, so a false statement from a
    taken host shows afterwards.
-5. **An outside review** of the signer and the verifier, as for PosGuard.
+5. **An outside review** of the signer and the verifier. None has been done and none is promised.
 6. **Whether it is free** with the receipt, as now, or the paid Stamp of the 17.12 answers.

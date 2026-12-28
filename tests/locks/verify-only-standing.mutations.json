@@ -1,0 +1,82 @@
+{
+  "_finding": "What the service says of its chains for the alerts (27.12): most means more than half, a window that ends by itself is no fault, a chain with no facts has its own age, and nodes disagree only when no two are alike.",
+  "target": "apps/stocks-verify-only.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/verify-only-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "half is most",
+      "find": "] = { bad: held * 2 > listed,",
+      "replace": "] = { bad: held * 2 >= listed,",
+      "expect": "FAIL half of them held is not most: nothing"
+    },
+    {
+      "name": "a waiting window is a fault",
+      "find": "if (h?.hold_until) {",
+      "replace": "if (false) {",
+      "expect": "FAIL the first hours (bsc): one word on each issuer's waiting window, and one when it is over"
+    },
+    {
+      "name": "old only when the listing is held",
+      "find": "t - reading.at > READINGS_OLD_MS)",
+      "replace": "t - reading.at > LOCK_FRESH_MS)",
+      "expect": "FAIL BNB Chain's contracts unread: told before the day is over, while the answers hold"
+    },
+    {
+      "name": "the wallets are told only with the hold",
+      "find": "const WALLETS_OLD_MS = LOCK_FRESH_MS / 2",
+      "replace": "const WALLETS_OLD_MS = LOCK_FRESH_MS",
+      "expect": "FAIL the issuer's wallets unread: told half a day before every listing is held"
+    },
+    {
+      "name": "a disagreement is told at once",
+      "find": "export const SPLIT_LONG_MS = 3 * 3600e3",
+      "replace": "export const SPLIT_LONG_MS = 0",
+      "expect": "FAIL no two nodes alike for hours (solana): one message, with the token"
+    },
+    {
+      "name": "two that agree against one are a disagreement",
+      "find": "{ split.delete(a); continue }",
+      "replace": "{ }",
+      "expect": "FAIL one wrong node against two that agree: nothing"
+    },
+    {
+      "name": "a node that came back still disagrees",
+      "find": "          if (s && s.by.delete(f.by) && !s.by.size) split.delete(a)\n",
+      "replace": "",
+      "expect": "FAIL ...and one line when they agree (solana)"
+    },
+    {
+      "name": "any good answer ends a disagreement",
+      "find": "if (s && s.by.delete(f.by) && !s.by.size) split.delete(a)",
+      "replace": "if (s) split.delete(a)",
+      "expect": "FAIL no two nodes alike for hours (solana): one message, with the token"
+    },
+    {
+      "name": "a word is left with no chain on",
+      "find": "if (!chains.length) { forgetHealth(dir); return null }",
+      "replace": "if (!chains.length) return null",
+      "expect": "FAIL a file left by a chain that was on is removed at the next start"
+    },
+    {
+      "name": "the lists are judged together",
+      "find": "      const listed = l.records.length\n",
+      "replace": "      const listed = fresh.reduce((n, x) => n + x.records.length, 0)\n",
+      "expect": "FAIL every token of one issuer held beside a longer good list: told, of that issuer alone"
+    },
+    {
+      "name": "a disagreement is never forgotten",
+      "find": " && t - s.last <= LOCK_FRESH_MS)",
+      "replace": ")",
+      "expect": "FAIL a disagreement not heard again for a day is forgotten, and not said to be an agreement"
+    },
+    {
+      "name": "the word waits for the reads",
+      "find": "    look()\n    await Promise.all(chains.map((c) => {",
+      "replace": "    if (!running.size) look()\n    await Promise.all(chains.map((c) => {",
+      "expect": "FAIL a sweep that never ends does not stop the word: it is written at every call, before the reads"
+    }
+  ]
+}

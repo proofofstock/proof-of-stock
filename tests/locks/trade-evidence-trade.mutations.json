@@ -1,0 +1,292 @@
+{
+  "_finding": "Trade evidence, step one: \"gave money\" is said only for a wallet that acted, got this very token, and gave known money while an address that gave the token up ended with more of it. Never \"bought\".",
+  "target": "scripts/lib/trade-evidence/trade.ts",
+  "runner": [
+    "node",
+    "scripts/trade-evidence.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "another contract's Transfer moves the token",
+      "find": "    if (l.address !== asset || l.topics[0] !== TRANSFER) continue\n",
+      "replace": "    if (l.topics[0] !== TRANSFER) continue\n",
+      "expect": "FAIL a Transfer log from another contract does not count"
+    },
+    {
+      "name": "a sale reads as a buy or a gift",
+      "find": "if (givers.some(gained)) return",
+      "replace": "if (false) return",
+      "expect": "FAIL a sale is not the pool's purchase"
+    },
+    {
+      "name": "a wallet that did not act gave the money",
+      "find": "    if (!actors.includes(wallet)) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL a Safe's sale sent by a relayer, with the pool named as the wallet"
+    },
+    {
+      "name": "any address that ended with more is the wallet",
+      "find": "      if (tx.to !== token || receivers.length > 1) return",
+      "replace": "      if (false) return",
+      "expect": "FAIL a sale for ETH shows no money in the logs"
+    },
+    {
+      "name": "any contract can name the smart account",
+      "find": "!ENTRY_POINTS.includes(l.address) || ",
+      "replace": "",
+      "expect": "FAIL a contract that only claims to be an EntryPoint names nobody"
+    },
+    {
+      "name": "a made-up token is a payment",
+      "find": "      if (left.length) return pay('cannot_tell',",
+      "replace": "      if (left.length) return pay('yes',",
+      "expect": "FAIL a made-up token leaving the wallet is not a payment"
+    },
+    {
+      "name": "nothing left the wallet, and it gave money",
+      "find": "return pay('no', 'nothing_left',",
+      "replace": "return pay('yes', 'gave_money',",
+      "expect": "FAIL no payment: received, exit 5"
+    },
+    {
+      "name": "money that came back still counts",
+      "find": "out: -(m.net.get(wallet) ?? 0n)",
+      "replace": "out: tx.logs.filter((l) => l.address === m.address && moveOf(l)?.from === wallet).reduce((s, l) => s + BigInt(l.data), 0n)",
+      "expect": "FAIL money that all came back is not a payment"
+    },
+    {
+      "name": "the bundler's ETH is the smart account's payment",
+      "find": "const sent = tx.from === wallet && tx.to",
+      "replace": "const sent = tx.to",
+      "expect": "FAIL ...named as such, and the bundler's ETH is not its payment"
+    },
+    {
+      "name": "a named wallet need not have received it",
+      "find": "    if ((net.get(named) ?? 0n) <= 0n) return",
+      "replace": "    if ((net.get(named) ?? 0n) === 0n) return",
+      "expect": "FAIL a named wallet that gave it up: exit 6"
+    },
+    {
+      "name": "a failed transaction is read on",
+      "find": "  if (!tx.succeeded) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL it failed: exit 6"
+    },
+    {
+      "name": "a burn is a receipt by the zero address",
+      "find": "n > 0n && a !== ZERO",
+      "replace": "n > 0n",
+      "expect": "FAIL a burn brings it to nobody"
+    },
+    {
+      "name": "any money that leaves is given for the token",
+      "find": "    if (!paidGivers.length) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL a gift to a smart account that pays its paymaster in USDC"
+    },
+    {
+      "name": "an address that gave the token need not have got money",
+      "find": "([a, n]) => n < 0n && a !== ZERO && gained(a)",
+      "replace": "([a, n]) => n < 0n && a !== ZERO && (gained(a) || true)",
+      "expect": "FAIL a gift to a smart account that pays its paymaster in USDC"
+    },
+    {
+      "name": "an account that calls itself with ETH gives it away",
+      "find": " && tx.to !== wallet ? tx.value",
+      "replace": " ? tx.value",
+      "expect": "FAIL an account that calls itself with ETH gives nobody anything"
+    },
+    {
+      "name": "somebody else's money is this wallet's",
+      "find": "    if ([...payers].some((a) => !alsoGot(a, book, money))) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL somebody else pays the pool, and this wallet only a fee"
+    },
+    {
+      "name": "a payer who got some of the token is not one",
+      "find": "if (address === token || ![",
+      "replace": "if (![",
+      "expect": "FAIL ...also when the other one gets some of the token"
+    },
+    {
+      "name": "money for something else is money for this",
+      "find": "    if (alsoGot(wallet, book, money)) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL ...and when one contract holds both pools"
+    },
+    {
+      "name": "another account's part in the bundle is not looked at",
+      "find": "    if (accounts.some((a) => a !== wallet)) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL another account's ETH, which does not show, in the same bundle"
+    },
+    {
+      "name": "an account that gave the token up is not in the way",
+      "find": "    if (givers.length) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL one account of a bundle sells to another"
+    },
+    {
+      "name": "a smart account that sells is not a giver",
+      "find": "  const givers = actors.filter(",
+      "replace": "  const givers = [tx.from].filter(",
+      "expect": "FAIL a smart account that sells is the seller"
+    },
+    {
+      "name": "an unreadable log of a payment token is passed over",
+      "find": "    if (!net) return null\n    if (a.symbol",
+      "replace": "    if (!net) continue\n    if (a.symbol",
+      "expect": "FAIL a payment token's log that does not parse is not passed over"
+    },
+    {
+      "name": "a direct call to the token names one of several receivers",
+      "find": "      if (tx.to !== token || receivers.length > 1) return",
+      "replace": "      if (tx.to !== token) return",
+      "expect": "FAIL a direct call to the token that pays out to several"
+    },
+    {
+      "name": "wrapped ETH looks like somebody else's money",
+      "find": "a !== wallet && changeIn(m, a) < 0n",
+      "replace": "a !== wallet && (m.net.get(a) ?? 0n) < 0n",
+      "expect": "FAIL ETH sent with the transaction is a payment"
+    },
+    {
+      "name": "an amount is written as if every token had 18 decimals",
+      "find": "(its decimals were not read)",
+      "replace": "(${units(amount, 18)} if the token has 18 decimals)",
+      "expect": "FAIL ...the amount is in the smallest units"
+    },
+    {
+      "name": "the money need not reach whoever gave the token",
+      "find": "    if (!reaches(",
+      "replace": "    if (false && !reaches(",
+      "expect": "FAIL gas paid in USDC, while a router wraps ETH"
+    },
+    {
+      "name": "a router turns a fee into the ETH it wraps",
+      "find": " && changeIn(other, at.who) < 0n) {",
+      "replace": " && (add(ours, o.asset, 10n ** 30n), true)) {",
+      "expect": "FAIL ...and when the fee goes to that very router"
+    },
+    {
+      "name": "more ETH was wrapped than was sent",
+      "find": " && m.wrappedIn <= value) {",
+      "replace": ") {",
+      "expect": "FAIL ...also when it wraps that in two parts for two pools"
+    },
+    {
+      "name": "ETH wrapped in parts is counted by the part",
+      "find": "if (n > 0n) wrappedIn += n",
+      "replace": "if (n > wrappedIn) wrappedIn = n",
+      "expect": "FAIL ...also when it wraps that in two parts for two pools"
+    },
+    {
+      "name": "a friend's money through the same router is this wallet's",
+      "find": "      if (at.who !== wallet && kept > (ours.get(at.asset) ?? 0n)) { next.push(at); continue }\n",
+      "replace": "",
+      "expect": "FAIL ...and when the two go through one router"
+    },
+    {
+      "name": "the search has no last step",
+      "find": "step <= MAX_STEPS && now.length",
+      "replace": "step <= 1e6 && now.length",
+      "expect": "FAIL a chain of forty hands is not followed to its end"
+    },
+    {
+      "name": "a pool on the way does not turn one asset into another",
+      "find": "          next.push({ who: o.to, asset: o.asset })\n        }",
+      "replace": "        }",
+      "expect": "FAIL a route over two pools"
+    },
+    {
+      "name": "the zero address is a seller",
+      "find": "([a, n]) => n < 0n && a !== ZERO && gained(a)",
+      "replace": "([a, n]) => n < 0n && gained(a)",
+      "expect": "FAIL a new token whose price is burned"
+    },
+    {
+      "name": "a pool paid in something else as well is paid by the wallet",
+      "find": " && !alsoGot(at.who, book, money, at.asset)",
+      "replace": "",
+      "expect": "FAIL somebody pays the shared pool in a token not listed here"
+    },
+    {
+      "name": "money that is listed is not something else",
+      "find": "m.address !== but && (",
+      "replace": "false && (",
+      "expect": "FAIL ...and in a money that is listed"
+    },
+    {
+      "name": "ETH wrapped at the pool is not something it got",
+      "find": " || changeIn(m, who) > 0n)",
+      "replace": ")",
+      "expect": "FAIL ...and in ETH wrapped at the pool itself"
+    },
+    {
+      "name": "an NFT or a claim is nothing",
+      "find": " || [...(book.other.get(who) ?? [])].some((asset) => !known(asset))",
+      "replace": "",
+      "expect": "FAIL ...and in an NFT"
+    },
+    {
+      "name": "ERC-1155 is not looked at",
+      "find": "TRANSFER_SINGLE, TRANSFER_BATCH, TRANSFER_CLAIM].includes",
+      "replace": "TRANSFER_BATCH, TRANSFER_CLAIM].includes",
+      "expect": "FAIL ...and in an ERC-1155 token"
+    },
+    {
+      "name": "a claim given back is nothing",
+      "find": "const by = who === ZERO ? asset : who",
+      "replace": "const by = who",
+      "expect": "FAIL ...and in a claim on the pool, given back to it"
+    },
+    {
+      "name": "burned shares are nothing",
+      "find": "      if (m.to === ZERO && m.amount > 0n) came(ZERO, address)\n",
+      "replace": "",
+      "expect": "FAIL ...and in shares of the pool, burned"
+    },
+    {
+      "name": "a Transfer of an unknown shape is passed over",
+      "find": "    else for (const w of",
+      "replace": "    else for (const w of [] as string[] || ",
+      "expect": "FAIL ...and in a token that writes its Transfer in a shape of its own"
+    },
+    {
+      "name": "after the first pool any amount is the wallet's",
+      "find": "-changeIn(other, at.who)) }",
+      "replace": "10n ** 30n) }",
+      "expect": "FAIL the last pool of a route gets another one's money too"
+    },
+    {
+      "name": "only one leg of a split route counts",
+      "find": "if (!turned.has(`${at.who} ${o.asset}`)) {",
+      "replace": "if (!turned.has(`${at.who} ${o.asset}`) && !turned.size) {",
+      "expect": "FAIL a payment split over two first pools"
+    },
+    {
+      "name": "money turns back into what the wallet gave",
+      "find": "!first.has(o.asset) && ",
+      "replace": "",
+      "expect": "FAIL ...and when the fee leads to other money"
+    },
+    {
+      "name": "a seller to somebody else is this wallet's",
+      "find": ".filter((a) => sources.has(a))",
+      "replace": "",
+      "expect": "FAIL the money goes to a seller whose tokens went to somebody else"
+    },
+    {
+      "name": "ETH taken out of its wrapped token is not looked at",
+      "find": "    if (money.some((m) => [...m.wrapped].some(",
+      "replace": "    if (false && money.some((m) => [...m.wrapped].some(",
+      "expect": "FAIL somebody's wrapped ETH is turned into plain ETH"
+    },
+    {
+      "name": "the balances are read again for every payer",
+      "find": "if ([...payers].some((a) => !alsoGot(a, book, money)))",
+      "replace": "if ([...payers].some((a) => !alsoGot(a, bookOf(token, tx.logs), money)))",
+      "expect": "FAIL a transaction made to be slow"
+    }
+  ]
+}

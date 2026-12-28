@@ -1,0 +1,520 @@
+{
+  "_finding": "The daily look-alike run (27.12): a source or a list that fails takes no entry away and the run says it is partial; a stranger's text is cleaned; every limit holds; with nothing configured it does nothing.",
+  "target": "scripts/stocks/lookalike-collect.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/lookalike-collect.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a list that did not read is passed over",
+      "find": "    if (w.reasons.size) continue\n",
+      "replace": "    if (!records.length) continue\n",
+      "expect": "FAIL with one list of a chain unread, no token is judged there"
+    },
+    {
+      "name": "an empty list is a list",
+      "find": "        if (!list.length) throw new Error('an empty list')\n",
+      "replace": "",
+      "expect": "FAIL an empty list is a list not read"
+    },
+    {
+      "name": "a token the source did not give leaves the file",
+      "find": "{ counts.taken_out++; leaves(e, j.aside) } else kept.set(e.address, e)",
+      "replace": "{ counts.taken_out++; leaves(e, j.aside) } else if (!book || found.has(e.address)) kept.set(e.address, e)",
+      "expect": "FAIL every request refused: every entry stays as it was"
+    },
+    {
+      "name": "a failed request is not told",
+      "find": "w.failed++; w.reasons.add(`dexscreener_${code}`)",
+      "replace": "w.failed++",
+      "expect": "FAIL every request refused: every entry stays as it was, and the run says it is partial"
+    },
+    {
+      "name": "a source that gives nothing is a whole run",
+      "find": "    if (w.book && !w.pairs) w.reasons.add('source_empty')\n",
+      "replace": "",
+      "expect": "FAIL empty answers: every entry stays as it was, and the run says it is partial"
+    },
+    {
+      "name": "a source that is down is asked on",
+      "find": "++streak >= BREAKER",
+      "replace": "++streak >= 1e9",
+      "expect": "FAIL a source that is down is not asked on"
+    },
+    {
+      "name": "told to slow down, it goes on",
+      "find": "if (code === 'http_429' || ++streak",
+      "replace": "if (++streak",
+      "expect": "FAIL told to slow down, the run stops asking"
+    },
+    {
+      "name": "no pace between requests",
+      "find": "    if (requests) await sleep(PACE_MS)\n",
+      "replace": "",
+      "expect": "FAIL one request at a time, at its pace"
+    },
+    {
+      "name": "a file that is not whole is an empty one",
+      "find": "catch (_) { throw new Error('the file is not whole') }",
+      "replace": "catch (_) { return { schema: 1, chain, updated_at: '', note: NOTE, run: {}, last_whole_run: null, asked_up_to: null, list_counts: {}, listed_ever: [], left: [], entries: [] } }",
+      "expect": "FAIL a file that is not whole is no empty file"
+    },
+    {
+      "name": "the file is not put on the disk before the rename",
+      "find": " fs.fsyncSync(fd) } finally { fs.closeSync(fd) }",
+      "replace": " } finally { fs.closeSync(fd) }",
+      "expect": "FAIL it is written beside, put on the disk, then renamed into place"
+    },
+    {
+      "name": "the first day is lost",
+      "find": "first_seen: before ? before.first_seen : at",
+      "replace": "first_seen: at",
+      "expect": "FAIL a token seen again keeps its first day"
+    },
+    {
+      "name": "a token with no market is kept",
+      "find": "if (!had && !hasMarket(t.pool))",
+      "replace": "if (false)",
+      "expect": "FAIL a token with no market is not kept"
+    },
+    {
+      "name": "a stranger's name is kept as it came",
+      "find": "name = nameLabel(t.name)",
+      "replace": "name = t.name",
+      "expect": "FAIL control and direction characters, links and markup are out of what is kept"
+    },
+    {
+      "name": "an error goes to the log in its own words",
+      "find": "  return 'no_answer'\n",
+      "replace": "  return e instanceof Error ? e.message : 'no_answer'\n",
+      "expect": "FAIL a failure is a word of ours"
+    },
+    {
+      "name": "no share for one ticker",
+      "find": "return n <= MAX_PER_TICKER }",
+      "replace": "return n > 0 }",
+      "expect": "FAIL no more than its share of tokens for one ticker"
+    },
+    {
+      "name": "a run asks without end",
+      "find": "!stopped && requests < maxRequests",
+      "replace": "!stopped",
+      "expect": "FAIL no more requests than a run may make"
+    },
+    {
+      "name": "an answer of any size is read",
+      "find": "ANSWER_MAX_BYTES, 'dexscreener')",
+      "replace": "Infinity, 'dexscreener')",
+      "expect": "FAIL answers too large"
+    },
+    {
+      "name": "a run has no time",
+      "find": "if (now() - began >= RUN_MAX_MS)",
+      "replace": "if (false)",
+      "expect": "FAIL no request starts after a run's time"
+    },
+    {
+      "name": "a list's addresses are not remembered",
+      "find": "    w.state.listed_ever = [...new Set([...records.map((r) => r.address), ...w.state.listed_ever])].slice(0, MAX_LISTED_EVER)\n",
+      "replace": "",
+      "expect": "FAIL ...and does not come back when the list drops it"
+    },
+    {
+      "name": "it runs with nothing configured",
+      "find": "process.env.POS_LOOKALIKES_DIR || ''",
+      "replace": "process.env.POS_LOOKALIKES_DIR || 'x'",
+      "expect": "FAIL with nothing configured it says one line"
+    },
+    {
+      "name": "xStocks' list is read once",
+      "find": "confirmingLosses((g, o) => readXstocks(g, { chain, norm: (a) => addressOn(chain, a), ...(o.again ? { pageSize: 90 } : {}) }))(f, { chain })",
+      "replace": "readXstocks(f, { chain, norm: (a) => addressOn(chain, a) })",
+      "expect": "FAIL xStocks' list is read twice"
+    },
+    {
+      "name": "xStocks' second read has the page edges of the first",
+      "find": "...(o.again ? { pageSize: 90 } : {})",
+      "replace": "...(o.again ? {} : {})",
+      "expect": "FAIL xStocks' list is read twice"
+    },
+    {
+      "name": "xStocks' list is another chain's",
+      "find": "readXstocks(g, { chain, norm: (a) => addressOn(chain, a)",
+      "replace": "readXstocks(g, { chain: 'bsc', norm: (a) => addressOn('bsc', a)",
+      "expect": "FAIL xStocks' list is each chain's own"
+    },
+    {
+      "name": "Ondo's list is another chain's",
+      "find": "chainId: BSC_DESCRIPTOR.chainId",
+      "replace": "chainId: 1",
+      "expect": "FAIL Ondo's is BNB Chain's column"
+    },
+    {
+      "name": "Ondo's list is read once",
+      "find": "confirmingLosses((g) => readOndo(g, /** @type {any} */ ({ chainId: BSC_DESCRIPTOR.chainId })))(f, { chain })",
+      "replace": "readOndo(f, /** @type {any} */ ({ chainId: BSC_DESCRIPTOR.chainId }))",
+      "expect": "FAIL Ondo's list is read twice too"
+    },
+    {
+      "name": "a list's refusal loses its status",
+      "find": "  if (status) return `http_${status[1]}`\n",
+      "replace": "",
+      "expect": "FAIL a list that is refused says with what status"
+    },
+    {
+      "name": "a list that shrank is a list",
+      "find": "if (list.length < most * (1 - LIST_FALL_MAX))",
+      "replace": "if (false)",
+      "expect": "FAIL a list more than a tenth shorter than the last is a list not read"
+    },
+    {
+      "name": "a list's size is not kept",
+      "find": "    w.state.list_counts = sizes\n",
+      "replace": "",
+      "expect": "FAIL a list more than a tenth shorter than the last is a list not read"
+    },
+    {
+      "name": "a redirect is followed",
+      "find": "headers: { accept: 'application/json' }, redirect: 'error'",
+      "replace": "headers: { accept: 'application/json' }, redirect: 'follow'",
+      "expect": "FAIL no redirect is followed"
+    },
+    {
+      "name": "an answer is waited for without end",
+      "find": "signal: AbortSignal.timeout(TIMEOUT_MS), ",
+      "replace": "",
+      "expect": "FAIL no redirect is followed, and no answer waited for without end"
+    },
+    {
+      "name": "a stranger's symbol is kept as it came",
+      "find": "symbol = symbolLabel(t.symbol)",
+      "replace": "symbol = t.symbol",
+      "expect": "FAIL a symbol is cleaned and cut as a name is"
+    },
+    {
+      "name": "a text is read whole on the way in",
+      "find": "s.slice(0, TEXT_IN_MAX)",
+      "replace": "s",
+      "expect": "FAIL a text is cut before anything reads it"
+    },
+    {
+      "name": "no limit on the tokens in all",
+      "find": ".slice(0, MAX_ENTRIES)",
+      "replace": "",
+      "expect": "FAIL no more tokens in all than a file takes"
+    },
+    {
+      "name": "no limit on remembered addresses",
+      "find": ".slice(0, MAX_LISTED_EVER)",
+      "replace": "",
+      "expect": "FAIL no more remembered addresses than it may hold"
+    },
+    {
+      "name": "a file of any size is read",
+      "find": "  if (size > MAX_FILE_BYTES) throw",
+      "replace": "  if (false) throw",
+      "expect": "FAIL a file larger than any this job writes is not read"
+    },
+    {
+      "name": "the form of the file is not looked at",
+      "find": "  if (!isObject(s) || s.schema !== 1 ||",
+      "replace": "  if (!isObject(s) || false && s.schema !== 1 ||",
+      "expect": "FAIL nor is one of another form"
+    },
+    {
+      "name": "an entry of another form is read",
+      "find": "[e.symbol, e.name].every(textOrNull)",
+      "replace": "true",
+      "expect": "FAIL nor is one of another form"
+    },
+    {
+      "name": "a question that failed moves the walk",
+      "find": "if (await search(w, steps[i].q) && steps[i].walk)",
+      "replace": "if ((await search(w, steps[i].q), steps[i].walk))",
+      "expect": "FAIL a question that was not answered does not count as asked"
+    },
+    {
+      "name": "the quote side is passed over",
+      "find": "[p.baseToken, p.quoteToken]",
+      "replace": "[p.baseToken]",
+      "expect": "FAIL a token on the quote side of a pool is seen as well"
+    },
+    {
+      "name": "a write that failed is a good run",
+      "find": "catch (_) { broken = true; log(`ALARM ${w.chain}: the file was not",
+      "replace": "catch (_) { log(`ALARM ${w.chain}: the file was not",
+      "expect": "FAIL a write that failed is no good run"
+    },
+    {
+      "name": "a write that failed leaves its temporary file",
+      "find": "catch (e) { fs.rmSync(tmp, { force: true }); throw e }",
+      "replace": "catch (e) { throw e }",
+      "expect": "FAIL a write that failed is no good run"
+    },
+    {
+      "name": "a kept entry the rules now set aside stays",
+      "find": "if (j && 'aside' in j && j.aside !== 'borrowed_ticker')",
+      "replace": "if (false)",
+      "expect": "FAIL a token the issuer lists now leaves even when the source is silent"
+    },
+    {
+      "name": "a token that now says something else stays",
+      "find": "      if (had) { kept.delete(address); counts.taken_out++; leaves(had, j ? j.aside : 'no_match') }\n",
+      "replace": "",
+      "expect": "FAIL a token kept that now says another issuer's naming leaves"
+    },
+    {
+      "name": "an entry does not say it is unreviewed",
+      "find": "same ? statusOf(before.status) : 'unreviewed'",
+      "replace": "same ? statusOf(before.status) : /** @type {any} */ ('look_alike')",
+      "expect": "FAIL every entry says nobody has reviewed it"
+    },
+    {
+      "name": "a person's word is written over",
+      "find": "same ? statusOf(before.status) : 'unreviewed'",
+      "replace": "'unreviewed'",
+      "expect": "FAIL the word a person put on an entry survives a run"
+    },
+    {
+      "name": "a cleared address is taken in again",
+      "find": "    if (cleared.has(address)) { counts.cleared++; continue }\n",
+      "replace": "",
+      "expect": "FAIL an address a person cleared leaves, and no later run keeps it"
+    },
+    {
+      "name": "a cleared address already kept stays",
+      "find": "    if (cleared.has(e.address)) { counts.taken_out++; leaves(e, 'cleared'); continue }\n",
+      "replace": "",
+      "expect": "FAIL an address a person cleared leaves, and no later run keeps it"
+    },
+    {
+      "name": "a broken cleared file is passed over",
+      "find": "w.reasons.add('cleared_unread')",
+      "replace": "void 0",
+      "expect": "FAIL a cleared file with a line that is no address stops the chain"
+    },
+    {
+      "name": "a second run goes on beside the first",
+      "find": "    if (again || !breakStale(lock)) return null\n",
+      "replace": "    return () => {}\n",
+      "expect": "FAIL of two runs at once the second asks nothing"
+    },
+    {
+      "name": "any lock is broken",
+      "find": "    if (!deadLock(lock)) return false\n    fs.renameSync(lock, aside)\n  } catch (_) { return false }\n  let dead = false\n  try { dead = deadLock(aside) }",
+      "replace": "    fs.renameSync(lock, aside)\n  } catch (_) { return false }\n  let dead = false\n  try { dead = true }",
+      "expect": "FAIL a lock of a run that may still be at work holds"
+    },
+    {
+      "name": "a dead run's lock holds for ever",
+      "find": "    if (again || !breakStale(lock)) return null\n",
+      "replace": "    return null\n",
+      "expect": "FAIL the lock of a run that was killed does not hold for ever"
+    },
+    {
+      "name": "a chain that was not judged is a good run",
+      "find": "ok: !broken && works.every((w) => w.book && w.pairs)",
+      "replace": "ok: !broken && works.some((w) => w.book && w.pairs)",
+      "expect": "FAIL ...and a run that judged one chain of two is no good run"
+    },
+    {
+      "name": "other chains' pools count as an answer",
+      "find": "x.pairs += came.get(x.chain) || 0",
+      "replace": "x.pairs += got.length",
+      "expect": "FAIL only pools of other chains: every entry stays as it was"
+    },
+    {
+      "name": "a partial run is the last whole one",
+      "find": "    if (!w.reasons.size) w.state.last_whole_run = at\n",
+      "replace": "    w.state.last_whole_run = at\n",
+      "expect": "FAIL ...and keeps the day of the last whole one"
+    },
+    {
+      "name": "an entry long unseen holds its place",
+      "find": "> STALE_ENTRY_MS ? 1 : 0",
+      "replace": "> STALE_ENTRY_MS ? 0 : 0",
+      "expect": "FAIL an entry not seen for 30 days gives way"
+    },
+    {
+      "name": "what found no room is not told",
+      "find": "    if (counts.over_cap) w.reasons.add('over_cap')\n",
+      "replace": "",
+      "expect": "FAIL what found no room is a reason in the run's summary"
+    },
+    {
+      "name": "an answer of nothing is a failure",
+      "find": "(b.pairs === null ? [] : b.pairs)",
+      "replace": "b.pairs",
+      "expect": "FAIL one question the source knows nothing about"
+    },
+    {
+      "name": "what leaves is not remembered",
+      "find": "{ gone.set(e.address, {",
+      "replace": "{ void ({",
+      "expect": "FAIL an entry that leaves is remembered"
+    },
+    {
+      "name": "what returns begins anew",
+      "find": "const before = had || gone.get(address)",
+      "replace": "const before = had",
+      "expect": "FAIL ...and when it returns it has them again"
+    },
+    {
+      "name": "a person's word is kept though the token says something else",
+      "find": "before.name === name && ",
+      "replace": "",
+      "expect": "FAIL ...while the token says the same"
+    },
+    {
+      "name": "a person's word is kept though the stock is another",
+      "find": " && before.listed_address === m.listed_address",
+      "replace": "",
+      "expect": "FAIL ...and of the same listed token"
+    },
+    {
+      "name": "any word is a status",
+      "find": "STATUSES.find((x) => x === s) || 'unreviewed'",
+      "replace": "/** @type {any} */ (typeof s === 'string' ? s : 'unreviewed')",
+      "expect": "FAIL ...and only a word this job knows"
+    },
+    {
+      "name": "no limit on what is remembered",
+      "find": ".slice(0, MAX_LEFT)",
+      "replace": "",
+      "expect": "FAIL no more of them than its limit"
+    },
+    {
+      "name": "half a text is a whole one",
+      "find": "(had.name && !normalizeUntrusted(t.name))",
+      "replace": "false",
+      "expect": "FAIL ...so does one without its name or its symbol"
+    },
+    {
+      "name": "...the other half",
+      "find": "(had.symbol && !normalizeUntrusted(t.symbol))",
+      "replace": "false",
+      "expect": "FAIL ...so does one without its name or its symbol"
+    },
+    {
+      "name": "a cleared address waits for the lists",
+      "find": "if (cleared.has(e.address)) { counts.taken_out++;",
+      "replace": "if (book && cleared.has(e.address)) { counts.taken_out++;",
+      "expect": "FAIL a cleared address leaves on a day when the lists fail as well"
+    },
+    {
+      "name": "a cleared file that cannot be read is empty",
+      "find": "    throw new Error('the file of cleared addresses cannot be read')\n",
+      "replace": "    return new Set()\n",
+      "expect": "FAIL a cleared file that cannot be read is not an empty one"
+    },
+    {
+      "name": "a cleared file of any size is read",
+      "find": "    if (fs.statSync(file).size > CLEARED_MAX_BYTES) throw new Error('too large')\n",
+      "replace": "",
+      "expect": "FAIL ...nor is one too large"
+    },
+    {
+      "name": "a list is held against the last one alone",
+      "find": "most = Math.max(0, ...before.map((c) => c.n))",
+      "replace": "most = before.at(-1)?.n || 0",
+      "expect": "FAIL ...and a list that shrinks a little every day"
+    },
+    {
+      "name": "a list is held against every one there was",
+      "find": "  const recent = counts.filter((c) => now - Date.parse(c.day) <= LIST_LOOK_BACK_MS)\n",
+      "replace": "  const recent = [...counts]\n",
+      "expect": "FAIL ...not against an older one"
+    },
+    {
+      "name": "after a long pause nothing is held against a list",
+      "find": "recent.length ? recent : counts.slice(-1)",
+      "replace": "recent",
+      "expect": "FAIL ...and against the last one when there is none so late"
+    },
+    {
+      "name": "the log does not say what to do about a shorter list",
+      "find": "; if the issuer really dropped them, remove list_counts from ${stateFile(dir, w.chain)} while no run is on",
+      "replace": "",
+      "expect": "FAIL ...and the log line gives both numbers"
+    },
+    {
+      "name": "a lock from the future holds for ever",
+      "find": " || age < -LOCK_AHEAD_MS",
+      "replace": "",
+      "expect": "FAIL a lock dated far ahead does not hold"
+    },
+    {
+      "name": "a lock a second ahead is dead",
+      "find": "age < -LOCK_AHEAD_MS",
+      "replace": "age < 0",
+      "expect": "FAIL a clock a little off is no reason"
+    },
+    {
+      "name": "a run takes away any lock",
+      "find": "if (fs.readFileSync(lock, 'utf8') === token) fs.unlinkSync(lock)",
+      "replace": "fs.unlinkSync(lock)",
+      "expect": "FAIL a run takes away its own lock and no other"
+    },
+    {
+      "name": "a live lock moved by mistake is lost",
+      "find": "  if (!dead) { try { fs.linkSync(aside, lock) } catch (_) { /* a newer one is there */ } }\n",
+      "replace": "",
+      "expect": "FAIL a live lock moved by mistake is put back"
+    },
+    {
+      "name": "a lock moved is a lock broken",
+      "find": "  return dead\n",
+      "replace": "  return true\n",
+      "expect": "FAIL ...and where it cannot be, the directory is still not this run's"
+    },
+    {
+      "name": "a lock that cannot be moved is an error",
+      "find": "    fs.renameSync(lock, aside)\n  } catch (_) { return false }",
+      "replace": "    fs.renameSync(lock, aside)\n  } catch (e) { throw e }",
+      "expect": "FAIL a dead lock that cannot be moved holds this once"
+    },
+    {
+      "name": "a full disk leaves its lock",
+      "find": "        fs.closeSync(fd); fs.rmSync(lock, { force: true })\n",
+      "replace": "        fs.closeSync(fd)\n",
+      "expect": "FAIL a disk with no room fails the run and leaves no lock behind"
+    },
+    {
+      "name": "a run that broke leaves its lock",
+      "find": "  try { return await collect(o) } finally { release() }\n",
+      "replace": "  const r = await collect(o)\n  release()\n  return r\n",
+      "expect": "FAIL nor does a run that broke"
+    },
+    {
+      "name": "the log does not say how old the lock is",
+      "find": "(its lock is ${age})",
+      "replace": "",
+      "expect": "FAIL ...and the log line says how old it is"
+    },
+    {
+      "name": "an old lock moved aside stays",
+      "find": "(/^lookalikes\\.lock\\.\\d+\\.[0-9a-f]{12}\\.stale$/.test(f) && fs.existsSync(file) && deadLock(file))",
+      "replace": "false",
+      "expect": "FAIL ...and an old lock moved aside"
+    },
+    {
+      "name": "the stocks asked every day starve the walk",
+      "find": "export const HOT_STOCKS = 50",
+      "replace": "export const HOT_STOCKS = 5000",
+      "expect": "FAIL the stocks asked every day are few"
+    },
+    {
+      "name": "a person's review has no place of its own",
+      "find": "looked(a) - looked(b) || ",
+      "replace": "",
+      "expect": "FAIL where there is no room, what a person looked at comes first"
+    },
+    {
+      "name": "a company's word alone ranks with the strong",
+      "find": " || weak(a) - weak(b)",
+      "replace": "",
+      "expect": "FAIL where there is no room, what a person looked at comes first"
+    }
+  ]
+}

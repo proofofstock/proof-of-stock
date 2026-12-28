@@ -1,0 +1,28 @@
+{
+  "_finding": "xStocks' one list is due for its chains together (27.12), and a base58 list is hashed as written.",
+  "target": "apps/stocks-co-issuers.mjs",
+  "runner": [
+    "node",
+    "apps/solana-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "each chain keeps its own clock",
+      "find": "readOne(c, i, shared.has(i))",
+      "replace": "readOne(c, i)",
+      "expect": "FAIL a list due for one chain is read for the other with it"
+    },
+    {
+      "name": "the proof says lowercase of base58",
+      "find": "addressKindOf(chain) === 'solana' ? note.replace(SHA_RULE, SHA_RULE_AS_IS) : note",
+      "replace": "note",
+      "expect": "FAIL the proof hashes the addresses as they are written, and says so"
+    },
+    {
+      "name": "a kept list may hold any text",
+      "find": "r && isKeptAddress(chain, r.address)",
+      "replace": "r && typeof r.address === 'string'",
+      "expect": "FAIL a kept Solana list holds Solana addresses and nothing else"
+    }
+  ]
+}

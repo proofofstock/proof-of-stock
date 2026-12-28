@@ -1,0 +1,16 @@
+{
+  "_finding": "The look at a wallet scan before its payment reserves the scans' node calls, so the scan that was paid for finds none (outside review, 27.12).",
+  "target": "apps/stocks-wallet-scan.mjs",
+  "runner": [
+    "node",
+    "apps/never-paid-then-refused.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a look reserves the scan",
+      "find": "      if (look) return true\n",
+      "replace": "",
+      "expect": "FAIL a look at the scans' budget reserves none of it"
+    }
+  ]
+}

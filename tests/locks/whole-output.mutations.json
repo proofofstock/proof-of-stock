@@ -1,0 +1,28 @@
+{
+  "_finding": "28.12: a lock was red in CI although its mutation was caught: the suite's FAIL line never arrived. On Linux process.exit() throws away what a full pipe has not taken yet. The suite's writes now wait for the reader, and nothing the suite starts inherits that.",
+  "target": "scripts/lib/whole-output.mjs",
+  "runner": [
+    "node",
+    "scripts/mutate-lock-children.test.mjs"
+  ],
+  "timeoutMs": 240000,
+  "platforms": [
+    "linux",
+    "darwin"
+  ],
+  "platforms_why": "Windows writes to a pipe without a queue already, so the mutation changes nothing there",
+  "mutations": [
+    {
+      "name": "the writes do not wait",
+      "find": "handle?.setBlocking?.(true)",
+      "replace": "handle?.setBlocking?.(false)",
+      "expect": "FAIL all a suite printed before process.exit() arrives, its last line too"
+    },
+    {
+      "name": "the suite's children inherit it",
+      "find": "else if (given.endsWith(' ' + own)) process.env.NODE_OPTIONS = given.slice(0, -own.length - 1)\n",
+      "replace": "",
+      "expect": "FAIL ...and the suite and what it starts keep the NODE_OPTIONS they were given, and no more"
+    }
+  ]
+}

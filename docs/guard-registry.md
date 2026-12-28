@@ -4,8 +4,8 @@
 a Uniswap v4 hook before a buy, a vault before a deposit, a lending market before it lends the stock out. It is not
 the npm package `@proofofstock/guard` (`packages/proofofstock-guard`), which is an off-chain client of the HTTP API.
 
-Status: **testnet only**, on Base Sepolia (below). Not on any mainnet. The order is testnet, then an outside audit, then
-mainnet.
+Status: **testnet only**, on Base Sepolia (below). Not on any mainnet, and no mainnet step is
+planned: it would be a separate decision. No outside audit has been done and none is promised.
 
 ## The trust statement
 
@@ -208,7 +208,7 @@ verified on [Sourcify](https://repo.sourcify.dev/84532/0x07fEF10Bd1F4eEb26db3E55
 
 What is pinned:
 
-| Pin | On Base Sepolia | On Base mainnet (later) |
+| Pin | On Base Sepolia | On Base mainnet (if it is ever deployed there) |
 |---|---|---|
 | B20 factory | the real precompile `0xB20f000000000000000000000000000000000000` | the same |
 | B20 policy registry | the real precompile `0x8453000000000000000000000000000000000002` | the same |
@@ -235,13 +235,13 @@ Every transaction is public.
 the interface PosGuard reads, not the issuer's code or its keys; the fork tests against mainnet state cover the real
 factories. It also does not show that the beat and halt operations run reliably. That is the testnet period's job: 14 days of
 beats with no unplanned STALE, and four drills (a stolen halter, a stolen beater, a dead recorder, a reorg). Until
-then, the trust statement above describes the code, not a running service. The mainnet trust statement adds the
+then, the trust statement above describes the code, not a running service. A mainnet trust statement would add the
 issuer: its factory admin can still add a token to its own map. On this testnet the "issuer" is our deployer.
 
 Roles: the guardian is set at deployment, and no other role is granted then. Two HALTER and two BEATER keys are
 granted later through `proposeRoles` and the delays (48 hours for a halter, 6 hours for a beater); the deployer holds
 no role. The guardian is the owner's own wallet on this testnet (the deploy tool deploys to Base Sepolia only); a
-mainnet guardian is a multisig. Every key was created by the owner, and the deploy tools read none.
+mainnet guardian would be a multisig. Every key was created by the owner, and the deploy tools read none.
 
 Operations: a beat every 5 minutes from its own host and user, sent only after every intended halt is confirmed on
 chain at the safe head by two public nodes ([deployment/GUARD-OPS.md](../deployment/GUARD-OPS.md),
@@ -256,9 +256,10 @@ node scripts/deploy-testnet.mjs check                      # read-only calls aga
 POS_FORK=1 forge test --match-contract BaseSepoliaLive     # the live deployment, forked, read-only
 ```
 
-## Deploy checklist (mainnet, not done)
+## Deploy checklist (mainnet, not decided)
 
-- Mainnet waits for the testnet period and an outside audit, with every finding closed or answered.
+- A mainnet step is a separate decision, not taken. It would come after the testnet period, and the page would say
+  plainly that no outside audit has been done.
 - The guardian a multisig (2-of-3 hardware keys), tested with a revoke drill before the first grant.
 - At least two HALTER keys and two BEATER keys, each a different account, the halters on another host than the
   beaters, granted through the delays.

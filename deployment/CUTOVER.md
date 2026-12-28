@@ -219,6 +219,7 @@ systemctl start stp-peg.timer stp-impostors.timer stp-mirror.timer stp-anchor.ti
 systemctl enable --now pos-backup.timer
 systemctl list-timers --no-pager | grep -E 'stp-|pos-'
 systemctl status pos-guard-beat-1.timer pos-guard-beat-2.timer --no-pager   # the PosGuard testnet beaters: write nothing under /var/lib/pos, never stopped for a data move
+systemctl status stp-lookalikes.timer --no-pager   # look-alikes on BNB Chain and Solana, not installed: writes nothing under /var/lib/pos, never stopped for a data move
 sh /opt/stp/current/scripts/deploy.sh --status
 ```
 

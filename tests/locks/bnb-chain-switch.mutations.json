@@ -1,0 +1,22 @@
+{
+  "_finding": "BNB Chain exists only behind STP_CHAIN_BSC=1 (26.12): any other value is off, and off is an unknown chain everywhere.",
+  "target": "evm/core/stocks/chains.mjs",
+  "runner": [
+    "node",
+    "apps/bnb-chain-off.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any value turns it on",
+      "find": "=== '1'",
+      "replace": "!== undefined",
+      "expect": "FAIL the chains and every capability are the two chains served today"
+    },
+    {
+      "name": "the switch is not read",
+      "find": "SWITCHED_CHAIN_IDS.filter((c) => chainSwitchedOn(c))",
+      "replace": "SWITCHED_CHAIN_IDS",
+      "expect": "FAIL the chains and every capability are the two chains served today"
+    }
+  ]
+}

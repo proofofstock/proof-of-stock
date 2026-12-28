@@ -16,7 +16,7 @@
       "name": "the pass offered when it only equals the free minute",
       "find": "    if (!x402.passActive(key) && !(x402.passRate > RATE.perMinute)) {",
       "replace": "    if (!x402.passActive(key) && !(x402.passRate >= RATE.perMinute)) {",
-      "expect": "FAIL ...and a payment sent is not taken: a 429, and no purchase"
+      "expect": "FAIL past the raised free minute, a plain 429 with no pass offer"
     },
     {
       "name": "the pass refused below the raise too",

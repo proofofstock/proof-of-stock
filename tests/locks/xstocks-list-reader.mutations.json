@@ -1,0 +1,82 @@
+{
+  "_finding": "The xStocks list is read whole or not at all (26.12): a page, a record or a halt it does not understand must never become a shorter list or a \"not halted\".",
+  "target": "evm/core/stocks/xstocks.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/xstocks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the read begins at page 1",
+      "find": "export const XSTOCKS_FIRST_PAGE = 0",
+      "replace": "export const XSTOCKS_FIRST_PAGE = 1",
+      "expect": "FAIL an asset on page 0 is listed: the first and the last of it"
+    },
+    {
+      "name": "the read begins one page late and is not proved",
+      "find": "    if (read === 1) await proveFirstPage(fetchImpl, got, pageSize)\n",
+      "replace": "",
+      "expect": "FAIL pages in order but begun one page late: refused by the server's own first page"
+    },
+    {
+      "name": "a failed page is skipped",
+      "find": "  if (!r.ok) throw bad(`${at}: the list answered HTTP ${r.status}`)\n",
+      "replace": "  if (!r.ok) return { got: take([]), count: 0, more: false }\n",
+      "expect": "FAIL a page that answers an error"
+    },
+    {
+      "name": "a repeated page is read twice",
+      "find": "    if (seen.ids.has(a.id)) throw bad('an asset listed twice: a repeated page, or the list changed during the read')\n",
+      "replace": "",
+      "expect": "FAIL a repeated page, under its own number"
+    },
+    {
+      "name": "the page number is not checked",
+      "find": "  if (body.page.currentPage !== (page ?? XSTOCKS_FIRST_PAGE)) throw bad(`${at} was asked for and another came`)\n",
+      "replace": "",
+      "expect": "FAIL another page than the one asked for"
+    },
+    {
+      "name": "a short page in the middle is taken",
+      "find": "  if (more && nodes.length !== size) throw bad(`${at} is short and says more follow`)\n",
+      "replace": "",
+      "expect": "FAIL a short page that says more follow"
+    },
+    {
+      "name": "a duplicate address is taken",
+      "find": "    if (seen.addresses.has(address)) throw bad('an address listed twice')\n",
+      "replace": "",
+      "expect": "FAIL two assets at one address, whatever the letter case"
+    },
+    {
+      "name": "a record without its address is dropped, not refused",
+      "find": "    if (!address) throw bad('a deployment without an address of its chain')\n",
+      "replace": "    if (!address) continue\n",
+      "expect": "FAIL a deployment without an address"
+    },
+    {
+      "name": "a renamed network reads as not deployed",
+      "find": "    if (named ? d.chainId !== net.chainId : net.chainId !== null && d.chainId === net.chainId) throw",
+      "replace": "    if (named && d.chainId !== net.chainId) throw",
+      "expect": "FAIL the chain id under another name (a renamed network is never read as not deployed)"
+    },
+    {
+      "name": "a full last page is believed",
+      "find": "    if (count === pageSize && (await",
+      "replace": "    if (false && (await",
+      "expect": "FAIL a full page that says it is the last while another follows"
+    },
+    {
+      "name": "two halt fields that disagree are \"not halted\"",
+      "find": ": { halted: null, basis: 'halt_fields_disagree' }",
+      "replace": ": { halted: false, basis: 'halt_fields_disagree' }",
+      "expect": "FAIL two halt fields that disagree are null, never \"not halted\""
+    },
+    {
+      "name": "a missing halt field is \"not halted\"",
+      "find": "return { halted: null, basis: 'not_reported' }",
+      "replace": "return { halted: false, basis: 'not_reported' }",
+      "expect": "FAIL a missing or odd field is null, not reported"
+    }
+  ]
+}

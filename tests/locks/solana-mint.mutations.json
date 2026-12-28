@@ -1,0 +1,88 @@
+{
+  "_finding": "A mint is read whole or not at all (27.12): bytes this code does not understand are \"not read\", never \"no mint\", \"not paused\" or another symbol.",
+  "target": "evm/core/stocks/token-2022.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/token-2022.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "short bytes are \"no mint\"",
+      "find": "    if (data.length <= TYPE_AT) return null\n",
+      "replace": "    if (data.length <= TYPE_AT) return 'not_a_mint'\n",
+      "expect": "FAIL bytes cut short or of no known kind are not read, never \"no mint\""
+    },
+    {
+      "name": "a cut extension is passed over",
+      "find": "if (at + 4 + length > data.length || out.has(type)) return null",
+      "replace": "if (out.has(type)) return null\n    if (at + 4 + length > data.length) return out",
+      "expect": "FAIL cut inside its last extension"
+    },
+    {
+      "name": "an extension twice: the last one counts",
+      "find": " || out.has(type)) return null",
+      "replace": ") return null",
+      "expect": "FAIL an extension twice"
+    },
+    {
+      "name": "an extension of another length is read",
+      "find": "    if (typeof want === 'number' && length !== want) return null\n",
+      "replace": "",
+      "expect": "FAIL an extension of ours with another length"
+    },
+    {
+      "name": "a pointer elsewhere is not looked at",
+      "find": "!pointer || !meta || !isSelf(pointer.subarray(32))",
+      "replace": "!pointer || !meta",
+      "expect": "FAIL metadata said to be elsewhere: no symbol, whatever is written here"
+    },
+    {
+      "name": "metadata about another mint counts",
+      "find": "  if (!isSelf(meta.subarray(32, 64))) return null\n",
+      "replace": "",
+      "expect": "FAIL metadata about another mint: no symbol"
+    },
+    {
+      "name": "an odd paused byte is \"not paused\"",
+      "find": "  if (paused > 1) return null\n",
+      "replace": "",
+      "expect": "FAIL a paused or a default state that is neither"
+    },
+    {
+      "name": "a pending multiplier is in force at once",
+      "find": "f ? (ahead ? f.multiplier : f.next_multiplier) : null",
+      "replace": "f ? f.next_multiplier : null",
+      "expect": "FAIL a multiplier set for later is pending: the one in force, the next and its time"
+    },
+    {
+      "name": "old facts are given",
+      "find": " && now - reading.at <= MINT_FACTS_FRESH_MS ?",
+      "replace": " ?",
+      "expect": "FAIL not read, or not lately: every field null, never \"no\""
+    },
+    {
+      "name": "an unread pause is \"not paused\"",
+      "find": "paused: f ? f.paused : null",
+      "replace": "paused: f ? f.paused : false",
+      "expect": "FAIL not read, or not lately: every field null, never \"no\""
+    },
+    {
+      "name": "an odd authority flag is read",
+      "find": "hasAuthority > 1 || ",
+      "replace": "",
+      "expect": "FAIL an authority or a freeze flag that is neither set nor unset"
+    },
+    {
+      "name": "an odd freeze flag is read",
+      "find": "hasFreeze > 1 || ",
+      "replace": "",
+      "expect": "FAIL an authority or a freeze flag that is neither set nor unset"
+    },
+    {
+      "name": "a symbol of any length is read",
+      "find": " || symbol.length > SYMBOL_MAX)",
+      "replace": ")",
+      "expect": "FAIL a symbol longer than a symbol may be"
+    }
+  ]
+}

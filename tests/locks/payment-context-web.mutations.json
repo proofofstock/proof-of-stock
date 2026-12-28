@@ -14,8 +14,8 @@
     },
     {
       "name": "a live pass's calls are not counted",
-      "find": "if (!limited(ip, units, charge)) { noteUse(req, res, clientKey(ip), units); return false }",
-      "replace": "if (!limited(ip, units, charge)) return false",
+      "find": "if (!limited(ip, units, charge)) { noteUse(req, res, clientKey(ip), units); ",
+      "replace": "if (!limited(ip, units, charge)) { ",
       "expect": "FAIL the pass counts its calls per route"
     },
     {

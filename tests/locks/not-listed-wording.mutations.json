@@ -14,7 +14,7 @@
     },
     {
       "name": "the sentence stops saying it does not mean fake",
-      "find": " A token from another issuer is not covered; this alone does not mean it is fake.",
+      "find": " A token from another issuer${missing} is not covered; this alone does not mean it is fake.",
       "replace": "",
       "expect": "FAIL Base, both lists read: the sentence names exactly those lists"
     },

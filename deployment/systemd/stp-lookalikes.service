@@ -1,0 +1,60 @@
+# deployment/systemd/stp-lookalikes.service: once a day, the look-alikes of stock tokens on BNB Chain and Solana
+# (scripts/stocks/lookalike-collect.mjs), one file per chain. Nothing of the site reads them.
+#
+# NOT INSTALLED (NOT-INSTALLED.txt): it runs only once a person has put this file and its timer on the host and enabled the
+# timer (deployment/RELEASING.md). It reads the issuers' public lists and DexScreener's free search: no key, no node.
+[Unit]
+OnFailure=stp-alert@%n.service
+OnSuccess=stp-alert@ok:%n.service
+Description=Proof of Stock: look-alikes on BNB Chain and Solana
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The dedicated user pos (deployment/CUTOVER.md), never root.
+User=pos
+Group=pos
+WorkingDirectory=/opt/stp/current
+# Without this variable the script does nothing.
+Environment=POS_LOOKALIKES_DIR=/var/lib/pos-lookalikes
+ExecStart=/usr/bin/node --max-old-space-size=384 scripts/stocks/lookalike-collect.mjs
+Nice=19
+IOSchedulingClass=idle
+MemoryAccounting=true
+MemoryMax=512M
+CPUQuota=25%
+TasksMax=64
+# The script starts no request after 100 minutes (RUN_MAX_MS), then judges and writes.
+TimeoutStartSec=120min
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+# Outside /var/lib/pos, the data root the site reads and the backup copies: nothing reads these files yet.
+StateDirectory=pos-lookalikes
+StateDirectoryMode=0755
+InaccessiblePaths=-/etc/pos -/etc/stp
+# Private to the units that write them (stp-impostors, stp-tg-bot), which run as pos too.
+InaccessiblePaths=-/var/lib/stp-impostor-buyers
+InaccessiblePaths=-/var/lib/stp-wallet-watch
+InaccessiblePaths=-/run/credentials
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @mount @reboot @swap @raw-io @module @debug @cpu-emulation @obsolete
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=stp-lookalikes

@@ -27,6 +27,7 @@ console.log('the short terminal, as it is served')
   check('the one line is a plain sentence, short enough for a phone', intro.length > 20 && intro.length <= 90 && html.split('class="term-intro"').length === 2, intro)
   check('short: no fixed height, and the answers and the status bar are not drawn', /\n\.term\.idle \{ height: auto; min-height: 0; \}\n\.term\.idle \.log, \.term\.idle \.status(bar) \{ display: none; \}\n/.test(css))
   check('open: the one line gives way to the greeting', /\n\.term:not\(\.idle\) \.term-intro \{ display: none; \}\n/.test(css))
+  check('a card\'s fields stay as wide as the card, and a long value wraps', /\nmain\.term \.fields \{ grid-template-columns: minmax\(0, 1fr\); \}\nmain\.term \.field \.v \{ min-width: 0; white-space: normal; \}\n/.test(css))
   // every rule that sizes the window itself: its selector is the bare window, the large one or the short one, alone
   const heights = [...css.matchAll(/^ *([^{}\n]+) \{[^}]*\bheight:/gm)].map((m) => m[1]).filter((sel) => /(^|, )\.term(\.[a-z-]+)*(,|$)/.test(sel))
   check('no other rule for the window outweighs the short one', heights.length >= 5 && heights.every((sel) => sel === '.term' || sel === '.term.large' || sel === '.term.idle') && heights.filter((sel) => sel === '.term.idle').length === 1, heights.join(' | '))

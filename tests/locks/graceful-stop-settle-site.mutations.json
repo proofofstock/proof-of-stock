@@ -26,8 +26,8 @@
     },
     {
       "name": "the pass is held only from its purchase",
-      "find": "    const release = drain.hold()\n    try {\n      // The route and its Bazaar",
-      "replace": "    const release = () => {}\n    try {\n      // The route and its Bazaar",
+      "find": "    const release = drain.hold()\n    try {\n      if (refuses &&",
+      "replace": "    const release = () => {}\n    try {\n      if (refuses &&",
       "expect": "FAIL the client has gone and the settlement it reached runs on"
     },
     {

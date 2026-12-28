@@ -65,6 +65,14 @@ rm -rf "$DEST/apps/stocks-web/logos"
 # workflow written below has no closing run, so the lock's lines are not there to find (22.12: they turned the public
 # lock shards red). run-locks.test checks the closing run only where the workflow is self-hosted.
 rm -f "$DEST/tests/locks/ci-closing-run.mutations.json"
+# The weight table names every lock of the private tree. A row for a lock that is not exported turns run-locks.test, and
+# with it three lock shards, red in the public CI (27.12), so the table keeps only the locks that are there.
+if [ -f "$DEST/scripts/lock-weights.json" ]; then
+  (cd "$DEST" && node -e '
+    const fs = require("node:fs"); const f = "scripts/lock-weights.json"; const t = JSON.parse(fs.readFileSync(f, "utf8"))
+    t.lock_s = Object.fromEntries(Object.entries(t.lock_s || {}).filter(([k]) => fs.existsSync("tests/locks/" + k)))
+    fs.writeFileSync(f, JSON.stringify(t, null, 1) + "\n")') || { echo "refusing: scripts/lock-weights.json could not be cut to the exported locks" >&2; exit 1; }
+fi
 # An article that waits for code it describes (apps/stocks-articles-gate.mjs) is not published by the site until that
 # code is in, and must not be published here either: the exported tree's own gate says which wait, read in that tree.
 # A gate that cannot run stops the export rather than letting every article through.
@@ -77,7 +85,7 @@ fi
 
 # CI: the private repository runs on our own runner. A public repository must not: anyone's pull request would run
 # its code on our machine. The public copy runs on GitHub's hosted runners, read-only token, no secrets. There each
-# job gets its own machine, so the tests and all twenty-four lock shards run side by side, as many at once as GitHub gives.
+# job gets its own machine, so the tests and all twenty-eight lock shards run side by side, as many at once as GitHub gives.
 mkdir -p "$DEST/.github/workflows"
 cat > "$DEST/.github/workflows/ci.yml" <<'YML'
 name: CI
@@ -114,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/24', '2/24', '3/24', '4/24', '5/24', '6/24', '7/24', '8/24', '9/24', '10/24', '11/24', '12/24', '13/24', '14/24', '15/24', '16/24', '17/24', '18/24', '19/24', '20/24', '21/24', '22/24', '23/24', '24/24']
+        shard: ['1/28', '2/28', '3/28', '4/28', '5/28', '6/28', '7/28', '8/28', '9/28', '10/28', '11/28', '12/28', '13/28', '14/28', '15/28', '16/28', '17/28', '18/28', '19/28', '20/28', '21/28', '22/28', '23/28', '24/28', '25/28', '26/28', '27/28', '28/28']
     name: locks ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

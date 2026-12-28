@@ -1,0 +1,124 @@
+{
+  "_finding": "The terms table states what other companies' documents say. A filled cell with no place in the document or no day read is a claim nobody can check, a fact that was not found must stay a visible hole, and a figure, a page or a stock changed by a slip reads as true as the right one, so the table is pinned word for word. A drawback both issuers have is said of both.",
+  "target": "apps/stocks-compare-terms.ts",
+  "runner": [
+    "node",
+    "apps/compare-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the day read is not a day",
+      "find": "const READ = '2026-12-27'",
+      "replace": "const READ = 'lately'",
+      "expect": "FAIL every filled cell names a document of that issuer, a place in it and the day it was read"
+    },
+    {
+      "name": "the place in the document is dropped",
+      "find": "({ doc: DOCS.robinhoodProspectus, where })",
+      "replace": "({ doc: DOCS.robinhoodProspectus, where: '' })",
+      "expect": "FAIL every filled cell names a document of that issuer, a place in it and the day it was read"
+    },
+    {
+      "name": "a fact not found is filled in",
+      "find": "const notFound = (...lookedIn: [Doc, ...Doc[]]): NotFound => ({ found: false, lookedIn })",
+      "replace": "const notFound = (...lookedIn: [Doc, ...Doc[]]): Cell => ({ found: true, text: 'No minimum.', sources: [{ doc: lookedIn[0], where: 'PDF page 2' }] })",
+      "expect": "FAIL a fact not found is a cell of its own, not left out"
+    },
+    {
+      "name": "a source away from the issuer's own address",
+      "find": "https://cdn.robinhood.com/assets/robinhood/legal/rhj_base_prospectus_supplement_09_november_2026.pdf",
+      "replace": "https://news.example/robinhood.pdf",
+      "expect": "FAIL every filled cell names a document of that issuer, a place in it and the day it was read"
+    },
+    {
+      "name": "the claim is not said to end at the token's own property",
+      "find": ", after taxes and costs, and nothing else it owns.",
+      "replace": ".",
+      "expect": "FAIL short as they are, the rows keep what would mislead if missing"
+    },
+    {
+      "name": "a buyer is not told that passing the checks is not promised",
+      "find": ", and nobody promises that you will pass them.",
+      "replace": ".",
+      "expect": "FAIL short as they are, the rows keep what would mislead if missing"
+    },
+    {
+      "name": "a seller is not told the dividend is lost",
+      "find": " Sell before it is passed on and you get none of it.",
+      "replace": "",
+      "expect": "FAIL short as they are, the rows keep what would mislead if missing"
+    },
+    {
+      "name": "the fee to cash in is ten times higher",
+      "find": "both: '0.05% to cash in,",
+      "replace": "both: '0.5% to cash in,",
+      "expect": "FAIL every row says what it is pinned to say, from the pages it is pinned to"
+    },
+    {
+      "name": "the fee on a dividend is ten times lower",
+      "find": "Then a fee: 5% of",
+      "replace": "Then a fee: 0.5% of",
+      "expect": "FAIL every row says what it is pinned to say, from the pages it is pinned to"
+    },
+    {
+      "name": "the tax is halved",
+      "find": "Generally 30%",
+      "replace": "Generally 15%",
+      "expect": "FAIL every row says what it is pinned to say, from the pages it is pinned to"
+    },
+    {
+      "name": "the cap on the fee is the yearly one",
+      "find": "At most 2.50% to cash in",
+      "replace": "At most 0.50% to cash in",
+      "expect": "FAIL every row says what it is pinned to say, from the pages it is pinned to"
+    },
+    {
+      "name": "one side alone can raise its fees",
+      "find": " The issuer can raise or add fees with 30 days\\' notice.",
+      "replace": "",
+      "expect": "FAIL every row says what it is pinned to say, from the pages it is pinned to"
+    },
+    {
+      "name": "the short answer says more than the table",
+      "find": "coinbase: 'Only on request, for holders it approved'",
+      "replace": "coinbase: 'Yes'",
+      "expect": "FAIL cell by cell, each issuer's answer stands under that issuer"
+    },
+    {
+      "name": "the pages are other pages",
+      "find": "rhp('PDF pages 71, 97, 98, 148, 159 and 160')",
+      "replace": "rhp('PDF page 1')",
+      "expect": "FAIL every row says what it is pinned to say, from the pages it is pinned to"
+    },
+    {
+      "name": "the final terms are taken for every stock's",
+      "find": "read: READ, readFor: 'NVDA',\n    url: 'https://cdn.robinhood",
+      "replace": "read: READ, readFor: null,\n    url: 'https://cdn.robinhood",
+      "expect": "FAIL each document is the one read, by its date, the day read and the stock it was read for"
+    },
+    {
+      "name": "Robinhood's buyer is not told of the risk that the issuer fails",
+      "find": " You carry the risk that it fails; the shares set aside for you lower that risk.",
+      "replace": "",
+      "expect": "FAIL short as they are, the rows keep what would mislead if missing"
+    },
+    {
+      "name": "the end of the token is always with notice",
+      "find": "In some cases it must, and then no notice ahead is promised. The",
+      "replace": "The",
+      "expect": "FAIL short as they are, the rows keep what would mislead if missing"
+    },
+    {
+      "name": "the lending of the shares is not said",
+      "find": " The issuer may lend them out and hold other assets instead.",
+      "replace": "",
+      "expect": "FAIL short as they are, the rows keep what would mislead if missing"
+    },
+    {
+      "name": "the firm's own fee is not said",
+      "find": " The firm may add its own fee.",
+      "replace": "",
+      "expect": "FAIL every row says what it is pinned to say, from the pages it is pinned to"
+    }
+  ]
+}

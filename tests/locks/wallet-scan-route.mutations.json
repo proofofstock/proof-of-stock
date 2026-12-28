@@ -50,7 +50,7 @@
     },
     {
       "name": "the agent route is not metered",
-      "find": "    if (await limitGate(req, res, { units: SCAN_UNITS, cors: SCAN_API_HEADERS, charge, who })) return\n",
+      "find": "    if (await limitGate(req, res, { units: SCAN_UNITS, cors: SCAN_API_HEADERS, charge, who, refuses: async () => (early = await scanForAgent(p.input, { client: clientKey(clientIp(req)), paid: true, look: true }))?.status ?? 0 })) return\n",
       "replace": "",
       "expect": "FAIL API, past the free minute: refused like any route (429 where no pass is sold)"
     },

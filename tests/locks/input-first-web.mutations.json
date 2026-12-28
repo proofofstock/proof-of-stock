@@ -16,13 +16,13 @@
       "name": "the shared routes' check goes back after the gate",
       "find": "    if (answeredEarly(req, res, sub, url, sub === '/api/passport' ? PASSPORT_UNITS : 1)) return\n",
       "replace": "",
-      "expect": "FAIL /api/passport with an unknown chain past the free minute: 400, no pass bought"
+      "expect": "FAIL /api/passport with an unknown chain past the free minute, no payment: 400, not 402"
     },
     {
       "name": "a partner key is left to the gate on a bad request",
       "find": "    if (pk && !pk.ok) return false\n",
       "replace": "    if (pk) return false\n",
-      "expect": "FAIL bad chain and bad address with a key: no units charged"
+      "expect": "FAIL batch, unknown chain, with a key: 400 in the route's words, no units charged"
     },
     {
       "name": "a pass holder's minute is counted on a bad request",
@@ -68,20 +68,20 @@
     },
     {
       "name": "the batch chain check is dropped (an unknown chain left to the gates and the per-address verdict)",
-      "find": "        if (!CHAINS[c]) return refuseEarly({ error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })\n",
+      "find": "        if (!verifies(c)) return refuseEarly({ error: `chain must be one of ${VERIFY_CHAINS.join(', ')}` })\n",
       "replace": "",
       "expect": "FAIL batch, unknown chain, with a key: 400 in the route's words, no units charged"
     },
     {
       "name": "the batch chain check goes between passGate and the limit gate",
-      "find": "        if (!CHAINS[c]) return refuseEarly({ error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })\n        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        if (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key` })) return\n        if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return\n",
-      "replace": "        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        if (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key` })) return\n        if (!CHAINS[c]) return refuseEarly({ error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })\n        if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return\n",
+      "find": "        if (!verifies(c)) return refuseEarly({ error: `chain must be one of ${VERIFY_CHAINS.join(', ')}` })\n        const { vo, ahead } = verifyOnlyLook(c, list, url.searchParams)\n        if (vo) { carry5xx(vo.from, res); return refuseEarly(vo.body, vo.status, vo.headers) }\n        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        const units = Math.ceil(list.length / ADDRESSES_PER_UNIT)\n        return answerThenCharge(req, res, async (o) => (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key`, refuses: o.refuses, further: units })) || limitGate(req, res, { units, cors, keyRead: sentKey, ...o }),\n",
+      "replace": "        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        const units = Math.ceil(list.length / ADDRESSES_PER_UNIT)\n        return answerThenCharge(req, res, async (o) => (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key`, refuses: o.refuses, further: units })) || (verifies(c) ? limitGate(req, res, { units, cors, keyRead: sentKey, ...o }) : (await refuseEarly({ error: `chain must be one of ${VERIFY_CHAINS.join(', ')}` }), true)),\n",
       "expect": "FAIL batch, unknown chain, past the free minute with a payment, small or big: 400, no pass bought"
     },
     {
       "name": "the batch chain check goes behind passGate and the limit gate",
-      "find": "        if (!CHAINS[c]) return refuseEarly({ error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })\n        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        if (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key` })) return\n        if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return\n",
-      "replace": "        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        if (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key` })) return\n        if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return\n        if (!CHAINS[c]) return refuseEarly({ error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })\n",
+      "find": "        if (!verifies(c)) return refuseEarly({ error: `chain must be one of ${VERIFY_CHAINS.join(', ')}` })\n        const { vo, ahead } = verifyOnlyLook(c, list, url.searchParams)\n        if (vo) { carry5xx(vo.from, res); return refuseEarly(vo.body, vo.status, vo.headers) }\n        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        const units = Math.ceil(list.length / ADDRESSES_PER_UNIT)\n        return answerThenCharge(req, res, async (o) => (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key`, refuses: o.refuses, further: units })) || limitGate(req, res, { units, cors, keyRead: sentKey, ...o }),\n",
+      "replace": "        // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or\n        // when this server does not sign (signing_off).\n        const sa = signedAskOf(url.searchParams, signedVerdicts.on)\n        if (sa.error) return refuseEarly(sa.error)\n        const signedAsk = sa.ask, nonce = sa.nonce\n        const units = Math.ceil(list.length / ADDRESSES_PER_UNIT)\n        return answerThenCharge(req, res, async (o) => (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key`, refuses: o.refuses, further: units })) || await limitGate(req, res, { units, cors, keyRead: sentKey, ...o }) || (!verifies(c) && (await refuseEarly({ error: `chain must be one of ${VERIFY_CHAINS.join(', ')}` }), true)),\n",
       "expect": "FAIL batch, unknown chain, with a key: 400 in the route's words, no units charged"
     },
     {
@@ -98,26 +98,26 @@
     },
     {
       "name": "the batch's early refusals are not counted on the free minute",
-      "find": "        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }\n",
-      "replace": "        const refuseEarly = async (body) => send(res, 400, body, undefined, cors)\n",
+      "find": "        const refuseEarly = async (body, status = 400, headers = {}) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, { ...cors, ...headers }) }\n",
+      "replace": "        const refuseEarly = async (body, status = 400, headers = {}) => send(res, 400, body, undefined, cors)\n",
       "expect": "FAIL batch refusals, no key: counted on the free minute"
     },
     {
       "name": "the batch's early refusals go through the gate",
-      "find": "        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }\n",
-      "replace": "        const refuseEarly = async (body) => { if (!(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }\n",
+      "find": "        const refuseEarly = async (body, status = 400, headers = {}) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, { ...cors, ...headers }) }\n",
+      "replace": "        const refuseEarly = async (body, status = 400, headers = {}) => { if (!(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, { ...cors, ...headers }) }\n",
       "expect": "FAIL batch refusals with a key: no units charged"
     },
     {
       "name": "a small batch's refused key is answered with the 400",
-      "find": "        if (keyRefused(req, res, cors, sentKey)) return\n        // The batch's own refusals come before passGate and the limit, and are charged as every refusal answered before\n        // the gate (earlyAllowed): nothing to a key, nothing on a pass, never a 402 or a payment; one unit of the free\n        // minute otherwise, so a client that sends only bad requests runs out of its minute. A request the gate must\n        // answer first (a malformed on-behalf-of header with a key) goes to it.\n        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }\n",
-      "replace": "        // The batch's own refusals come before passGate and the limit, and are charged as every refusal answered before\n        // the gate (earlyAllowed): nothing to a key, nothing on a pass, never a 402 or a payment; one unit of the free\n        // minute otherwise, so a client that sends only bad requests runs out of its minute. A request the gate must\n        // answer first (a malformed on-behalf-of header with a key) goes to it.\n        const refuseEarly = async (body) => { earlyAllowed(req, res, 1); return send(res, 400, body, undefined, cors) }\n",
+      "find": "        if (keyRefused(req, res, cors, sentKey)) return\n        // The batch's own refusals come before passGate and the limit, and are charged as every refusal answered before\n        // the gate (earlyAllowed): nothing to a key, nothing on a pass, never a 402 or a payment; one unit of the free\n        // minute otherwise, so a client that sends only bad requests runs out of its minute. A request the gate must\n        // answer first (a malformed on-behalf-of header with a key) goes to it.\n        const refuseEarly = async (body, status = 400, headers = {}) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, { ...cors, ...headers }) }\n",
+      "replace": "        // The batch's own refusals come before passGate and the limit, and are charged as every refusal answered before\n        // the gate (earlyAllowed): nothing to a key, nothing on a pass, never a 402 or a payment; one unit of the free\n        // minute otherwise, so a client that sends only bad requests runs out of its minute. A request the gate must\n        // answer first (a malformed on-behalf-of header with a key) goes to it.\n        const refuseEarly = async (body, status = 400, headers = {}) => { earlyAllowed(req, res, 1); return send(res, status, body, undefined, { ...cors, ...headers }) }\n",
       "expect": "FAIL batch, small, unknown chain, a key the server does not hold: its 401"
     },
     {
       "name": "the batch's refusal never lets the gate answer first",
-      "find": "        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }\n",
-      "replace": "        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || true || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }\n",
+      "find": "        const refuseEarly = async (body, status = 400, headers = {}) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, { ...cors, ...headers }) }\n",
+      "replace": "        const refuseEarly = async (body, status = 400, headers = {}) => { if (earlyAllowed(req, res, 1) || true || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, { ...cors, ...headers }) }\n",
       "expect": "FAIL batch refusal, a valid key with a malformed on-behalf-of header"
     }
   ]

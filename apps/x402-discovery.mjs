@@ -25,7 +25,8 @@ import { OBO_MIN_CHARS, OBO_MAX_CHARS, OBO_NOT_COUNTED, OBO_STATUS_HEADER, OBO_I
 import { PAID_VERIFY_BATCH, KEY_SERIES_WINDOW_MIN, KEY_OPENS_PASS } from './key-opens.mjs'
 import { KEY_TERMS_ANY_STATE, KEY_CONTACT, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 import { SOLD_UNITS_PER_MINUTE, SOLD_KEY_DAYS } from './partner-keys.mjs'
-import { chainsFor } from '../evm/core/stocks/chains.mjs'
+import { chainsFor, isChain } from '../evm/core/stocks/chains.mjs'
+import { BASE58_KEY_SHAPE } from '../evm/core/stocks/base58.mjs'
 
 /** The one public contact, the address on every page and in security.txt. */
 export const CONTACT_EMAIL = 'hello@proofofstock.com'
@@ -161,6 +162,8 @@ export function seriesBazaar () {
 /** @param {import('../evm/core/stocks/chains.mjs').Capability} cap */
 export const chainParam = (cap) => Object.freeze({ name: 'chain', in: 'query', required: true, schema: { type: 'string', enum: [...chainsFor(cap)] }, example: 'base' })
 const ADDRESS = Object.freeze({ type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' })
+/** An address as /verify takes it: base58 too, while Solana is served. */
+const VERIFY_ADDRESS = isChain('solana') ? Object.freeze({ type: 'string', pattern: `^(0x[0-9a-fA-F]{40}|${BASE58_KEY_SHAPE})$` }) : ADDRESS
 const USD = Object.freeze({ type: 'number', minimum: 1, maximum: 1000000 })
 // The token the examples name: NVDAc on Base, the issuer's own contract.
 export const EXAMPLE_TOKEN = '0xb20000000000000000000078ee7ce2fe4908108c'
@@ -223,7 +226,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
         description: 'Free: 1 unit of the rate limit, a batch one unit per ' + ADDRESSES_PER_UNIT + ' addresses. listed: false means not on this issuer\'s list, never "fake"; a look-alike carries impostor.',
         parameters: [
           chainParam('verify'),
-          { name: 'address', in: 'query', schema: ADDRESS, example: EXAMPLE_TOKEN, description: 'one address; or addresses' },
+          { name: 'address', in: 'query', schema: VERIFY_ADDRESS, example: EXAMPLE_TOKEN, description: 'one address; or addresses' },
           { name: 'addresses', in: 'query', schema: { type: 'string' }, description: `up to 50 comma-separated addresses, free; up to ${PAID_VERIFY_BATCH} with a pass or a key that opens what a pass opens (X-POS-Key)` },
           { name: 'receipt', in: 'query', schema: { type: 'string', enum: ['1'] }, description: 'with address: add a receipt to keep' },
         ],

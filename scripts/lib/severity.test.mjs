@@ -24,7 +24,7 @@ console.log('every alert key has a level')
   // The files that make alert keys. A key is read where it is written: `key: '...'`, `key = '...'`, put('...'),
   // check('...'); the part that varies (${...}, or a string added after a trailing ':') stands as X.
   const EMITTERS = ['scripts/stocks/health-check.mjs', 'scripts/stocks/limit-alerts.mjs', 'scripts/stocks/simulate-probe.mjs', 'scripts/stocks/live-invariants.mjs',
-    'scripts/stocks/notify-failure.mjs', 'scripts/stocks/alert-digest.mjs', 'scripts/stocks/timer-checks.mjs', 'scripts/stocks/peg-audit.mjs', 'scripts/canary.mjs']
+    'scripts/stocks/notify-failure.mjs', 'scripts/stocks/alert-digest.mjs', 'scripts/stocks/timer-checks.mjs', 'scripts/stocks/peg-audit.mjs', 'scripts/canary.mjs', 'scripts/stocks/verify-only-alerts.mjs']
   const keys = new Set()
   for (const f of EMITTERS) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8')

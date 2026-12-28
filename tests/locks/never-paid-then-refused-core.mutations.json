@@ -1,0 +1,52 @@
+{
+  "_finding": "The answer before the payment (27.12): made once, never made whole for a costly call not paid yet, and a silent route is a fault.",
+  "target": "apps/answer-first.mjs",
+  "runner": [
+    "node",
+    "apps/never-paid-then-refused.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the answer is made again for the caller",
+      "find": "  const answer = () => (made ??= Promise.resolve().then(make))\n",
+      "replace": "  const answer = () => Promise.resolve().then(make)\n",
+      "expect": "FAIL an answer is made once, whoever asks for it first"
+    },
+    {
+      "name": "the refusal a look found is not the answer",
+      "find": "    made = Promise.resolve(found)\n",
+      "replace": "",
+      "expect": "FAIL a refusal the look finds is the answer"
+    },
+    {
+      "name": "a costly answer is made to learn whether it is refused",
+      "find": "    if (made || !look) return",
+      "replace": "    if (made || look || !look) return",
+      "expect": "FAIL a costly answer is not made to learn whether it is refused"
+    },
+    {
+      "name": "a route that says nothing passes for an answer",
+      "find": "  if (!out.sent) throw new Error('the route made no answer')\n",
+      "replace": "",
+      "expect": "FAIL a route that says nothing is a fault, not an answer"
+    },
+    {
+      "name": "a refused ticker's own words are kept",
+      "find": "  const bare = { error: NO_CANDIDATES,",
+      "replace": "  const bare = { ...said, error: NO_CANDIDATES,",
+      "expect": "FAIL a ticker refused without its candidates"
+    },
+    {
+      "name": "a simulation's candidates are left in",
+      "find": "    const kept = { ...rest, summary: NO_CANDIDATES, verdict: { ...said.verdict, candidates: [] } }\n",
+      "replace": "    const kept = said\n",
+      "expect": "FAIL /api/simulate: past the minute with a payment not taken, the reason without them, and why"
+    },
+    {
+      "name": "a tool's failure of ours counts as what was asked",
+      "find": "said?.action === 'ask_again_later' ? 503 : 400",
+      "replace": "400",
+      "expect": "FAIL a tool's refusal: 0 for an answer, 503 when it is to be asked again, else 400"
+    }
+  ]
+}

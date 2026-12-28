@@ -128,7 +128,8 @@ export function createScanBudget ({ perMin = SCAN_NODE_CALLS_PER_MIN, share = SC
     reserve,
     reserveMode,
     // `paid`: true only for what the server verified (a live pass, a partner key); anything else stops short of the reserve.
-    take (n = 1, client = null, paid = false) {
+    // `look`: the same answer, and nothing is reserved.
+    take (n = 1, client = null, paid = false, look = false) {
       const t = now()
       while (taken.length && t - taken[0][0] >= 60_000) {
         const [, k, c] = taken.shift()
@@ -137,9 +138,10 @@ export function createScanBudget ({ perMin = SCAN_NODE_CALLS_PER_MIN, share = SC
       }
       if (!(n > 0) || used + n > cap) return false
       // Into the reserve unpaid: refused when enforced; in shadow served, and only counted.
-      if (paid !== true && used + n > cap - reserve && decide(reserveMode, 'scan_reserve', onRule) === 'refuse') return false
+      if (paid !== true && used + n > cap - reserve && decide(reserveMode, 'scan_reserve', look ? undefined : onRule) === 'refuse') return false
       const held = client != null ? (byClient.get(client) || 0) : 0
       if (client != null && held > 0 && held + n > clientCap) return false
+      if (look) return true
       taken.push([t, n, client]); used += n
       if (client != null) byClient.set(client, (byClient.get(client) || 0) + n)
       return true
@@ -367,7 +369,8 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     }
   }
 
-  async function run ({ wallet, chains, client = null, paid = false }, emit) {
+  // `look`: null when the scan would go to a node; else it runs on to its refusal, which asks none.
+  async function run ({ wallet, chains, client = null, paid = false, look = false }, emit) {
     const deadline = now() + budgetMs
     const built = { n: 0 }
     const summary = { original: 0, lookalike: 0, unlisted: 0, unknown: 0, read: 0, unread: 0, unread_lookalikes: 0, list_stale: 0, chains: {} }
@@ -375,7 +378,8 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     // whole or refused whole, so a caller near its share never pays for one chain scanned and the other refused busy.
     const plans = chains.map(planChain)
     const cost = plans.reduce((s, p) => s + (p.error ? 0 : p.cost), 0)
-    const granted = cost > 0 && permit(cost, client, paid === true)
+    const granted = cost > 0 && permit(cost, client, paid === true, look)
+    if (look && granted) return null
     const rowsOf = new Map() // chain → its holdings, said only once the final list check is done
     for (const plan of plans) {
       const chain = plan.chain

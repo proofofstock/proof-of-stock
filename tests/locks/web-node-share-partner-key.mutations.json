@@ -20,8 +20,8 @@
     },
     {
       "name": "MCP drops the key's id",
-      "find": "partner: who.partner === true, partnerId: who.partnerId ?? null, msg })",
-      "replace": "partner: who.partner === true, msg })",
+      "find": "partner: who.partner === true, partnerId: who.partnerId ?? null, given, seen, msg })",
+      "replace": "partner: who.partner === true, given, seen, msg })",
       "expect": "FAIL ...one key is one caller from any address"
     }
   ]

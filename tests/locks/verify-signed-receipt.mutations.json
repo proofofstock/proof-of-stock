@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "the signed branch builds its receipt without the attestation",
-      "find": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = receiptOf()\n",
-      "replace": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = { receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now(), listsRead: receiptOf().receipt.lists_read }), extra: {} }\n",
+      "find": "    if (signedFields && url.searchParams.get('receipt') === '1') {\n      const signed = receiptOf()\n",
+      "replace": "    if (signedFields && url.searchParams.get('receipt') === '1') {\n      const signed = { receipt: makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now(), listsRead: receiptOf().receipt.lists_read }), extra: {} }\n",
       "expect": "FAIL a signed verdict with a receipt: the receipt carries its attestation"
     },
     {
       "name": "the signed branch without the lists a negative verdict rests on",
-      "find": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = receiptOf()\n",
-      "replace": "      if (signedFields && url.searchParams.get('receipt') === '1') {\n        const signed = withAttestation(easSigner, makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }), now(), clientKey(clientIp(req)), { coverage: r.body.coverage_verdict })\n",
+      "find": "    if (signedFields && url.searchParams.get('receipt') === '1') {\n      const signed = receiptOf()\n",
+      "replace": "    if (signedFields && url.searchParams.get('receipt') === '1') {\n      const signed = withAttestation(easSigner, makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at: now() }), now(), clientKey(clientIp(req)), { coverage: r.body.coverage_verdict })\n",
       "expect": "FAIL ...and a not-listed one names every list read on the chain"
     }
   ]

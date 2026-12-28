@@ -282,7 +282,7 @@ export const MATRIX_NOTE = 'Each venue\'s premium is its on-chain price over its
  * equals that token's passport: the reference's age is computed against `now`, the multiplier is the reading's, and the
  * premium at the reference's own time comes from the same readings.
  */
-function venueOf (chain, r, window, now, staleS) {
+export function venueOf (chain, r, window, now, staleS) {
   const entry = window && window.byToken ? window.byToken.get(r.address) : null
   const l = entry && entry.latest
   const ref = l ? l.reference : r.reference

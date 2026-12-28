@@ -1,0 +1,154 @@
+{
+  "_finding": "Trade evidence, step one: a gap is never a yes, a time without our signature proves nothing, and \"whose request this was\" is said beside every conclusion.",
+  "target": "scripts/lib/trade-evidence/report.ts",
+  "runner": [
+    "node",
+    "scripts/trade-evidence.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the line about whose request it was is dropped",
+      "find": "whose_request: WHOSE_REQUEST,",
+      "replace": "whose_request: outcome === 'allowed_before_trade' ? '' : WHOSE_REQUEST,",
+      "expect": "FAIL beside every conclusion, in every form: whose request this was is not proven"
+    },
+    {
+      "name": "no word at the top about an answer not shown to be ours",
+      "find": "    standing: signedByUs ? null :",
+      "replace": "    standing: true ? null :",
+      "expect": "FAIL ...it says at the top that anyone can write such a file"
+    },
+    {
+      "name": "the holder's word is a time",
+      "find": "  if (!standing) return cannot('holders_word'",
+      "replace": "  if (false) return cannot('holders_word'",
+      "expect": "FAIL ...its times are the holder's word"
+    },
+    {
+      "name": "an answer issued after the block is in time",
+      "find": "  if (issuedAt > f.blockTime + CLOCK_SKEW_S) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL issued after the block: exit 2"
+    },
+    {
+      "name": "an expired answer is in time",
+      "find": "  if (f.blockTime > validUntil + CLOCK_SKEW_S) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL expired before the block: exit 2"
+    },
+    {
+      "name": "the order of the blocks is not looked at",
+      "find": "  if (answer.block !== null && answer.block >= f.block) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL made at a later block than the transaction"
+    },
+    {
+      "name": "a time that does not fit is let through",
+      "find": "  if (gap <= 0 || left < 0) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL in the same second as the block"
+    },
+    {
+      "name": "the block the answer names need not exist",
+      "find": "  if (!f.answerBlock || f.answerBlock.hash !== answer.blockHash) return cannot('answer_block_not_on_chain'",
+      "replace": "  if (!f.answerBlock) return cannot('answer_block_not_on_chain'",
+      "expect": "FAIL the block it names is not on the chain: cannot tell"
+    },
+    {
+      "name": "a transaction that is not final is a fact",
+      "find": "chain && chain.ok && chain.facts.final ? chain.facts : null",
+      "replace": "chain && chain.ok ? chain.facts : null",
+      "expect": "FAIL one of the two has not seen it final"
+    },
+    {
+      "name": "received is received for money",
+      "find": "  if (w.paid.word !== 'yes') return",
+      "replace": "  if (false) return",
+      "expect": "FAIL no payment: received, exit 5"
+    },
+    {
+      "name": "an answer that denied the buy allowed it",
+      "find": "  if (w.allowed.word !== 'yes') return w",
+      "replace": "  if (false) return w",
+      "expect": "FAIL received against an answer that denied it: exit 7"
+    },
+    {
+      "name": "a time that is not shown is not in the way",
+      "find": "  if (w.intact.word !== 'yes' || w.issued.word !== 'yes' || w.in_time.word !== 'yes') return 'cannot_tell'\n",
+      "replace": "",
+      "expect": "FAIL in the same second as the block"
+    },
+    {
+      "name": "the limits are dropped",
+      "find": "    'This shows that an answer existed. It does not show that the agent, or anyone, read it.',\n",
+      "replace": "",
+      "expect": "FAIL the limits are always there"
+    },
+    {
+      "name": "the transaction's own block is before it",
+      "find": "answer.block >= f.block) return",
+      "replace": "answer.block > f.block) return",
+      "expect": "FAIL made at the very block the transaction is in"
+    },
+    {
+      "name": "our clock is believed below the block the answer names",
+      "find": "Math.max(issuedAt, f.answerBlock.time)",
+      "replace": "issuedAt",
+      "expect": "FAIL the block it names is as young as the transaction's"
+    },
+    {
+      "name": "only the block the answer names is a clock",
+      "find": "Math.max(issuedAt, f.answerBlock.time)",
+      "replace": "f.answerBlock.time",
+      "expect": "FAIL one second before it: in time, by two clocks"
+    },
+    {
+      "name": "a close call is not said",
+      "find": "  if (gap < CLOCK_SKEW_S || left < CLOCK_SKEW_S) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL one second before it: in time, by two clocks"
+    },
+    {
+      "name": "a close call is not said in the headline",
+      "find": "byClocks ? `${OUTCOMES[outcome].says} ${TWO_CLOCKS}` : ",
+      "replace": "",
+      "expect": "FAIL ...said in the line and in the headline"
+    },
+    {
+      "name": "a refusal is hidden behind an open question about money",
+      "find": "  if (w.allowed.word !== 'yes') return w.allowed.word === 'no' ? 'answer_did_not_allow' : 'cannot_tell'\n  if (w.paid.word !== 'yes') return 'received_payment_not_shown'\n",
+      "replace": "  if (w.paid.word !== 'yes') return 'received_payment_not_shown'\n  if (w.allowed.word !== 'yes') return w.allowed.word === 'no' ? 'answer_did_not_allow' : 'cannot_tell'\n",
+      "expect": "FAIL ...and the refusal is said even when no payment is shown"
+    },
+    {
+      "name": "one's own nodes are enough for a yes",
+      "find": "  if (ownNodes) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL on one's own nodes alone it is never exit 0"
+    },
+    {
+      "name": "one's own nodes are not said beside the conclusion",
+      "find": "nodes_note: ownNodes ? OWN_NODES : null",
+      "replace": "nodes_note: null",
+      "expect": "FAIL ...they are said to be one's own beside the conclusion"
+    },
+    {
+      "name": "what a stranger's verdict allowed is a green yes",
+      "find": "  if (answer.action === 'buy_ok' && !ours) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL signed by a test-stage key: no standing"
+    },
+    {
+      "name": "a token of a stranger's answer is trusted to write true logs",
+      "find": "  if (!signedByUs || answer?.verdict !== 'listed') limits.push(",
+      "replace": "  if (false) limits.push(",
+      "expect": "FAIL a token that is not shown to be on an issuer's list"
+    },
+    {
+      "name": "exit 6 says that nobody received it",
+      "find": "to the wallet named, or to any wallet it shows.",
+      "replace": "to a wallet.",
+      "expect": "FAIL ...and the headline does not say that nobody got it"
+    }
+  ]
+}

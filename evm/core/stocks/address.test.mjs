@@ -6,7 +6,7 @@
 import fs from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { normAddress, isCanonicalAddress, addressFormOf, EVM_ADDRESS } from './address.mjs'
+import { normAddress, isCanonicalAddress, isKeptAddress, foldAddress, addressFormOf, EVM_ADDRESS } from './address.mjs'
 import { CHAIN_IDS } from './chains.mjs'
 
 let passed = 0, failed = 0
@@ -53,6 +53,46 @@ console.log('chains not served')
   check('an unknown chain has no addresses', normAddress('solana', LOW) === null && normAddress('ethereum', LOW) === null)
   check('an inherited name is not a chain', normAddress('__proto__', LOW) === null && normAddress('constructor', LOW) === null)
   check('an unknown chain has no address form', addressFormOf('solana') === null)
+}
+
+console.log('Solana, while its switch is on')
+{
+  const probe = `
+    const { normAddress, isCanonicalAddress, isKeptAddress, foldAddress, addressFormOf } = await import('./address.mjs')
+    const M = 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB', L = '${LOW}'
+    console.log(JSON.stringify({ itself: normAddress('solana', M) === M && isCanonicalAddress('solana', M) && isKeptAddress('solana', M) && foldAddress(M) === M,
+      other: [M.toLowerCase(), M.toUpperCase(), ' ' + M, M + ' ', M.slice(1), M.slice(0, 20), L, L.toUpperCase(), '', null, 5].map((x) => normAddress('solana', x)),
+      kept: [M.toLowerCase(), L].map((x) => isKeptAddress('solana', x)), base: [normAddress('base', M), isKeptAddress('base', M), normAddress('base', L) === L], form: addressFormOf('solana') }))`
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8', env: { ...process.env, STP_CHAIN_SOLANA: '1' } })
+  const o = JSON.parse(r.stdout || 'null') || {}
+  check('a base58 mint is itself, letter for letter', o.itself === true, r.stderr)
+  check('another case, a space, a letter less and a hex address are none', o.other?.length === 11 && o.other.every((/** @type {unknown} */ x) => x === null) && o.kept?.every((/** @type {unknown} */ x) => x === false), JSON.stringify(o))
+  check('Base takes hex alone, as before', JSON.stringify(o.base) === '[null,false,true]' && /base58/.test(o.form), JSON.stringify(o))
+  check('where the chain is not at hand, hex is folded and nothing else is', foldAddress(MIXED) === LOW && foldAddress('0X' + LOW.slice(2)) === LOW && foldAddress('XsDo') === 'XsDo' && foldAddress(null) === '')
+  check('a list kept for a chain not served is hex in lowercase', isKeptAddress('bsc', LOW) && !isKeptAddress('bsc', MIXED) && !isKeptAddress('solana', 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB'))
+}
+
+console.log('no letter is lowered on the way to a verdict')
+{
+  // Base58 lowered is another address, so an answer for a chain served for verify alone lowers nothing outside address.mjs.
+  // Each line that does lower something in these files is written here, with why it may.
+  const may = {
+    'evm/core/stocks/address.mjs': ["if (kind === 'evm') { const a = s.toLowerCase();", 'return /^0x/i.test(a) ? a.toLowerCase() : a',
+      // Only to refuse: is an address that is on no list a listed one with its case changed.
+      'new Set(records.map((r) => r.address.toLowerCase()))', 'caseless.has(address.toLowerCase())'],
+    'evm/core/stocks/verify.mjs': ["const addr = String(address || '').toLowerCase()"], // trustOf: the factory mirrors of Base and Robinhood Chain
+    'evm/core/stocks/listing-hold.mjs': ["const v = String(op ?? '').toLowerCase()"], // an operator's host name
+  }
+  const files = ['evm/core/stocks/address.mjs', 'evm/core/stocks/base58.mjs', 'evm/core/stocks/token-2022.mjs', 'evm/core/stocks/verify.mjs', 'evm/core/stocks/chain-lock.mjs', 'evm/core/stocks/listing-hold.mjs', 'evm/core/stocks/list-proof.mjs', 'evm/core/stocks/xstocks.mjs', 'evm/core/stocks/issuers.mjs', 'evm/core/stocks/next-steps.mjs', 'evm/core/stocks/coverage.mjs',
+    'apps/stocks-verify-only.mjs', 'apps/stocks-co-issuers.mjs', 'apps/stocks-listing-hold.mjs', 'apps/solana-mint-reader.mjs', 'apps/next-steps-web.mjs']
+  const bare = []
+  for (const f of files) {
+    const allowed = /** @type {Record<string, string[]>} */ (may)[f] || []
+    for (const line of fs.readFileSync(fileURLToPath(new URL('../../../' + f, import.meta.url)), 'utf8').split('\n')) {
+      if (!/^\s*(\/\/|\*|\/\*)/.test(line) && /to(Locale)?(Lower|Upper)Case/.test(line) && !allowed.some((x) => line.includes(x))) bare.push(f + ': ' + line.trim().slice(0, 120))
+    }
+  }
+  check('no file on the way lowers or raises a letter anywhere else', bare.length === 0, bare.join(' | '))
 }
 
 console.log('typed')

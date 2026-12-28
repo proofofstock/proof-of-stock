@@ -25,13 +25,13 @@ import path from 'node:path'
 import { listingTimeline } from '../evm/core/stocks/history.mjs'
 import { holdOf, newListingHoldMs, burstHoldMs, listGrowthMax, burstOf, burstsOfTimeline, CHAIN_CHECK_FROM } from '../evm/core/stocks/listing-hold.mjs'
 import { checkListingOnChain, LISTING_PATTERNS, WHY_CODES, NODE_ERROR_CODES } from '../evm/core/stocks/listing-chain-check.mjs'
+import { isKeptAddress } from '../evm/core/stocks/address.mjs'
 import { redactUrls, operatorName } from '../scripts/stocks/rpc-operators.mjs'
 
 export const CHECK_RETRY_MS = 10 * 60e3
 export const CHECK_MISMATCH_RETRY_MS = 60 * 60e3
 /** How long a read that drops more than the growth cap must stay the same before its drop is taken as removals. */
 export const SHRINK_CONFIRM_MS = 60 * 60e3
-const ADDRESS = /^0x[0-9a-f]{40}$/
 
 /**
  * @param {object} o
@@ -81,13 +81,13 @@ export function createListingHold ({ roots, primary, now, fetchImpl = fetch, log
         const b = JSON.parse(fs.readFileSync(firstSeenFile(chain, issuer), 'utf8'))
         if (b && b.chain === chain && b.issuer === issuer && b.first_seen && typeof b.first_seen === 'object') {
           // The later of the two times wins (a re-listing is the newer time; every doubt holds longer, review 11.12).
-          for (const [a, t] of Object.entries(b.first_seen)) { const ms = Date.parse(t); if (ADDRESS.test(a) && Number.isFinite(ms) && !(s.firstSeen.get(a) >= ms)) s.firstSeen.set(a, ms) }
+          for (const [a, t] of Object.entries(b.first_seen)) { const ms = Date.parse(t); if (isKeptAddress(chain, a) && Number.isFinite(ms) && !(s.firstSeen.get(a) >= ms)) s.firstSeen.set(a, ms) }
           // The newer of the two reads is the one a new address is compared with: the archive lags the server's reads.
           const keptAt = Date.parse(b.present_at)
-          if (Array.isArray(b.present) && (!s.present || (Number.isFinite(keptAt) && !(s.presentAt >= keptAt)))) { s.present = new Set(b.present.filter((a) => ADDRESS.test(a))); s.presentAt = Number.isFinite(keptAt) ? keptAt : null }
+          if (Array.isArray(b.present) && (!s.present || (Number.isFinite(keptAt) && !(s.presentAt >= keptAt)))) { s.present = new Set(b.present.filter((a) => isKeptAddress(chain, a))); s.presentAt = Number.isFinite(keptAt) ? keptAt : null }
           // Vouched for by nobody when kept; an archive that has the address now gives it a real time.
-          for (const a of Array.isArray(b.unverified) ? b.unverified : []) if (ADDRESS.test(a) && !(s.baseline === 'archive' && s.firstSeen.get(a) > 0)) s.unverified.add(a)
-          for (const [a, t] of Object.entries(b.bursts || {})) { const ms = Date.parse(t); if (ADDRESS.test(a) && Number.isFinite(ms) && !s.bursts.has(a)) s.bursts.set(a, ms) }
+          for (const a of Array.isArray(b.unverified) ? b.unverified : []) if (isKeptAddress(chain, a) && !(s.baseline === 'archive' && s.firstSeen.get(a) > 0)) s.unverified.add(a)
+          for (const [a, t] of Object.entries(b.bursts || {})) { const ms = Date.parse(t); if (isKeptAddress(chain, a) && Number.isFinite(ms) && !s.bursts.has(a)) s.bursts.set(a, ms) }
           if (s.firstSeen.size && !s.baseline) s.baseline = 'kept'
         }
       } catch (e) { if (!(e && e.code === 'ENOENT')) log(`[listing-hold] ${k}: the kept first-seen file is not read (${String(e && (e.code || e.message)).slice(0, 80)})`) }
@@ -126,7 +126,7 @@ export function createListingHold ({ roots, primary, now, fetchImpl = fetch, log
     // archive reads (outside review, 11.12: a read failure must not turn the hold off).
     if (s.error && !s.baseline) return
     const cur = new Set()
-    for (const r of records) { const a = r && r.address; if (ADDRESS.test(String(a))) cur.add(a) }
+    for (const r of records) { const a = r && r.address; if (isKeptAddress(chain, a)) cur.add(a) }
     // A read that drops more addresses than the growth cap is a failed read, not removals (outside review, 15.12): a short
     // or empty 200 from the issuer would otherwise make every missing token "removed", then re-listed and held as new on
     // the next good read. It throws, and the caller refuses the read. The same list read again SHRINK_CONFIRM_MS later is
@@ -188,7 +188,7 @@ export function createListingHold ({ roots, primary, now, fetchImpl = fetch, log
         const b = JSON.parse(fs.readFileSync(checksFile(chain), 'utf8'))
         // Only a confirmation is kept across a restart: anything else is asked again.
         for (const [a, r] of Object.entries(b && b.chain === chain && b.results ? b.results : {})) {
-          if (ADDRESS.test(a) && r && r.status === 'confirmed' && Array.isArray(r.operators) && r.operators.length === 2) m.set(a, { status: 'confirmed', at: r.at ?? null, operators: r.operators.map(operatorName).filter(Boolean), block: Number.isInteger(r.block) ? r.block : null, why: null, ...(typeof r.created_at === 'string' ? { created_at: r.created_at } : {}) })
+          if (isKeptAddress(chain, a) && r && r.status === 'confirmed' && Array.isArray(r.operators) && r.operators.length === 2) m.set(a, { status: 'confirmed', at: r.at ?? null, operators: r.operators.map(operatorName).filter(Boolean), block: Number.isInteger(r.block) ? r.block : null, why: null, ...(typeof r.created_at === 'string' ? { created_at: r.created_at } : {}) })
         }
       } catch (e) { if (!(e && e.code === 'ENOENT')) log(`[listing-hold] ${chain}: the kept chain checks are not read (${String(e && (e.code || e.message)).slice(0, 80)})`) }
     }

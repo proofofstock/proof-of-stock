@@ -38,8 +38,8 @@
     },
     {
       "name": "the reserve's switch ignored: always enforced",
-      "find": "&& decide(reserveMode, 'scan_reserve', onRule) === 'refuse') return false",
-      "replace": "&& decide('enforce', 'scan_reserve', onRule) === 'refuse') return false",
+      "find": "&& decide(reserveMode, 'scan_reserve', look",
+      "replace": "&& decide('enforce', 'scan_reserve', look",
       "expect": "FAIL shadow: an unpaid scan into the reserve is served as before"
     },
     {
@@ -56,14 +56,14 @@
     },
     {
       "name": "the scan never says it is paid",
-      "find": "    const granted = cost > 0 && permit(cost, client, paid === true)\n",
-      "replace": "    const granted = cost > 0 && permit(cost, client, false)\n",
+      "find": "    const granted = cost > 0 && permit(cost, client, paid === true, look)\n",
+      "replace": "    const granted = cost > 0 && permit(cost, client, false, look)\n",
       "expect": "FAIL a paid scan asks the budget as paid"
     },
     {
       "name": "a truthy claim reaches the budget as paid",
-      "find": "permit(cost, client, paid === true)",
-      "replace": "permit(cost, client, paid)",
+      "find": "permit(cost, client, paid === true, look)",
+      "replace": "permit(cost, client, paid, look)",
       "expect": "FAIL a paid scan asks the budget as paid"
     },
     {

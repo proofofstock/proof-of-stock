@@ -32,7 +32,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { API_EXACT, API_PREFIXES } from '../../apps/api-routes.mjs'
+import { API_EXACT, API_PREFIXES, API_SWITCHED } from '../../apps/api-routes.mjs'
 import { TOOL_ORDER, ADDRESSES_PER_UNIT, MAX_VERIFY_BATCH, SCAN_EXAMPLE_WALLET } from '../../apps/stocks-mcp-http.mjs'
 import { FREE_PER_MINUTE, PASSPORT_UNITS, SIMULATE_UNITS, SIMULATE_WALLET_UNITS, batchUnits } from '../../apps/stocks-web.mjs'
 import { SCAN_UNITS } from '../../apps/stocks-wallet-scan.mjs'
@@ -504,6 +504,7 @@ export const ROUTE_PROBES = {
   '/api/status/payments': [{ name: 'valid', path: '/api/status/payments', expect: [200] }],
   '/api/status/signals': [{ name: 'valid', path: '/api/status/signals', expect: [200] }],
   '/api/status/sitemap': [{ name: 'valid', path: '/api/status/sitemap', expect: [200] }],
+  '/api/status/verify-only': [{ name: 'valid, or 404 while no such chain is on', path: '/api/status/verify-only', expect: [200, 404], kind: 'any' }],
   '/api/pass': [{ name: 'the 402 offer, never paid', path: '/api/pass', units: 0, expect: [402, 404], kind: 'offer' }],
   '/api/hit': [{ name: 'a page view ping (our user agent is not counted)', path: '/api/hit?p=%2F', units: 0, expect: [204], kind: 'empty' }],
   '/api/exam': [{ name: 'valid', path: '/api/exam', expect: [200] }],
@@ -758,7 +759,7 @@ export async function runAudit (o) {
         const known = API_EXACT.includes(r) || API_PREFIXES.some(([pre]) => r.startsWith(pre) || pre === r + '/') || r in PLAIN_ROUTES || r.startsWith('/api/key30')
         if (!known) add({ area: 'surface', target: 'docs/reference/http-api.md', check: 'every documented /api/ route is in apps/api-routes.mjs', severity: 'fail', detail: r })
       }
-      for (const r of API_EXACT) if (!httpApiMd.includes('`' + r) && !httpApiMd.includes(r + '`') && !httpApiMd.includes(r + '?') && !httpApiMd.includes(r + ')')) add({ area: 'surface', target: r, check: 'the route is named in the HTTP reference', severity: 'warn', detail: 'undocumented route' })
+      for (const r of API_EXACT) if (!API_SWITCHED.includes(r) && !httpApiMd.includes('`' + r) && !httpApiMd.includes(r + '`') && !httpApiMd.includes(r + '?') && !httpApiMd.includes(r + ')')) add({ area: 'surface', target: r, check: 'the route is named in the HTTP reference', severity: 'warn', detail: 'undocumented route' })
       // The docs' own figures.
       if (want('consistency')) {
         const pass = await ask({ path: '/api/pass', units: 0 })

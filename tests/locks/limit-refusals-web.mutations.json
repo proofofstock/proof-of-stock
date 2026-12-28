@@ -14,8 +14,8 @@
     },
     {
       "name": "a partner's served calls are not counted",
-      "find": "{ limitLog.partnerServed(pk.key, units); if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value); if (who) { who.partner = true; who.partnerId = pk.key.id }; return false }",
-      "replace": "{ if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value); if (who) { who.partner = true; who.partnerId = pk.key.id }; return false }",
+      "find": "limitLog.partnerServed(pk.key, units); if (obo?.ok",
+      "replace": "if (obo?.ok",
       "expect": "FAIL the file stp-health reads names the key by id and name"
     },
     {

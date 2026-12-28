@@ -180,6 +180,15 @@ export function createLimitLog ({ file = null, now = Date.now, log = () => {}, s
       const inMinute = minuteUnits(key, u)
       if (inMinute > p.peak_units_min) p.peak_units_min = inMinute
     },
+    /** Units of a served call given back to the key (a refused or failed call). The minute's peak stands as it was reached. */
+    partnerReturned (key, units) {
+      const u = int(units)
+      if (!u) return
+      const p = partnerOf(hourNow(), key)
+      p.units = Math.max(0, p.units - u)
+      const m = minutes.get(ID_RE.test(String(key && key.id)) ? key.id : OTHER)
+      if (m && m.minute === minuteOf(now())) m.units = Math.max(0, m.units - u)
+    },
     /** A partner key refused for its rate (the 429): never a wrong or revoked key, which is a 401 and not a limit. */
     partnerRefused (key, units = 1) {
       const u = int(units) || 1

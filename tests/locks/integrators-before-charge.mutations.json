@@ -38,8 +38,8 @@
     },
     {
       "name": "an MCP batch counted twice",
-      "find": "charge, countOnBehalf: false })",
-      "replace": "charge })",
+      "find": "charge, countOnBehalf: false, refuses: first.refuses, id: msg.id })",
+      "replace": "charge, refuses: first.refuses, id: msg.id })",
       "expect": "FAIL one MCP batch is one call in the count"
     },
     {

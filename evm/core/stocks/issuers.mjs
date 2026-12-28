@@ -14,6 +14,8 @@
 // ⚠ asset_class says what the issuer issues, not what the token is worth: 'stock' for every issuer read today. A token
 //   that is listed nowhere has asset_class null, never a guess from its name.
 
+import { foldAddress } from './address.mjs'
+
 export const ASSET_CLASSES = Object.freeze(['stock'])
 
 export const ISSUERS = Object.freeze({
@@ -21,6 +23,8 @@ export const ISSUERS = Object.freeze({
   robinhood: Object.freeze({ label: 'Robinhood', asset_class: 'stock' }),
   ondo: Object.freeze({ label: 'Ondo', asset_class: 'stock' }),
   dinari: Object.freeze({ label: 'Dinari', asset_class: 'stock' }),
+  // Read only on a chain behind its switch (VERIFY_ONLY_ISSUERS below).
+  xstocks: Object.freeze({ label: 'xStocks', asset_class: 'stock' }),
 })
 
 /** What an issuer issues, or null for an issuer this site does not read (and for null). */
@@ -76,6 +80,18 @@ export function coListIsFresh (l, now, freshS = null) {
 export const CO_ISSUERS = Object.freeze(Object.assign(Object.create(null), { robinhood: Object.freeze(['ondo']), base: Object.freeze(['dinari']) }))
 
 /**
+ * The issuers of the chains that answer `verify` alone (evm/core/stocks/chains.mjs verifyOnlyChains), served by
+ * apps/stocks-verify-only.mjs: the primary, whose list decides, and the co-issuers, whose lists only widen the yes. Kept
+ * apart from CO_ISSUERS, which names the chains of the price recorder: nothing that loops over those sees these.
+ */
+export const VERIFY_ONLY_ISSUERS = Object.freeze(Object.assign(Object.create(null), {
+  bsc: Object.freeze({ primary: 'xstocks', co: Object.freeze(['ondo']) }),
+  solana: Object.freeze({ primary: 'xstocks', co: Object.freeze([]) }),
+}))
+/** Issuers known to have tokens on a chain whose own list is not read there: named in the coverage note of a "not listed". */
+export const UNREAD_ISSUERS = Object.freeze(Object.assign(Object.create(null), { solana: Object.freeze(['ondo']) }))
+
+/**
  * The co-issuer lists of one chain that may decide an answer now.
  * @param {Array<{issuer:string, records:object[]|null, at:number|null}>} lists
  * @returns {{ fresh: Array<{issuer, records, at}>, stale: string[] }}  stale: issuers whose list is old or never read
@@ -92,7 +108,7 @@ export function freshCoLists (lists, now, freshS = null) {
 
 /** The co-issuer record for an address, from fresh lists only: { issuer, record, at } or null. */
 export function coListingOf (address, fresh) {
-  const a = String(address || '').toLowerCase()
+  const a = foldAddress(address)
   for (const l of fresh || []) {
     const r = l.records.find((x) => x.address === a)
     if (r) return { issuer: l.issuer, record: r, at: l.at }

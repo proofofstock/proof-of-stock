@@ -179,7 +179,7 @@ export async function runCanary ({ site = 'https://proofofstock.com', oldHost = 
     }
     for (const p of MACHINE_PATHS) await ask(p)
     // The frozen lists, as the old host itself names them, on the old host.
-    for (const c of chainsFor('verify')) {
+    for (const c of chainsFor('peg')) {
       if (!frozen[c]) { bad.push(`no ${c} frozen list named by ${new URL(O).host}/verify`); continue }
       await ask({ path: frozen[c], want: [200] })
     }

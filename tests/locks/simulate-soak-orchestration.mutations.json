@@ -9,8 +9,8 @@
   "mutations": [
     {
       "name": "a refusal is answered only after the quotes",
-      "find": "    if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, body: assemble(",
-      "replace": "    if (false) return { status: 200, body: assemble(",
+      "find": "    if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, refused: 400, body: assemble(",
+      "replace": "    if (false) return { status: 200, refused: 400, body: assemble(",
       "expect": "FAIL a refused answer has no quote"
     },
     {

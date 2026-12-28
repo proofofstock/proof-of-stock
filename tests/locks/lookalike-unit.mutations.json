@@ -1,0 +1,22 @@
+{
+  "_finding": "The look-alike unit is a file only (27.12): off the list of units that are not installed, the next deploy would stop and ask for it.",
+  "target": "deployment/systemd/NOT-INSTALLED.txt",
+  "runner": [
+    "node",
+    "scripts/stocks/lookalike-collect.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the unit leaves the list of units that are not installed",
+      "find": "stp-lookalikes.service: inert",
+      "replace": "# stp-lookalikes.service: inert",
+      "expect": "FAIL the unit and its timer are on the list of units that are not installed"
+    },
+    {
+      "name": "...or its timer",
+      "find": "stp-lookalikes.timer: inert",
+      "replace": "# stp-lookalikes.timer: inert",
+      "expect": "FAIL the unit and its timer are on the list of units that are not installed"
+    }
+  ]
+}

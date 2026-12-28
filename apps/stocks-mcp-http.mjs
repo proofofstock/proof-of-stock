@@ -36,7 +36,10 @@ import { WALLET_VERDICTS } from './stocks-wallet-scan.mjs'
 import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from '../evm/core/stocks/ticker-arg.mjs'
 import { withNextResult, withFix, messageWithFix } from './next-steps-web.mjs'
 import { heldError, OWN_SENTENCE_REASONS } from '../evm/core/stocks/listing-hold.mjs'
-import { chainsFor, chainWords } from '../evm/core/stocks/chains.mjs'
+import { chainsFor, chainWords, hasCapability, isChain, verifyOnlyChains } from '../evm/core/stocks/chains.mjs'
+import { VERIFY_ONLY_LABEL } from '../evm/core/stocks/coverage.mjs'
+import { normAddress, addressFormOf, LETTER_CASE_CHANGED } from '../evm/core/stocks/address.mjs'
+import { BASE58_KEY_SHAPE } from '../evm/core/stocks/base58.mjs'
 
 /** Arguments with a signed verdict's two taken out (check_before_buy on a server that signs): what its parser reads. */
 const withoutSignedArgs = (a) => { if (!a || typeof a !== 'object' || Array.isArray(a)) return a; const { signed: _s, nonce: _n, ...rest } = a; return rest }
@@ -88,6 +91,12 @@ function allTools (maxHours) {
 const READ_ONLY = Object.freeze({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false })
 // verify: the tools that take this enum (verify, find, passport-by-list) all start from the issuer's list.
 const CHAINS_ENUM = [...chainsFor('verify')]
+/** What verify_stock_tokens says of the chains it alone answers for; nothing while none is served. */
+const VERIFY_ONLY_WORDS = verifyOnlyChains().map((c) => `, or ${c} (${/** @type {Record<string, string>} */ (VERIFY_ONLY_LABEL)[c] || c}: the issuer list only, no price and no buy check)`).join('')
+/** An address as verify_stock_tokens takes it: hex, and base58 too while Solana is served. Each is held to its own chain's form in precheck. */
+const BASE58_SERVED = isChain('solana')
+const VERIFY_ADDRESS_PATTERN = BASE58_SERVED ? `^(0x[0-9a-fA-F]{40}|${BASE58_KEY_SHAPE})$` : '^0x[0-9a-fA-F]{40}$'
+const BASE58_WORDS = BASE58_SERVED ? '; on solana, each the mint address in base58, its letter case kept' : ''
 export const MAX_VERIFY_BATCH = 50
 /** A batch check costs one rate-limit unit per this many addresses, rounded up: the MCP tool, /api/verify and /pricing. */
 export const ADDRESSES_PER_UNIT = 10
@@ -101,7 +110,7 @@ export const SAFETY_TOOLS = Object.freeze([
   {
     name: 'verify_stock_tokens',
     description: 'Call before buying, quoting or listing a tokenized stock whose contract address you hold: is each address the issuer\'s real token, or a look-alike? Returns per address listed true or false, the real address when it is an impostor, and the issuer list it was checked against. The lists: Base, Coinbase\'s; robinhood, Robinhood\'s and Ondo\'s own list there too. Up to 50 addresses per call, for example {"chain": "' + EXAMPLE_TOKEN.chain + '", "addresses": ["' + EXAMPLE_TOKEN.address + '"]}. An address on Ondo\'s list is listed with issuer ondo on that list alone (no factory check for it yet); registries_checked names every list an answer was decided against. listed=true needs the exact address on the issuer\'s list and the chain backing it: the issuer\'s factory created it (finalized blocks; on Base also a second RPC and Coinbase\'s pinned address prefix). A listed record the chain does not back yet, or contradicts, gets no verdict: the call fails, naming the address and its reason, and a brand-new listing turns listed some minutes after its creation. listed=false means "not in this issuer\'s registry", not "fake" (it may be another issuer\'s token); impostor is set only when the token copies a listed symbol or the issuer\'s naming, and then listed_address is the real one. If the registry cannot be read the call fails rather than answering false. Use it when you already hold addresses; to get the official address from a ticker or company name use find_stock_token, and for one address in depth (prices, premium, its case) get_stock_passport. An address of the wrong form refuses the whole call before any is checked. Costs one unit of the rate limit per ' + ADDRESSES_PER_UNIT + ' addresses. Each answer carries valid_until (at most 5 minutes ahead): ask again after it, never buy on an older answer. A listed token\x27s answer also carries code_fingerprint, read at checked_block: keccak256 of the token\x27s runtime code and, for a proxy, the slot that names its target (EIP-1967, its beacon, EIP-1822 or the legacy OpenZeppelin slot), the implementation and keccak256 of its code. Before you sign, send one JSON-RPC batch to your own node: eth_getCode(token), eth_getStorageAt(token, code_fingerprint.slot), for a beacon eth_call implementation() on code_fingerprint.beacon, and eth_getCode(implementation); keccak256 each code and compare. Any difference means the contract changed since this check: do not sign, check again. code_fingerprint_status is read, unavailable or off: with no fingerprint the answer is not bound to the code, so read eth_getCode yourself or check again right before signing. A proxy of "unknown" delegates through no slot followed here: its fingerprint covers the proxy\x27s own code only. Facts, not advice.',
-    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain: Robinhood\'s list, and Ondo\'s own list there)' }, addresses: { type: 'array', minItems: 1, maxItems: MAX_VERIFY_BATCH, items: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, description: 'the token contract addresses to check, 1 to 50, each 0x and 40 hex digits' } }, required: ['chain', 'addresses'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, addresses: [EXAMPLE_TOKEN.address] }] },
+    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain: Robinhood\'s list, and Ondo\'s own list there)' + VERIFY_ONLY_WORDS }, addresses: { type: 'array', minItems: 1, maxItems: MAX_VERIFY_BATCH, items: { type: 'string', pattern: VERIFY_ADDRESS_PATTERN }, description: 'the token contract addresses to check, 1 to 50, each 0x and 40 hex digits' + BASE58_WORDS } }, required: ['chain', 'addresses'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, addresses: [EXAMPLE_TOKEN.address] }] },
     annotations: { title: 'Verify stock token addresses', ...READ_ONLY },
   },
   // The wallet scan (/scan, owner 17.12: open it to agents). The wallet is the caller's to send; it is read on the chain
@@ -110,13 +119,13 @@ export const SAFETY_TOOLS = Object.freeze([
   {
     name: 'scan_wallet',
     description: 'Call with wallet, a 0x address (resolve ENS first), to learn what it holds in tokenized stocks: is any of it a look-alike, or is each the issuer\'s own token? Returns wallet_verdict (clean, lookalike, mixed, empty or incomplete) and per holding the ticker, token_address, listed true or false and, for a look-alike, real_address. Each original also carries health: its value at the issuer\'s price, the pool against that price, a halt, and a pause on the issuer\'s list and on chain, each with its source and time, or null with a why when it was not checked; while the market is closed, value.usd is null and value.last gives the issuer\'s last price apart (price_source issuer_last, as_of). Reads at one block the wallet\'s balance of every stock token on the issuers\' own lists and every look-alike we have flagged, on Base, Robinhood Chain or both. clean and empty are about the tokens we know: a token we have never seen, or a look-alike flagged after the scan, is not read, and each balance is that token\'s own contract\'s answer. incomplete: a chain asked for, or a token on it, could not be read, or an issuer list was past its last successful read (list_stale) or changed during the scan (inventory_changed), so no clean or empty is given. A holding with list_stale: true is not a current confirmation, whatever its code says. Read-only: nothing to sign, no key; the full wallet address is not stored, logged or said back. A claim about lists, not advice. Costs 15 units of the free minute.',
-    inputSchema: { type: 'object', properties: { wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the wallet address to scan: 0x followed by 40 hex characters (not an ENS name)' }, chain: { type: 'string', enum: [...CHAINS_ENUM, 'both'], description: `which chain to scan: ${chainsFor('wallet_scan').join(', ')} or both (the default)` } }, required: ['wallet'], additionalProperties: false, examples: [{ wallet: SCAN_EXAMPLE_WALLET, chain: 'base' }] },
+    inputSchema: { type: 'object', properties: { wallet: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the wallet address to scan: 0x followed by 40 hex characters (not an ENS name)' }, chain: { type: 'string', enum: [...chainsFor('wallet_scan'), 'both'], description: `which chain to scan: ${chainsFor('wallet_scan').join(', ')} or both (the default)` } }, required: ['wallet'], additionalProperties: false, examples: [{ wallet: SCAN_EXAMPLE_WALLET, chain: 'base' }] },
     annotations: { title: 'Scan a wallet for look-alike stock tokens', ...READ_ONLY },
   },
   {
     name: 'list_recent_impostors',
     description: 'Call to warn a user or screen a feed: which fake stock tokens copying a real issuer\'s name or symbol were flagged this week? Returns the look-alikes, each with what it imitates and the real address. Use list_recent_impostors to see the look-alikes alone: tokens on a chain FIRST FLAGGED IN THE LAST 7 DAYS whose symbol or name copies an issuer-listed stock token while their contract is not in that registry; for every kind of change (listings, pauses, premiums, pools, look-alike cases closed) use list_recent_signals, and to check addresses you hold verify_stock_tokens. Newest first (at most 50), optionally since an ISO time within that window. This is a window, not the whole list: the answer carries `window_days`, `count` for the window and `listed_total` for every look-alike on the list. Each names what it imitates and the listed address. The window is deliberate: the archive answers questions and is not a bulk download. Any one address gets its whole case at any age from verify_stock_tokens or get_stock_passport, and the full archive is available on request (hello@proofofstock.com). A claim with evidence, not a verdict.',
-    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, since: { type: 'string', maxLength: 29, pattern: ISO_TIME_PATTERN, description: 'only look-alikes first flagged at or after this ISO 8601 time, e.g. 2026-11-12T00:00:00Z; omit for the newest 50' } }, required: ['chain'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain }] },
+    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: [...chainsFor('impostors')], description: 'which chain and issuer list to check: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, since: { type: 'string', maxLength: 29, pattern: ISO_TIME_PATTERN, description: 'only look-alikes first flagged at or after this ISO 8601 time, e.g. 2026-11-12T00:00:00Z; omit for the newest 50' } }, required: ['chain'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain }] },
     annotations: { title: 'Recent impostors', ...READ_ONLY },
   },
 ])
@@ -154,7 +163,7 @@ export const SITE_TOOLS = Object.freeze([
   {
     name: 'list_largest_gaps',
     description: 'Call to scan a whole issuer list: which listed stock tokens trade furthest from the issuer\'s own price right now? Returns up to 12 per chain, largest premium first, each with both prices and their times. Use list_largest_gaps to rank, right now, the issuer-listed tokens whose on-chain price sits furthest from the issuer\'s own reference price (the premium), largest first, at most 12 per chain: the same board as the site\'s /api/overview. Use it to see where prices diverge across a whole list; for one token use get_stock_passport, for one share on Base against Robinhood Chain compare_venues, and to check how current the data is get_data_freshness. Each row carries the premium, the deepest pool\'s price and liquidity, the reference price, when the on-chain price was read and how old the reference is. A reading older than 30 min is left out of the ranking and counted per chain as `stale`. A premium is a fact about two prices with their times, not a trade signal or advice.',
-    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list); omit for both' } }, additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain }] },
+    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: [...chainsFor('peg')], description: 'which chain and issuer list: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list); omit for both' } }, additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain }] },
     annotations: { title: 'Largest price gaps now', ...READ_ONLY },
   },
   {
@@ -166,7 +175,7 @@ export const SITE_TOOLS = Object.freeze([
   {
     name: 'get_address_on_date',
     description: 'Call when a past trade or claim is in question: was this address the issuer\'s token, or an open look-alike case, on that UTC day? Returns the answer from the archive recorded that day, or UNKNOWN. What a contract address was on a past UTC day, from the archive recorded at the time, never from today\'s state: whether it was on the issuer\'s list in force that day (named by the list\'s hash, with the URL of that exact list), whether it was an open look-alike case and what it imitated, and that day\'s anchor. If nothing was recorded for that day the answer says UNKNOWN; it never guesses. One address, one day per call, deliberately: the archive answers questions and is not a bulk download (the full archive is available on request, hello@proofofstock.com). The days that are anchored are listed by verify_anchor. Facts with their time and source, not advice.',
-    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, address: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the token contract address, 0x and 40 hex digits' }, date: { type: 'string', maxLength: 10, pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'the UTC day to ask about, YYYY-MM-DD, e.g. 2026-11-15; today answers as of now' } }, required: ['chain', 'address', 'date'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, address: EXAMPLE_TOKEN.address, date: '2026-12-01' }] },
+    inputSchema: { type: 'object', properties: { chain: { type: 'string', enum: [...chainsFor('impostors')], description: 'which chain and issuer list: base (Coinbase\'s list) or robinhood (Robinhood Chain, Robinhood\'s list)' }, address: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$', description: 'the token contract address, 0x and 40 hex digits' }, date: { type: 'string', maxLength: 10, pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'the UTC day to ask about, YYYY-MM-DD, e.g. 2026-11-15; today answers as of now' } }, required: ['chain', 'address', 'date'], additionalProperties: false, examples: [{ chain: EXAMPLE_TOKEN.chain, address: EXAMPLE_TOKEN.address, date: '2026-12-01' }] },
     annotations: { title: 'An address on a past day', ...READ_ONLY },
   },
 ])
@@ -182,7 +191,7 @@ export const SIMULATE_TOOLS = Object.freeze([
     name: 'simulate_buy',
     description: `Call when you want the quote and a dry run without a decision: what would this dollar amount of a stock token get me right now, and would the swap go through? Returns the tokens out, the effective price and premium, gas, the sell-back and, with a public wallet, the dry run's result. Use simulate_buy to see what a given dollar amount of a stock token would get right now, with no policy and no decision; when you need ALLOW, DENY or UNKNOWN under limits, call check_before_buy instead, which runs this inside. It is a real dry run, not an estimate: live quotes for that exact size (on Base Aerodrome's own pools read from its contracts, with KyberSwap across venues as a second line; on Robinhood Chain KyberSwap), and, with a public wallet address, the exact swap the quote chose run for that wallet by eth_call and eth_simulateV1 at one pinned block against the live token contract, whose own transfer rules are never overridden. It never signs or sends anything. It prices only the issuer's own token: a look-alike or a token not on the issuer's list is refused before any quote (use_instead names the listed contract), the check verify_stock_tokens makes. A token on a list that publishes no pause state (Ondo's on Robinhood Chain, Dinari's on Base) is refused as paused_unknown every time, with no quote, until that issuer publishes one: unknown is not "not paused", and asking again does not change it. For a listed token: the tokens out, the effective price, the minimum received at your slippage, gas, the effective premium over the issuer's reference against a limit (yours, or ${DEFAULT_MAX_PREMIUM * 100}% by default, measured both ways), the sell-back of those tokens, and the market session and the reference's age. The dry run overrides only the stable balance, approval and gas the wallet lacks, and says whether the swap would revert and why; then, in the same simulated block, it sells the tokens that swap actually left in the wallet through the best exit (sell_leg: would_succeed; would_revert with sell_reverted on any revert, or sell_tax_suspected when the router minimum fails on an exit quoted at that same block; or unknown, never a pass when it could not be simulated), with the buy, sell and transfer tax apart. On Base every leg runs at the Aerodrome quote's own block. legs lists each leg on its own (venue, pools, block, amounts, impact, tax, gas, success, error); sizes gives a small reference size and max_fit_usd, the largest size that still fits. Nothing is signed or sent, and no transaction is returned. A quote lives seconds: it says when it was taken and is treated as current for ${QUOTE_TTL_S} s. The wallet goes to KyberSwap's swap builder (the aggregator) and the node for this one answer and is kept nowhere; without a wallet no address leaves this server. Never pass a private key. Costs ${SIMULATE_UNITS} units of the rate limit, ${SIMULATE_WALLET_UNITS} with a wallet. The verdict carries valid_until and, for a listed token, code_fingerprint at checked_block, as verify_stock_tokens: re-check after valid_until, and compare code_fingerprint with eth_getCode before signing. Facts, not advice.`,
     inputSchema: { type: 'object', properties: {
-      chain: { type: 'string', enum: CHAINS_ENUM, description: 'which chain and issuer list: base (Coinbase\'s list, USDC) or robinhood (Robinhood Chain, Robinhood\'s list, USDG)' },
+      chain: { type: 'string', enum: [...chainsFor('simulate')], description: 'which chain and issuer list: base (Coinbase\'s list, USDC) or robinhood (Robinhood Chain, Robinhood\'s list, USDG)' },
       token: { type: 'string', maxLength: 42, pattern: '^(0x[0-9a-fA-F]{40}|(?!0[xX])[A-Za-z0-9.\\-]{1,16})$', description: 'the token contract address, or a ticker (TSLA or TSLAc) that must match exactly one issuer-listed token on that chain' },
       usd: { type: 'number', minimum: USD_MIN, maximum: USD_MAX, description: `the amount to spend in the chain's dollar stable (USDC on Base, USDG on Robinhood Chain), ${USD_MIN} to ${USD_MAX}, at most 2 decimals` },
       slippage_bps: { type: 'integer', minimum: SLIPPAGE_MIN, maximum: SLIPPAGE_MAX, description: `the slippage for the minimum received, in basis points, ${SLIPPAGE_MIN} to ${SLIPPAGE_MAX}; default ${DEFAULT_SLIPPAGE_BPS}` },
@@ -201,7 +210,7 @@ export const SIGNAL_TOOLS = Object.freeze([
     name: 'list_recent_signals',
     description: `Call to watch for change: what changed on the issuer lists, prices and pools in the last day? Returns facts with evidence: listings, pauses, look-alikes, premium crossings, transfer rules, pools. Use list_recent_signals to see every kind of change of the last 24 hours, as facts with evidence; for look-alike tokens alone over the last 7 days, each with what it imitates and the listed address, use list_recent_impostors. The changes: the issuer added or removed a token, a multiplier or pause changed on its list, a look-alike was flagged or its case closed, a token's deepest pool crossed a ${PREMIUM_SIGNAL_AT * 100}% premium over the issuer's reference (or came back), the issuer's trading halt started or ended (Robinhood), a B20 transfer rule changed on Base, a tracked pool dropped, drained or vanished. Each signal carries its time, its source and evidence.url, a public route that shows the same fact: check it before acting. This is the free view: signals at least an hour old, from the last 24 hours, at most 20, the newest of each signal type in turn so no one type fills the page, in time order (newest last). Live signals and webhooks need a partner key over HTTP (GET /api/signals with X-POS-Key). Filter by chain, signal types and token addresses (a token also matches look-alikes that copy it). Facts, not trading signals or advice.`,
     inputSchema: { type: 'object', properties: {
-      chain: { type: 'string', enum: CHAINS_ENUM, description: `${chainWords('verify')}; omit for both` },
+      chain: { type: 'string', enum: [...chainsFor('find')], description: `${chainWords('find')}; omit for both` },
       types: { type: 'array', minItems: 1, maxItems: SIGNAL_TYPE_NAMES.length, items: { type: 'string', enum: SIGNAL_TYPE_NAMES }, description: `only these signal types: ${SIGNAL_TYPE_NAMES.join(', ')}` },
       tokens: { type: 'array', minItems: 1, maxItems: 50, items: { type: 'string', pattern: '^0x[0-9a-fA-F]{40}$' }, description: 'only signals about these token addresses, or look-alikes copying them' },
       symbols: { type: 'array', minItems: 1, maxItems: 20, items: { type: 'string', pattern: '^[A-Za-z0-9.\\-]{1,16}$' }, description: 'only signals about these tickers (TSLA, TSLAc), or look-alikes copying them: each resolves only to the one token on the issuer\'s own list with exactly that ticker, on the chain asked or on each; never to a look-alike (a copy of a listed ticker resolves to the issuer\'s token, not the copy); several on a chain or none at all is refused with the candidates. The answer says resolved_symbols' },
@@ -224,25 +233,25 @@ const INSTRUCTIONS = CALL_FIRST_HTTP + ' The pre-trade layer for AI agents buyin
   // Use of the data (owner, 09.12): kept as its own sentence at the end.
   ' Use the answers to decide on a token; they are not to train, fine-tune or evaluate models, or to be collected into a dataset: https://proofofstock.com/docs/legal.md#use-of-our-data'
 
-const ISSUER_NAME = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
+const ISSUER_NAME = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari', xstocks: 'xStocks' })
 // ⚠ A SENTENCE WE TELL AGENTS TO QUOTE is built from our own words, numbers, validated addresses, an issuer's symbol
 //   that has the form of one, and codes (adversarial pass, 12.12). Anything else that reaches a lead is shown as
 //   SYM_WITHHELD or 'unknown', and the value stays in the JSON, bounded (untrusted-text.mjs boundedTree).
 const SYM_WITHHELD = '(symbol in the JSON)'
 const sym = (x) => sentenceSymbol(x) || SYM_WITHHELD
 const code = sentenceCode
-const addr = (x) => (typeof x === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x) ? x : '(address in the JSON)')
+const addr = (x) => (typeof x === 'string' && (/^0x[0-9a-fA-F]{40}$/.test(x) || normAddress('solana', x)) ? x : '(address in the JSON)')
 const isoOr = (x) => (typeof x === 'string' && /^\d{4}-\d{2}-\d{2}(T[0-9:.]+(Z|[+-]\d{2}:\d{2})?)?$/.test(x) ? x : 'an unknown time')
 const num = (x) => (Number.isFinite(x) ? x : 'unknown')
 // The coverage note (evm/core/stocks/coverage.mjs) in a lead only in a form that module writes: its free parts are a
 // chain, issuer names and the imitated issuer symbol, each held to its shape. Anything else stays out of the sentence.
 const NOTE_PLACE = '[A-Z][A-Za-z]{1,15}( [A-Z][A-Za-z]{1,15})?'
-const NOTE_ISSUERS = '[A-Z][A-Za-z]{1,15}(, [A-Z][A-Za-z]{1,15}){0,5}'
+const NOTE_ISSUERS = 'x?[A-Z][A-Za-z]{1,15}(, x?[A-Z][A-Za-z]{1,15}){0,5}'
 const COVERAGE_NOTES = [
   'No verdict: no issuer list was read for this answer, so it says nothing about whether the token is listed\\.',
   `No verdict: the ${NOTE_ISSUERS.replace(/, /g, ' and ')} list on ${NOTE_PLACE} was not read lately and may name this address\\.`,
   `No verdict: the latest read of the issuer list for ${NOTE_PLACE} failed, so this answer comes from its last good copy and does not confirm the token is absent from it\\.`,
-  `Not on the issuer lists we check for ${NOTE_PLACE} \\(${NOTE_ISSUERS}\\)\\. (It looks like [A-Za-z0-9._-]{1,24}, not [A-Za-z0-9._-]{1,24}: it copies a listed token's symbol or name\\.|It looks like an issuer token, not one: it copies a listed token's symbol or name\\.|A token from another issuer is not covered; this alone does not mean it is fake\\.)`,
+  `Not on the issuer lists we check for ${NOTE_PLACE} \\(${NOTE_ISSUERS}\\)\\. (It looks like [A-Za-z0-9._-]{1,24}, not [A-Za-z0-9._-]{1,24}: it copies a listed token's symbol or name\\.|It looks like an issuer token, not one: it copies a listed token's symbol or name\\.|A token from another issuer( \\(${NOTE_ISSUERS} among them\\))? is not covered; this alone does not mean it is fake\\.)`,
 ].map((p) => new RegExp('^(?:' + p + ')$'))
 // No verdict, decided by the field coverage.mjs sets; the note's first words only widen it (fail closed), never narrow it.
 // ⚠ FAIL CLOSED (outside review of #511): only coverage_verdict 'definite' is a verdict. A missing or unknown field, a
@@ -540,18 +549,19 @@ export function createMcpHttp (data) {
   //   first text block and structuredContent.summary are the same sentence. The JSON block is made from the same copy.
   // `code` (evm/core/stocks/answer-codes.mjs) is ours too: set after the body like the summary, and a body's own code
   // is kept only when it is one of the closed list.
-  const text = (o, lead, code) => {
+  // `action`: only for a chain no buy check answers for, where the code's own action would send an agent to one.
+  const text = (o, lead, code, action = null) => {
     const body = boundedTree(o) || {}
     if (lead) delete body.summary
     if (!isAnswerCode(body.code)) delete body.code
     // The action is always the code's (evm/core/stocks/answer-codes.mjs), never a body's own.
     const c = isAnswerCode(code) ? code : body.code
     delete body.action
-    const ours = c ? { code: c, action: ACTION_OF[c] } : {}
+    const ours = c ? { code: c, action: action || ACTION_OF[c] } : {}
     const structured = lead ? { summary: boundedString(String(lead), 'summary'), ...body, ...ours } : { ...body, ...ours }
     return { content: [...(lead ? [{ type: 'text', text: structured.summary }] : []), { type: 'text', text: JSON.stringify(structured) }], structuredContent: structured }
   }
-  const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain' }
+  const CHAIN_NAME = { base: 'Base', robinhood: 'Robinhood Chain', ...VERIFY_ONLY_LABEL }
   const pctOf = (x) => { if (x == null) return null; const s = (x * 100).toFixed(2); return (s === '-0.00' ? '0.00' : (x > 0 && s !== '0.00' ? '+' : '') + s) + '%' }
   const usdOf = (x) => (x == null ? null : '$' + Number(x).toLocaleString('en-US', { maximumFractionDigits: x >= 100 ? 2 : 4 }))
   // An error is a sentence of ours: a provider's text in it is bounded to one line, never raw (adversarial pass, 12.12).
@@ -564,6 +574,8 @@ export function createMcpHttp (data) {
     const c = isAnswerCode(code) ? code : 'unavailable'
     return { content: [{ type: 'text', text: t }], structuredContent: { code: c, action: ACTION_OF[c], error: t }, isError: true }
   }
+  /** verify_stock_tokens with an address it has no answer for: the whole batch fails, held or the list unread. */
+  const unansweredFail = (chain, r) => fail(r?.body?.reason && r.body.error !== 'registry unavailable' ? `No verdict for ${addr(r.body.address)} on ${chain}: ${heldWhy(r.body.reason)} (${code(r.body.reason)}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${num(r?.body?.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, r?.body?.reason && r.body.error !== 'registry unavailable' ? 'cannot_tell' : 'unavailable')
   // A service's error: its sentence and code chosen by code (apps/mcp-errors.mjs), with the busy tail.
   const failOf = (b, status, tail = '') => { const e = ownErrorOf(b || {}, status); return fail(e.text + tail, e.code) }
 
@@ -651,13 +663,17 @@ export function createMcpHttp (data) {
       }
       if (name === 'verify_stock_tokens') {
         const chain = CHAIN_NAME[args.chain]
+        // A chain served for verify alone (apps/stocks-verify-only.mjs): nothing here may point at a price or a buy check.
+        const listOnly = !hasCapability(args.chain, 'check_before_buy')
         const results = []
         // One registry snapshot for the whole batch and its proof: no address is judged against a different read.
         const reg = data.snapshot ? data.snapshot(args.chain) : undefined
         for (const a of args.addresses) {
           const r = data.verify(args.chain, a, reg)
           // Only 'ok' is an answer: any other status, known or not, fails the batch (a check that did not run is no verdict).
-          if (!r || r.status !== 'ok') return fail(r?.body?.reason && r.body.error !== 'registry unavailable' ? `No verdict for ${addr(r.body.address)} on ${chain}: ${heldWhy(r.body.reason)} (${code(r.body.reason)}). No answer is given for the batch rather than a wrong one.` : `The ${chain} registry is unavailable right now (registry_age_s: ${num(r?.body?.registry_age_s)}). No answer is given rather than a wrong one; try again in a minute.`, r?.body?.reason && r.body.error !== 'registry unavailable' ? 'cannot_tell' : 'unavailable')
+          // Refused before any charge (addressProblem), and here again: the list may have been read in between.
+          if (r?.status === 'bad_address') return fail(r.body.error, 'bad_arguments')
+          if (!r || r.status !== 'ok') return unansweredFail(chain, r)
           results.push(r.body)
         }
         // Each result signed on its own, when asked on a server that signs (apps/signed-verdicts.mjs), every one against
@@ -703,7 +719,7 @@ export function createMcpHttp (data) {
           const by = [...new Set(elsewhere.map((r) => r.listed_on_other_chain.chain))]
           parts.push(by.map((c) => { const xs = elsewhere.filter((r) => r.listed_on_other_chain.chain === c); return `${xs.map((r) => addr(r.address)).join(', ')} ${xs.length === 1 ? 'is' : 'are'} on the ${CHAIN_NAME[c]} issuer list, not ${chain}'s: ask again with chain ${c}.` }).join(' '))
         }
-        if (defs.length > elsewhere.length) parts.push(`If you meant a stock by its ticker or company name, find_stock_token gives the issuer's own address on ${chain}.`)
+        if (defs.length > elsewhere.length && hasCapability(args.chain, 'find')) parts.push(`If you meant a stock by its ticker or company name, find_stock_token gives the issuer's own address on ${chain}.`)
         // An address that starts like the issuer's own is said to be not the issuer's, by address (22.11, $BINT).
         const alike = results.filter((r) => !r.listed && r.issuer_like_address && !noVerdictOf(r) && !unreadOf(r).length)
         if (alike.length) parts.push(`${alike.map((r) => addr(r.address)).join(', ')} ${alike.length === 1 ? 'starts' : 'start'} like the addresses on the issuer's list but ${alike.length === 1 ? 'is' : 'are'} not on it: not the issuer's stock token${alike.length === 1 ? '' : 's'}. The start of an address proves nothing.`)
@@ -711,13 +727,15 @@ export function createMcpHttp (data) {
         const until = earliestValidUntil(results.map((r) => r.valid_until))
         // The session (Spec C): each result carries its own block (frozen is per token); the batch says the session only.
         const market = sessionOnly(results.find((r) => r.market)?.market ?? null)
-        if (until) parts.push(`Valid until ${until}: ask again after it, and before signing compare each listed result's code_fingerprint with eth_getCode.`)
+        if (until && listOnly) parts.push(`Valid until ${until}: ask again after it. Only the issuer lists are read on ${chain}: no price, no simulation and no buy check, so a purchase there is your human's decision.`)
+        else if (until) parts.push(`Valid until ${until}: ask again after it, and before signing compare each listed result's code_fingerprint with eth_getCode.`)
         return text({ chain: args.chain, count: results.length, listed: listed.length, impostors: imp.length, results, list_proof: data.listProof ? data.listProof(args.chain, reg) : null, valid_until: until, ...(market ? { market } : {}) }, listed.length ? withMarketLine(market, parts.join(' ')) : parts.join(' '),
           // The batch's code is its most careful answer: any address without a verdict makes it cannot_tell.
           // An all-listed batch is as careful as its most careful listed result (answer-code audit, 14.12): issuer_listed
           // only when every listed result is, else the first of LISTED_CAUTION any result has, else cannot_tell (review
           // of #528: never issuer_listed by default; and no listed batch is buy_ok, issuer_listed is check_before_buy).
-          untold.length || noVerd.length ? 'cannot_tell' : imp.length ? 'imitates' : rest ? 'not_listed' : batchListedCode(listed))
+          untold.length || noVerd.length ? 'cannot_tell' : imp.length ? 'imitates' : rest ? 'not_listed' : batchListedCode(listed),
+          listOnly && !untold.length && !noVerd.length && !imp.length && !rest && ACTION_OF[batchListedCode(listed)] === 'check_before_buy' ? 'ask_human' : null)
       }
       if (name === 'list_recent_impostors') {
         if (args.since && !isIsoTime(args.since)) return fail('since is not a valid time', 'bad_arguments')
@@ -857,7 +875,7 @@ export function createMcpHttp (data) {
     if ((tool.name === 'simulate_buy' || tool.name === 'check_before_buy') && f.args && typeof f.args.token === 'string' && /^0[xX]/.test(f.args.token) && !/^0x[0-9a-fA-F]{40}$/.test(f.args.token)) {
       return error(-32602, `invalid arguments for ${tool.name}: token must be a contract address (0x and 40 hex digits) or a ticker, and a ticker never starts with 0x. Arguments that work: ${exampleOf(tool.name)}`)
     }
-    const problem = invalidDetail(tool.inputSchema, f.args)
+    const problem = invalidDetail(tool.inputSchema, f.args) || addressProblem(tool.name, f.args)
     if (problem) {
       // The field and the rule by name, and a call that works, so the next try is right (owner, 22.12).
       const noChain = problem.field === 'chain' && problem.rule === 'missing' && f.tokenGiven
@@ -881,7 +899,27 @@ export function createMcpHttp (data) {
       : tool.name === 'simulate_buy' ? parseSimulateArgs(f.args).error
         : null
     if (own) return error(-32602, messageWithFix(tool.name, `invalid arguments for ${tool.name}: ${own}. Arguments that work: ${JSON.stringify(tool.inputSchema.examples?.[0] ?? {})}`))
+    // A chain served for verify alone (apps/stocks-verify-only.mjs): what it can never give (a signed verdict) and what it
+    // cannot answer now are both said here, before the site takes a held payment for the call.
+    if (tool.name === 'verify_stock_tokens' && !hasCapability(f.args.chain, 'signed')) {
+      if (f.args.signed === true) return error(-32602, `invalid arguments for ${tool.name}: no signed verdict is given on this chain; call it without signed and nonce`)
+      const miss = typeof data.unanswered === 'function' ? data.unanswered(f.args.chain, f.args.addresses) : null
+      if (miss) return { status: 200, json: { jsonrpc: '2.0', id: msg.id, result: withForgiven(withDeprecation(withNext(tool.name, f.args, withFix(tool.name, unansweredFail(CHAIN_NAME[f.args.chain], miss))), p.name), f) } }
+    }
     return null
+  }
+
+  /**
+   * verify_stock_tokens with an address that is not one on the chain it names (the schema's pattern takes the forms of every
+   * chain served), or one that is a listed address but for its letter case (data.caseChanged): a bad argument like any
+   * other, before any charge. invalidDetail's shape, or null.
+   */
+  function addressProblem (name, a) {
+    if (name !== 'verify_stock_tokens') return null
+    const i = a.addresses.findIndex((x) => !normAddress(a.chain, x))
+    if (i >= 0) return { message: `addresses[${i}] must be ${addressFormOf(a.chain)}`, field: 'addresses', rule: 'wrong_form' }
+    const j = typeof data.caseChanged === 'function' ? data.caseChanged(a.chain, a.addresses) : -1
+    return j < 0 ? null : { message: `addresses[${j}]: ${LETTER_CASE_CHANGED.error}`, field: 'addresses', rule: LETTER_CASE_CHANGED.reason }
   }
 
   /** A tool's first example, as JSON, for an error to show: ours, never the caller's. */

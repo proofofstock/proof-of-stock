@@ -32,14 +32,14 @@
     },
     {
       "name": "the share's switch ignored: always enforced",
-      "find": "&& decide(nodeShareMode, 'node_share', onRule) === 'refuse') {",
-      "replace": "&& decide('enforce', 'node_share', onRule) === 'refuse') {",
+      "find": "&& decide(nodeShareMode, 'node_share', look",
+      "replace": "&& decide('enforce', 'node_share', look",
       "expect": "FAIL shadow: past its share the caller is served as before"
     },
     {
       "name": "the caller is not passed to the permit",
-      "find": "    const np = nodePermit(paid, shareKey)\n",
-      "replace": "    const np = nodePermit(paid)\n",
+      "find": "    const np = nodePermit(paid, shareKey, gate.look === true)\n",
+      "replace": "    const np = nodePermit(paid, null, gate.look === true)\n",
       "expect": "FAIL enforced, on a contended minute a free caller gets 12 and the 13th is busy"
     },
     {

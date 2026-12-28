@@ -1,0 +1,51 @@
+{
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/verify-person.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a browser is shown the JSON error again",
+      "find": "if (sub === '/verify' && url.searchParams.size === 0 &&",
+      "replace": "if (sub === '/nowhere' && url.searchParams.size === 0 &&",
+      "expect": "FAIL a browser with no parameter is sent to the home page's check box, 302 and never stored"
+    },
+    {
+      "name": "a request with parameters is redirected too",
+      "find": "url.searchParams.size === 0 && prefersHtml",
+      "replace": "url.searchParams.size >= 0 && prefersHtml",
+      "expect": "FAIL a browser with a chain alone: the API's own 400, as JSON, with no redirect and no Vary"
+    },
+    {
+      "name": "the substring rule is back",
+      "find": "prefersHtml(req.headers.accept) &&",
+      "replace": "/text\\/html/.test(String(req.headers.accept || '')) &&",
+      "expect": "FAIL JSON preferred: the API's own 400, as JSON, with no redirect and no Vary"
+    },
+    {
+      "name": "a looser rule",
+      "find": "prefersHtml(req.headers.accept) &&",
+      "replace": "/html|\\*\\//.test(String(req.headers.accept || '')) &&",
+      "expect": "FAIL Accept: */*: the API's own 400, as JSON, with no redirect and no Vary"
+    },
+    {
+      "name": "the search string stands for the parameters",
+      "find": "url.searchParams.size === 0 && prefersHtml",
+      "replace": "!url.search && prefersHtml",
+      "expect": "FAIL \"?&\", which names no parameter is the bare address too"
+    },
+    {
+      "name": "a paying program is redirected",
+      "find": " && !carriesPayment(req) && !PROGRAM_HEADERS",
+      "replace": " && !PROGRAM_HEADERS",
+      "expect": "FAIL a request with x-payment is a program's whatever it accepts"
+    },
+    {
+      "name": "an identified program is redirected",
+      "find": " && !PROGRAM_HEADERS.some((k) => req.headers[k] !== undefined)) {",
+      "replace": ") {",
+      "expect": "FAIL a request with authorization is a program's whatever it accepts"
+    }
+  ]
+}

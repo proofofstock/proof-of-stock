@@ -1,0 +1,46 @@
+{
+  "_finding": "An address no node answered for is unread, never \"no contract\" (26.12).",
+  "target": "apps/evm-token-reader.mjs",
+  "runner": [
+    "node",
+    "apps/evm-token-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a code read without an answer is an empty code",
+      "find": "throw new Error('a code read without an answer')",
+      "replace": "{ out.set(a, { exists: false, symbol: null }); return }",
+      "expect": "FAIL a code read without an answer hands the batch to the next node"
+    },
+    {
+      "name": "a node on another chain is believed",
+      "find": " || Number(id) !== chainId",
+      "replace": "",
+      "expect": "FAIL a node on another chain is not believed"
+    },
+    {
+      "name": "a failing node is asked for the whole run",
+      "find": "      if ((fails.get(node.url) || 0) >= NODE_FAILS_MAX) continue\n",
+      "replace": "",
+      "expect": "FAIL a node that keeps failing is left out of the rest of the run"
+    },
+    {
+      "name": "a node left out is asked",
+      "find": ".filter((n) => !without.includes(n.url))\n",
+      "replace": "\n",
+      "expect": "FAIL a node left out is never asked, and each fact names the node that gave it"
+    },
+    {
+      "name": "the run has no end",
+      "find": " && clock() - began < RUN_MAX_MS",
+      "replace": "",
+      "expect": "FAIL a run past its time begins no other batch: what is left is unread, never \"no contract\""
+    },
+    {
+      "name": "the run begins with the first node of the list",
+      "find": "const first = all.length ? start % all.length : 0",
+      "replace": "const first = 0",
+      "expect": "FAIL a run may begin at another node"
+    }
+  ]
+}

@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the sentence does not say it",
-      "find": "        if (until) parts.push(",
-      "replace": "        if (false) parts.push(",
+      "find": "        else if (until) parts.push(",
+      "replace": "        else if (false) parts.push(",
       "expect": "FAIL verify_stock_tokens: the same fields"
     },
     {

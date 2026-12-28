@@ -175,6 +175,28 @@ try {
     await send('Emulation.setEmulatedMedia', { features: [] })
   }
 
+  // The terminal's card, open, with values as long as the live ones (made-up text): each row keeps inside the card and its
+  // value wraps. Without the rule the grid's column grew to the longest value and every value was cut at the card's edge.
+  if (PAGES[0].url) {
+    console.log('a passport card in the terminal')
+    for (const w of [360, 980, 1440]) {
+      await send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 768 })
+      await send('Page.navigate', { url: PAGES[0].url })
+      await until(`document.readyState === 'complete' && !!document.querySelector('main.term .log')`)
+      const m = await js(`(() => {
+        const t = document.querySelector('main.term'); t.classList.remove('idle')
+        const f = document.createElement('div'); f.className = 'fields'
+        const row = (k, v, small) => '<div class="field"><span class="k">' + k + '</span><span class="dots-fill"></span><span class="v">' + v + '<small>' + small + '</small></span></div>'
+        f.innerHTML = row('issuer', 'Sample issuer', '') + row('on-chain vs issuer', '+0.10%', 'a note that goes on and on, '.repeat(12))
+        t.querySelector('.log').append(f)
+        const edge = f.parentElement.getBoundingClientRect().right
+        const rows = [...f.querySelectorAll('.field')]
+        return { rows: rows.length, seen: rows.every((r) => r.clientWidth > 0), wide: rows.filter((r) => r.scrollWidth > r.clientWidth || r.getBoundingClientRect().right > edge + 1).length, out: [...f.querySelectorAll('.v')].filter((v) => v.getBoundingClientRect().right > edge + 1).length }
+      })()`)
+      check(`at ${w} px no row of a card is wider than the card, and no value is cut at its edge`, m.rows === 2 && m.seen && m.wide === 0 && m.out === 0, JSON.stringify(m))
+    }
+  }
+
   // The side-by-side left the landing with the home cut (owner, 24.12): no reader meets it on a phone any more, only the
   // picture page, a fixed 1200 px frame a renderer photographs (scripts/og/render-card.sh). There, with the widest answer,
   // the page is no wider than its frame and nothing in the table runs past the table's rounded edge, where it would be cut.

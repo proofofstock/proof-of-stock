@@ -1,0 +1,46 @@
+{
+  "_finding": "check_before_buy looks at the call before a payment is taken for it (27.12), and a refused one keeps one unit of a key.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/never-paid-then-refused.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "check_before_buy takes the payment without a look",
+      "find": "charge, who, refuses: first.refuses })",
+      "replace": "charge, who })",
+      "expect": "FAIL /api/check_before_buy of an unknown ticker, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "a refused check keeps all its units",
+      "find": "    if (refusedAs(r)) giveBack(req, charge, refusedAs(r))\n",
+      "replace": "",
+      "expect": "FAIL /api/check_before_buy of an unknown ticker, a key: refused, and its minute is whole but for 1"
+    },
+    {
+      "name": "the check reads its ticker again after the payment",
+      "find": "look: () => checker.look(raw, { fromText, ip: clientIp(req), seen })",
+      "replace": "look: () => checker.look(raw, { fromText, ip: clientIp(req) })",
+      "expect": "FAIL /api/check_before_buy: the list the look read is kept for the call that was paid for"
+    },
+    {
+      "name": "the check reads the passport again after the payment",
+      "find": "const pp = await passportNow(); pass",
+      "replace": "const pp = await passport(input.chain, input.token); pass",
+      "expect": "FAIL /api/check_before_buy: the same answer when the list lapses while the payment settles"
+    },
+    {
+      "name": "the look does not read the passport",
+      "find": "    if (!sim) { try { await passportNow() } catch (_) { /* read again after the payment, and said as not read */ } return null }\n",
+      "replace": "    if (!sim) return null\n",
+      "expect": "FAIL /api/check_before_buy: the same answer when the list lapses while the payment settles"
+    },
+    {
+      "name": "an unknown for want of the list is paid for",
+      "find": "...(nb.decision === 'unknown' ? { refused: 503 } : {}), ",
+      "replace": "",
+      "expect": "FAIL /api/check_before_buy, unknown for want of the list, the free minute used up: refused, and the payment is not taken"
+    }
+  ]
+}

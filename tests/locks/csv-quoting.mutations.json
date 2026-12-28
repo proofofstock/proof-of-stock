@@ -1,0 +1,100 @@
+{
+  "_finding": "Memory of the public web process, 27.12: parseCsv built every field of Ondo's list one character at a time. It slices the text now, with the same results. The list decides whether a token is listed, so each quoting rule is locked, and so is the copy of the kept fields: a slice kept for long keeps the whole file.",
+  "target": "evm/core/stocks/registries.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/issuers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a doubled quote closes the field",
+      "find": "      if (s.charCodeAt(i + 1) === 34) i++ //",
+      "replace": "      if (false) i++ //",
+      "expect": "FAIL a doubled quote is one quote"
+    },
+    {
+      "name": "both quotes of a doubled quote are kept",
+      "find": "      f += s.slice(start, i)\n      start = i + 1\n",
+      "replace": "      f += s.slice(start, q ? i + 1 : i)\n      start = i + 1\n",
+      "expect": "FAIL a doubled quote is one quote"
+    },
+    {
+      "name": "a comma inside quotes ends the field",
+      "find": "    if (q) {\n      if (c !== 34 /* \" */) continue",
+      "replace": "    if (q && c !== 44) {\n      if (c !== 34 /* \" */) continue",
+      "expect": "FAIL a comma inside quotes is text"
+    },
+    {
+      "name": "a newline inside quotes ends the row",
+      "find": "    if (q) {\n      if (c !== 34 /* \" */) continue",
+      "replace": "    if (q && c !== 10) {\n      if (c !== 34 /* \" */) continue",
+      "expect": "FAIL a newline inside quotes is text"
+    },
+    {
+      "name": "a quote opens quotes only at the start of a field",
+      "find": "    } else if (c === 34 /* \" */) {",
+      "replace": "    } else if (c === 34 /* \" */ && start === i) {",
+      "expect": "FAIL a quote in the middle of a field opens quotes there"
+    },
+    {
+      "name": "the text before a quote in the middle of a field is lost",
+      "find": "{ f += s.slice(start, i); start = i + 1; q = true }",
+      "replace": "{ start = i + 1; q = true }",
+      "expect": "FAIL a quote in the middle of a field opens quotes there"
+    },
+    {
+      "name": "an unclosed quote is read as if closed",
+      "find": "  if (q) throw new Error('csv: an unterminated quoted field')\n",
+      "replace": "",
+      "expect": "FAIL an unclosed quote throws wherever it opens"
+    },
+    {
+      "name": "the CR of a CRLF stays in the last field",
+      "find": "row.push(v.endsWith('\\r') ? v.slice(0, -1) : v)",
+      "replace": "row.push(v)",
+      "expect": "FAIL CRLF ends a row, and the CR is no part of the last field"
+    },
+    {
+      "name": "a last line without a newline is dropped",
+      "find": "  if (f !== '' || row.length) lastOfRow(f)\n",
+      "replace": "",
+      "expect": "FAIL a last line without a newline is a row"
+    },
+    {
+      "name": "an empty line is a row",
+      "find": "  return rows.filter((r) => !(r.length === 1 && r[0] === ''))",
+      "replace": "  return rows",
+      "expect": "FAIL an empty line is no row, wherever it stands"
+    },
+    {
+      "name": "a line of one space is dropped as empty",
+      "find": "  return rows.filter((r) => !(r.length === 1 && r[0] === ''))",
+      "replace": "  return rows.filter((r) => !(r.length === 1 && r[0].trim() === ''))",
+      "expect": "FAIL a line of one space is a row"
+    },
+    {
+      "name": "a row whose fields are all empty is dropped",
+      "find": "  return rows.filter((r) => !(r.length === 1 && r[0] === ''))",
+      "replace": "  return rows.filter((r) => r.some((x) => x !== ''))",
+      "expect": "FAIL a row whose fields are all empty is a row"
+    },
+    {
+      "name": "the spaces around an address are kept",
+      "find": "own(r[at(column)].trim())",
+      "replace": "own(r[at(column)])",
+      "expect": "FAIL spaces around an address are not part of it"
+    },
+    {
+      "name": "the BOM is left in the text",
+      "find": "parseCsv(String(csvText).replace(/^\\uFEFF/, ''))",
+      "replace": "parseCsv(String(csvText))",
+      "expect": "FAIL a BOM is taken off before the rows are read"
+    },
+    {
+      "name": "the kept fields are views into the file again",
+      "find": "Buffer.from(s, 'utf16le').toString('utf16le')",
+      "replace": "s",
+      "expect": "FAIL the records hold copies, not views that keep the whole file"
+    }
+  ]
+}

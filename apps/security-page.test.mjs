@@ -47,7 +47,7 @@ try {
   check('...and keeps what it had: reporting, the reward, the threat model, what the service holds, supported versions',
     ['Reporting a vulnerability', 'Reward', 'Threat model', 'What the service holds', 'Supported versions'].every((h) => sectionOf(SECURITY_MD, h).length > 40))
   check('the audit section names the service, the method, the guard and the signed verdicts, and the test key',
-    ((s) => /the service as a whole/.test(s) && /the method/.test(s) && /@proofofstock\/guard/.test(s) && /signed verdicts/.test(s) && /test-stage key/.test(s) && /production key comes only after an\s+outside audit/.test(s))(sectionOf(SECURITY_MD, 'What no one outside has audited')))
+    ((s) => /the service as a whole/.test(s) && /the method/.test(s) && /@proofofstock\/guard/.test(s) && /signed verdicts/.test(s) && /test-stage key/.test(s) && /no production key is\s+planned: it would need an outside audit first, and none is promised/.test(s))(sectionOf(SECURITY_MD, 'What no one outside has audited')))
   {
     const s = sectionOf(SECURITY_MD, 'Prompt injection')
     check('the prompt injection section names the tests that hold it, and they exist',

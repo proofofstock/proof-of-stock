@@ -4,7 +4,7 @@ h1: "238 look-alikes of USAR on Base in two weeks, and one Coinbase USARc contra
 title: "USAR on Base: the real USARc contract and 238 look-alikes in two weeks · Proof of Stock"
 description: "In two weeks of December 2026, we first saw 238 look-alikes of USAR on Base. None is Coinbase's USARc. What the chain shows and does not, and how to check."
 published: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 In the 14 days to 24 December 2026, 238 tokens that copy the ticker of USA Rare Earth (USAR) were first seen by our watcher on Base, and none of them is Coinbase's token for that share. Coinbase's only USARc contract on Base is `0xB200000000000000000000D80D163781a37A20F6`, with no supply reported on 24 December.
@@ -54,7 +54,7 @@ Our route for that question is `https://proofofstock.com/api/verify?chain=base&a
 
 `check_before_buy` (`/api/check_before_buy?chain=base&token=<contract>&usd=<amount>`, also an MCP tool) goes further, to your amount and rules. For this copy it returns `"decision": "deny"` with the rules `issuer_listed` and `not_lookalike` failed, and the same `"action": "do_not_buy"`. That is a verdict on identity, not on an investment, and `listed: true` is not a recommendation.
 
-For now the genuine contract gets no go-ahead either. With no supply reported by Coinbase (`minted: false` in `/api/verify`), `check_before_buy` on the real address also answered `deny` on 24 December, with the rule `simulated_buy` failed (`not_minted`). A list says whose contract it is, not that there is anything to buy. Supply alone would not turn the answer into `allow`: as of 24 December the default policy on Base never gives it, since Coinbase publishes no halt or pending-multiplier state.
+For now the genuine contract gets no go-ahead either. With no supply reported by Coinbase (`minted: false` in `/api/verify`), `check_before_buy` on the real address also answered `deny` on 24 December, with the rule `simulated_buy` failed (`not_minted`). A list says whose contract it is, not that there is anything to buy. Supply alone would not turn the answer into `allow`: as of 24 December the default policy on Base never gives it, for two reasons: we know of no Coinbase source for trading halts, and our service does not yet read Coinbase's [list of announced dividends and splits](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions).
 
 | The contract | `/api/verify` | What an agent does |
 |---|---|---|

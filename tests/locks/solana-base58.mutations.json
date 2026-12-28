@@ -1,0 +1,28 @@
+{
+  "_finding": "A base58 address decodes to exactly 32 bytes and has one spelling (27.12).",
+  "target": "evm/core/stocks/base58.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/base58.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "more than 32 bytes wrap round",
+      "find": "    if (carry) return null // more than 32 bytes\n",
+      "replace": "",
+      "expect": "FAIL the largest 32 bytes spell, and one more is too many"
+    },
+    {
+      "name": "leading ones are not counted",
+      "find": "return zeros === ones ? out : null",
+      "replace": "return out",
+      "expect": "FAIL 31 and 33 bytes are no address"
+    },
+    {
+      "name": "an unknown letter is a zero",
+      "find": "    if (carry === undefined) return null\n",
+      "replace": "    if (carry === undefined) carry = 0\n",
+      "expect": "FAIL a letter that is no digit: 0, O, I, l, a space, a line end"
+    }
+  ]
+}

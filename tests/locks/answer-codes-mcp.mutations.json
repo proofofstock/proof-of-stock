@@ -20,7 +20,7 @@
     },
     {
       "name": "a provider action stands in for ours",
-      "find": "const ours = c ? { code: c, action: ACTION_OF[c] } : {}",
+      "find": "const ours = c ? { code: c, action: action || ACTION_OF[c] } : {}",
       "replace": "const ours = c ? { code: c } : {}",
       "expect": "FAIL ...nor its action: buy_ok becomes do_not_buy"
     }

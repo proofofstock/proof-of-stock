@@ -14,9 +14,15 @@
     },
     {
       "name": "signed false while off charged as a refusal",
-      "find": "(signedOn || (args0.signed === false && !Object.hasOwn(args0, 'nonce')))",
+      "find": "(signedOn || (args.signed === false && !Object.hasOwn(args, 'nonce')))",
       "replace": "signedOn",
       "expect": "FAIL off: check_before_buy with signed: false costs"
+    },
+    {
+      "name": "the units step settles the arguments before the call is checked",
+      "find": "argumentsOf({ ...m })",
+      "replace": "argumentsOf(m)",
+      "expect": "FAIL off: verify_stock_tokens over MCP with signed: false: answered"
     }
   ]
 }

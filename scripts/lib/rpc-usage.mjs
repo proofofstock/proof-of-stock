@@ -120,6 +120,7 @@ export function usageLine ({ service, script = null, chain = null, window = null
  * Count every JSON-RPC call this process makes, from now on, through globalThis.fetch. `hourly`: a long-running service
  * (stp-web) logs each hour's counts; else one line when the process exits. Returns the counter. Call it once, at the
  * entry point, before anything takes the global fetch.
+ * @param {{ service?: string, script?: string | null, env?: Record<string, string | undefined>, hourly?: boolean, write?: (l: string) => unknown, everyMs?: number }} [o]
  */
 export function installRpcUsage ({ service, script = null, env = process.env, hourly = false, write = (l) => process.stderr.write(l + '\n'), everyMs = RPC_USAGE_EVERY_MS } = {}) {
   const usage = createRpcUsage({ env })

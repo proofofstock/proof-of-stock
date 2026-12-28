@@ -2,8 +2,10 @@
 // asset_class. Synthetic fixtures only: no row of a real list is in this file.
 //
 // Run: node evm/core/stocks/issuers.test.mjs
+import v8 from 'node:v8'
+import vm from 'node:vm'
 import { readOndo, ondoCsvUrlOf, ondoRecordsOf, parseCsv, mintedOf, ONDO_ADDRESSES_URL } from './registries.mjs'
-import { assetClassOf, freshCoLists, coListingOf, withCoListing, coListIsFresh, coListCheck, CO_ISSUERS, CO_LIST_FRESH_S, ISSUERS } from './issuers.mjs'
+import { assetClassOf, freshCoLists, coListingOf, withCoListing, coListIsFresh, coListCheck, CO_ISSUERS, VERIFY_ONLY_ISSUERS, CO_LIST_FRESH_S, ISSUERS } from './issuers.mjs'
 import { verifyToken, ISSUER_LABEL } from './verify.mjs'
 import { buildPassport } from './passport.mjs'
 
@@ -34,6 +36,39 @@ console.log('the CSV')
   check('an unterminated quote throws', await throwsLike(() => parseCsv('a,"b\n'), /unterminated/))
 }
 
+console.log('the CSV, rule by rule: this text gives exactly these rows')
+{
+  const is = (label, text, rows) => { const got = parseCsv(text); check(label, JSON.stringify(got) === JSON.stringify(rows), JSON.stringify(got).slice(0, 200)) }
+  const long = 'x'.repeat(50_000)
+  is('a quoted field loses its quotes', '"a","b c"\n', [['a', 'b c']])
+  is('a doubled quote is one quote', '"a""b","""","""a"""\n', [['a"b', '"', '"a"']])
+  is('a comma inside quotes is text', '"a,b",c\n', [['a,b', 'c']])
+  is('a newline inside quotes is text', '"a\nb",c\nd,e\n', [['a\nb', 'c'], ['d', 'e']])
+  is('CRLF inside quotes is kept whole', '"a\r\nb",c\r\n', [['a\r\nb', 'c']])
+  is('CRLF ends a row, and the CR is no part of the last field', 'a,b\r\nc,d\r\n', [['a', 'b'], ['c', 'd']])
+  is('a lone CR is text, and ends nothing', 'a\rb,c\r,d\n', [['a\rb', 'c\r', 'd']])
+  is('one CR only is taken off the end of a row', 'a,b\r\r\n', [['a', 'b\r']])
+  is('a CR at the very end of the text is taken off too', 'a,b\r', [['a', 'b']])
+  is('a CR that ends the last field from inside its quotes is taken off as well', '"a\r"\n"b\r","c\r"', [['a'], ['b\r', 'c']])
+  is('a BOM is text here (ondoRecordsOf takes it off)', '\uFEFFa,b\n', [['\uFEFFa', 'b']])
+  is('empty fields are empty strings', ',a,,"",\n', [['', 'a', '', '', '']])
+  is('a last line without a newline is a row', 'a,b\nc,d', [['a', 'b'], ['c', 'd']])
+  is('a comma at the very end leaves an empty last field', 'a,', [['a', '']])
+  is('an empty line is no row, wherever it stands', '\na\n\r\n\nb\n\n', [['a'], ['b']])
+  is('...nor is a line of one empty quoted field', 'a\n""\nb\n""', [['a'], ['b']])
+  is('a line of one space is a row', ' \na\n', [[' '], ['a']])
+  is('a row whose fields are all empty is a row', ',,\n', [['', '', '']])
+  is('an empty text has no rows', '', [])
+  is('a quote in the middle of a field opens quotes there', 'a"b,c"d,e\n', [['ab,cd', 'e']])
+  is('text after a closing quote joins the field', '"a"b"c" ,d\n', [['abc ', 'd']])
+  is('spaces around a quoted field are kept', ' "a" , b \n', [[' a ', ' b ']])
+  is('very long fields, plain and quoted, come whole', `${long},"${long}""${long}"\n`, [[long, long + '"' + long]])
+  is('text outside ASCII, a lone surrogate included, comes unchanged', '\u00e9\u6f22,"\ud83d\ude00""\u2028"\n\ud83d,\u0000\n', [['\u00e9\u6f22', '\ud83d\ude00"\u2028'], ['\ud83d', '\u0000']])
+  is('what is not a string is read as its string', null, [['null']])
+  const open = (t) => throwsLike(() => parseCsv(t), /unterminated/)
+  check('an unclosed quote throws wherever it opens', await open('"') && await open('a,b\nc,"d') && await open('a"b\n') && await open('"a""') && await open('"a""\nb,c\n'))
+}
+
 console.log('the link on the addresses page')
 {
   const u = ondoCsvUrlOf(PAGE)
@@ -57,6 +92,32 @@ console.log('the records')
   check('a cell that is not an address throws, never skipped', await throwsLike(() => ondoRecordsOf(csvOf([[...ROWS[0].slice(0, 3), 'TBD', ...ROWS[0].slice(4)]]), 4663), /not an address/))
   check('an address listed twice throws', await throwsLike(() => ondoRecordsOf(csvOf([ROWS[0], ROWS[0]]), 4663), /twice/))
   check('a header alone throws', await throwsLike(() => ondoRecordsOf(csvOf([]), 4663), /no rows/))
+  const read = (text) => { try { return ondoRecordsOf(text, 4663) } catch (e) { return e.message } }
+  check('a BOM before the header does not hide its first column', read('\uFEFF' + csvOf(ROWS)).length === 2)
+  // trim() alone would pass the line above. Before an empty line a BOM left in place is a row, taken for the header.
+  const bom = read('\uFEFF\r\n' + csvOf(ROWS))
+  check('a BOM is taken off before the rows are read: an empty line after it is still no row', bom.length === 2 && bom[0].address === a(0x11), String(bom))
+  const cell = (c) => read(csvOf([[...ROWS[0].slice(0, 3), c, ...ROWS[0].slice(4)], ROWS[2]]))
+  const spaced = cell(` ${a(0x11)}  `)
+  check('spaces around an address are not part of it', spaced.length === 2 && spaced[0].address === a(0x11), String(spaced))
+  const blank = cell('  ')
+  check('a chain cell of spaces only is an empty one: the token is not on the chain', blank.length === 1 && blank[0].address === a(0x13), String(blank))
+  const odd = ondoRecordsOf(csvOf([[' \u00c9xample \ud83d\ude00 \ud83d ', ...ROWS[0].slice(1)]]), 4663)[0]
+  check('a name outside ASCII is kept as written, trimmed', odd.name === '\u00c9xample \ud83d\ude00 \ud83d')
+}
+
+console.log('records kept for long do not keep the file')
+{
+  v8.setFlagsFromString('--expose-gc')
+  const gc = vm.runInNewContext('gc')
+  const used = () => { gc(); gc(); const m = process.memoryUsage(); return m.heapUsed + m.external }
+  const FILE = 6 * 1024 * 1024
+  const read = () => ondoRecordsOf(csvOf([...ROWS, ['Not On This Chain', 'EXDon', a(4), '', 'EXD', '', 'y'.repeat(FILE)]]), 4663)
+  // No read before this one: the last string a regular expression matched may still hold that read's file.
+  const before = used()
+  const recs = read()
+  const grown = used() - before
+  check('the records hold copies, not views that keep the whole file', recs.length === 2 && grown < FILE / 4, `${grown} bytes more`)
 }
 
 console.log('the reader')
@@ -81,7 +142,8 @@ console.log('the reader')
 
 console.log('asset_class')
 {
-  check('every issuer read today issues stocks', ['coinbase', 'robinhood', 'ondo', 'dinari'].every((i) => assetClassOf(i) === 'stock') && Object.keys(ISSUERS).length === 4)
+  check('every issuer read today issues stocks', ['coinbase', 'robinhood', 'ondo', 'dinari', 'xstocks'].every((i) => assetClassOf(i) === 'stock') && Object.keys(ISSUERS).length === 5)
+  check('a chain served for verify alone has its own table, and is in none of the price recorder\'s', VERIFY_ONLY_ISSUERS.bsc.primary === 'xstocks' && VERIFY_ONLY_ISSUERS.bsc.co.join() === 'ondo' && VERIFY_ONLY_ISSUERS.constructor === undefined && CO_ISSUERS.bsc === undefined && !Object.values(CO_ISSUERS).flat().includes('xstocks'))
   check('an unknown issuer, or none, is null', assetClassOf('acme') === null && assetClassOf(null) === null && assetClassOf('__proto__') === null)
   check('labels exist for every issuer', Object.keys(ISSUERS).every((i) => ISSUER_LABEL[i] === ISSUERS[i].label))
   check('Ondo is a co-issuer on Robinhood Chain only', CO_ISSUERS.robinhood.join() === 'ondo' && !CO_ISSUERS.base.includes('ondo') && CO_ISSUERS.constructor === undefined)

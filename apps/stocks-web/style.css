@@ -256,6 +256,9 @@ a.btn { text-decoration: none; display: inline-block; }
 .field .k { color: var(--dim); white-space: nowrap; }
 .field .dots-fill { flex: 1; border-bottom: 1px dotted var(--faint); transform: translateY(-4px); min-width: 16px; }
 .field .v { text-align: right; white-space: nowrap; }
+/* the terminal's card: a long value wraps inside it, so no row is wider than the card and cut at its edge */
+main.term .fields { grid-template-columns: minmax(0, 1fr); }
+main.term .field .v { min-width: 0; white-space: normal; }
 .field .v small { color: var(--faint); margin-left: 6px; font-size: var(--fs-xs); }
 .pos { color: var(--ok); } .neg { color: var(--bad); }
 .up { color: var(--ok); } .down { color: var(--bad); } .up.wide, .down.wide { font-weight: 600; }

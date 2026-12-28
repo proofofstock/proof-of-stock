@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "node busy untold",
-      "find": "headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'busy') }",
-      "replace": "headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'other') }",
+      "find": "headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'busy')",
+      "replace": "headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'other')",
       "expect": "FAIL a node-busy answer is counted busy among the day's 5xx (apps/server-5xx-reasons.mjs)"
     },
     {

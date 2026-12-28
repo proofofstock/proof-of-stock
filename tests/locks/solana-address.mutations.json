@@ -1,0 +1,34 @@
+{
+  "_finding": "A Solana address is base58 taken letter for letter (27.12): two spellings that differ in case are two addresses, and hex is never one.",
+  "target": "evm/core/stocks/address.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/address.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "base58 is lowered",
+      "find": "return decodeKey(s) ? s : null",
+      "replace": "return decodeKey(s) ? s.toLowerCase() : null",
+      "expect": "FAIL a base58 mint is itself, letter for letter"
+    },
+    {
+      "name": "any base58 text is an address",
+      "find": "return decodeKey(s) ? s : null",
+      "replace": "return /^[1-9A-HJ-NP-Za-km-z]+$/.test(s) ? s : null",
+      "expect": "FAIL another case, a space, a letter less and a hex address are none"
+    },
+    {
+      "name": "every spelling is folded",
+      "find": "return /^0x/i.test(a) ? a.toLowerCase() : a",
+      "replace": "return a.toLowerCase()",
+      "expect": "FAIL a base58 mint is itself, letter for letter"
+    },
+    {
+      "name": "a kept list takes any text on Solana",
+      "find": "=== 'solana' ? isCanonicalAddress(chain, s) :",
+      "replace": "=== 'solana' ? typeof s === 'string' :",
+      "expect": "FAIL another case, a space, a letter less and a hex address are none"
+    }
+  ]
+}

@@ -26,7 +26,9 @@ export const ERROR_CODES = Object.freeze(['bad_arguments', 'not_found', 'refused
 export const ANSWER_CODES = Object.freeze([...DECISION_CODES, ...ERROR_CODES])
 /** What the agent should do, one closed list (owner's review, 12.12). buy_ok comes only with buy_allowed, check_before_buy's
  *  allow under the caller's policy. The issuer list says whose contract it is and nothing about price, size or
- *  liquidity, so issuer_listed asks for check_before_buy (audit 24.12, owner's variant A; it was buy_ok before). */
+ *  liquidity, so issuer_listed asks for check_before_buy (audit 24.12, owner's variant A; it was buy_ok before).
+ *  One exception, in no answer while every chain has check_before_buy: on a chain served for verify alone the same code
+ *  asks for ask_human (apps/stocks-verify-only.mjs; the words to publish with it: deployment/BNB-CHAIN.md). */
 export const ACTIONS = Object.freeze(['buy_ok', 'do_not_buy', 'ask_again_later', 'do_not_pay_again', 'buy_pass', 'fix_arguments', 'check_before_buy', 'ask_human'])
 /** Each code to exactly one action. */
 export const ACTION_OF = Object.freeze({

@@ -1,0 +1,154 @@
+{
+  "_finding": "A page that puts two issuers' tokens of one stock side by side can mislead with true numbers: a token of two shares looks twice as dear as a token of one, a pool our checks refused looks like a price, an old reading looks like now, and two securities that share a ticker look like one. So a price across issuers is per share, a refusal this page does not know shows no price, a reading past half an hour is not shown, and one ticker with two ISINs, or with one missing, is not compared. A split since the pool was read would make the price of a share wrong by the whole ratio, and a time that is missing or ahead of the clock says nothing about now: neither gives a price.",
+  "target": "apps/stocks-compare.ts",
+  "runner": [
+    "node",
+    "apps/compare-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the price per share is the price per token",
+      "find": "  return pricePerToken / multiplier\n",
+      "replace": "  return pricePerToken\n",
+      "expect": "FAIL two tokens of different multipliers: the price per token differs, per share it is the same"
+    },
+    {
+      "name": "a zero multiplier divides",
+      "find": " || multiplier <= 0) return null",
+      "replace": ") return null",
+      "expect": "FAIL no multiplier, a zero one or no price gives no price per share"
+    },
+    {
+      "name": "a refusal not known here lets the price through",
+      "find": ": POOL[refused] ?? UNKNOWN\n",
+      "replace": ": POOL[refused] ?? null\n",
+      "expect": "FAIL a refusal this page does not know shows no price"
+    },
+    {
+      "name": "a stale reading is shown as now",
+      "find": "v.stale ? STALE : refused",
+      "replace": "refused",
+      "expect": "FAIL a reading past half an hour is not the price now: no price, no gap, not live"
+    },
+    {
+      "name": "two ISINs under one ticker are compared",
+      "find": "isins.filter((i) => i != null).length > 1 ? 'different'",
+      "replace": "isins.filter((i) => i != null).length > 2 ? 'different'",
+      "expect": "FAIL one ticker, two ISINs: two securities, so nothing is compared"
+    },
+    {
+      "name": "a missing ISIN is taken for the same share",
+      "find": "isins.includes(null) && named.length > 1 ? 'unconfirmed'",
+      "replace": "isins.includes(null) && named.length > 9 ? 'unconfirmed'",
+      "expect": "FAIL a list that gives no ISIN: not certain it is one share, so nothing is compared"
+    },
+    {
+      "name": "a list not read is said to have no token",
+      "find": "  if (!chain) return `${who}'s list on ${where} was not read lately, so whether it has a token of this stock is not known right now.`\n",
+      "replace": "  if (!chain) return `${who}'s list on ${where} has no token of this stock.`\n",
+      "expect": "FAIL a list not read lately is said as not known, never as \"has no token\""
+    },
+    {
+      "name": "live with a price on one chain",
+      "find": "sides.every(priced)",
+      "replace": "sides.some(priced)",
+      "expect": "FAIL a reading past half an hour is not the price now: no price, no gap, not live"
+    },
+    {
+      "name": "an unknown word with a list unread is a 404",
+      "find": "could && unread.length ?",
+      "replace": "false ?",
+      "expect": "FAIL with a list unread an unknown word cannot be called unknown"
+    },
+    {
+      "name": "the closed market is not said for the weekend",
+      "find": "' for the weekend'",
+      "replace": "''",
+      "expect": "FAIL while the US market is closed the page says so, and so does each gap"
+    },
+    {
+      "name": "a reading with no time that can be true is a price",
+      "find": "latest != null && !timed ? NO_TIME : ",
+      "replace": "",
+      "expect": "FAIL a reading whose time is three hours ahead: no price, no gap, not live, and no other time in its place"
+    },
+    {
+      "name": "the time of the list stands in for the reading's",
+      "find": "readAt: timed ? v.observed_at : null",
+      "replace": "readAt: timed ? v.observed_at : new Date(listAt ?? now).toISOString()",
+      "expect": "FAIL a reading whose time is missing: no price, no gap, not live, and no other time in its place"
+    },
+    {
+      "name": "the list's time is shown as the reading's",
+      "find": "readAt: timed ? v.observed_at : null",
+      "replace": "readAt: new Date(listAt ?? now).toISOString()",
+      "expect": "FAIL every number in the table of the tokens has the time its pool was read in the same column, and so has the pool in its gap"
+    },
+    {
+      "name": "an issuer's figure from the future is measured against",
+      "find": "figure && canBe(v.reference_updated_at, now)",
+      "replace": "figure",
+      "expect": "FAIL an issuer's figure whose time is three hours ahead: no figure and no gap, and the pool's price stands"
+    },
+    {
+      "name": "a split since the reading is not noticed",
+      "find": "const changed = listed != null",
+      "replace": "const changed = false && listed != null",
+      "expect": "FAIL a split since the pool was read: no price of a share, and it says why"
+    },
+    {
+      "name": "a price of zero is a price",
+      "find": "v.dex_price_usd != null && v.dex_price_usd > 0",
+      "replace": "v.dex_price_usd != null",
+      "expect": "FAIL a price of zero is no price"
+    },
+    {
+      "name": "a halt is not said",
+      "find": "halted: latest?.reference?.halted === true",
+      "replace": "halted: false",
+      "expect": "FAIL a halt the issuer reports is said in that issuer's block alone"
+    },
+    {
+      "name": "an announced split whose time has passed is not noticed",
+      "find": "Date.parse(r.multiplier_pending_at) <= now\n",
+      "replace": "Date.parse(r.multiplier_pending_at) <= 0\n",
+      "expect": "FAIL an announced split whose time has passed, the list still old: no price of a share, and it says why"
+    },
+    {
+      "name": "an announced split already counts before its time",
+      "find": "const due = pending != null && r.multiplier_pending_at != null && Date.parse(r.multiplier_pending_at) <= now",
+      "replace": "const due = pending != null",
+      "expect": "FAIL ...and before its time, or with no date, the price stands beside the announcement"
+    },
+    {
+      "name": "a reading newer than the list is called what the token was",
+      "find": " && !(due && readMultiplier != null && same(pending, readMultiplier)) ? readMultiplier",
+      "replace": " ? readMultiplier",
+      "expect": "FAIL ...and a reading that has it before the list is not called what the token was"
+    },
+    {
+      "name": "only a split into more shares is noticed",
+      "find": "!same(listed, readMultiplier)",
+      "replace": "(listed > readMultiplier && !same(listed, readMultiplier))",
+      "expect": "FAIL a reverse split is a change too: no price of a share"
+    },
+    {
+      "name": "a small change of the shares per token is passed over",
+      "find": "<= 1e-9 * Math.abs(b)",
+      "replace": "<= 4e-3 * Math.abs(b)",
+      "expect": "FAIL a change of a tenth of a percent is a change too: no price of a share"
+    },
+    {
+      "name": "the holiday is not named",
+      "find": "s.holiday ? ` (${s.holiday})`",
+      "replace": "s.holiday ? ''",
+      "expect": "FAIL pre-market, after hours, night, a holiday by its name and a day past the calendar are each said as what they are"
+    },
+    {
+      "name": "a pool nobody trades in is called no pool",
+      "find": "'Nobody has traded in its largest pool for hours while the issuer\\'s price moved, so its price is not shown.'",
+      "replace": "'No pool trades this token.'",
+      "expect": "FAIL each refusal says its own reason: a pool nobody trades in is not called no pool"
+    }
+  ]
+}

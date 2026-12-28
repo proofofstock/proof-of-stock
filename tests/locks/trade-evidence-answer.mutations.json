@@ -1,0 +1,94 @@
+{
+  "_finding": "Trade evidence, step one: a file without our production signature, read from our own key file, never shows that we issued the answer, and nothing of the file is sent anywhere.",
+  "target": "scripts/lib/trade-evidence/answer.ts",
+  "runner": [
+    "node",
+    "scripts/trade-evidence.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unsigned receipt passes as ours",
+      "find": "issued: issued('cannot_tell', 'unsigned', UNSIGNED)",
+      "replace": "issued: issued('yes', 'signed', UNSIGNED)",
+      "expect": "FAIL an unsigned receipt, everything else in place: never evidence that we issued it"
+    },
+    {
+      "name": "a test key has standing",
+      "find": "  if (v.stage !== 'production') return",
+      "replace": "  if (false) return",
+      "expect": "FAIL signed by a test-stage key: no standing"
+    },
+    {
+      "name": "a testnet attestation has standing",
+      "find": "issued('cannot_tell', 'test_key', TEST_KEY), answer: {",
+      "replace": "issued('yes', 'signed', TEST_KEY), answer: {",
+      "expect": "FAIL a receipt with a testnet attestation: a test key"
+    },
+    {
+      "name": "a key file of one's own proves our signature",
+      "find": "  if (!usable.pinned) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL with a key file of one's own it never says we issued it"
+    },
+    {
+      "name": "a receipt that fails its checks is read on",
+      "find": "  if (status !== 4) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL an edited receipt: exit 1"
+    },
+    {
+      "name": "an attestation that does not hold is passed over",
+      "find": "  if (a.status !== 0) return",
+      "replace": "  if (a.status !== 0) return { intact: held, issued: issued('cannot_tell', 'unsigned', UNSIGNED), answer }\n  if (false) return",
+      "expect": "FAIL ...moved onto another receipt: exit 1"
+    },
+    {
+      "name": "a signed verdict that breaks a rule is read on",
+      "find": "  if (v.status === 'invalid') return",
+      "replace": "  if (false) return",
+      "expect": "FAIL a verdict that breaks a rule of the format"
+    },
+    {
+      "name": "the list a receipt names is fetched",
+      "find": "{ fetchImpl: refuseToFetch as unknown as typeof fetch }",
+      "replace": "{}",
+      "expect": "FAIL ...nor fetched past the nodes given"
+    },
+    {
+      "name": "two answers in one file: one is picked",
+      "find": "    if (sv && rc) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL one with both is refused, not guessed"
+    },
+    {
+      "name": "an edited verdict that names our key passes for a stranger's",
+      "find": "  if (v.signer !== m.keyId) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL a verdict changed after signing still names our key"
+    },
+    {
+      "name": "a slow clock here is the file's fault",
+      "find": "  if (v.reason === 'future_dated') return",
+      "replace": "  if (false) return",
+      "expect": "FAIL an answer from later than this computer's clock"
+    },
+    {
+      "name": "a receipt's time of issue is rounded in its favour",
+      "find": "Math.ceil(issuedMs / 1000)",
+      "replace": "Math.floor(issuedMs / 1000)",
+      "expect": "FAIL a receipt half a second past the margin is late"
+    },
+    {
+      "name": "a receipt's end is rounded in its favour",
+      "find": "Math.floor(untilMs / 1000)",
+      "replace": "Math.ceil(untilMs / 1000)",
+      "expect": "FAIL ...and its end is rounded down"
+    },
+    {
+      "name": "the answer's block number is not read",
+      "find": "block: blockOf(Number(m.blockNumber)), blockHash",
+      "replace": "block: null, blockHash",
+      "expect": "FAIL made at a later block than the transaction"
+    }
+  ]
+}

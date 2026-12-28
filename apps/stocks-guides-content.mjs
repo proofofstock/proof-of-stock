@@ -12,6 +12,8 @@ const RH_STOCK_TOKENS = 'https://docs.robinhood.com/chain/stock-tokens'
 const ONDO_ADDRESSES = 'https://docs.ondo.finance/addresses'
 const ONDO_OVERVIEW = 'https://docs.ondo.finance/ondo-global-markets/overview'
 const XSTOCKS_DOCS = 'https://docs.xstocks.fi'
+// Where the contracts are: each product in this list has a "Contracts" button. The documentation has no such list.
+const XSTOCKS_PRODUCTS = 'https://xstocks.fi/products'
 const DINARI_DSHARE = 'https://docs.dinari.com/docs/what-is-dshare'
 const DINARI_RELEASE = 'https://github.com/dinaricrypto/sbt-contracts/blob/main/releases/v0.4.0/dshare_factory.json'
 const SEC_PEIRCE = 'https://www.sec.gov/newsroom/speeches-statements/peirce-statement-tokenized-securities-070925'
@@ -150,7 +152,7 @@ export const GUIDES = Object.freeze([
                 ['Robinhood', '`NVDA`, `TSLA`', 'Robinhood Chain (chain 4663)', `[Robinhood Chain contracts](${RH_CONTRACTS})`, 'Yes, on Robinhood Chain'],
                 ['Ondo Global Markets', '`TSLAon`', 'Ethereum, BNB Chain, Solana and others, Robinhood Chain among them', `[Ondo addresses](${ONDO_ADDRESSES})`, 'Yes, on Robinhood Chain'],
                 ['Dinari', 'dShares', 'Several, Base among them', `no keyless list; on chain from [its factory](${DINARI_RELEASE})`, 'Yes, on Base'],
-                ['xStocks (Backed)', '`NVDAx`, `TSLAx`', 'Ethereum, Solana, Arbitrum and others; Base is not among them', `[xStocks docs](${XSTOCKS_DOCS})`, 'No'],
+                ['xStocks (Backed)', '`NVDAx`, `TSLAx`', 'Ethereum, Solana, Arbitrum and others; Base is not among them', `[xStocks products](${XSTOCKS_PRODUCTS}), under Contracts`, 'No'],
               ],
             },
           },
@@ -175,6 +177,7 @@ export const GUIDES = Object.freeze([
       { label: 'Robinhood Chain: contracts', url: RH_CONTRACTS },
       { label: 'Ondo Global Markets: overview', url: ONDO_OVERVIEW },
       { label: 'Ondo: addresses', url: ONDO_ADDRESSES },
+      { label: 'xStocks: products and their contracts', url: XSTOCKS_PRODUCTS },
       { label: 'xStocks documentation', url: XSTOCKS_DOCS },
       { label: 'Dinari: what is a dShare', url: DINARI_DSHARE },
       { label: 'SEC, Commissioner Peirce: tokenized securities (9 July 2025)', url: SEC_PEIRCE },
@@ -251,7 +254,7 @@ export const GUIDES = Object.freeze([
       {
         h2: 'The issuers\' own lists',
         blocks: [
-          { p: `Coinbase (Base): [its tokenized stocks API](${COINBASE_API}), described in [Base's documentation](${BASE_LIST_DOC}). Robinhood (Robinhood Chain): [its contracts page](${RH_CONTRACTS}). Ondo: the token list linked from [its addresses page](${ONDO_ADDRESSES}). xStocks: [its documentation](${XSTOCKS_DOCS}); Proof of Stock does not read it.` },
+          { p: `Coinbase (Base): [its tokenized stocks API](${COINBASE_API}), described in [Base's documentation](${BASE_LIST_DOC}). Robinhood (Robinhood Chain): [its contracts page](${RH_CONTRACTS}). Ondo: the token list linked from [its addresses page](${ONDO_ADDRESSES}). xStocks: [its products page](${XSTOCKS_PRODUCTS}), under Contracts for each product; Proof of Stock does not read it.` },
           { p: 'An address from a block explorer search, a token list or a social post is not the official one until it matches the issuer\'s list.' },
         ],
       },
@@ -261,7 +264,7 @@ export const GUIDES = Object.freeze([
       { label: 'Base: list tokenized stocks', url: BASE_LIST_DOC },
       { label: 'Robinhood Chain: contracts', url: RH_CONTRACTS },
       { label: 'Ondo: addresses', url: ONDO_ADDRESSES },
-      { label: 'xStocks documentation', url: XSTOCKS_DOCS },
+      { label: 'xStocks: products and their contracts', url: XSTOCKS_PRODUCTS },
     ],
     faq: [
       { q: 'What is the contract address of NVDAc on Base?', a: 'The one on Coinbase\'s list. Proof of Stock shows it on /token/NVDA, read from Coinbase\'s tokenized stocks API.' },

@@ -38,8 +38,8 @@
     },
     {
       "name": "an unread list is answered as a refused ticker",
-      "find": "      try { t = resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' }) } catch (e) { return tag5xx({ status: 503,",
-      "replace": "      try { t = resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' }) } catch (e) { return tag5xx({ status: 400,",
+      "find": "      try { t = once('check_ticker', () => resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' })) } catch (e) { return tag5xx({ status: 503,",
+      "replace": "      try { t = once('check_ticker', () => resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' })) } catch (e) { return tag5xx({ status: 400,",
       "expect": "FAIL a list not read fresh is a 503 to ask again"
     },
     {

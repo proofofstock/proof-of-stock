@@ -1,0 +1,286 @@
+{
+  "_finding": "A call that is refused, or fails for a reason on our side, costs nothing (27.12): where a payment would be taken the call's own answer is made first, a costly one only looked at, and a refusal gives a key's or a pass's units back.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/never-paid-then-refused.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the limit takes the payment and asks after it",
+      "find": "        if (ask && paymentFormOk(pay.header)) {\n",
+      "replace": "        if (false) {\n",
+      "expect": "FAIL /verify, one address, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "a pass is sold for a batch that is then refused",
+      "find": "      if (refuses && paymentFormOk(pay.header)) {\n",
+      "replace": "      if (false) {\n",
+      "expect": "FAIL /verify, a batch that needs a pass, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "a held MCP payment is taken without the answer",
+      "find": "await gate({ refuses: first.refuses, further: extra, id: msg.id })",
+      "replace": "await gate({ further: extra, id: msg.id })",
+      "expect": "FAIL MCP verify_stock_tokens, one address, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "a batch's further units take the payment without the answer",
+      "find": "charge, countOnBehalf: false, refuses: first.refuses, id: msg.id })",
+      "replace": "charge, countOnBehalf: false, id: msg.id })",
+      "expect": "FAIL MCP verify_stock_tokens, a batch, one unit of the free minute left: refused, and the payment is not taken"
+    },
+    {
+      "name": "/api/simulate takes the payment without a look",
+      "find": "units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who, refuses: first.refuses })",
+      "replace": "units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who })",
+      "expect": "FAIL /api/simulate, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "/api/scan_wallet takes the payment without a look",
+      "find": "refuses: async () => (early = await",
+      "replace": "refuses: async () => 0 * (early = await",
+      "expect": "FAIL /api/scan_wallet, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "the MCP look finds nothing",
+      "find": "      const found = await mcpLook(msg, clientIp(req), seen)\n",
+      "replace": "      const found = null\n",
+      "expect": "FAIL MCP simulate_buy, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "simulate_buy is made whole for a call not paid yet",
+      "find": "new Set(['simulate_buy', 'check_before_buy', 'scan_wallet'])",
+      "replace": "new Set(['check_before_buy', 'scan_wallet'])",
+      "expect": "FAIL MCP simulate_buy: no node is asked before the payment is taken"
+    },
+    {
+      "name": "/api/simulate is made whole for a call not paid yet",
+      "find": "refused: refusedAs, look: () => simulateOf(raw, { fromText: true, ip: clientIp(req), look: true, seen }),",
+      "replace": "refused: refusedAs,",
+      "expect": "FAIL /api/simulate: no node is asked before the payment is taken"
+    },
+    {
+      "name": "the series is not built before its pass is sold",
+      "find": "q.cost), refuses: made.refuses, further: SERIES_UNITS })",
+      "replace": "q.cost), further: SERIES_UNITS })",
+      "expect": "FAIL the series, a day file gone, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "a refused call keeps a key's units",
+      "find": "    if (a.refused) giveBack(req, charge, a.status)\n",
+      "replace": "",
+      "expect": "FAIL /verify, one address, a key: refused, and its minute is whole but for 0"
+    },
+    {
+      "name": "a refused MCP batch keeps a key's further units",
+      "find": "    if (refusal(made)) giveBack(req, charge)\n",
+      "replace": "",
+      "expect": "FAIL MCP verify_stock_tokens, a batch, a key: refused, and its minute is whole but for 1"
+    },
+    {
+      "name": "a refused call is free on the free minute",
+      "find": "    if (!(charge.units > keep) || !paidOf(clientKey(clientIp(req)), Boolean(charge.partner))) return\n",
+      "replace": "    if (!(charge.units > keep)) return\n",
+      "expect": "FAIL a refused call within the free minute still counts there"
+    },
+    {
+      "name": "a pass is sold with no room for the call",
+      "find": "        if (!passHasRoom(key, units + further)) { plainRefused(); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '10' }); return true }\n",
+      "replace": "",
+      "expect": "FAIL a pass that would have no room for the call is not sold"
+    },
+    {
+      "name": "a big batch's pass is sold with no room for it",
+      "find": "      if (further > 0 && !passHasRoom(key, further)) { limitLog.freeRefused(key, further, RATE.perMinute); send(res, 429, TOO_MANY, undefined, { ...cors, ...noStore, 'retry-after': '10' }); return true }\n",
+      "replace": "",
+      "expect": "FAIL a pass that would have no room for the call is not sold"
+    },
+    {
+      "name": "the arguments are looked at only where a payment is held",
+      "find": "    if (typeof gate === 'function' || extra > 0) {\n",
+      "replace": "    if (typeof gate === 'function') {\n",
+      "expect": "FAIL MCP, a batch with a bad chain and one unit left, no payment: the refusal, not an offer"
+    },
+    {
+      "name": "a notification is sold a pass",
+      "find": "    if (msg.id === undefined || msg.method === undefined) return reply({ status: 202, json: null })\n",
+      "replace": "",
+      "expect": "FAIL MCP, a notification, which is never answered, the free minute used up: the payment is not taken"
+    },
+    {
+      "name": "a call whose arguments are wrong goes on to the gate",
+      "find": "        return reply(refused)\n",
+      "replace": "",
+      "expect": "FAIL MCP, a batch with a bad chain and one unit left, no payment: the refusal, not an offer"
+    },
+    {
+      "name": "the answer sent is made again after the payment",
+      "find": "    try { a = await first.answer() } catch",
+      "replace": "    try { a = await heldAnswer(write) } catch",
+      "expect": "FAIL /verify, one address: what was paid for is still given"
+    },
+    {
+      "name": "refusals past the minute are not counted",
+      "find": "    if (w.n > RATE.perMinute) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL past it the caller waits"
+    },
+    {
+      "name": "an answer takes of the refusals' allowance",
+      "find": "    try { status = await ask() } finally { w.n -= status >= 500 ? units - 1 : status ? 0 : units }\n",
+      "replace": "    status = await ask()\n    if (status >= 500) w.n -= units - 1\n",
+      "expect": "FAIL past it the caller waits: 429, nothing looked at and nothing taken"
+    },
+    {
+      "name": "one refusal is counted at both of its gates",
+      "find": "    if (res[UNTAKEN]) return { refused: true, waitS: 0 }\n",
+      "replace": "",
+      "expect": "FAIL a failure of ours takes one unit of it, once, on a route sold with a pass alone"
+    },
+    {
+      "name": "wrong MCP arguments are not counted past the minute",
+      "find": "        if (typeof gate === 'function') {\n          const a",
+      "replace": "        if (false) {\n          const a",
+      "expect": "FAIL MCP, wrong arguments: the same allowance"
+    },
+    {
+      "name": "the candidates go to a caller whose payment was not taken",
+      "find": "    if (res[UNTAKEN]) body = withoutCandidates(body)\n",
+      "replace": "",
+      "expect": "FAIL /api/passport: past the minute with a payment not taken, the reason without them, and why"
+    },
+    {
+      "name": "a refused call costs a key nothing",
+      "find": "    const keep = status < 500 ? 1 : 0\n",
+      "replace": "    const keep = 0\n",
+      "expect": "FAIL /api/list of an unknown hash, a key: refused, and its minute is whole but for 1"
+    },
+    {
+      "name": "a call that failed keeps a unit",
+      "find": "    const keep = status < 500 ? 1 : 0\n",
+      "replace": "    const keep = 1\n",
+      "expect": "FAIL /verify, one address, a key: refused, and its minute is whole but for 0"
+    },
+    {
+      "name": "a caller gone while its answer is made pays",
+      "find": "        if (clientGone(req, res)) return true\n",
+      "replace": "",
+      "expect": "FAIL a caller gone while its answer is made pays nothing: memoryAnswer"
+    },
+    {
+      "name": "a caller gone while its batch is made pays",
+      "find": "      if (clientGone(req, res)) return true\n      if (further > 0",
+      "replace": "      if (further > 0",
+      "expect": "FAIL a caller gone while its answer is made pays nothing: verifyBatchAnswer"
+    },
+    {
+      "name": "a pass is counted as having used what it got back",
+      "find": "    if (back && charge.use) charge.use.units -= back\n",
+      "replace": "",
+      "expect": "FAIL a refused call of a pass: one call and the one unit it keeps"
+    },
+    {
+      "name": "a pass's call that failed is not counted at all",
+      "find": "res.once('close', () => { try { payments.use",
+      "replace": "res.once('close', () => { if (u.units > 0) try { payments.use",
+      "expect": "FAIL a call of a pass that failed on our side: one call and no unit"
+    },
+    {
+      "name": "a fault keeps the units",
+      "find": "    try { a = await first.answer() } catch (e) { giveBack(req, charge); throw e }",
+      "replace": "    a = await first.answer()",
+      "expect": "FAIL a call of a pass that failed on our side: one call and no unit"
+    },
+    {
+      "name": "a key is counted as having used what it got back",
+      "find": "      limitLog.partnerReturned(charge.partner, back)\n",
+      "replace": "",
+      "expect": "FAIL a key's refused call is counted at the unit it keeps"
+    },
+    {
+      "name": "a refused batch costs the free minute one unit",
+      "find": ")) limited(clientIp(req), extra)\n",
+      "replace": ")) void 0\n",
+      "expect": "FAIL MCP, a refused batch on the free minute costs what it did"
+    },
+    {
+      "name": "a look is counted as a scan",
+      "find": "    if (keep && !look) keepScan",
+      "replace": "    if (keep) keepScan",
+      "expect": "FAIL ...and only the scan that was asked for, not the look, is in the count of scans"
+    },
+    {
+      "name": "the simulation reads the list again after the payment",
+      "find": "look: () => simulateOf(raw, { fromText: true, ip: clientIp(req), look: true, seen })",
+      "replace": "look: () => simulateOf(raw, { fromText: true, ip: clientIp(req), look: true })",
+      "expect": "FAIL /api/simulate: the list the look read is kept for the call that was paid for"
+    },
+    {
+      "name": "the MCP simulation reads the list again after the payment",
+      "find": "mcpLook(msg, clientIp(req), seen)",
+      "replace": "mcpLook(msg, clientIp(req), null)",
+      "expect": "FAIL MCP simulate_buy: the list the look read is kept for the call that was paid for"
+    },
+    {
+      "name": "a failure of ours takes the call's price of the allowance",
+      "find": "w.n -= status >= 500 ? units - 1 : status ? 0 : units }",
+      "replace": "w.n -= status ? 0 : units }",
+      "expect": "FAIL a failure of ours takes one unit of it, once, on a route sold with a pass alone"
+    },
+    {
+      "name": "the limit counts a refusal as one unit",
+      "find": "askedUntaken(res, key, units + further, ask)",
+      "replace": "askedUntaken(res, key, 1, ask)",
+      "expect": "FAIL /api/simulate: six refused simulations use the allowance, the seventh waits"
+    },
+    {
+      "name": "a held MCP refusal is counted without its further units",
+      "find": "askedUntaken(res, key, units + further, ask)",
+      "replace": "askedUntaken(res, key, units, ask)",
+      "expect": "FAIL MCP simulate_buy: six refused simulations use the allowance, the seventh waits"
+    },
+    {
+      "name": "a batch refused for its arguments counts as one unit",
+      "find": "1 + extra, async () => 400)",
+      "replace": "1, async () => 400)",
+      "expect": "FAIL MCP, a batch refused for its arguments takes its further units of it too"
+    },
+    {
+      "name": "the allowance's window is the failed payments' ten minutes",
+      "find": "createFailTable({ now, windowMs: RATE_WINDOW_S * 1000 })",
+      "replace": "createFailTable({ now })",
+      "expect": "FAIL 61 seconds on, a refusal is given again and a payment is taken for an answer"
+    },
+    {
+      "name": "a call that waited is counted again",
+      "find": "if (w.n > RATE.perMinute) { w.n -= units; return",
+      "replace": "if (w.n > RATE.perMinute) { return",
+      "expect": "FAIL a call that waited takes none of it"
+    },
+    {
+      "name": "the MCP 429 for wrong arguments has a wait of its own",
+      "find": "return sendUntaken(res, a.waitS, { mcp: true,",
+      "replace": "return sendUntaken(res, 60, { mcp: true,",
+      "expect": "FAIL MCP, wrong arguments: the same in the error and its data, under the call's id"
+    },
+    {
+      "name": "the 429 does not say that the payment was not taken",
+      "find": "retry_after_s: waitS, payment_taken: false, pass }",
+      "replace": "retry_after_s: waitS, pass }",
+      "expect": "FAIL the 429 says the payment was not taken, when to ask again and where a pass is sold"
+    },
+    {
+      "name": "a route sold with a pass alone does not count its 429",
+      "find": "        if (a.waitS) { limitLog.freeRefused(key, further || 1, RATE.perMinute); return",
+      "replace": "        if (a.waitS) { return",
+      "expect": "FAIL ...and its 429 is in the count of refusals"
+    },
+    {
+      "name": "the MCP simulation's refusal is not told to the route",
+      "find": "const said = (ctx, r) => { if (ctx.seen) ctx.seen.refused = refusedAs(r); return r }",
+      "replace": "const said = (_ctx, r) => r",
+      "expect": "FAIL MCP check_before_buy, unknown for want of the list, the free minute used up: refused, and the payment is not taken"
+    }
+  ]
+}

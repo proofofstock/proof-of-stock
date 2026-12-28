@@ -38,8 +38,8 @@
     },
     {
       "name": "the batch code is not used",
-      "find": "rest ? 'not_listed' : batchListedCode(listed))",
-      "replace": "rest ? 'not_listed' : 'issuer_listed')",
+      "find": "rest ? 'not_listed' : batchListedCode(listed),",
+      "replace": "rest ? 'not_listed' : 'issuer_listed',",
       "expect": "FAIL batch: a row without a definite verdict beside a regular one is cannot_tell"
     }
   ]

@@ -1,0 +1,34 @@
+{
+  "_finding": "A list refused for losing more than half is known as such (27.12), until a whole one is read.",
+  "target": "apps/stocks-co-issuers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/verify-only-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the refusal leaves no trace",
+      "find": "        s.shrunk = { from: s.records.length, to: records.length }\n",
+      "replace": "",
+      "expect": "FAIL a list that lost more than half: told while the answers still stand"
+    },
+    {
+      "name": "a whole list does not end it",
+      "find": "errorAt: null, shrunk: null, refused: null, stamp",
+      "replace": "errorAt: null, refused: null, stamp",
+      "expect": "FAIL ...then one line when a whole list is back"
+    },
+    {
+      "name": "a list never read is not shrunk",
+      "find": "shrunk: s?.records ? s.shrunk ?? null : undefined,",
+      "replace": "shrunk: s?.shrunk ?? null,",
+      "expect": "FAIL ...after the restart it is told as read and refused, and not yet as taken"
+    },
+    {
+      "name": "a list refused for a smaller drop is one not read",
+      "find": "(e?.code === 'list_shrank' || (",
+      "replace": "(false || (",
+      "expect": "FAIL a list refused for a smaller drop: told as read and refused, never as not read"
+    }
+  ]
+}

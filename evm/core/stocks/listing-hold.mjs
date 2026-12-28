@@ -73,12 +73,18 @@ export function chainCheckEvidence (c) {
     ...(ne.length ? { node_errors: ne } : {}),
   }
 }
+/**
+ * The holds of the consistency lock (evm/core/stocks/chain-lock.mjs) on a chain served for verify alone: the listed
+ * contract could not be read on its chain, or it is not what the list says; on Solana also a mint whose authority is not
+ * one the issuer publishes, or whose issuer's own wallets could not be read. Never "listed" on any.
+ */
+export const CHAIN_LOCK_REASONS = Object.freeze(['chain_unread', 'chain_mismatch', 'mint_authority_mismatch', 'issuer_wallets_unread'])
 /** The reasons that only mean "wait", never "something is wrong": no conflict alert counts them. */
 /**
  * The reasons a held answer has a sentence of its own in heldError: the new-listing holds, and Base's B20 precompile
  * contradicting the list (evm/core/stocks/b20-derivation.mjs). Every other reason is the list locks' own sentence.
  */
-export const OWN_SENTENCE_REASONS = Object.freeze([...HOLD_REASONS, 'sources_disagree'])
+export const OWN_SENTENCE_REASONS = Object.freeze([...HOLD_REASONS, 'sources_disagree', ...CHAIN_LOCK_REASONS])
 export const WAITING_REASONS = Object.freeze(['awaiting_factory_confirmation', 'newly_listed'])
 
 /** N: the hours a new listing waits (published in docs/explanation/methodology.md and the guard's README). */
@@ -106,8 +112,11 @@ export const burstHoldMs = (env = process.env) => Math.max(hoursOf(env.STP_LIST_
  * the owner's local report, not here): Coinbase adds tokens in batches of tens now and then, Robinhood a few at a time,
  * Ondo and Dinari had no archive to measure and get Robinhood's. A poisoned list that adds hundreds is the case this
  * exists for; one or two fakes slip under it and meet the window and the chain check instead.
+ * xStocks (a chain served for verify alone) gets the low number on purpose: it has no archive to measure either, and no
+ * check of who created a contract follows its hold, so the wait is all there is. A larger genuine launch waits the longer
+ * hold: late, never wrong.
  */
-export const LIST_GROWTH_MAX = Object.freeze({ coinbase: 50, robinhood: 20, ondo: 20, dinari: 20 })
+export const LIST_GROWTH_MAX = Object.freeze({ coinbase: 50, robinhood: 20, ondo: 20, dinari: 20, xstocks: 20 })
 const GROWTH_FALLBACK = 20
 /** STP_LIST_GROWTH_MAX (one whole number from 1 to 1000 for every issuer) when set, else the issuer's own. */
 export function listGrowthMax (issuer, env = process.env) {
@@ -214,5 +223,9 @@ export function heldError (reason) {
   if (reason === 'listing_burst') return 'no verdict yet: this address came with an unusually large batch of new listings, which waits longer before it is answered as listed'
   if (reason === 'chain_unconfirmed') return 'no verdict: the chain has not shown, on two operators\' nodes, that the issuer created this address through its own factory'
   if (reason === 'sources_disagree') return 'no verdict: Coinbase\'s list names this address, but Base\'s B20 precompile, read on two RPCs at one block, does not give it for Coinbase\'s factory and its salt'
+  if (reason === 'chain_unread') return 'no verdict yet: the issuer list names this address, but its contract could not be read on the chain lately'
+  if (reason === 'chain_mismatch') return 'no verdict: the issuer list names this address, but the contract there does not carry the symbol the list gives'
+  if (reason === 'mint_authority_mismatch') return 'no verdict: the issuer list names this address, but its mint authority is not among the wallets the issuer publishes as its own'
+  if (reason === 'issuer_wallets_unread') return 'no verdict yet: the issuer list names this address, but the wallets the issuer publishes as its own could not be read lately'
   return 'no verdict: the issuer list names this address, but the chain does not back it'
 }

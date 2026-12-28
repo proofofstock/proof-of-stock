@@ -28,6 +28,8 @@ import { readOndo, readDinari, readDinariLengths, DINARI_STORAGE_SLOT, DINARI_RE
 import { CO_ISSUERS, CO_LIST_RETRY_MS, coListEveryMs, coListFreshS, coListCheck, coListIsFresh, freshCoLists, withCoListing, coListingOf, ISSUERS } from '../evm/core/stocks/issuers.mjs'
 import { stampList, listProof } from '../evm/core/stocks/list-proof.mjs'
 import { canonicalRegistry } from '../evm/core/stocks/history.mjs'
+import { isKeptAddress } from '../evm/core/stocks/address.mjs'
+import { addressKindOf } from '../evm/core/stocks/chains.mjs'
 import { redactUrls, operatorName } from '../scripts/stocks/rpc-operators.mjs'
 
 // Dinari's nodes: the free public ones first (evm/core/stocks/registries.mjs DINARI_RPCS), then the host's own as a
@@ -44,15 +46,19 @@ const lengthsOf = (records) => {
 }
 
 const SHA_RULE = 'addresses_sha256 is the SHA-256 of its addresses for this chain, lowercase, sorted bytewise, one per line, each ending in "\\n".'
+// On a chain whose addresses are base58: their case counts, so the lines are hashed as they are.
+const SHA_RULE_AS_IS = 'addresses_sha256 is the SHA-256 of its addresses for this chain, as written (base58, whose letter case is part of the address), sorted bytewise, one per line, each ending in "\\n".'
 const TAIL = 'This list is not recorded in the archive: ledger is null. stale: true means the latest read failed and this is the last good list.'
 // Said in every co-issuer list_proof: what was read, and what cannot be reproduced the way a primary list can.
 export const CO_PROOF_NOTES = Object.freeze({
+  // xStocks: the primary list of a chain served for verify alone (apps/stocks-verify-only.mjs), kept by this module too.
+  xstocks: `Decided against xStocks' own list as read at read_at, every page of the issuer's public API (source is its first page; follow page.hasNextPage), taking each asset's deployment on this chain. The list spans many pages, so there is no one-line reproduce command; ${SHA_RULE} ${TAIL}`,
   ondo: `Decided against this issuer's own list as read at read_at, from the file its addresses page links (source). The list is a CSV, so there is no one-line reproduce command; ${SHA_RULE} ${TAIL}`,
   // Dinari publishes no keyless list (its API wants a key): its own record of its dShares is its factory on chain.
   dinari: `Decided against Dinari's own record of its dShares as read at read_at. Dinari publishes no keyless list, so the set is read on chain from its DShareFactory (source), the factory Dinari's own release file names (${DINARI_RELEASE_URL}, production), at one finalized block, from the factory's storage: the dShares array of DShareFactoryStorage, at slot 0x${DINARI_STORAGE_SLOT.toString(16)} + 5 (ERC-7201), and the wrapped dShares array at + 3. The factory's own isTokenDShare(address) is asked of a sample of what was read, then of every dShare by a node of another operator at the same block (named in reproduce_unavailable), and answers for any one dShare you check; a wrapped dShare (AAPL.dw) is one whose asset() is a dShare of the set, each its own, and the second node reads the same wrapped slots. A symbol or name is shown only where both nodes read it the same. There is no one-line reproduce command; ${SHA_RULE} ${TAIL}`,
 })
 // What a co-issuer list_proof says in place of a reproduce command.
-const CO_NO_RECIPE = Object.freeze({ ondo: 'the list is a CSV file; see note', dinari: 'the list is read from the issuer\'s factory on chain; see note' })
+const CO_NO_RECIPE = Object.freeze({ xstocks: 'the list spans many pages of the issuer\'s API; see note', ondo: 'the list is a CSV file; see note', dinari: 'the list is read from the issuer\'s factory on chain; see note' })
 /** Ondo's note, by the name it had when Ondo was the only co-issuer. */
 export const CO_PROOF_NOTE = CO_PROOF_NOTES.ondo
 
@@ -71,7 +77,7 @@ export const keptCoListFile = (dir, chain, issuer) => path.join(dir, `co-list-${
  * @param {string} dir
  * @param {string} chain
  * @param {string} issuer
- * @param {{ chainId: number, now?: number, freshS?: number }} o
+ * @param {{ chainId: number|null, now?: number, freshS?: number }} o  chainId null: a chain with no EVM id
  */
 export function readKeptCoList (dir, chain, issuer, { chainId, now = Date.now(), freshS = null }) {
   if (!dir) return { why: 'no directory kept' }
@@ -91,7 +97,7 @@ export function readKeptCoList (dir, chain, issuer, { chainId, now = Date.now(),
   if (b.length_changed === true) return { why: 'a changed length was seen since its read' }
   if (!coListIsFresh({ issuer, records: [], at, checked_at: checkedAt ?? undefined }, now, freshS)) return { why: 'its last change check is older than a fresh list may be' }
   if (!Array.isArray(b.records) || !b.records.length) return { why: 'no records' }
-  if (!b.records.every((r) => r && typeof r.address === 'string' && /^0x[0-9a-f]{40}$/.test(r.address))) return { why: 'a record without a lowercase address' }
+  if (!b.records.every((r) => r && isKeptAddress(chain, r.address))) return { why: `a record without ${addressKindOf(chain) === 'solana' ? 'an address of its chain' : 'a lowercase address'}` }
   // A list kept from before 15.12 says `paused: []` for an issuer that publishes no pause: read as null, unknown.
   const records = b.records.map((r) => ({ ...r, paused: pausedOf({ ...r, issuer }) }))
   if (typeof b.source === 'string') records.source = b.source
@@ -123,7 +129,7 @@ export function publicReadError (msg) {
 
 /**
  * @param {object} o
- * @param {Record<string, number>} o.chainIds   chain name → chain id, for the chains this site serves
+ * @param {Record<string, number|null>} o.chainIds   chain name → chain id (null: it has none), for the chains this site serves
  * @param {Function} o.fetchImpl
  * @param {() => number} o.now
  * @param {Function} [o.log]
@@ -135,10 +141,13 @@ export function publicReadError (msg) {
  * @param {number|null} [o.everyMs]  one cadence for every list (tests); null: each issuer's own (coListEveryMs)
  * @param {number|null} [o.freshS]   one fresh window for every list (tests); null: each issuer's own (coListFreshS)
  * @param {number} [o.retryMs]       how soon a failed read is tried again, at most its issuer's cadence
+ * @param {(chain: string) => readonly string[]} [o.issuersOf]  the issuers whose lists are kept for a chain; default CO_ISSUERS
+ * @param {readonly string[]} [o.together]  issuers whose one list names tokens on several chains, read for all of them at
+ *                                   once: when it is due for one chain it is read for each
  * @param {object|null} [o.hold]     the new-listing hold (apps/stocks-listing-hold.mjs): told of every good list, asked
  *                                   whether a co-listed address is held. null: nothing is held (tests)
  */
-export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, readers = CO_READERS, checkers = readers === CO_READERS ? CO_CHECKERS : {}, enabled = true, everyMs = null, freshS = null, retryMs = CO_LIST_RETRY_MS, listBase = null, dir = null, hold = null }) {
+export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, readers = CO_READERS, checkers = readers === CO_READERS ? CO_CHECKERS : {}, enabled = true, everyMs = null, freshS = null, retryMs = CO_LIST_RETRY_MS, listBase = null, dir = null, hold = null, issuersOf = (c) => CO_ISSUERS[c] || [], together = [] }) {
   // An issuer with a change check, and its cadence, or null: read in full on its own clock (Ondo). An issuer whose rule
   // has a check but that was given no check function (tests with a reader of their own) is read in full at the check's pace.
   const checkOf = (issuer) => (typeof checkers?.[issuer] === 'function' ? coListCheck(issuer) : null)
@@ -146,7 +155,7 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   const freshOfIssuer = (issuer) => freshS ?? coListFreshS(issuer)
   const state = new Map() // `${chain}:${issuer}` → { chain, issuer, records, at, error, stamp, triedAt, busy, loaded }
   const byHash = new Map() // registry_hash hex → canonical list, the last 8, for /api/list
-  const pairs = () => (enabled ? Object.keys(chainIds).flatMap((c) => (CO_ISSUERS[c] || []).filter((i) => readers[i]).map((i) => [c, i])) : [])
+  const pairs = () => (enabled ? Object.keys(chainIds).flatMap((c) => issuersOf(c).filter((i) => readers[i]).map((i) => [c, i])) : [])
   const startedAt = now()
 
   function remember (chain, stamp, records) {
@@ -197,7 +206,9 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     log(`[co-issuer] ${chain}:${issuer}: the kept list is loaded (${kept.records.length} records, read ${Math.round((now() - kept.at) / 60e3)} min ago)`)
   }
 
-  function readOne (chain, issuer) {
+  /** Whether a list read in full on its own clock is due: never read, or its wait is over (a failed read's is shorter). */
+  const dueNow = (s, issuer) => s?.triedAt == null || now() - s.triedAt >= (s.error ? Math.min(retryMs, everyOf(issuer)) : everyOf(issuer))
+  function readOne (chain, issuer, withOthers = false) {
     const k = `${chain}:${issuer}`
     const s = state.get(k) || { chain, issuer, records: null, at: null, error: null, stamp: null, triedAt: null, pending: null, loaded: false }
     state.set(k, s)
@@ -206,8 +217,7 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     if (s.pending) return s.pending
     const t = now(), chk = checkOf(issuer)
     if (!chk) {
-      const wait = s.error ? Math.min(retryMs, everyOf(issuer)) : everyOf(issuer)
-      if (s.triedAt != null && t - s.triedAt < wait) return Promise.resolve()
+      if (!withOthers && !dueNow(s, issuer)) return Promise.resolve()
       return start(s, () => full(s, k))
     }
     // With a change check: a full read when there is no list, a length changed, the lengths to compare are unknown, or
@@ -259,27 +269,41 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   }
   async function readInto (s, k) {
     const { chain, issuer } = s
+    let read = null
     try {
-      const records = await readers[issuer](fetchImpl, { chainId: chainIds[chain] })
+      const records = read = await readers[issuer](fetchImpl, { chainId: chainIds[chain], chain })
       if (!records.length) throw new Error(`${issuer} on ${chain}: the issuer answered an empty list`)
-      if (s.records && records.length * 2 < s.records.length) throw new Error(`${issuer} on ${chain}: the list shrank from ${s.records.length} to ${records.length} in one read`)
+      if (s.records && records.length * 2 < s.records.length) {
+        s.shrunk = { from: s.records.length, to: records.length }
+        throw new Error(`${issuer} on ${chain}: the list shrank from ${s.records.length} to ${records.length} in one read`)
+      }
       // The new-listing hold sees every good read, never a refused one: its never-seen addresses wait from now. One that
       // drops more than the growth cap throws here, and is refused like any failed read.
       if (hold) hold.observe(chain, issuer, records)
       const stamp = stampOf(chain, issuer, records)
       remember(chain, stamp, records)
       // A full read is also a change check, at its own block.
-      Object.assign(s, { records, at: now(), error: null, errorAt: null, stamp, loaded: false, lengths: lengthsOf(records), checkedAt: now(), checkedBlock: Number.isInteger(records.block) ? records.block : null, changed: false, checkError: null, checkErrorAt: null })
+      Object.assign(s, { records, at: now(), error: null, errorAt: null, shrunk: null, refused: null, stamp, loaded: false, lengths: lengthsOf(records), checkedAt: now(), checkedBlock: Number.isInteger(records.block) ? records.block : null, changed: false, checkError: null, checkErrorAt: null })
       save(s)
     } catch (e) {
       s.error = redactUrls(String(e && e.message || e)).slice(0, 200)
       s.errorAt = now()
+      // A whole answer that was not taken because too much of the list was gone: read, and not a failed read (the alerts).
+      s.refused = read?.length && (e?.code === 'list_shrank' || (s.records && read.length * 2 < s.records.length)) ? { from: s.records?.length ?? null, to: read.length } : null
       log(`[co-issuer] ${k}: ${s.error}`)
     }
   }
 
-  /** Read every co-issuer list that is due. Resolves when they are read; callers need not wait. */
-  const refresh = () => Promise.all(pairs().map(([c, i]) => readOne(c, i)))
+  /**
+   * Read every co-issuer list that is due. Resolves when they are read, or, for a caller that asks for one chain, when that
+   * chain's are; callers need not wait. A list being read is waited for, never read twice.
+   * @param {string | null} [only]
+   */
+  const refresh = (only = null) => {
+    const all = pairs(), shared = new Set(together.filter((i) => !checkOf(i) && all.some(([c, x]) => x === i && dueNow(state.get(`${c}:${i}`), i))))
+    const reads = all.map(([c, i]) => readOne(c, i, shared.has(i)))
+    return Promise.all(only === null ? reads : reads.filter((_, n) => all[n][0] === only))
+  }
 
   // checked_at: the last good change check (a full read is one), or the read itself where no change check runs; changed: a
   // length seen to differ since the read (evm/core/stocks/issuers.mjs coListIsFresh).
@@ -290,11 +314,12 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
   /** The co-issuer lists of a chain that may decide an answer now, and the ones that may not. */
   const freshOf = (chain) => freshCoLists(listsOf(chain), now(), freshS)
 
+  const noteOf = (chain, note) => (addressKindOf(chain) === 'solana' ? note.replace(SHA_RULE, SHA_RULE_AS_IS) : note)
   /** The proof a co-listed answer carries, shaped like evm/core/stocks/list-proof.mjs listProof. */
   function proofOf (chain, issuer) {
     const s = state.get(`${chain}:${issuer}`)
     if (!s || !s.stamp) return null
-    return { ...listProof(s.stamp, { readAt: s.at, stale: Boolean(s.error || s.checkError), ledgerUrl: null, listBase }), note: CO_PROOF_NOTES[issuer] || CO_PROOF_NOTE }
+    return { ...listProof(s.stamp, { readAt: s.at, stale: Boolean(s.error || s.checkError), ledgerUrl: null, listBase }), note: noteOf(chain, CO_PROOF_NOTES[issuer] || CO_PROOF_NOTE) }
   }
 
   /** A verify body (status ok) widened by the chain's fresh co-issuer lists, with its own list_proof when co-listed. */
@@ -395,8 +420,16 @@ export function createCoLists ({ chainIds, fetchImpl, now, log = () => {}, reade
     })
   }
 
+  /**
+   * The lists of a chain that were read and refused for what is gone from them, by issuer. `shrunk`: less than half of the one
+   * held, { from, to }, until a whole one is read; null for a list that is not, undefined for one never read here.
+   * `refused`: what the last read alone was refused for, { from, to }, from null with none held; null when it was taken or
+   * failed. For the alerts alone (apps/verify-only-health.mjs).
+   */
+  const shrunkOf = (chain) => new Map(pairs().filter(([c]) => c === chain).map(([c, i]) => { const s = state.get(`${c}:${i}`); return [i, { shrunk: s?.records ? s.shrunk ?? null : undefined, refused: s?.refused ?? null }] }))
+
   /** A co-issuer list by the hex of its registry_hash, for /api/list, or null. */
   const listByHash = (hex) => byHash.get(hex) || null
 
-  return { refresh, freshOf, answerableOf, proofOf, widenVerify, listingOf, heldOf, addressesOf, readsOf, status, listByHash }
+  return { refresh, freshOf, answerableOf, proofOf, widenVerify, listingOf, heldOf, addressesOf, readsOf, status, shrunkOf, listByHash }
 }

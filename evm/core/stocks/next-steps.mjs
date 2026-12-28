@@ -11,6 +11,7 @@
 //   (use_instead / impostor.listed_address, set only while that contract is a listed record now).
 
 import { chainsFor } from './chains.mjs'
+import { normAddress } from './address.mjs'
 export const NEXT_ACTIONS = Object.freeze([
   'buy_this_address', //            ALLOW: this contract, this amount, before `until`
   'recheck_before_signing', //      call check_before_buy again after `until`, and compare code_fingerprint with eth_getCode
@@ -35,14 +36,17 @@ export const NOTE_OF = Object.freeze({
   ask_human: "Asking again does not clear a rule strict refused: its source publishes nothing. Your human decides: no buy, or, on their word only, the weaker check (check_before_buy with policy.strict false).",
 })
 export const NEXT_TOOLS = Object.freeze(['check_before_buy', 'simulate_buy', 'find_stock_token', 'get_stock_passport', 'verify_stock_tokens'])
-const HEX40 = /^0x[0-9a-f]{40}$/
 // verify: a next step points at another chain's list (listed_on_other_chain), so the chains that have one.
 const CHAINS = chainsFor('verify')
+// The chains check_before_buy answers for: a step that names it on any other chain is no step (a chain served for verify
+// alone has no buy decision to send an agent to).
+const DECIDES = chainsFor('check_before_buy')
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 /** How long an agent waits before asking again after an answer without a verdict. */
 export const ASK_AGAIN_S = 60
 
-const addrOf = (a) => { const s = String(a ?? '').toLowerCase(); return HEX40.test(s) ? s : null }
+// In its canonical form on the first chain here that takes it as an address (address.mjs); no text is hex and base58 both.
+const addrOf = (a) => { for (const c of CHAINS) { const s = normAddress(c, String(a ?? '')); if (s) return s } return null }
 const chainOf = (c) => (CHAINS.includes(c) ? c : null)
 const usdOf = (u) => (typeof u === 'number' && Number.isFinite(u) && u > 0 && u <= 1e7 ? u : null)
 
@@ -78,7 +82,7 @@ export function step (action, o = {}) {
   if (o.args != null) {
     const a = {}
     const g = o.args
-    if (g.chain != null) { if (!chainOf(g.chain)) return null; a.chain = g.chain }
+    if (g.chain != null) { if (!chainOf(g.chain) || (s.tool === 'check_before_buy' && !DECIDES.includes(g.chain))) return null; a.chain = g.chain }
     if (g.token != null) { const t = addrOf(g.token); if (!t) return null; a.token = t }
     if (g.address != null) { const t = addrOf(g.address); if (!t) return null; a.address = t }
     // One address only (verify_on_other_chain): a step never carries a batch.

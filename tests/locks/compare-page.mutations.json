@@ -1,0 +1,184 @@
+{
+  "_finding": "The two issuers' references are not the same kind of number: Coinbase's is a net asset value that carries dividends, Robinhood's the point halfway between a bid and an ask. So the kind stands in the same line as the gap, each gap in its own issuer's block, and the terms come before the prices. The page folds its sources and its gaps to stay readable, and a fold must not hide what a reader has to know: a term not found in a document, a document read for another stock, the closed market, and when the documents were read all stand in view, and the fold keeps the kind beside its number. Two prices side by side read as a ranking, so the line that they do not say which token costs less stands in view above them.",
+  "target": "apps/stocks-compare-page.ts",
+  "runner": [
+    "node",
+    "apps/compare-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the gap stands without the kind of its reference",
+      "find": "</b> against ${esc(name)}'s ${esc(kind.short)}`",
+      "replace": "</b>`",
+      "expect": "FAIL Coinbase's gap says in the same line that it is against a net asset value"
+    },
+    {
+      "name": "the two kinds are called the same",
+      "find": "short: 'price halfway between its buying and selling quotes'",
+      "replace": "short: 'net asset value'",
+      "expect": "FAIL Robinhood's gap says in the same line that it is against the point between a bid and an ask"
+    },
+    {
+      "name": "the dividends inside the figure are not said",
+      "find": ", with reinvested dividends already in it.'",
+      "replace": ".'",
+      "expect": "FAIL what each figure is stands beside it: dividends in the one, a bid and an ask in the other"
+    },
+    {
+      "name": "the table shows the price of one token",
+      "find": "t.pricePerShare != null ? `<b>${esc(usd(t.pricePerShare))}</b>",
+      "replace": "t.pricePerToken != null ? `<b>${esc(usd(t.pricePerToken))}</b>",
+      "expect": "FAIL the side-by-side table shows the price of one share and never the price of one token"
+    },
+    {
+      "name": "the figures are not said to differ in kind",
+      "find": "The figures below are not made the same way or at the same time, so they do not answer which token costs less.",
+      "replace": "The figures are below.",
+      "expect": "FAIL the page says the two figures are not made alike, and gives no difference of the gaps"
+    },
+    {
+      "name": "a term not found is left blank",
+      "find": "<span class=\"cp-none\">Not found in the ${docs.length > 1 ? 'documents' : 'document'}.</span> `}",
+      "replace": "<span class=\"cp-none\"></span> `}",
+      "expect": "FAIL an empty cell says so, with the document it was looked for in"
+    },
+    {
+      "name": "a document read for another stock does not say so",
+      "find": "find((d) => d.readFor != null && d.readFor !== ticker)?.readFor",
+      "replace": "find((d) => d.readFor === 'none')?.readFor",
+      "expect": "FAIL a document read for one stock says so on another stock's page, in every cell it backs, without opening anything"
+    },
+    {
+      "name": "the day a document was read is dropped",
+      "find": "${esc(s.where)}. Read ${esc(dayWords(s.doc.read))}.</span>`",
+      "replace": "${esc(s.where)}.</span>`",
+      "expect": "FAIL on the page every cell carries its link and the day it was read"
+    },
+    {
+      "name": "the prices come before the terms",
+      "find": "    ${termsSection(c)}\n    ${tokenSection(c)}\n",
+      "replace": "    ${tokenSection(c)}\n    ${termsSection(c)}\n",
+      "expect": "FAIL the terms come before the prices"
+    },
+    {
+      "name": "search engines may list it",
+      "find": "  <meta name=\"robots\" content=\"noindex\">\n",
+      "replace": "",
+      "expect": "FAIL noindex, in English, with the address linked to our check"
+    },
+    {
+      "name": "the reference's age is dropped",
+      "find": "`, ${esc(ago(t.reference.ageS))} ago`",
+      "replace": "''",
+      "expect": "FAIL the age and the time of each figure stand with it"
+    },
+    {
+      "name": "a name from a list is markup",
+      "find": "String(escapeHtml(s))",
+      "replace": "String(s)",
+      "expect": "FAIL a name from a list is text, never markup"
+    },
+    {
+      "name": "the mark of another stock's document is folded away with the source",
+      "find": "? `${esc(c.text)} ${tag}${fold(of, c.sources.map(sourceLine).join(''))}`",
+      "replace": "? `${esc(c.text)} ${fold(of, tag + c.sources.map(sourceLine).join(''))}`",
+      "expect": "FAIL a document read for one stock says so on another stock's page, in every cell it backs, without opening anything"
+    },
+    {
+      "name": "a fact found on neither side is not said",
+      "find": "none ? 'we found none in their documents.' : r.both",
+      "replace": "r.both",
+      "expect": "FAIL a fact not found shows without opening anything"
+    },
+    {
+      "name": "the page does not say when the documents were read",
+      "find": ", read ${esc(daysRead())}. Every cell has its source.",
+      "replace": ".",
+      "expect": "FAIL without opening anything the page says once that every cell has its source, and when the documents were read"
+    },
+    {
+      "name": "the control does not say which cell it opens",
+      "find": "<summary>Source<span class=\"sr-only\"> of: ${esc(of)}</span></summary>",
+      "replace": "<summary>Source</summary>",
+      "expect": "FAIL every cell folds its source, closed, under a control that names the cell"
+    },
+    {
+      "name": "the gaps stand open",
+      "find": "<details class=\"cp-fold\">",
+      "replace": "<details class=\"cp-fold\" open>",
+      "expect": "FAIL the gaps are folded, closed, under a heading that says what is inside; the closed market is not"
+    },
+    {
+      "name": "the short answer does not say whose documents were read",
+      "find": "${other ? `<p class=\"cp-note cp-other\">",
+      "replace": "${other === '' ? `<p class=\"cp-note cp-other\">",
+      "expect": "FAIL a document read for one stock says so on another stock's page, in every cell it backs, without opening anything"
+    },
+    {
+      "name": "the short answer's two columns are swapped",
+      "find": "cells: sides.map((s) => esc(r.short[s.issuer]))",
+      "replace": "cells: [...sides].reverse().map((s) => esc(r.short[s.issuer]))",
+      "expect": "FAIL cell by cell, each issuer's answer stands under that issuer"
+    },
+    {
+      "name": "the terms' two columns are swapped",
+      "find": "cells: sides.map((s) => termsCell(r.cells[s.issuer]",
+      "replace": "cells: [...sides].reverse().map((s) => termsCell(r.cells[s.issuer]",
+      "expect": "FAIL the table shows each issuer's words, with the place they are from, under that issuer"
+    },
+    {
+      "name": "nothing over the prices says they do not rank the tokens",
+      "find": "<p class=\"cp-p cp-key\">These prices, each read at its own time, from pools of different size and before fees, do not say which token costs less.</p>",
+      "replace": "",
+      "expect": "FAIL over the two prices, in view, it says they do not tell which token costs less, being before fees"
+    },
+    {
+      "name": "a pool is never explained",
+      "find": "${c.live ? `${POOL_IS} ` : ''}",
+      "replace": "",
+      "expect": "FAIL a pool is explained once, before the word is used"
+    },
+    {
+      "name": "what both say is said of nobody",
+      "find": "none ? 'we found none in their documents.' : r.both",
+      "replace": "none ? 'we found none in their documents.' : ''",
+      "expect": "FAIL what both documents say stands once, over the two cells, in view"
+    },
+    {
+      "name": "the time the pool was read is dropped from its gap",
+      "find": "<span class=\"nw-sub\">read ${time(t.readAt)}</span>",
+      "replace": "",
+      "expect": "FAIL every number in the table of the tokens has the time its pool was read in the same column, and so has the pool in its gap"
+    },
+    {
+      "name": "the EU app's token is not told apart",
+      "find": "...(has('robinhood') ? [",
+      "replace": "...(has('robinhood') && !c.ticker ? [",
+      "expect": "FAIL the EU app's token is said to be another product, only when Robinhood has one here"
+    },
+    {
+      "name": "the line on which costs less stands with one price or none",
+      "find": "tokens.filter((t) => t.pricePerShare != null).length > 1",
+      "replace": "tokens.length > 0",
+      "expect": "FAIL ...and only when two prices stand there"
+    },
+    {
+      "name": "with one issuer a fact not found is said of both",
+      "find": "sides.length > 1 && sides.every((s) => !r.cells",
+      "replace": "sides.every((s) => !r.cells",
+      "expect": "FAIL ...and with one issuer on the page its own cell says so"
+    },
+    {
+      "name": "the reader is not told where the stock's own prospectus is",
+      "find": "readForOther(c.ticker) && has('coinbase') ?",
+      "replace": "readForOther(c.ticker) && !c.ticker ?",
+      "expect": "FAIL it says where the stock's own prospectus is, only when another stock's was read"
+    },
+    {
+      "name": "a change that is due is said as one still to come",
+      "find": "t.multiplierDue && t.multiplierPending != null ?",
+      "replace": "t.multiplierPending === 0 ?",
+      "expect": "FAIL an announced split whose time has passed, the list still old: no price of a share, and it says why"
+    }
+  ]
+}

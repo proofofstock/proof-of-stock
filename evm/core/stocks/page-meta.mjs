@@ -65,7 +65,7 @@ export function metaFor ({ chain, record, latest, impostor } = {}) {
 /** The organisation, the site and the product: one name (the owner's decision, 11.11). */
 export const SITE_NAME = SITE_TITLE
 /** The link-preview image (apps/stocks-web/og.png, from scripts/og/og.html). */
-export const OG_IMAGE = Object.freeze({ width: 1200, height: 630, alt: 'Proof of Stock: the pre-trade layer for AI agents buying tokenized stocks. The issuer\'s token, quoted at your size, the swap dry-run unsigned.' })
+export const OG_IMAGE = Object.freeze({ width: 1200, height: 630, alt: 'Proof of Stock: the pre-trade layer for AI agents buying tokenized stocks. An engraved seal with a rising line at its centre.' })
 
 /**
  * What an indexable page lets a search engine or an answer engine show of it (SEO, 23.12): a snippet of any length,

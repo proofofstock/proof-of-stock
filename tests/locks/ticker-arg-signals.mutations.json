@@ -32,14 +32,14 @@
     },
     {
       "name": "the route tells an HTTP caller to call the MCP tool",
-      "find": "      const sy = symbolTokens(q, { tool: 'GET /api/signals' })",
-      "replace": "      const sy = symbolTokens(q)",
+      "find": "make: () => symbolTokens(q, { tool: 'GET /api/signals' })",
+      "replace": "make: () => symbolTokens(q)",
       "expect": "FAIL /api/signals tells an HTTP caller to call the route again"
     },
     {
       "name": "the issuer lists are searched before the charge",
-      "find": "      if (await limitGate(req, res, { cors })) return true\n      const sy = symbolTokens(q, { tool: 'GET /api/signals' })\n",
-      "replace": "      const sy = symbolTokens(q, { tool: 'GET /api/signals' })\n      if (await limitGate(req, res, { cors })) return true\n",
+      "find": "      if (await limitGate(req, res, { cors, charge, refuses: first.refuses })) return true\n",
+      "replace": "      await first.answer()\n      if (await limitGate(req, res, { cors, charge, refuses: first.refuses })) return true\n",
       "expect": "FAIL the issuer lists are searched after the charge, never before it"
     }
   ]

@@ -1,0 +1,16 @@
+{
+  "_finding": "A Solana listing's first-seen time is kept across a restart (27.12): read as an address of no kind, it would begin the new-listing window again each time.",
+  "target": "apps/stocks-listing-hold.mjs",
+  "runner": [
+    "node",
+    "apps/solana-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "only hex is taken from the kept file",
+      "find": "if (isKeptAddress(chain, a) && Number.isFinite(ms) && !(s.firstSeen",
+      "replace": "if (/^0x[0-9a-f]{40}$/.test(a) && Number.isFinite(ms) && !(s.firstSeen",
+      "expect": "FAIL the new-listing window is not begun again by a restart"
+    }
+  ]
+}

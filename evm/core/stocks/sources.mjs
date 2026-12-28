@@ -24,8 +24,9 @@
 
 import { chainsFor } from './chains.mjs'
 export const SOURCE_BASES = Object.freeze(['checked', 'not_reported', 'quote_only', 'deepest_pool_only', 'not_applicable'])
-// verify: a source line describes where a verdict's facts come from, per chain with a verdict.
-export const SOURCE_CHAINS = chainsFor('verify')
+// check_before_buy: the rules below are its rules, so every chain that answers it declares them. A chain served for verify
+// alone (chains.mjs) has no rule to declare: it refuses every decision tool.
+export const SOURCE_CHAINS = chainsFor('check_before_buy')
 export const ISSUER_CHAIN = Object.freeze({ coinbase: 'base', dinari: 'base', robinhood: 'robinhood', ondo: 'robinhood' })
 
 const d = (basis, source, also) => Object.freeze(also ? { basis, source, also: Object.freeze(also) } : { basis, source })

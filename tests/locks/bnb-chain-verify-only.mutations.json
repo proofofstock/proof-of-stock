@@ -1,0 +1,142 @@
+{
+  "_finding": "The service of a chain with verify alone (26.12): the list decides, the lock and the hold only take away, and no answer sends an agent to a buy check the chain does not have.",
+  "target": "apps/stocks-verify-only.mjs",
+  "runner": [
+    "node",
+    "apps/bnb-chain-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the chain does not hold the primary's listing",
+      "find": "    return reason ? { reason, since: null } : null",
+      "replace": "    return null",
+      "expect": "FAIL listed with another symbol on the chain: held, never listed"
+    },
+    {
+      "name": "the new-listing hold is skipped",
+      "find": "    if (h) return h\n",
+      "replace": "",
+      "expect": "FAIL a list seen for the first time waits the new-listing window: held, not listed"
+    },
+    {
+      "name": "Ondo's listing is not held",
+      "find": "      const h = heldOf(chain, hit.issuer, hit.record)",
+      "replace": "      const h = null",
+      "expect": "FAIL the same lock on Ondo's list"
+    },
+    {
+      "name": "the action stays check_before_buy",
+      "find": "    if (body.action === 'check_before_buy') body.action = 'ask_human'\n",
+      "replace": "",
+      "expect": "FAIL the code says issuer listed, and the action asks a human, never check_before_buy"
+    },
+    {
+      "name": "what the chain cannot answer is not said",
+      "find": "    body.not_available_on_chain = [...missingCapabilities(chain)]\n",
+      "replace": "    body.not_available_on_chain = []\n",
+      "expect": "FAIL what this chain cannot answer is named"
+    },
+    {
+      "name": "a halt nobody can tell is \"not halted\"",
+      "find": "trading_halted: record.trading_halted ?? null",
+      "replace": "trading_halted: record.trading_halted ?? false",
+      "expect": "FAIL the halt as the list says it; two fields that disagree are null, never false"
+    },
+    {
+      "name": "a held address is not seen before the gate",
+      "find": "      if (r.status === 'unavailable') return { missing: r, answers: [] }\n",
+      "replace": "      if (r.status === 'nothing') return { missing: r, answers: [] }\n",
+      "expect": "FAIL a held address: 503 past the free minute without a payment, not the offer"
+    },
+    {
+      "name": "a lost address is believed at once",
+      "find": " || [...had].some((a) => !got.has(a))",
+      "replace": "",
+      "expect": "FAIL a lost one does: gone twice is gone, back in the second refuses both"
+    },
+    {
+      "name": "a symbol that did not come back unlists a token read well lately",
+      "find": "        if (f.exists && f.symbol === null && kept && (kept.symbol !== null || !kept.exists)) continue\n",
+      "replace": "        if (f.exists && f.symbol === null) { keep(a, f); continue }\n",
+      "expect": "FAIL a symbol that did not come back once does not unlist a token read well lately; another symbol holds it at once"
+    },
+    {
+      "name": "the second read asks for the same pages",
+      "find": "again ? { pageSize: AGAIN_PAGE } : {}",
+      "replace": "{}",
+      "expect": "FAIL the first read of the list was made twice, over other page edges"
+    },
+    {
+      "name": "the two reads are not compared",
+      "find": "      if (again.size !== got.size || [...got].some((a) => !again.has(a))) throw new Error('two reads in a row do not name the same addresses: neither is taken for the list')\n",
+      "replace": "",
+      "expect": "FAIL the first read is taken when a second one agrees"
+    },
+    {
+      "name": "an unread co-issuer list is not said",
+      "find": "withCoListing(r.body, /** @type {any} */ ({ chain, fresh: co, stale: staleCo, now: now() }))",
+      "replace": "withCoListing(r.body, /** @type {any} */ ({ chain, fresh: co, stale: [], now: now() }))",
+      "expect": "FAIL Ondo unread for over an hour: its token and a stranger both say its list was not read"
+    },
+    {
+      "name": "a failed last read is not said",
+      "find": "stale: proof?.stale !== false, listed",
+      "replace": "stale: false, listed",
+      "expect": "FAIL the last read of the list failed: a stranger is not a definite \"not listed\""
+    },
+    {
+      "name": "the contracts count only when the sweep is over",
+      "find": "addresses: due, start, onFacts: take })\n",
+      "replace": "addresses: due, start }).then((got) => { take(got); return got })\n",
+      "expect": "FAIL a token already read is not held for the rest of the sweep"
+    },
+    {
+      "name": "a stale list loses its readings",
+      "find": "    if (primary && !staleCo.length) {\n",
+      "replace": "    {\n",
+      "expect": "FAIL ...and is listed as soon as the list is read again, with no contract read twice for it"
+    },
+    {
+      "name": "a reading too old to stand still asks for a second node",
+      "find": "kept = had && now() - had.at <= LOCK_FRESH_MS ? had : undefined\n",
+      "replace": "kept = had\n",
+      "expect": "FAIL a bad node's wrong symbol, then one honest node alone: held only until the wrong reading is too old"
+    },
+    {
+      "name": "the primary list unread loses its readings",
+      "find": "    if (primary && !staleCo.length) {\n",
+      "replace": "    if (!staleCo.length) {\n",
+      "expect": "FAIL the primary list unread for over an hour keeps its readings: listed as soon as it is read again"
+    },
+    {
+      "name": "a token off every list is never forgotten",
+      "find": "    if (primary && !staleCo.length) {\n",
+      "replace": "    if (false) {\n",
+      "expect": "FAIL a token off every list is forgotten, and read again when it is back"
+    },
+    {
+      "name": "an empty symbol replaces \"no contract\"",
+      "find": "kept && (kept.symbol !== null || !kept.exists)) continue",
+      "replace": "kept && kept.symbol !== null) continue",
+      "expect": "FAIL a symbol that did not come back says nothing new about a contract that was not there"
+    },
+    {
+      "name": "one node changes our mind",
+      "find": "        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "replace": "        keep(a, f)\n",
+      "expect": "FAIL one node that says otherwise does not hold a token read well lately"
+    },
+    {
+      "name": "the second node is the first one again",
+      "find": "start, without: asked })",
+      "replace": "start })",
+      "expect": "FAIL one node that says otherwise does not hold a token read well lately"
+    },
+    {
+      "name": "the second node is not compared",
+      "find": "if (heard && alike(s, f) && alikeFacts(s, f)) keep(a, f)",
+      "replace": "if (true) keep(a, f)",
+      "expect": "FAIL one node that agrees does not lift a mismatch"
+    }
+  ]
+}

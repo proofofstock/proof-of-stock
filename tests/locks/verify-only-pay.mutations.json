@@ -1,0 +1,34 @@
+{
+  "_finding": "A chain served for verify alone and money (27.12): its answer is made before any payment step and that one is sent, so nothing is paid for and then refused; a refusal takes no payment and no further units, however the call names the chain.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/verify-only-pay.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the MCP answer is made after the payment",
+      "find": "    const made = await first.answer()\n",
+      "replace": "    const made = await answer()\n",
+      "expect": "FAIL bsc, MCP, one address: the list grew too old meanwhile, and what was paid for is still given"
+    },
+    {
+      "name": "one refused address goes through the gate first",
+      "find": "      if (vo && earlyAllowed(req, res, 1)) return send(",
+      "replace": "      if (vo && false) return send(",
+      "expect": "FAIL bsc, one held address, the free minute used up: refused, and the payment sent with it is not taken"
+    },
+    {
+      "name": "a refusal the gate answers may be sold a pass",
+      "find": "limitGate(req, res, { cors, noPay: Boolean(vo), ...o })",
+      "replace": "limitGate(req, res, { cors, ...o })",
+      "expect": "FAIL the gate that answers a refusal of these chains is told that it sells nothing"
+    },
+    {
+      "name": "a batch's answers are worked out again for the one sent",
+      "find": "      const r = ahead ? ahead[i] : verifyAny(c, a, reg)\n",
+      "replace": "      const r = verifyAny(c, a, reg)\n",
+      "expect": "FAIL bsc, a paid-size batch: its answers are worked out once, with a payment and without"
+    }
+  ]
+}

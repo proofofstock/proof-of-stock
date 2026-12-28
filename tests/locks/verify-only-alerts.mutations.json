@@ -1,0 +1,124 @@
+{
+  "_finding": "What the owner is told about the chains served for verify alone (27.12): a message for each chain and issuer under a key of its own, at its limit and not before, one line when it is over, nothing with no chain on, and blindness is said.",
+  "target": "scripts/stocks/verify-only-alerts.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/verify-only-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a check with no file",
+      "find": "  if ('none' in read || !siteUp) return []\n",
+      "replace": "  if (!siteUp) return []\n  if ('none' in read) return [{ key: 'verify-only:silent', bad: true, text: 'none' }]\n",
+      "expect": "FAIL no chain on: nothing is written, and no check is made"
+    },
+    {
+      "name": "told while the site is down",
+      "find": "'none' in read || !siteUp",
+      "replace": "'none' in read",
+      "expect": "FAIL the site down: its own alert, and none of these"
+    },
+    {
+      "name": "an old word is good news",
+      "find": "bad: age === null || age > SILENT_MS",
+      "replace": "bad: age === null",
+      "expect": "FAIL the site up and its word old: these alerts are blind, said once"
+    },
+    {
+      "name": "a file that cannot be read is good news",
+      "find": "bad: age === null || age > SILENT_MS",
+      "replace": "bad: age !== null && age > SILENT_MS",
+      "expect": "FAIL a file that cannot be read, or of another shape, is told, never taken for good news"
+    },
+    {
+      "name": "no time after a start",
+      "find": "    if (kind === 'list' && !s.detail.read_at && up < START_GRACE_MS) return false\n",
+      "replace": "",
+      "expect": "FAIL a list never read since the start: told after the grace, not before"
+    },
+    {
+      "name": "a held chain is told at once",
+      "find": "held: 60 * MIN,",
+      "replace": "held: 0,",
+      "expect": "FAIL most listings held: told after an hour, not before"
+    },
+    {
+      "name": "a shrunk list is told only when the answers have stopped",
+      "find": "shrunk: 30 * MIN,",
+      "replace": "shrunk: 3 * 60 * MIN,",
+      "expect": "FAIL a list that lost more than half: told while the answers still stand"
+    },
+    {
+      "name": "a shrunk list is told as unread too",
+      "find": "    if (kind === 'list') return told(`shrunk:${issuer}`, states[`shrunk:${issuer}`])\n",
+      "replace": "    if (kind === 'list') return false\n",
+      "expect": "FAIL ...and not again as a list that is not read"
+    },
+    {
+      "name": "old readings are told beside the hold",
+      "find": "    if (kind === 'old') return told(held, states[held])\n",
+      "replace": "    if (kind === 'old') return false\n",
+      "expect": "FAIL held and unread at once is one message, of the hold"
+    },
+    {
+      "name": "the wallets are told beside their own hold",
+      "find": "    return kind === 'wallets' && told(held, states[held]) && states[held].detail.reason === 'issuer_wallets_unread'\n",
+      "replace": "    return false\n",
+      "expect": "FAIL the wallets unread and every listing held for it is one message, of the hold"
+    },
+    {
+      "name": "one key for a list on both chains",
+      "find": "key: `verify-list:${chain}:${issuer}`",
+      "replace": "key: `verify-list:${issuer}`",
+      "expect": "FAIL one list that two chains stopped reading: a message for each"
+    },
+    {
+      "name": "one key for the holds of both issuers",
+      "find": "key: `verify-held:${chain}:${issuer}`",
+      "replace": "key: `verify-held:${chain}`",
+      "expect": "FAIL every token of one issuer held beside a longer good list: told, of that issuer alone"
+    },
+    {
+      "name": "the end is told at the first good look",
+      "find": "s.bad_since !== null || s.good_since === null || now - s.good_since < CLEAR_MS",
+      "replace": "false",
+      "expect": "FAIL a state that comes and goes is one alert, not one each time"
+    },
+    {
+      "name": "the end is never told",
+      "find": "s.bad_since !== null || s.good_since === null || now - s.good_since < CLEAR_MS",
+      "replace": "true",
+      "expect": "FAIL the first hours (bsc): one word on each issuer's waiting window, and one when it is over"
+    },
+    {
+      "name": "a word dated ahead is fresh",
+      "find": "bad: age === null || age > SILENT_MS || age < -AHEAD_MS",
+      "replace": "bad: age === null || age > SILENT_MS",
+      "expect": "FAIL a word dated ahead of the clock is bad, not fresh; a few minutes are let pass"
+    },
+    {
+      "name": "the time after a start is given to a list that was read",
+      "find": "!s.detail.read_at && up < START_GRACE_MS",
+      "replace": "up < START_GRACE_MS",
+      "expect": "FAIL the time after a start is for a list never read: one that was read and is too old is told at once"
+    },
+    {
+      "name": "the answers are said to hold while they are held",
+      "find": "  if (no && no >= listed) return 'Meanwhile every one",
+      "replace": "  if (false) return 'Meanwhile every one",
+      "expect": "FAIL switched on with no node answering: said to be a 503, never that the answers hold"
+    },
+    {
+      "name": "the answers are said to hold while the list is unread",
+      "find": "  if (isDead(states)) return DEAD\n",
+      "replace": "",
+      "expect": "FAIL the wallets and the list both unread: said that nothing gets a verdict, never that the answers hold"
+    },
+    {
+      "name": "what is not daily",
+      "find": "const DAILY_MS = 24 * 3600e3",
+      "replace": "const DAILY_MS = 6 * 3600e3",
+      "expect": "FAIL a disagreement that lasts is said again once a day"
+    }
+  ]
+}

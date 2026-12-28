@@ -1,0 +1,34 @@
+{
+  "_finding": "The first steps of a costly answer, run before a payment, take one of the minute's node answers or count as an answer refused busy (outside review, 27.12).",
+  "target": "apps/stocks-simulate.mjs",
+  "runner": [
+    "node",
+    "apps/never-paid-then-refused.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a look takes a node answer",
+      "find": "    if (!look) nodeAnswers.push({ t, client, fromReserve })\n",
+      "replace": "    nodeAnswers.push({ t, client, fromReserve })\n",
+      "expect": "FAIL the look takes no node answer of the minute"
+    },
+    {
+      "name": "a look is counted as an answer refused busy",
+      "find": "    if (np !== true && gate.look !== true) counters.node_busy++",
+      "replace": "    if (np !== true) counters.node_busy++",
+      "expect": "FAIL a look that finds the node answers spent is not counted"
+    },
+    {
+      "name": "a ticker that names no token is paid for",
+      "find": "if (r.refusal) return { status: 200, refused: 400, body:",
+      "replace": "if (r.refusal) return { status: 200, body:",
+      "expect": "FAIL /api/simulate of an unknown ticker, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "a token that is not quoted is paid for",
+      "find": "if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, refused: 400, body:",
+      "replace": "if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, body:",
+      "expect": "FAIL /api/simulate of a token on no list, the free minute used up: refused, and the payment is not taken"
+    }
+  ]
+}

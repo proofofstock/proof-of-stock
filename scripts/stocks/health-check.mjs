@@ -15,6 +15,8 @@
 //   - the B20 transfer-rule changes in the site's outbox (/api/status/b20/events, docs/b20-transfers-tz.md §5), read
 //     with a cursor kept beside the alert state and told in batches (sendB20Events below); and whether the B20 reader is
 //     blind (evaluate). The site holds no bot token; this job does.
+//   - how the chains served for verify alone stand, from a file the site writes on the host while one of them is on
+//     (scripts/stocks/verify-only-alerts.mjs); no file, no check;
 //   - every MCP tool over the public endpoint, and once an hour the real callers' tool calls in the visit counter's rows
 //     (scripts/stocks/mcp-watch.mjs, owner 22.12): a tool that fails twice in a row, a server error a real caller got,
 //     a tool refused on most of its calls, a spike of unknown tool names, a day with no real call.
@@ -47,6 +49,7 @@ import { runProbe, probeChecks, probeLine, probeStateFile, readProbeState, write
 import { auditDue, auditAll } from './peg-audit.mjs'
 import { redactUrls } from './rpc-operators.mjs'
 import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
+import { readVerifyOnlyChecks } from './verify-only-alerts.mjs'
 import { readTimers, timerChecks } from './timer-checks.mjs'
 import { guardHealthChecks } from '../../evm/guard/ops/beat-health.mjs'
 import { EXAM_RAW_URL, EXAM_MAX_AGE_MS, EXAM_MAX_BYTES } from '../../apps/stocks-exam.mjs'
@@ -1319,6 +1322,8 @@ if (isEntryPoint(import.meta.url)) {
   // minute refusing at a steady rate. Read from the file the site flushes every minute: names, ids and counts only.
   const limits = readLimits()
   checks.push(...limitChecks({ ...limits, now, alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json') }))
+  // The chains served for verify alone (scripts/stocks/verify-only-alerts.mjs): from the file the site writes while one is on.
+  checks.push(...readVerifyOnlyChecks({ siteUp: Boolean(status), now: Date.now() }))
   if (canaryError) notChecked.push('the outside canary (GitHub: ' + canaryError + ')')
   if (examReport.error) notChecked.push('the public exam\'s report (GitHub: ' + examReport.error + ')')
   if (examRunsError) notChecked.push('the public exam\'s runs (GitHub: ' + examRunsError + ')')

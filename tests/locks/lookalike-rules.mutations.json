@@ -1,0 +1,148 @@
+{
+  "_finding": "The look-alikes of BNB Chain and Solana (27.12): a genuine token, another issuer's, a wrapped one and an ordinary word are never called one, and a Solana address is never lowered.",
+  "target": "scripts/stocks/lookalike-rules.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/lookalike-rules.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a Solana address is lowered",
+      "find": "  if (chain === 'solana') return decodeKey(s) ? s : null\n",
+      "replace": "  if (chain === 'solana') return decodeKey(s) ? s.toLowerCase() : null\n",
+      "expect": "FAIL on Solana an address is kept letter for letter"
+    },
+    {
+      "name": "a BNB Chain address keeps its letter case",
+      "find": "  const a = s.toLowerCase()\n  return EVM_ADDRESS",
+      "replace": "  const a = s\n  return EVM_ADDRESS",
+      "expect": "FAIL on BNB Chain a listed address in other letters is the listed token"
+    },
+    {
+      "name": "a listed address is not taken out first",
+      "find": "  if (book.listed.has(token.address)) return { aside: 'listed' }\n",
+      "replace": "",
+      "expect": "FAIL on BNB Chain a listed address in other letters is the listed token"
+    },
+    {
+      "name": "a listed address with its case changed is called a look-alike",
+      "find": "  if (book.chain === 'solana' && book.caseless.has(token.address.toLowerCase())) return { aside: 'case_changed' }\n",
+      "replace": "",
+      "expect": "FAIL ...nor when some tool changed its letters"
+    },
+    {
+      "name": "what a list named once is forgotten",
+      "find": "new Set([...listedBefore, ...records.map",
+      "replace": "new Set([...records.map",
+      "expect": "FAIL a token a list named once stays the issuer's own"
+    },
+    {
+      "name": "a borrowed ticker is a look-alike",
+      "find": "  if (match.kind !== COMPANY_WORD && !STRONG_RESEMBLANCE_KINDS.includes(match.kind)) return { aside: 'borrowed_ticker' }\n",
+      "replace": "",
+      "expect": "FAIL a borrowed ticker alone is set aside, as on Base"
+    },
+    {
+      "name": "an ordinary word is a look-alike",
+      "find": "(of && STRONG_RESEMBLANCE_KINDS.includes(stock.kind) && wordAlone(symbol, name, of.stock)) || stock.kind",
+      "replace": "stock.kind",
+      "expect": "FAIL an ordinary word that is also a ticker"
+    },
+    {
+      "name": "another issuer's token is a look-alike",
+      "find": "  if (markedElsewhere(book, symbol, name)) return { aside: 'other_issuer' }\n",
+      "replace": "",
+      "expect": "FAIL another issuer's token, whose list is not read here"
+    },
+    {
+      "name": "an issuer unread on this chain alone is not looked for",
+      "find": "(UNREAD_ISSUERS[book.chain] || [])",
+      "replace": "([])",
+      "expect": "FAIL Ondo's on Solana, where its list is not read"
+    },
+    {
+      "name": "a wrapped token is a look-alike",
+      "find": "  if (WRAPPED.test(name) || WRAPPED.test(symbol)) return { aside: 'wrapped' }\n",
+      "replace": "",
+      "expect": "FAIL a token that says it is wrapped or came over a bridge"
+    },
+    {
+      "name": "a two-letter ticker with an ending is taken for the issuer's symbol",
+      "find": "s.ticker.length >= BACKING_MIN.ticker && ",
+      "replace": "",
+      "expect": "FAIL a ticker of two letters with the issuer's ending is a word too"
+    },
+    {
+      "name": "the marks of issuers read on neither chain are fewer",
+      "find": "|\\bpre-?stocks?\\b|\\bbacked\\b|\\bdinari\\b|\\bdshares?\\b",
+      "replace": "",
+      "expect": "FAIL ...each of them by its own mark"
+    },
+    {
+      "name": "Superstate's and Remora's marks are not known",
+      "find": "|\\bsuperstate\\b|\\bopening bell\\b|\\bremora\\b|\\br-?stocks?\\b",
+      "replace": "",
+      "expect": "FAIL ...each of them by its own mark"
+    },
+    {
+      "name": "Remora's ending is a copy's",
+      "find": "  if (ending && book.stocks.some((s) => s.symbol + ending === symbol)) return true\n",
+      "replace": "",
+      "expect": "FAIL Remora's ending on a listed ticker"
+    },
+    {
+      "name": "a share put out with no mark is called a look-alike",
+      "find": ", ...PUBLISHED_ELSEWHERE[chain]])",
+      "replace": "])",
+      "expect": "FAIL a share its issuer put out with no mark at all is known by its address"
+    },
+    {
+      "name": "the words for a bridge are fewer",
+      "find": "|\\bbridged\\b|\\bwormhole\\b|\\bportal\\b|\\blayerzero\\b",
+      "replace": "|\\bwormhole\\b",
+      "expect": "FAIL ...in every word for it that is known"
+    },
+    {
+      "name": "a company's ordinary word alone is a claim",
+      "find": "  if (!WORD_COMPANIES.has(word) || word !== shownAscii(registryCompany(stock))) return null\n",
+      "replace": "  return null\n",
+      "expect": "FAIL a company whose name is an ordinary word is matched by that word alone only as the weakest kind"
+    },
+    {
+      "name": "the share's own ticker beside the word is no claim",
+      "find": "  return ticker === null || ticker === word || !(",
+      "replace": "  return true || !(",
+      "expect": "FAIL ...and is by the word with the share's own ticker"
+    },
+    {
+      "name": "a ticker of an ordinary word is a claim",
+      "find": "  if (word === ticker && sym === ticker && MORE_WORD_TICKERS.has(word)) return 'ticker'\n",
+      "replace": "",
+      "expect": "FAIL an ordinary word that is also a ticker"
+    },
+    {
+      "name": "a company's ordinary word is not kept",
+      "find": "match.kind !== COMPANY_WORD && ",
+      "replace": "",
+      "expect": "FAIL a company whose name is an ordinary word is matched by that word alone only as the weakest kind"
+    },
+    {
+      "name": "a made-up name is an ordinary word",
+      "find": "'news', 'next'",
+      "replace": "'news', 'nvidia', 'tesla', 'next'",
+      "expect": "FAIL ...nor is a made-up name or a brand that is no word"
+    },
+    {
+      "name": "a pinned share is gone",
+      "find": "    '3DBudkWQNbXGAjzEAtpjMKorb76sjozcHCzc8ZtkHDAQ', // EXOD\n",
+      "replace": "",
+      "expect": "FAIL the three pinned shares are the ones Superstate names"
+    },
+    {
+      "name": "a pinned share is another address",
+      "find": "5wc2aajK'",
+      "replace": "5wc2aajL'",
+      "expect": "FAIL the three pinned shares are the ones Superstate names"
+    }
+  ]
+}

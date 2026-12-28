@@ -4,7 +4,7 @@ h1: "What \"issuer-listed\" does and does not mean"
 title: "What \"issuer-listed\" does and does not mean · Proof of Stock"
 description: "Issuer-listed ties a stock token's contract to its issuer. It does not say a buy is sound at your size. What the label covers and leaves open."
 published: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-28
 requires: listed-asks-check-before-buy
 ---
 
@@ -71,7 +71,7 @@ On `/verify` and the MCP tool `verify_stock_tokens`, a listed token gets `issuer
 
 `buy_ok` comes only from `check_before_buy`, when its `decision` is `allow`. That tool checks identity first, then the trade at your size, rule by rule, with evidence: the first four questions of the section on what issuer-listed does not tell you (never backing or rights), plus the reference's age, a trading halt, price impact and a quote (with your wallet, a dry run: the swap simulated, not sent). A rule that could not be read normally makes the answer `unknown`. An `allow` can still rest on less than a full read: a quote with no dry run (no wallet given), the drained-pool check on the deepest pool only, or the halt and split rules left unread under `strict: false`. It then says `allow_basis: "partly_unverified"`, names the rules in `unverified_rules` and carries the same `buy_ok`, so read those fields. `allow` is not a recommendation.
 
-- **On Base, the default answer is `unknown` at best as of December 2026.** Coinbase's list carries no halt field and no pending split, so two rules have nothing to read, and Base's default policy (`strict`) does not let them pass: `buy_unverified`, `ask_human`, when nothing else is unread. A person, not the agent, may choose the weaker check by setting `strict: false` in the policy sent with the call: it lets those two rules, and no others, pass unread. Robinhood Chain's default is not strict. No policy can turn off the identity rules.
+- **On Base, the default answer is `unknown` at best as of December 2026.** Coinbase's token list carries no halt field and no pending split, and our service does not yet read Coinbase's separate [list of announced dividends and splits](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions), so two rules stay unread, and Base's default policy (`strict`) does not let them pass: `buy_unverified`, `ask_human`, when nothing else is unread. A person, not the agent, may choose the weaker check by setting `strict: false` in the policy sent with the call: it lets those two rules, and no others, pass unread. Robinhood Chain's default is not strict. No policy can turn off the identity rules.
 - **A held listing still gets an answer about a buy.** `/verify` keeps answering `unavailable`, but `check_before_buy` denies a listing the chain contradicts; while the listing waits in its hold or the chain has not caught up, it is `unknown` (`buy_unknown`).
 - **`check_before_buy` decides only Coinbase's and Robinhood's tokens.** An Ondo or Dinari token is `unknown` (`buy_unknown`) with `reason: "other_issuer"`.
 

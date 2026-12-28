@@ -4,7 +4,7 @@ h1: "How to verify a tokenized stock contract in 60 seconds"
 title: "How to verify a tokenized stock contract in 60 seconds · Proof of Stock"
 description: "Check a tokenized stock's contract against the issuer's own list: which lists /verify reads, what each answer means, and the agent call."
 published: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-28
 requires: listed-asks-check-before-buy
 ---
 
@@ -145,7 +145,7 @@ Over MCP (Model Context Protocol, the interface agents call tools through), the 
 
 Three rules for the agent's code:
 
-1. Branch on `action`. `do_not_buy` stops. `ask_again_later` buys nothing on this answer. `check_before_buy` names the next call: the MCP tool of the same name, or `GET /api/check_before_buy?chain=base&token=0x…&usd=25`. It answers `allow`, `deny` or `unknown` for that contract and amount (buy only on `allow`), using the issuer list, look-alikes, transfer rules, price against the issuer's, pool depth and a quote for that size. On Base, under the default policy, it does not answer `allow` today: Coinbase publishes no trading-halt status and no pending change to the share multiplier (shares per token). Where that is the only gap, `action` is `ask_human`: buy nothing and ask your person.
+1. Branch on `action`. `do_not_buy` stops. `ask_again_later` buys nothing on this answer. `check_before_buy` names the next call: the MCP tool of the same name, or `GET /api/check_before_buy?chain=base&token=0x…&usd=25`. It answers `allow`, `deny` or `unknown` for that contract and amount (buy only on `allow`), using the issuer list, look-alikes, transfer rules, price against the issuer's, pool depth and a quote for that size. On Base, under the default policy, it does not answer `allow` today: we know of no Coinbase source for trading halts, and our service does not yet read Coinbase's [list of announced dividends and splits](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions), which can change the share multiplier (shares per token). Where those are the only gaps, `action` is `ask_human`: buy nothing and ask your person.
 2. Treat an error, a 503 or a missing or non-`definite` `coverage_verdict` as no answer: never as "not listed", never as "fine".
 3. Ask again once `valid_until` has passed, and again before signing.
 

@@ -1,0 +1,82 @@
+/* apps/stocks-web/compare.css: /compare/<TICKER> alone, served only while its switch is on (apps/stocks-compare-page.ts).
+   Colours, sizes and the shared pieces (.nw-sub, .nw-tag, .tk-v) are the site's, from style.css and docs.css. */
+.cp-main h2 { margin-top: 34px; }
+.cp-p { color: var(--dim); max-width: 820px; margin: 0 0 14px; line-height: 1.6; }
+.cp-note { color: var(--dim); max-width: 820px; margin: 10px 0 0; font: var(--fs-sm)/1.6 var(--mono); }
+.cp-main a { color: var(--accent-hi); overflow-wrap: anywhere; }
+.cp-main a:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
+.cp-none { color: var(--warn); }
+.cp-p.cp-key { color: var(--text); }
+.cp-missing { border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius); background: var(--glass); padding: 12px 16px; margin: 0 0 18px; max-width: 820px; }
+.cp-missing h2 { margin: 0 0 6px; font-size: var(--fs-h3); }
+.cp-missing p { margin: 0 0 6px; }
+.cp-missing ul { margin: 0; padding-left: 20px; line-height: 1.6; }
+
+.cp-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--glass); font: var(--fs-md)/1.5 var(--sans); }
+.cp-table th, .cp-table td { padding: 10px 14px; vertical-align: top; text-align: left; overflow-wrap: anywhere; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.cp-table tbody tr:last-child > * { border-bottom: 0; }
+.cp-table thead th { font: 600 var(--fs-h4)/1.4 var(--sans); }
+.cp-table thead td { width: 28%; }
+.cp-table tbody th { font: 600 var(--fs-md)/1.45 var(--sans); }
+.cp-table .nw-sub { font: var(--fs-xs)/1.5 var(--sans); margin-top: 3px; }
+.cp-table b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cp-table time { font: inherit; }
+.cp-table .cp-both { display: block; margin-top: 3px; color: var(--text); font: 400 var(--fs-md)/1.45 var(--sans); }
+.cp-table .cp-both.cp-none { color: var(--warn); }
+.cp-short { margin: 0 0 18px; }
+.cp-addr { display: block; }
+.cp-addr code { font-size: var(--fs-2xs); }
+/* In view, never folded: a document read for another stock. */
+.cp-other { color: var(--warn); }
+.cp-table .cp-other { font: var(--fs-xs)/1.5 var(--sans); white-space: nowrap; }
+#short .cp-note { margin: -8px 0 18px; }
+
+/* A cell's source, folded, on the last line of the cell's text. The control is small, its target is not (24 px). */
+.cp-src { display: inline; }
+.cp-src > summary { display: inline-block; list-style: none; margin: -3px 0; padding: 3px 0; white-space: nowrap; cursor: pointer; color: var(--dim); font: var(--fs-xs)/1.5 var(--sans); }
+.cp-src > summary::-webkit-details-marker { display: none; }
+.cp-src > summary::before { content: "▸ "; content: "▸ " / ""; }
+.cp-src[open] > summary::before { content: "▾ "; content: "▾ " / ""; }
+.cp-src > summary:hover, .cp-fold > summary:hover h2 { color: var(--accent-hi); }
+.cp-main summary:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; border-radius: 4px; }
+.cp-src a { display: inline-block; padding: 4px 0; text-decoration: underline; text-underline-offset: 2px; }
+.cp-fold { margin: 30px 0 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--glass); padding: 12px 14px; }
+.cp-fold > summary { list-style: none; cursor: pointer; }
+.cp-fold > summary::-webkit-details-marker { display: none; }
+.cp-fold > summary h2 { margin: 0; font-size: var(--fs-h3); }
+.cp-fold > summary h2::before { content: "▸ "; content: "▸ " / ""; }
+.cp-fold[open] > summary h2::before { content: "▾ "; content: "▾ " / ""; }
+.cp-fold[open] > summary { margin-bottom: 10px; }
+
+.cp-gap { margin: 0 0 12px; max-width: 820px; }
+.cp-kv { margin: 0; font: var(--fs-sm)/1.55 var(--mono); }
+.cp-kv > div { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 2px 14px; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+.cp-kv dt { color: var(--dim); }
+.cp-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.cp-kv .nw-sub { font: var(--fs-xs)/1.5 var(--mono); margin-top: 2px; }
+
+@media (max-width: 760px) {
+  .cp-main h1 { font-size: var(--fs-h2); }
+  .cp-main h2 { margin-top: 26px; font-size: var(--fs-lg); }
+  .cp-main .tk-answer { font: var(--fs-body)/1.5 var(--sans); margin-bottom: 14px; }
+  .cp-p { font: var(--fs-md)/1.5 var(--sans); margin-bottom: 12px; }
+  .cp-main .cp-note, .cp-main .nw-market, .cp-main .nw-never, .cp-main .st-note { font-family: var(--sans); margin-bottom: 12px; }
+  .cp-missing { font: var(--fs-md)/1.5 var(--sans); }
+  .cp-missing ul { line-height: 1.5; }
+  .cp-main { padding-bottom: 0; }
+  /* Each row becomes its question over the issuers' answers, side by side. The heads of a long table stay at the top of the
+     screen while it is read (the site's bar does not, on a phone), and a control the keyboard reaches stops below them. */
+  .cp-table, .cp-table thead, .cp-table tbody { display: block; }
+  .cp-table tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 3px 14px; padding: 5px 12px; border-bottom: 1px solid var(--line); }
+  .cp-table tbody tr:last-child { border-bottom: 0; }
+  .cp-table th, .cp-table td { display: block; padding: 0; border: 0; min-width: 0; line-height: 1.4; }
+  .cp-table tbody th { grid-column: 1 / -1; color: var(--dim); font: 600 var(--fs-sm)/1.4 var(--sans); }
+  .cp-table:not(.cp-short) td, .cp-table .cp-both { font-size: var(--fs-table); }
+  .cp-table .cp-both { margin-top: 1px; line-height: 1.4; }
+  .cp-table thead td { display: none; }
+  .cp-table:not(.cp-short) thead { position: sticky; top: 0; z-index: 1; background: var(--glass); border-radius: var(--radius); }
+  .cp-table:not(.cp-short) thead .nw-sub { display: none; }
+  .cp-table thead th { color: var(--accent-hi); }
+  .cp-table a, .cp-table summary { scroll-margin-top: 56px; }
+  .cp-kv > div { grid-template-columns: minmax(0, 1fr); }
+}

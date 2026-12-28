@@ -1,0 +1,28 @@
+{
+  "_finding": "Trade evidence, step one: a report is written only to a new file, and a Node too old for TypeScript is told so.",
+  "target": "scripts/lib/trade-evidence/command.ts",
+  "runner": [
+    "node",
+    "scripts/trade-evidence.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a file made while it ran is overwritten",
+      "find": "{ flag: 'wx' }",
+      "replace": "{ flag: 'w' }",
+      "expect": "FAIL a file made at that place while it ran is not overwritten either"
+    },
+    {
+      "name": "a key file of one's own is taken for ours",
+      "find": "pinned: args.keys === null",
+      "replace": "pinned: true",
+      "expect": "FAIL with a key file of one's own it never says we issued it"
+    },
+    {
+      "name": "one's own nodes are taken for the tool's list",
+      "find": "ownNodes: args.rpcs.length > 0",
+      "replace": "ownNodes: false",
+      "expect": "FAIL on one's own nodes alone it is never exit 0"
+    }
+  ]
+}

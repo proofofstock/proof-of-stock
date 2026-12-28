@@ -4,7 +4,7 @@
 // change every few minutes because prices ride in the same body. What does not change while the issuer keeps the same
 // tokens is the SET OF ADDRESSES. So each read of a list is stamped with:
 //
-//   addresses_sha256  SHA-256 of the list's contract addresses, lowercase, sorted bytewise, one per line, each line ending
+//   addresses_sha256  SHA-256 of the list's contract addresses, lowercase (base58 as written: its case counts), sorted bytewise, one per line, each line ending
 //                     in "\n". The `reproduce` command computes the same digest from the issuer's API with curl, jq, tr,
 //                     sort and sha256sum: while the issuer's list is unchanged, the two match.
 //   registry_hash     the canonical-registry hash (evm/core/stocks/history.mjs registryHash: address, symbol, name, ISIN,
@@ -17,6 +17,7 @@
 import crypto from 'node:crypto'
 import { COINBASE_URL, COINBASE_PAGE, ROBINHOOD_ASSETS_URL } from './registries.mjs'
 import { canonicalRegistry, registryHash } from './history.mjs'
+import { foldAddress } from './address.mjs'
 
 // The one-page recipe states its cap and checks it: jq fails on a page that comes back full or names a next page (in jq an
 // empty string is true, so the cursor is compared with ""), and the digest is then the empty list's, which matches nothing.
@@ -24,9 +25,9 @@ const COINBASE_JQ = `if (.tokens|length) >= ${COINBASE_PAGE} or ((.next_page_tok
 // curl -f: an error page must fail, not hash as an empty list (e3b0c442...). tr -d '\r': jq on Windows ends lines in CRLF.
 const TAIL = " | tr -d '\\r' | tr 'A-F' 'a-f' | LC_ALL=C sort | sha256sum"
 
-/** SHA-256 hex of the addresses, lowercase, bytewise sorted, one per line. */
+/** SHA-256 hex of the addresses in their canonical form (0x hex lowercase, base58 as it is), bytewise sorted, one per line. */
 export function addressesSha256 (records) {
-  const lines = records.map((r) => String(r.address).toLowerCase()).sort().map((a) => a + '\n').join('')
+  const lines = records.map((r) => foldAddress(r.address)).sort().map((a) => a + '\n').join('')
   return crypto.createHash('sha256').update(lines).digest('hex')
 }
 
@@ -54,7 +55,7 @@ export function recipeFor (issuer, chainId, count, pages = null) {
 export function listBytes (canonicalBody, hex) {
   const body = JSON.stringify(canonicalBody)
   if (crypto.createHash('sha256').update(body).digest('hex') !== hex) return null
-  const addresses = canonicalBody.map((r) => String(r.address).toLowerCase()).sort().map((a) => a + '\n').join('')
+  const addresses = canonicalBody.map((r) => foldAddress(r.address)).sort().map((a) => a + '\n').join('')
   return { body, addresses }
 }
 

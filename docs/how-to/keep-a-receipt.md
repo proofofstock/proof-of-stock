@@ -145,5 +145,5 @@ EAS checks the signature and the signer. Our script checks that, and also the ru
 
 - That the answer is true. It proves which list we read and what we said about it.
 - Anything after `valid_until`: ask again before acting.
-- Anything on mainnet: today's attestations are signed for a testnet. A mainnet key will be announced here, with its
-  own address, when there is one.
+- Anything on mainnet: today's attestations are signed for a testnet. A mainnet key is a
+  separate decision, not yet taken; if there is one, it will be named here with its own address.

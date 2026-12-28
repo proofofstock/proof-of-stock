@@ -22,6 +22,15 @@ export const ALERT_LEVELS = Object.freeze([
   ['site:down', 'critical'],
   ['registry:*', 'critical'], // past its limit the site answers "registry unavailable": no verdict
   ['co-list:*:*', 'critical'], // /denylist.json is 503 and no look-alike list
+  // The chains served for verify alone (scripts/stocks/verify-only-alerts.mjs), while one is on.
+  ['verify-list:*:*', 'critical'], // no verdict on the chain, or a genuine token of the second issuer not said to be listed
+  ['verify-shrunk:*:*', 'critical'], // the same within the hour, and until a restart
+  ['verify-held:*:*', 'critical'], // no verdict for most listed tokens
+  ['verify-split:*', 'medium'], // what was read before stands, and may be old
+  ['verify-old:*:*', 'medium'],
+  ['verify-wallets:*', 'medium'],
+  ['verify-only:silent', 'medium'], // these alerts are blind
+  ['verify-waiting:*:*', 'low'], // informational: a window that ends by itself
   ['factory-check:*', 'critical'], // every record of the chain is held: no verdict
   ['list-conflict:*', 'critical'], // verdicts withheld for records the chain contradicts
   ['mirror-list:*', 'critical'], // verdicts withheld for tokens the factory never made

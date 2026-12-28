@@ -1,0 +1,46 @@
+{
+  "_finding": "The chain only takes a \"listed\" away (26.12): a contract that is missing, unread or carries another symbol holds the listing.",
+  "target": "evm/core/stocks/chain-lock.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/chain-lock.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "another symbol passes",
+      "find": "  if (reading.symbol !== record.symbol) return 'chain_mismatch'\n",
+      "replace": "",
+      "expect": "FAIL another symbol: a mismatch, letter case included"
+    },
+    {
+      "name": "the letter case is forgiven",
+      "find": "if (reading.symbol !== record.symbol) return",
+      "replace": "if (reading.symbol.toLowerCase() !== record.symbol.toLowerCase()) return",
+      "expect": "FAIL another symbol: a mismatch, letter case included"
+    },
+    {
+      "name": "an old reading stands",
+      "find": " || now - reading.at > LOCK_FRESH_MS",
+      "replace": " ",
+      "expect": "FAIL a reading too old to stand is unread"
+    },
+    {
+      "name": "no contract passes",
+      "find": "  if (reading.exists !== true) return 'chain_mismatch'\n",
+      "replace": "",
+      "expect": "FAIL no contract at the address: a mismatch"
+    },
+    {
+      "name": "an unread symbol passes",
+      "find": "  if (typeof reading.symbol !== 'string' || reading.symbol === '') return 'chain_unread'\n",
+      "replace": "  if (typeof reading.symbol !== 'string' || reading.symbol === '') return null\n",
+      "expect": "FAIL a symbol that could not be read: unread, never a match"
+    },
+    {
+      "name": "a list without a symbol passes",
+      "find": "record.symbol === '') return 'chain_unread'",
+      "replace": "record.symbol === '') return null",
+      "expect": "FAIL a list that gives no symbol: unread, never a match"
+    }
+  ]
+}

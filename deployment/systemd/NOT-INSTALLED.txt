@@ -8,3 +8,5 @@ watchdog-pos.timer: runs on the other host by design, never on the production ho
 pos-guard-beat@.service: needs the owner's beater keys on the host first (deployment/GUARD-OPS.md)
 pos-guard-beat-1.timer: needs the owner's beater keys on the host first (deployment/GUARD-OPS.md)
 pos-guard-beat-2.timer: needs the owner's beater keys on the host first (deployment/GUARD-OPS.md)
+stp-lookalikes.service: inert until the owner wants look-alikes collected on BNB Chain and Solana (scripts/stocks/lookalike-collect.mjs)
+stp-lookalikes.timer: inert until the owner wants look-alikes collected on BNB Chain and Solana (scripts/stocks/lookalike-collect.mjs)

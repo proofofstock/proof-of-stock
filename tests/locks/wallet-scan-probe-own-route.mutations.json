@@ -26,8 +26,8 @@
     },
     {
       "name": "the scan for an agent drops the key",
-      "find": "    if (keep) keepScan(input, source, sum, keyId)",
-      "replace": "    if (keep) keepScan(input, source, sum)",
+      "find": "    if (keep && !look) keepScan(input, source, sum, keyId)",
+      "replace": "    if (keep && !look) keepScan(input, source, sum)",
       "expect": "FAIL the probe's scan with its key is own: counted under own, its row marked own"
     }
   ]

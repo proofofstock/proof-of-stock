@@ -1,0 +1,28 @@
+{
+  "_finding": "A refused call gives a key's units back to the key's own minute (27.12).",
+  "target": "apps/partner-keys.mjs",
+  "runner": [
+    "node",
+    "apps/never-paid-then-refused.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a key's units are not given back",
+      "find": "    b.slots[i] -= back\n    b.n -= back\n    return back\n",
+      "replace": "    return back\n",
+      "expect": "FAIL /verify, one address, a key: refused, and its minute is whole but for 0"
+    },
+    {
+      "name": "more is given back than the second still holds",
+      "find": "back = Math.min(units, b.slots[i])",
+      "replace": "back = units",
+      "expect": "FAIL never more than that second still holds"
+    },
+    {
+      "name": "units are given back for a second gone from the window",
+      "find": " || Math.floor(now() / 1000) - sec >= WINDOW_S || b.sec - sec >= WINDOW_S) return 0",
+      "replace": ") return 0",
+      "expect": "FAIL nothing once that second has left the window"
+    }
+  ]
+}

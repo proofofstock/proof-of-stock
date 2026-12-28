@@ -1,0 +1,142 @@
+{
+  "_finding": "Solana's part of the verify-only service (27.12): one list read for two chains, the issuer's wallets asked for, facts told only as read, and one node or an older state changes nothing.",
+  "target": "apps/stocks-verify-only.mjs",
+  "runner": [
+    "node",
+    "apps/solana-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "each chain reads the list for itself",
+      "find": "let pass = under.get(again)",
+      "replace": "let pass = null",
+      "expect": "FAIL the first read, twice over other page edges, is one read for the two chains"
+    },
+    {
+      "name": "the issuer's wallets are not asked for",
+      "find": "wallets: walletsOf(chain) })",
+      "replace": "wallets: undefined })",
+      "expect": "FAIL a mint authority the issuer does not publish: held"
+    },
+    {
+      "name": "one node may change the mint authority",
+      "find": " && (x.mintAuthority ?? null) === (f.mintAuthority ?? null)",
+      "replace": "",
+      "expect": "FAIL one node with another mint authority does not hold it"
+    },
+    {
+      "name": "one node may change a fact",
+      "find": "(alikeFacts(kept, f) || now() - kept.at > MINT_FACTS_FRESH_MS)",
+      "replace": "true",
+      "expect": "FAIL paused is told when a second node says it too"
+    },
+    {
+      "name": "the second node's facts are not compared",
+      "find": "if (heard && alike(s, f) && alikeFacts(s, f)) keep(a, f)",
+      "replace": "if (heard && alike(s, f)) keep(a, f)",
+      "expect": "FAIL paused is told when a second node says it too"
+    },
+    {
+      "name": "an older slot is passed over: a far slot repeated shuts out what follows",
+      "find": "        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "replace": "        if (kept.slot !== undefined && f.slot !== undefined && f.slot < kept.slot) continue\n        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "expect": "FAIL a slot far ahead, repeated with a wrong mint authority, does not hold a mint two honest nodes vouch for"
+    },
+    {
+      "name": "an older slot is passed over while the kept one is young",
+      "find": "        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "replace": "        if (now() - kept.at <= MINT_FACTS_FRESH_MS && kept.slot !== undefined && f.slot !== undefined && f.slot < kept.slot) continue\n        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "expect": "FAIL ...nor keeps an old state in the answer when repeated with it"
+    },
+    {
+      "name": "a stranger gets the facts of nobody",
+      "find": "body.chain_facts = record ? ",
+      "replace": "body.chain_facts = true ? ",
+      "expect": "FAIL a look-alike with the issuer's symbol and every authority is not listed"
+    },
+    {
+      "name": "an older slot with \"no mint there\" is passed over",
+      "find": "        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "replace": "        if (kept.slot !== undefined && !kept.exists && f.slot !== undefined && f.slot < kept.slot) continue\n        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "expect": "FAIL ...nor repeated with \"no mint there\""
+    },
+    {
+      "name": "one node says an older state and is believed",
+      "find": "        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "replace": "        if (kept.slot !== undefined && f.slot !== undefined && f.slot < kept.slot) { keep(a, f); continue }\n        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "expect": "FAIL one node's older state, said differently, waits for a second node"
+    },
+    {
+      "name": "wallets never read pass for not asked",
+      "find": "wallets.get(chain) ?? null : undefined",
+      "replace": "wallets.get(chain) : undefined",
+      "expect": "FAIL the issuer's wallets never read since the start: held as unread, never passed as not asked"
+    },
+    {
+      "name": "one short read of the wallets is taken",
+      "find": "if (had && lost.length && !(before && lost.every((a) => !before.has(a))))",
+      "replace": "if (false)",
+      "expect": "FAIL one read of the issuer's wallets that lacks a minting key holds nothing"
+    },
+    {
+      "name": "a wallet once read is never dropped",
+      "find": "!(before && lost.every((a) => !before.has(a)))",
+      "replace": "true",
+      "expect": "FAIL ...two in a row do: a mint under the old key is held"
+    },
+    {
+      "name": "a listed address in another case is \"not listed\"",
+      "find": "    if (primary && addr && caseChangedOn(chain, addr, fresh)) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL the badge says issuer-listed for the listed mint alone"
+    },
+    {
+      "name": "the changed case is not seen before the gate",
+      "find": "x !== null && caseChangedOn(chain, x, fresh)",
+      "replace": "false",
+      "expect": "FAIL a listed address in another letter case: 400 without a payment too, not the offer"
+    },
+    {
+      "name": "one chain waits for the other",
+      "find": "          await read\n          await readWallets(c)\n",
+      "replace": "          await read\n          if (c !== chains[0]) await running.get(chains[0])\n          await readWallets(c)\n",
+      "expect": "FAIL a sweep of one chain that does not end holds up neither the other chain nor the lists"
+    },
+    {
+      "name": "a sweep is begun while one is under way",
+      "find": "      if (!running.has(c)) {\n",
+      "replace": "      {\n",
+      "expect": "FAIL ...and is not begun a second time meanwhile"
+    },
+    {
+      "name": "a short read of the wallets makes the last whole one younger",
+      "find": "wallets.set(chain, { at: had.at, has: (a) => both.has(a), keys: both })",
+      "replace": "wallets.set(chain, { at: now(), has: (a) => both.has(a), keys: both })",
+      "expect": "FAIL a short read of the wallets does not make the last whole one younger"
+    },
+    {
+      "name": "any second short read is believed",
+      "find": "!(before && lost.every((a) => !before.has(a)))",
+      "replace": "!before",
+      "expect": "FAIL two short reads that lack different wallets drop none"
+    },
+    {
+      "name": "a whole read does not clear a short one",
+      "find": "      shorter.delete(chain)\n",
+      "replace": "",
+      "expect": "FAIL a whole read between two short ones begins the count again"
+    },
+    {
+      "name": "a sweep under way holds up its own lists",
+      "find": "      const read = lists.refresh(c)\n",
+      "replace": "      const read = running.has(c) ? Promise.resolve() : lists.refresh(c)\n",
+      "expect": "FAIL a sweep under way does not hold up the lists of its own chain"
+    },
+    {
+      "name": "a chain waits for the other chain's lists",
+      "find": "          await read\n",
+      "replace": "          await Promise.all(chains.map((x) => lists.refresh(x)))\n",
+      "expect": "FAIL a list of one chain that does not come holds up no other chain"
+    }
+  ]
+}

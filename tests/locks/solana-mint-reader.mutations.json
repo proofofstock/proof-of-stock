@@ -1,0 +1,70 @@
+{
+  "_finding": "An address no node answered for is left out, never \"no mint\" (27.12).",
+  "target": "apps/solana-mint-reader.mjs",
+  "runner": [
+    "node",
+    "apps/solana-mint-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an account that does not read is \"no mint\"",
+      "find": "    if (m === 'not_a_mint') out",
+      "replace": "    if (!m || m === 'not_a_mint') out",
+      "expect": "FAIL one account that does not read leaves out itself alone"
+    },
+    {
+      "name": "an answer of another length is taken",
+      "find": " || result.value.length !== addresses.length)",
+      "replace": ")",
+      "expect": "FAIL another number of accounts: not read, never \"no mint\""
+    },
+    {
+      "name": "an answer without a slot is taken",
+      "find": "typeof slot !== 'number' || !Number.isSafeInteger(slot) || slot <= 0",
+      "replace": "false",
+      "expect": "FAIL no slot: not read, never \"no mint\""
+    },
+    {
+      "name": "another program's account is a mint",
+      "find": "    if (acc.owner !== TOKEN_2022_PROGRAM) { out.set(address, none); return }\n",
+      "replace": "",
+      "expect": "FAIL no account, another program's account, a holder's account"
+    },
+    {
+      "name": "a node left out is asked",
+      "find": ".filter((n) => !without.includes(n.url))",
+      "replace": "",
+      "expect": "FAIL a node left out is not asked"
+    },
+    {
+      "name": "a failing node is asked for the whole run",
+      "find": "if (now.fails >= NODE_FAILS_MAX)",
+      "replace": "if (false)",
+      "expect": "FAIL a node that keeps failing is asked three times and no more"
+    },
+    {
+      "name": "the run has no end",
+      "find": " && clock() - began < RUN_MAX_MS",
+      "replace": "",
+      "expect": "FAIL a run past its time begins no other call"
+    },
+    {
+      "name": "the answer to another call is taken",
+      "find": "body.id === 1 && ",
+      "replace": "",
+      "expect": "FAIL the answer to another call: not read, never \"no mint\""
+    },
+    {
+      "name": "bytes under another name are taken",
+      "find": "data[1] !== 'base64' || ",
+      "replace": "",
+      "expect": "FAIL bytes under another encoding's name: not read, never \"no mint\""
+    },
+    {
+      "name": "bytes that are not base64 are taken",
+      "find": " || !BASE64.test(data[0]))",
+      "replace": ")",
+      "expect": "FAIL bytes that are not base64: not read, never \"no mint\""
+    }
+  ]
+}

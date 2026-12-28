@@ -1,45 +1,47 @@
 <!doctype html>
 <!-- scripts/og/og.html: the source of apps/stocks-web/og.png (1200×630), the image a shared link shows on X, Farcaster,
-     Telegram and Slack. The site's own look: black, Base blue, a terminal window. Re-render with scripts/og/render.sh. -->
+     Telegram and Slack. Drawn like the articles' pictures (scripts/og/article-cards.mjs): the same header line, the
+     headline with its second half quieter, and the large engraved seal. Nothing below 530: X writes the page's title
+     there. Re-render with scripts/og/render.sh. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Martian+Mono:wght@300;400;600&amp;family=Onest:wght@400;500;700&amp;display=swap">
 <style>
+  @font-face { font-family: 'Onest'; font-weight: 400 700; src: url('../../apps/stocks-web/fonts/onest-latin.woff2') format('woff2'); }
+  @font-face { font-family: 'Martian Mono'; font-weight: 300 600; src: url('../../apps/stocks-web/fonts/martian-mono-latin.woff2') format('woff2'); }
   html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
-  body { background: #050608; color: #f2f4f8; font-family: 'Onest', system-ui, sans-serif; position: relative; }
-  .grid { position: absolute; inset: 0; background-image: linear-gradient(#ffffff08 1px, transparent 1px), linear-gradient(90deg, #ffffff08 1px, transparent 1px); background-size: 40px 40px; }
-  .glow { position: absolute; border-radius: 50%; filter: blur(90px); }
-  .glow.a { width: 620px; height: 420px; left: -160px; top: -180px; background: #0052ff55; }
-  .glow.b { width: 520px; height: 380px; right: -140px; bottom: -200px; background: #0052ff40; }
-  .wrap { position: absolute; inset: 56px 64px; display: flex; flex-direction: column; }
-  .brand { display: flex; align-items: center; gap: 16px; font: 600 22px 'Martian Mono', monospace; letter-spacing: .02em; }
-  .logo { width: 44px; height: 44px; border-radius: 10px; overflow: hidden; display: block; }
-  .kicker { margin-left: auto; font: 400 16px 'Martian Mono', monospace; color: #8b94a8; }
-  h1 { margin: 44px 0 0; font: 700 68px/1.05 'Onest', sans-serif; letter-spacing: -.02em; }
-  h1 em { font-style: normal; color: #4d8bff; }
-  .term { margin-top: 40px; background: #0b0d12; border: 1px solid #1d2433; border-radius: 14px; padding: 22px 26px; font: 400 21px/1.75 'Martian Mono', monospace; }
-  .p { color: #4d8bff; }
-  .ok { color: #4fd18b; } .bad { color: #ff6b6b; } .dim { color: #8b94a8; }
-  .foot { margin-top: auto; display: flex; align-items: baseline; gap: 28px; font: 400 18px 'Martian Mono', monospace; color: #8b94a8; }
-  .foot b { color: #f2f4f8; font-weight: 600; font-size: 22px; }
+  body { background: linear-gradient(115deg, #0b0f18 0%, #07090e 60%, #080b13 100%); }
+  img, svg { position: absolute; }
+  .head { font: 600 66px Onest; letter-spacing: -1.8px; fill: #f3f6fc; }
+  .quiet { fill: #8ea3cf; }
 </style>
 </head>
 <body>
-  <div class="grid"></div><div class="glow a"></div><div class="glow b"></div>
-  <div class="wrap">
-    <div class="brand">
-      <span class="logo"><svg width="44" height="44" viewBox="0 0 16 16"><rect width="16" height="16" fill="#070C18"/><circle cx="8" cy="8" r="7" fill="#4B87FF"/><path d="M1 8h5V6h4v2h5A7 7 0 0 1 14.928 9H9V7H7v2H1.072A7 7 0 0 1 1 8z" fill="#070C18"/></svg></span>
-      Proof of Stock
-      <span class="kicker">Base · Robinhood Chain</span>
-    </div>
-    <h1>The pre-trade layer for AI agents<br><em>buying tokenized stocks.</em></h1>
-    <div class="term">
-      <div><span class="p">❯</span> buy $100 of NVDA <span class="dim">on Base</span></div>
-      <div><span class="ok">✓ the issuer's token</span> <span class="dim">· its list, by hash</span></div>
-      <div><span class="ok">✓ quoted at your size</span> <span class="dim">· swap dry-run, unsigned</span></div>
-    </div>
-    <div class="foot"><b>proofofstock.com</b><span>site · MCP server for agents · HTTP API</span></div>
-  </div>
+<svg width="1200" height="630" viewBox="0 0 1200 630">
+  <defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="660" y1="110" x2="1150" y2="530"><stop offset="0" stop-color="#eef3ff"/><stop offset=".5" stop-color="#8fa6d6"/><stop offset="1" stop-color="#4f6aa8"/></linearGradient></defs>
+  <path d="M64 104H1150" stroke="#232c40" stroke-width="1.5"/>
+  <text x="112" y="76" fill="#d5def2" style="font:600 23px Onest">Proof of Stock</text>
+  <text x="1150" y="75" text-anchor="end" fill="#7d8aa8" style="font:500 17px 'Martian Mono';letter-spacing:1.5px">BASE · ROBINHOOD CHAIN</text>
+  <text class="head" x="62" y="242">The pre-trade layer</text>
+  <text class="head" x="62" y="316">for AI agents</text>
+  <text class="head quiet" x="62" y="390">buying tokenized</text>
+  <text class="head quiet" x="62" y="464">stocks.</text>
+  <!-- the seal of the look-alike article's picture, without the copies; the gradient moves with it -->
+  <g id="seal" transform="translate(140 0)"></g>
+</svg>
+<img src="../../apps/stocks-web/favicon.svg" alt="" style="left:64px;top:46px;width:34px;height:40px">
+<script>
+  // seal(826, 326, 174, { n: 14, m: 16 }) of scripts/og/article-cards.mjs: a page opened from a file cannot import it.
+  const x = 826, y = 326, R = 174, n = 14, m = 16, ink = 'url(#ink)'
+  const curves = Array.from({ length: m }, (_, i) => 'M' + Array.from({ length: 120 }, (_, k) => {
+    const t = k * 3 * Math.PI / 180, r = R * 0.93 * (0.72 + 0.26 * Math.cos(n * t + i * 2 * Math.PI / m))
+    return `${(x + r * Math.cos(t)).toFixed(1)} ${(y + r * Math.sin(t)).toFixed(1)}`
+  }).join('L') + 'Z')
+  const ring = (r, stroke, fill = 'none') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`
+  const c = R * 0.36, at = (dx, dy) => `${(x + c * dx).toFixed(1)} ${(y + c * dy).toFixed(1)}`
+  document.getElementById('seal').innerHTML = `<g fill="none" stroke="${ink}" stroke-width="1.3">${curves.map((d) => `<path d="${d}"/>`).join('')}</g>` +
+    ring(R, ink) + ring(R * 0.95, ink) + ring(c, ink, '#0c1019') +
+    `<path d="M${at(-0.55, 0.3)}L${at(-0.12, -0.12)}L${at(0.12, 0.12)}L${at(0.55, -0.36)}" fill="none" stroke="#5b93ff" stroke-width="${(c * 0.11).toFixed(1)}" stroke-linecap="square"/>`
+</script>
 </body>
 </html>

@@ -13,16 +13,14 @@ import { mintedOf, mintedBasisOf } from './registries.mjs'
 import { assetClassOf } from './issuers.mjs'
 import { STRONG_RESEMBLANCE_KINDS } from './impostor.mjs'
 import { heldError } from './listing-hold.mjs'
-import { normAddress } from './address.mjs'
+import { normAddress, foldAddress, addressFormOf, LETTER_CASE_CHANGED, EVM_ADDRESS as ADDRESS } from './address.mjs'
 import { chainsFor, hasCapability } from './chains.mjs'
 
 export const REGISTRY_FRESH_S = 900
 // Only these kinds are called impostors on a badge: the token copies an issuer-listed symbol, or the issuer's own way of
 // naming its tokens. Borrowing a bare ticker is common and is not an accusation (evm/core/stocks/impostor.mjs).
 export const IMPOSTOR_KINDS = STRONG_RESEMBLANCE_KINDS
-export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' })
-
-const ADDRESS = /^0x[0-9a-f]{40}$/
+export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari', xstocks: 'xStocks' })
 
 // An address that starts like the issuer's own (22.11, $BINT on Base: a memecoin at 0xb2000000000000000000…, paired with
 // ANTc, read by people as a Coinbase token). Every listed Coinbase stock token shares a long run of leading characters;
@@ -46,7 +44,8 @@ export function issuerPrefixOf (records, chain = null) {
   if (chain && ISSUER_ADDRESS_PREFIX[chain]) return ISSUER_ADDRESS_PREFIX[chain]
   if (!Array.isArray(records) || records.length < 2) return null
   if (prefixCache.has(records)) return prefixCache.get(records)
-  const addrs = records.map((r) => String(r && r.address || '').toLowerCase()).filter((a) => ADDRESS.test(a))
+  // Hex only: a run of base58 letters is a vanity anyone can pay for in minutes, and says nothing.
+  const addrs = records.map((r) => foldAddress(r && r.address)).filter((a) => ADDRESS.test(a))
   let p = addrs.length >= 2 ? addrs[0] : ''
   for (const a of addrs) { let i = 0; while (i < p.length && p[i] === a[i]) i++; p = p.slice(0, i) }
   const out = p.length - 2 >= ISSUER_PREFIX_MIN_HEX ? p : null
@@ -72,7 +71,7 @@ export function verifyToken ({ chain, issuer, address, records, registryAt, now,
   // A chain this service does not verify is its own error, never "bad address": the routes refuse it before here.
   if (!hasCapability(chain, 'verify')) return { status: 'bad_chain', body: { error: `chain must be one of ${chainsFor('verify').join(', ')}` } }
   const addr = normAddress(chain, String(address || ''))
-  if (addr == null) return { status: 'bad_address', body: { error: 'address must be 0x followed by 40 hex characters' } }
+  if (addr == null) return { status: 'bad_address', body: { error: `address must be ${addressFormOf(chain)}` } }
   const ageS = registryAt != null ? Math.max(0, Math.round((now - registryAt) / 1000)) : null
   const checked = `${issuer}:${chain}`
   if (!records || ageS == null || ageS > freshS) {
@@ -168,7 +167,7 @@ export function trustOf ({ chain, address, mirror, firstListedAt = null, now }) 
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]))
-const short = (a) => (ADDRESS.test(String(a)) ? `${a.slice(0, 6)}…${a.slice(-4)}` : '')
+const short = (a) => (ADDRESS.test(String(a)) || normAddress('solana', a) ? `${a.slice(0, 6)}…${a.slice(-4)}` : '')
 const STATES = Object.freeze({
   listed: { fill: '#0b7a43', mark: '✓' },
   not_listed: { fill: '#4a5366', mark: '•' },
@@ -194,7 +193,7 @@ export function badgeSvg (result, { address } = {}) {
   const head = state === 'listed' ? `Issuer-listed · ${b.symbol} · ${ISSUER_LABEL[b.issuer] || b.issuer}`
     : state === 'impostor' ? (b.impostor.imitates_symbol ? `Imitates ${b.impostor.imitates_symbol}` : 'Copies the issuer\'s naming')
       : state === 'not_listed' ? `Not in the ${(b.registries_checked || []).map((x) => ISSUER_LABEL[x.split(':')[0]] || x).join(' / ')} registry`
-        : 'Registry unavailable'
+        : b.reason === LETTER_CASE_CHANGED.reason ? 'Address letter case changed' : 'Registry unavailable'
   const foot = `${addr}${b.checked_at ? ' · checked ' + b.checked_at.slice(0, 16).replace('T', ' ') + 'Z' : ''} · proofofstock.com`
   const s = STATES[state]
   const w = Math.max(220, Math.ceil(Math.max(head.length * 7.2, foot.length * 5.9)) + 44)

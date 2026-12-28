@@ -32,14 +32,14 @@
     },
     {
       "name": "a stranger address enters the lead",
-      "find": "const addr = (x) => (typeof x === 'string' && /^0x[0-9a-fA-F]{40}$/.test(x) ? x : '(address in the JSON)')\n",
+      "find": "const addr = (x) => (typeof x === 'string' && (/^0x[0-9a-fA-F]{40}$/.test(x) || normAddress('solana', x)) ? x : '(address in the JSON)')\n",
       "replace": "const addr = (x) => x\n",
       "expect": "FAIL list_recent_impostors: the lead holds none of the stranger's words"
     },
     {
       "name": "an unknown verify status is a verdict",
-      "find": "          if (!r || r.status !== 'ok') return fail(",
-      "replace": "          if (r.status === 'unavailable') return fail(",
+      "find": "          if (!r || r.status !== 'ok') return unansweredFail(",
+      "replace": "          if (r.status === 'unavailable') return unansweredFail(",
       "expect": "FAIL verify_stock_tokens: a status other than ok is no verdict"
     },
     {

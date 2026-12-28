@@ -4,7 +4,7 @@ h1: "Why should an AI agent trust a pre-trade layer? Track record over promises"
 title: "Why should an AI agent trust a pre-trade layer? Track record over promises · Proof of Stock"
 description: "Why an AI agent buying tokenized stocks should trust a pre-trade layer only as far as its public record and fail-closed defaults let it check."
 published: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 An agent should trust a third-party verdict only as far as it can check it: a public record of past answers, wrong ones included, and rules that refuse by default instead of guessing. Proof of Stock has no bond, no company standing behind it and no outside audit, so this page sets out the record it offers instead, its limits, and how to test it first.
@@ -57,11 +57,13 @@ An unreadable source gives "cannot verify", never "not listed". A Coinbase or Ro
 
 A known limit, stated on the security page: if a refresh fails, answers use the last good copy until it reaches that age limit. A "listed" verdict from that window is coded `list_stale`, action `ask_again_later`, not a buy.
 
-### By default, no allow on a read we could not do
+### By default, no allow on a read we did not do
 
 `check_before_buy` returns `allow`, `deny` or `unknown`, with each rule's value, limit and evidence. By default a rule that could not be checked makes the decision `unknown`, never `allow`, so an `allow` means every enforced rule was checked and passed. It says nothing about the issuer's finances or whether to buy.
 
-As of 24 December 2026 we know of no Coinbase source for trading halts or pending changes of the share multiplier (how much of one share each token stands for), so on Base those two rules have nothing to read; when every other rule passes, the action is `ask_human`. A caller can opt into the weaker check with `strict: false`; an `allow` then names the rules that held unchecked (`allow_basis: "partly_unverified"`).
+On Base two rules stay unchecked: trading halts, and pending changes of the share multiplier (how much of one share each token stands for). We know of no Coinbase source for halts. Coinbase does announce dividends and splits in a public [list of corporate actions](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions), and as of 27 December 2026 our service does not read it. Not every change is announced ahead: some entries carry the same time for the announcement and the change. So when every other rule passes, the action is `ask_human`. A caller can opt into the weaker check with `strict: false`; an `allow` then names the rules that held unchecked (`allow_basis: "partly_unverified"`).
+
+Correction, 27 December 2026: this page used to say that we knew of no Coinbase source for pending multiplier changes either.
 
 ### Known limits per release
 
@@ -69,7 +71,7 @@ The guard package (`@proofofstock/guard`, a library that checks on the agent's s
 
 ## Not live yet: signed verdicts
 
-A signed verdict lets an agent keep an answer or check it in a contract. It proves we said it, not that it is true. While signing is on, the key is a test key held by the web server, and the verify script trusts it only with `--allow-test-keys`. On 25 December 2026 signing was off on the live server. A production key comes only after an outside audit.
+A signed verdict lets an agent keep an answer or check it in a contract. It proves we said it, not that it is true. While signing is on, the key is a test key held by the web server, and the verify script trusts it only with `--allow-test-keys`. On 25 December 2026 signing was off on the live server. No production key is planned: it would need an outside audit first, and none is promised.
 
 ## What stays with you, the owner
 

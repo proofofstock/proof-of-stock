@@ -1,0 +1,16 @@
+{
+  "_finding": "The hash of a base58 list is of the addresses as written (27.12).",
+  "target": "evm/core/stocks/list-proof.mjs",
+  "runner": [
+    "node",
+    "apps/solana-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hash is of lowered addresses",
+      "find": "records.map((r) => foldAddress(r.address))",
+      "replace": "records.map((r) => String(r.address).toLowerCase())",
+      "expect": "FAIL the proof hashes the addresses as they are written, and says so"
+    }
+  ]
+}

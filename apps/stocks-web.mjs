@@ -45,9 +45,10 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { notFoundHtml, prefersHtml, machinePath, rootFrom } from './stocks-404-page.mjs'
-import { canonicalRedirect } from './stocks-redirects.mjs'
+import { canonicalRedirect, TERMINAL_TARGET } from './stocks-redirects.mjs'
 import { isEntryPoint } from '../scripts/lib/invoked-directly.mjs'
 import { createErrorReporter, releaseOf } from './error-report.mjs'
+import { answerFirst, heldAnswer, HeldAnswer, refusedAs, toolRefusedAs, withoutCandidates } from './answer-first.mjs'
 import { createPaymentContext, routeOfPath, MCP_METHODS, MCP_TOOLS } from './payment-context.mjs'
 import { installRpcUsage, asService } from '../scripts/lib/rpc-usage.mjs'
 import { RPC_SOURCE, asRequestSource } from './rpc-sources.mjs'
@@ -80,6 +81,7 @@ import { metaFor, injectMeta, withHead, headOf, SITE_TAGLINE, SITE_HEADLINE } fr
 import { changelogAtom, FEED_PATH, FEED_TYPE, FEED_TITLE } from './stocks-feed.mjs'
 import { robotsTxt, securityTxt, sitemapFiles, sitemapUrls, docUrl, homeJsonLd, docJsonLd, pageJsonLd, tokenJsonLd, guideJsonLd, articleJsonLd, aboutJsonLd, notAfter } from './stocks-seo.mjs'
 import { GUIDES, guideOf, guidePage, guidesIndexPage, guideSitemapEntries, GUIDES_INDEX } from './stocks-guides.mjs'
+import { loadArticleCards, W as ARTICLE_CARD_W, H as ARTICLE_CARD_H } from './stocks-article-cards.mjs'
 import { publishedArticles, articlePage, articlesIndexPage, articleSitemapEntries, ARTICLES_INDEX } from './stocks-articles.mjs'
 import { readIssues, cardOf, isIssueDay, CARD_WIDTH, CARD_HEIGHT, digestIndexPage, digestIssuePage, digestFeed, issueTitle, issueText, DIGEST_TITLE, DIGEST_DESCRIPTION } from './stocks-impostor-digest.mjs'
 import { tokenChangedAt, tokenFingerprint, createChangeClock, dayOf, sliceByTicker, dateEach } from './stocks-token-lastmod.mjs'
@@ -90,6 +92,7 @@ import { caseRecord, anchorOfEvent, createRunLog, listFreshnessOf, siteRecordOf,
 import { pricingPage, scanCapOf } from './stocks-pricing-page.mjs'
 import { termsPage, TERMS_NAME } from './stocks-terms-page.mjs'
 import { securityPage, loadSecurityDoc, SECURITY_DOC, SECURITY_NAME } from './stocks-security-page.mjs'
+import { loadCompare } from './stocks-compare-switch.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, ADDRESSES_PER_UNIT, toolsFor, withSignedArgs, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
 import { siteBar, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
@@ -114,6 +117,8 @@ import { verifyToken, badgeSvg, badgeState, issuerPrefixOf, ISSUER_LABEL as VERI
 import { mintedOf, mintedBasisOf, pausedOf } from '../evm/core/stocks/registries.mjs'
 import { createDocsRenderer } from './stocks-docs.mjs'
 import { stampList, listProof, listBytes } from '../evm/core/stocks/list-proof.mjs'
+import { createVerifyOnly } from './stocks-verify-only.mjs'
+import { normAddress, foldAddress, addressFormOf, LETTER_CASE_CHANGED } from '../evm/core/stocks/address.mjs'
 import { createCoLists } from './stocks-co-issuers.mjs'
 import { canonicalRegistry } from '../evm/core/stocks/history.mjs'
 import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
@@ -192,7 +197,7 @@ import { createListingHold } from './stocks-listing-hold.mjs'
 import { createSignedVerdicts, createBlockHashes, identityOfBody, signedAskOf, sinceOf as keySinceOf, KEYS_PATH, SIGNED_ENV, KEY_SINCE_ENV } from './signed-verdicts.mjs'
 import { loadSignerCredential, keyErrorLine } from '../evm/core/stocks/verdict-key.mjs'
 import { heldError, WAITING_REASONS, HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
-import { chainsFor } from '../evm/core/stocks/chains.mjs'
+import { chainsFor, addressKindOf } from '../evm/core/stocks/chains.mjs'
 
 // The paid-pass module is a host file, never a tracked one (owner, 15.11): this repository is exported to a public
 // one, and the money path is not for export. A checkout without the file is the free service exactly; the import is
@@ -250,12 +255,12 @@ export function createFailTable ({ now = Date.now, max = PASS_FAIL_KEYS_MAX, win
     get: (key) => m.get(key),
     delete: (key) => m.delete(key),
     get size () { return m.size },
-    note (key) {
+    note (key, units = 1) {
       const t = now()
       const old = m.get(key)
       let f = old
       if (!(old && t - old.since < windowMs)) { f = { since: t, n: 0 }; m.delete(key) }
-      f.n++
+      f.n += units
       m.set(key, f)
       for (const [k, v] of m) { visited++; if (t - v.since >= windowMs || m.size > max) m.delete(k); else break }
       return f
@@ -623,33 +628,42 @@ export function paymentFormOk (header) {
 /**
  * The rate units of one MCP request. `signedOn`: this server signs verdicts, so check_before_buy's `signed` and `nonce`
  * are its own arguments and cost nothing: the call is charged as the same call without them (apps/signed-verdicts.mjs).
+ * `argumentsOf`: the arguments the tool will run with (apps/stocks-mcp-http.mjs), so a call costs the same by any name and
+ * in any spelling the server takes. Without it the arguments are read as sent.
+ * @param {any} raw @param {{ signedOn?: boolean, argumentsOf?: ((msg: any) => any) | null }} [o]
  */
-export function batchUnits (raw, { signedOn = false } = {}) {
+export function batchUnits (raw, { signedOn = false, argumentsOf = null } = {}) {
   try {
     // The message the route already parsed, or its body (the tests, and a caller with no parse of its own).
     const m = typeof raw === 'string' ? JSON.parse(raw) : raw
     // An old tool name costs what its new one does: an alias is never the cheap way in (scripts/lib/mcp-tool-aliases.mjs).
     const name = m && m.method === 'tools/call' && m.params ? canonicalTool(m.params.name) : undefined
+    if (name === undefined) return 1
+    // A copy of the message is read: the server keeps what it made of the message itself, and its own checks come first.
+    const args = argumentsOf ? argumentsOf({ ...m }) : m.params.arguments
     if (name === 'get_stock_passport') return PASSPORT_UNITS
     // simulate_buy reaches an aggregator and a node: 10 units, 15 with a wallet (docs/simulate-buy-tz.md §5.4).
     // Arguments that do not parse cost 1, like any refused call: the extra units are charged only for a call that runs.
-    if (name === 'simulate_buy') return parseSimulate(m.params.arguments ?? {}).error ? 1 : simulateUnits(m.params.arguments)
+    if (name === 'simulate_buy') return parseSimulate(args ?? {}).error ? 1 : simulateUnits(args)
     // check_before_buy is simulate_buy's work and the passport's read: the same units (apps/stocks-check-before-buy.mjs).
     if (name === 'check_before_buy') {
       // Off, signed: false alone is dropped before the call runs (apps/stocks-mcp-http.mjs), so it is charged as the call.
-      const args0 = m.params.arguments, isObj = args0 && typeof args0 === 'object'
-      const a = isObj && (signedOn || (args0.signed === false && !Object.hasOwn(args0, 'nonce'))) ? withoutSigned(args0) : args0
+      const isObj = args && typeof args === 'object'
+      const a = isObj && (signedOn || (args.signed === false && !Object.hasOwn(args, 'nonce'))) ? withoutSigned(args) : args
       return parseCheck(a ?? {}).error ? 1 : checkUnits(a)
     }
     // scan_wallet reads every known token on a node: what the page's scan costs (apps/stocks-wallet-scan.mjs).
-    if (name === 'scan_wallet') { const a = m.params.arguments ?? {}; return parseScan({ wallet: a.wallet, chain: a.chain }).error ? 1 : SCAN_UNITS }
-    const a = name === 'verify_stock_tokens' && m.params.arguments && m.params.arguments.addresses
+    if (name === 'scan_wallet') { const a = args ?? {}; return parseScan({ wallet: a.wallet, chain: a.chain }).error ? 1 : SCAN_UNITS }
+    const a = name === 'verify_stock_tokens' && args && args.addresses
     return Array.isArray(a) ? Math.max(1, Math.ceil(a.length / ADDRESSES_PER_UNIT)) : 1
   } catch (_) { return 1 }
 }
 
 /** Arguments with a signed verdict's own two taken out: what the call is without asking for a signature. */
 export const withoutSigned = (a) => { if (!a || typeof a !== 'object' || Array.isArray(a)) return a; const { signed: _s, nonce: _n, ...rest } = a; return rest }
+
+/** The headers that make a bare /verify a program's request beside a payment (carriesPayment): a claim, a login or a key. */
+const PROGRAM_HEADERS = Object.freeze(['x-pos-claim', 'authorization', 'x-pos-key'])
 
 /**
  * The rate-limit key of a client address. IPv6 clients are keyed by their /56, the block an ISP gives one customer: keyed
@@ -709,6 +723,10 @@ export function createStocksWeb ({
   // the host says POS_LAB=on in /etc/pos/web.env, set once the Access rule exists: a deploy alone never opens it.
   lab = process.env.POS_LAB === 'on',
   labDir = process.env.POS_LAB_DIR || '/var/lib/pos/lab',
+  // /compare/<TICKER> (apps/stocks-compare-page.ts): the page's modules, or null. Null here and on a host without
+  // STP_COMPARE_PAGE=1 (apps/stocks-compare-switch.mjs, read at the entry point below): the address is then a plain 404
+  // and the modules are never loaded.
+  compare = null,
   // A share's link-preview picture (apps/stocks-token-card.mjs): { dir, assets }. dir keeps the pictures across restarts
   // (STP_TOKEN_CARDS_DIR; unset, memory only); assets: null is a server with no picture, which keeps the shared og.png.
   tokenCards: tokenCardsOpts = {},
@@ -742,6 +760,8 @@ export function createStocksWeb ({
   // The code reader behind code_fingerprint (apps/code-reader.mjs): { enabled, fetchImpl, env }. Off unless enabled or
   // turned on by app.code(true), as the running service does (the entry point below); a test hands in its fake node.
   code: codeOpts = {},
+  // The chains served for verify alone (apps/stocks-verify-only.mjs): options for a test. No chain switched on: nothing.
+  verifyOnly: voOpts = {},
   coIssuers: coOpts = {}, // apps/stocks-co-issuers.mjs options; { enabled: false } answers with the primary lists only
   // The new-listing hold (evm/core/stocks/listing-hold.mjs, apps/stocks-listing-hold.mjs): { enabled, checks, fetchImpl,
   // rpcUrls, dir, env }. On by default and not settable from the environment, like the list locks: only a test about
@@ -772,6 +792,11 @@ export function createStocksWeb ({
   // check asks the nodes about the creation the factory mirror recorded (mirrorOf, below; hoisted).
   const listingHold = createListingHold({ roots, primary: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].issuer])), now, log, fetchImpl: holdOpts.fetchImpl || fetchImpl, dir: 'dir' in holdOpts ? holdOpts.dir : process.env.STP_CO_ISSUERS_DIR || null, enabled: holdOpts.enabled !== false, checks: holdOpts.checks !== false, rpcUrls: holdOpts.rpcUrls || {}, creationOf: holdOpts.creationOf || ((c, a) => mirrorOf(c)?.byAddress?.get(a) || null), env: holdOpts.env || process.env, ...(holdOpts.checker ? { checker: holdOpts.checker } : {}) })
   const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, dir: process.env.STP_CO_ISSUERS_DIR || null, hold: listingHold, ...coOpts })
+  // The chains that answer verify and nothing else (BNB Chain behind STP_CHAIN_BSC, Solana behind STP_CHAIN_SOLANA), or null with every switch off. They
+  // are in no map below: only the verify route, the badge, the MCP verify tool and /api/list ask it.
+  const verifyOnly = createVerifyOnly({ fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, dir: process.env.STP_CO_ISSUERS_DIR || null, otherChains: () => Object.keys(CHAINS).map((c) => ({ chain: c, records: freshRecords(c) || [], held: listedRecords(c)?.held || null })), ...voOpts })
+  const VERIFY_CHAINS = [...Object.keys(CHAINS), ...(verifyOnly ? verifyOnly.chains : [])]
+  const verifies = (c) => Boolean(CHAINS[c]) || Boolean(verifyOnly && verifyOnly.has(c))
   // Addresses that were listed and have left the registry, since this process started: chain → Map(address → { at, symbol }).
   const delisted = new Map(Object.keys(CHAINS).map((c) => [c, new Map()]))
   const windows = Object.fromEntries(Object.keys(CHAINS).map((c) => [c, createWindowCache({ root: roots[c], windowH, now })]))
@@ -1163,7 +1188,7 @@ export function createStocksWeb ({
   }
   /** A list by the hex of its registry_hash: this server's recent reads, then the archive. null when nobody has it. */
   function listByHash (hex) {
-    const co = coLists.listByHash(hex)
+    const co = coLists.listByHash(hex) || (verifyOnly && verifyOnly.listByHash(hex))
     if (co) return co
     for (const [c, m] of recentLists) if (m.has(hex)) return { chain: c, canonical: m.get(hex) }
     for (const c of Object.keys(CHAINS)) {
@@ -1457,6 +1482,8 @@ export function createStocksWeb ({
     asService(RPC_SOURCE.code, refreshCode).catch((e) => internal('code', e, null)).finally(bumpPages)
     // Not awaited either: a slow file share must not hold the site; a list read recently is not read again.
     asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null)).finally(bumpPages)
+    // Nor the chains served for verify alone, when one is on: no page shows them, so no page input moves.
+    if (verifyOnly) asService(RPC_SOURCE.verifyOnly, () => verifyOnly.refresh()).catch((e) => internal('verify-only', e, null))
     // The signal feed, from what was just read (apps/stocks-signals.mjs): from memory, never throws; a page input too.
     signals.refresh()
     bumpPages()
@@ -1728,6 +1755,11 @@ export function createStocksWeb ({
     return Buffer.from(withHeroCard(withCompare(withSlot(withSlot(page, LOOK_SLOT, strip.look), TAPE_SLOT, landingTape()), landingCompare()), landingHeroCard()))
   }
 
+  // The stylesheet of /compare, read once and only when that page is on: it is in no list of the site's files, so with
+  // the switch off nothing the site serves or versions (the service worker's store among them) knows of it.
+  let compareSheet = null
+  const compareCss = () => (compareSheet ??= ((body) => ({ body, v: crypto.createHash('sha256').update(body).digest('hex').slice(0, 12) }))(fs.readFileSync(path.join(STATIC_DIR, compare.COMPARE_CSS))))
+
   // An address with no page (SEO T3, 22.12, apps/stocks-404-page.mjs): a browser gets a page with the way on, a program
   // the JSON it always got. The API, /mcp and /verify answer JSON whatever the Accept. 404, noindex and no-store both ways.
   let notFoundAssets = null
@@ -1777,12 +1809,16 @@ export function createStocksWeb ({
   // An article, or the articles index (slug ''), with its head: built once, like the guides. Only the articles this
   // build publishes (an article waiting for code it describes is not one of them).
   const articlePages = new Map()
+  // Each article's own share picture (apps/stocks-article-cards.mjs), read once; one without keeps the site's.
+  const articleCards = loadArticleCards()
   function articleHtml (slug, a) {
     if (!articlePages.has(slug)) {
       const assets = { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` }
       const url = `${site}/articles/${slug}`
+      const card = articleCards.get(slug)
+      const own = card ? { image: `${url}/card.png?v=${card.version}`, imageAlt: card.alt, imageWidth: ARTICLE_CARD_W, imageHeight: ARTICLE_CARD_H } : {}
       articlePages.set(slug, a
-        ? withHead(articlePage({ article: a, assets }), { url, type: 'article', ...seo, jsonLd: articleJsonLd({ site, url, article: a, logo: seo.logo, image: seo.image }) })
+        ? withHead(articlePage({ article: a, assets }), { url, type: 'article', ...seo, ...own, jsonLd: articleJsonLd({ site, url, article: a, logo: seo.logo, image: own.image || seo.image }) })
         : withHead(articlesIndexPage({ assets }), { url, ...seo, jsonLd: pageJsonLd({ site, url, title: ARTICLES_INDEX.title, description: ARTICLES_INDEX.description, logo: seo.logo }) }))
     }
     return articlePages.get(slug)
@@ -1866,7 +1902,20 @@ export function createStocksWeb ({
    * spill windows has no record and gets nothing back.
    */
   function refund (charge, units) {
+    const back = giveUnits(charge, units)
+    // What went back is no use of the pass either (noteUse, the count kept for the owner); the call itself stays counted.
+    if (back && charge.use) charge.use.units -= back
+    return back
+  }
+  function giveUnits (charge, units) {
     if (!charge || !(units > 0) || !Number.isInteger(charge.sec)) return 0
+    // A partner key's units go back to the key's own minute (apps/partner-keys.mjs giveBack).
+    if (charge.partner) {
+      const back = signals.keys.giveBack(charge.partner, charge.sec, Math.min(units, charge.units))
+      limitLog.partnerReturned(charge.partner, back)
+      charge.units -= back
+      return back
+    }
     // A charge in a shared spill window goes back to that shard's row for its second, while that row still holds it.
     if (Number.isInteger(charge.spill)) {
       const sec = Math.floor(now() / 1000)
@@ -1888,6 +1937,25 @@ export function createStocksWeb ({
     charge.units -= back
     return back
   }
+  /**
+   * What a call that was not answered costs a key or a pass: one unit when it was refused for what it asked (a 4xx), so
+   * refusals are no free way to ask without end, and nothing when it failed on our side (a 5xx, or a fault). The rest of
+   * its charge goes back. A caller on the free minute keeps the charge it always had.
+   */
+  function giveBack (req, charge, status = 500) {
+    const keep = status < 500 ? 1 : 0
+    if (!(charge.units > keep) || !paidOf(clientKey(clientIp(req)), Boolean(charge.partner))) return
+    refund(charge, charge.units - keep)
+  }
+  /**
+   * Whether a pass bought now would let this client's `units` through: what it used in the last minute counts against
+   * the pass as well. When it would not, no payment is taken for a call the same limit then refuses.
+   */
+  function passHasRoom (key, units) {
+    const b = buckets.get(key)
+    if (b) slide(b, Math.floor(now() / 1000))
+    return (b ? b.n : 0) + units <= Math.max(x402.passRate, RATE.perMinute)
+  }
   // The shared windows past the cap: row t % 60 holds every shard's units of second t.
   function spillLimited (ip, sec, units, cap = RATE.perMinute, charge = null) {
     if (sec > spillSec) {
@@ -1907,6 +1975,9 @@ export function createStocksWeb ({
   }
 
   function send (res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
+    // An answer made before its payment (apps/answer-first.mjs): kept as the route wrote it, sent by answerThenCharge.
+    if (res instanceof HeldAnswer) { res.sent = [status, body, type, extra]; return }
+    if (res[UNTAKEN]) body = withoutCandidates(body)
     // Every JSON error names its code (evm/core/stocks/answer-codes.mjs): the route's own, else the status's. A 402 is
     // x402's own body and is left as the protocol writes it; a JSON-RPC error carries it in error.data.
     if (status >= 400 && status !== 402 && body && typeof body === 'object' && !Buffer.isBuffer(body)) {
@@ -2657,6 +2728,33 @@ export function createStocksWeb ({
     return r
   }
 
+  // The verify answer and its proof on every chain that verifies. ⚠ verifyOf itself never answers for a chain served for
+  // verify alone: simulate_buy, check_before_buy and the signer read verifyOf, and must not find a listed token there.
+  const verifyAny = (chain, address, reg) => (verifyOnly && verifyOnly.has(chain) ? verifyOnly.verifyOf(chain, address) : verifyOf(chain, address, reg))
+  const proofAny = (chain, reg) => (verifyOnly && verifyOnly.has(chain) ? verifyOnly.proofOf(chain) : proofOf(chain, reg))
+  /**
+   * What a chain served for verify alone answers before its request is metered or a payment taken
+   * (apps/stocks-verify-only.mjs), `vo`: a signed verdict or a receipt is never given there (400), nor an answer for a
+   * listed address whose letter case was changed (400), and an address with no answer now is a 503.
+   * With no refusal, `ahead` is the answers it worked out, for the route to send: worked out once, whoever asks and however
+   * long a payment settles. Both null on any other chain: go on.
+   */
+  function verifyOnlyLook (chain, addresses, params) {
+    if (!verifyOnly || !verifyOnly.has(chain)) return { vo: null, ahead: null }
+    const refused = verifyOnlyForm(chain, addresses, params)
+    if (refused) return { vo: refused, ahead: null }
+    const { missing: r, answers } = verifyOnly.answersOf(chain, addresses)
+    if (r) return { vo: { status: 503, body: r.body, headers: { 'cache-control': 'no-store', 'retry-after': '60' }, from: r }, ahead: null }
+    return { vo: null, ahead: answers }
+  }
+  /** Its refusals of what is asked, whatever the lists hold: verifyOnlyLook's 400s, or null. */
+  function verifyOnlyForm (chain, addresses, params) {
+    if (params.get('receipt') === '1' || params.has('nonce') || (params.has('signed') && params.get('signed') !== '0')) return { status: 400, body: { error: `receipt and signed are not available on ${chain}` }, headers: {} }
+    const changed = verifyOnly.caseChangedOf(chain, addresses)
+    if (changed >= 0) return { status: 400, body: bodyWithFix('verify_stock_tokens', 400, { ...LETTER_CASE_CHANGED, ...(params.has('addresses') ? { error: `addresses[${changed}]: ${LETTER_CASE_CHANGED.error}` } : {}) }), headers: {} }
+    return null
+  }
+
   // A look-alike list never publishes a token another issuer's own list names on that chain (an Ondo "TSLAon" beside
   // Robinhood's TSLA reads as a copy to the collector, which knows one issuer per chain).
   // THE ONE WAY a look-alike list leaves this process (denylist, /api/impostors, list_recent_impostors, /now, the agent
@@ -3095,10 +3193,13 @@ export function createStocksWeb ({
   // limit keeps it, held in memory for that minute only; never the wallet.
   // `keep: false`: the wallet watch's scans (routeWatch), which are not a visitor's scan and are not counted as one.
   // `keyId`: the partner key's id when limitGate verified and charged one for this call (who.partnerId), else null.
-  async function scanForAgent (input, { charge = null, units = SCAN_UNITS, client = null, paid = false, source = 'api', keep = true, keyId = null, onNoAnswer = () => {} } = {}) {
+  // `look`: null when the scan would go to a node, else the refusal it gives without one (apps/answer-first.mjs), which is
+  // no scan and is not counted.
+  async function scanForAgent (input, { charge = null, units = SCAN_UNITS, client = null, paid = false, source = 'api', keep = true, keyId = null, onNoAnswer = () => {}, look = false } = {}) {
     const lines = []
-    const sum = await walletScan.run({ ...input, client, paid: paid === true }, (o) => lines.push(o))
-    if (keep) keepScan(input, source, sum, keyId)
+    const sum = await walletScan.run({ ...input, client, paid: paid === true, look }, (o) => lines.push(o))
+    if (!sum) return null
+    if (keep && !look) keepScan(input, source, sum, keyId)
     const at = new Date(now()).toISOString()
     const body = scanAnswer(lines, sum, { checkedAt: at, url: (x) => publicOrigin + publicPath + '/' + String(x).replace(/^\.\//, '') })
     if (body.wallet_verdict === 'unavailable') {
@@ -3135,17 +3236,20 @@ export function createStocksWeb ({
    * One simulate_buy answer for HTTP and MCP alike: the arguments checked, then the run. A busy answer gives back all
    * but PASSPORT_UNITS of what the call was charged (the verdict's work was done; the quote was not).
    */
-  async function simulateOf (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false, partnerId = null } = {}) {
+  // `look`: the refusal the answer's own first steps would give a paid caller, from memory and with nothing asked of a node
+  // or a quote source, or null (apps/answer-first.mjs): what is asked before a payment is taken for the call.
+  async function simulateOf (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false, partnerId = null, look = false, seen = null } = {}) {
     const p = parseSimulate(raw, { fromText })
     if (p.error) return { status: 400, body: { error: p.error } }
     // Paid is what this server verified: a partner key limitGate checked and charged (`partner`, from its `who`), or a
     // live pass, which exists only after its payment settled (x402.purchase). A header alone never counts; limitGate has
     // already bought the pass if the request carried a good payment.
     const key = ip ? clientKey(ip) : null
+    if (look) return simulator.look(p.input, { client: key || 'anonymous', shareKey: callerOf(key, partner, partnerId), paid: true, seen })
     const paid = paidOf(key, partner)
     // `client` keys the aggregator's per-second share, as it always has; `shareKey` (callerOf) only the node answers'
     // share (apps/stocks-simulate.mjs NODE_CLIENT_SHARE), where a partner key is one caller from any address.
-    const r = await simulator.run(p.input, { client: key || 'anonymous', shareKey: callerOf(key, partner, partnerId), startedAt, paid })
+    const r = await simulator.run(p.input, { client: key || 'anonymous', shareKey: callerOf(key, partner, partnerId), startedAt, paid, seen })
     // A busy answer, or one that could not finish in time (no verdict, nothing decided), gives back the same.
     if (r.busy || r.timedOut) refund(charge, simulateUnits(p.input) - PASSPORT_UNITS)
     return r
@@ -3231,6 +3335,7 @@ export function createStocksWeb ({
   let securityHtml = null
   // The widget script names this site as the one its frames come from (apps/stocks-widget.mjs): built once.
   const widgetJs = widgetScript(site)
+  const said = (ctx, r) => { if (ctx.seen) ctx.seen.refused = refusedAs(r); return r }
   const mcp = createMcpHttp({
     chains: Object.keys(CHAINS),
     oldName: (name) => oldNames.count(name),
@@ -3244,7 +3349,9 @@ export function createStocksWeb ({
       return { chain: c, issuer: CHAINS[c].issuer, ...sourceOf(c), held_back: listedRecords(c)?.held.size ?? 0, count: tokens.length, minted: tokens.some((t) => t.minted == null) ? null : tokens.filter((t) => t.minted).length, with_reference_price: tokens.filter((t) => t.has_reference_price).length, tokens }
     },
     passport: passportOf,
-    verify: verifyOf,
+    verify: verifyAny,
+    unanswered: (c, addresses) => (verifyOnly && verifyOnly.has(c) ? verifyOnly.unansweredOf(c, addresses) : null),
+    caseChanged: (c, addresses) => (verifyOnly && verifyOnly.has(c) ? verifyOnly.caseChangedOf(c, addresses) : -1),
     snapshot: (c) => registries.get(c),
     // A day's anchor, read off the disk: the hash, the state of its Bitcoin proofs and the mirror transactions of the
     // same hash. Public, and deliberately everything needed to check us without us (verify_anchor, spec H4).
@@ -3263,21 +3370,24 @@ export function createStocksWeb ({
         how_to_check: ['Fetch the manifest and recompute its SHA-256: it must be the sha256 above.', 'Fetch a .ots proof beside it and run: ots verify manifest-' + a.day + '.json (opentimestamps-client); a proof still pending completes with ots upgrade.', 'Read each mirror transaction on its own chain: the calldata is ASCII and says the day and this hash.', 'The manifest names each record file of that day, and a snapshot of the look-alike list, by SHA-256, so any of them you hold can be checked against it. It covers nothing before its anchor: until then the day is still being written.'],
       }
     },
-    listProof: proofOf,
+    listProof: proofAny,
     recent: recentImpostors,
     matrix: matrixFor,
     gaps: gapsOf,
     freshness: () => freshnessOf(statusNumbers(), now()),
     archiveAt: archiveOn,
+    // `ctx.given`, below: the refusal mcpLook found before a payment was taken; the tool words it as its own.
     // The pass offer an MCP error may add: ours, from the same pass configuration, never the simulate service's text.
     // Read at each answer: no offer while a raise of the free minute reaches the pass's rate and /api/pass sells none.
     get passOffer () { return sitePass && passLifts() ? passOfferOf(sitePass) : null },
-    simulate: (args, ctx = {}) => simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true, partnerId: ctx.partnerId ?? null }),
+    // `said`: what the answer amounts to is told to the route, which has only the tool's own words after it.
+    simulate: async (args, ctx = {}) => said(ctx, ctx.given ?? await simulateOf(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true, partnerId: ctx.partnerId ?? null, seen: ctx.seen ?? null })),
     signals: (args) => signals.recent(args),
     // A ticker for get_stock_passport: the one rule every tool shares, over simulate_buy's own search (owner, 15.12).
     resolveTicker: (c, t) => resolveTokenArg(simData.find, c, t),
     // scan_wallet: the extra units the site charged for it go back when no chain could be scanned.
     scanWallet: (args, ctx = {}) => {
+      if (ctx.given) return ctx.given
       const p = parseScan({ wallet: args.wallet, chain: args.chain })
       if (p.error) return { status: 400, body: { error: p.error } }
       // The caller's share keyed as the HTTP routes key it: ctx.ip is clientIp(req) (the /mcp route), never unkeyed.
@@ -3288,7 +3398,7 @@ export function createStocksWeb ({
     },
     // Only when signing is on: the two tools then take `signed` and `nonce` (apps/signed-verdicts.mjs).
     signed: signedVerdicts.on ? { verifyAll: (chain, bodies, nonce, reg) => signedVerdicts.forVerifyBodies(chain, bodies, nonce, reg), check: signCheckAnswer } : null,
-    check: (args, ctx = {}) => checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true, partnerId: ctx.partnerId ?? null }),
+    check: async (args, ctx = {}) => said(ctx, ctx.given ?? await checker.run(args, { ip: ctx.ip || null, charge: ctx.charge || null, startedAt: ctx.startedAt ?? null, partner: ctx.partner === true, partnerId: ctx.partnerId ?? null, seen: ctx.seen ?? null })),
     // simulate_buy or check_before_buy threw inside the MCP server: counted like the HTTP routes' (apps/route-faults.mjs).
     fault: (name) => faults.note('mcp:' + name, 'exception'),
   })
@@ -3343,6 +3453,8 @@ export function createStocksWeb ({
   /** The payment a client sent: x402 v2's PAYMENT-SIGNATURE, or v1's X-PAYMENT. */
   const paymentOf = (req) => req.headers['payment-signature'] ? { header: String(req.headers['payment-signature']), version: 2 }
     : req.headers['x-payment'] ? { header: String(req.headers['x-payment']), version: 1 } : null
+  /** Whether a request carries a payment: a look only, for a route that takes none (it settles nothing). */
+  const carriesPayment = (incoming) => !!paymentOf(incoming)
   const PAY_EXPOSE = Object.freeze({ 'access-control-expose-headers': 'payment-required, payment-response, x-payment-response' })
   const b64json = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64')
   /** The 402 as x402 v2 PaymentRequired, or null where the module speaks v1 only. */
@@ -3370,6 +3482,35 @@ export function createStocksWeb ({
     return { waitS, error: `too many failed payments from this client; try again in ${waitM} minute${waitM === 1 ? '' : 's'}` }
   }
   function failNoted (key) { passFails.note(key) }
+  /** On a response whose call was refused before the payment it brought was taken: send() leaves a ticker's candidates out. */
+  const UNTAKEN = Symbol('untaken')
+  // client key -> { since, n }: units of the refusals given in the last minute's window to callers past their free minute.
+  const untaken = createFailTable({ now, windowMs: RATE_WINDOW_S * 1000 })
+  /**
+   * Asks whether a call that brings a payment would be refused, within the caller's own allowance of such refusals: a free
+   * minute's worth of units a minute (outside review, 27.12: without it a header in the form of a payment read any number
+   * of them). The units are held while the answer is made, so calls at once share the allowance, and are given back when
+   * the call is not refused; one that failed on our side takes one. A request that passes two gates is counted once.
+   * `ask`: apps/answer-first.mjs refuses, the status it is refused with or 0.
+   * @returns {Promise<{ refused: boolean, waitS: number }>} `waitS`: past the allowance, nothing was asked; seconds to wait
+   */
+  async function askedUntaken (res, key, units, ask) {
+    if (res[UNTAKEN]) return { refused: true, waitS: 0 }
+    const w = untaken.note(key, units)
+    if (w.n > RATE.perMinute) { w.n -= units; return { refused: false, waitS: Math.max(1, Math.ceil((w.since + RATE_WINDOW_S * 1000 - now()) / 1000)) } }
+    let status = 0
+    try { status = await ask() } finally { w.n -= status >= 500 ? units - 1 : status ? 0 : units }
+    if (status) res[UNTAKEN] = true
+    return { refused: Boolean(status), waitS: 0 }
+  }
+  /** Past that allowance: a 429 that says the payment was not taken and where a pass is sold, which no refusal keeps from. */
+  function sendUntaken (res, waitS, { mcp = false, id = null, headers = {} } = {}) {
+    const pass = publicOrigin + publicPath + '/api/pass'
+    const error = `too many refused calls in a minute from this client: this one was not looked at, and its payment was not taken. Ask again in ${waitS} s, or buy a pass first at ${pass}`
+    const more = { ...codeFields('rate_limited'), retry_after_s: waitS, payment_taken: false, pass }
+    send(res, 429, mcp ? { jsonrpc: '2.0', id, error: { code: -32000, message: error, data: more } } : { error, ...more }, undefined, { ...headers, 'cache-control': 'no-store', 'retry-after': String(waitS) })
+    return true
+  }
 
   // `who`, when given, is told what this gate verified: who.partner = true for a partner key it charged (the reserve of
   // node answers counts such a caller as paid, as it does a live pass; owner, 10.12).
@@ -3383,7 +3524,10 @@ export function createStocksWeb ({
   // `passSeen`: the caller saw a live pass on this client before asking (refusalGate). A pass that ended between that
   // look and this gate's leaves its refusal counted as the pass's, never as the free minute's: the client was a pass
   // holder past its own rate, not a free caller refused (review of #790). Counting only: the answer is the same.
-  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null, payLater = false, keyRead, countOnBehalf = true, noPay = false, passSeen = false } = {}) {
+  // `refuses`: whether the call would be refused once paid for (apps/answer-first.mjs). It is asked only where a payment
+  // would be taken: a yes takes none, and the gate lets the route send its refusal. A route's gate that is held
+  // (payLater) is told it when the payment is taken, with `further`, the units the route charges after it.
+  async function limitGate (req, res, { units = 1, cors = {}, headers = {}, mcp = false, charge = null, who = null, payLater = false, keyRead, countOnBehalf = true, noPay = false, passSeen = false, refuses = null, id = null } = {}) {
     // A partner key is charged to its own minute (apps/partner-keys.mjs), never to the address; a key this server does
     // not hold is refused with the reason, never quietly served on the free minute.
     // `keyRead`: the key as the route already resolved it, before a payment it may have taken (coordinator review of
@@ -3398,7 +3542,7 @@ export function createStocksWeb ({
       const obo = pk.ok && req.headers[OBO_HEADER] != null ? oboCheck(req.headers[OBO_HEADER]) : null
       if (obo && !obo.ok && obo.kind === 'form') { send(res, 400, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: obo.error } } : { error: obo.error }, undefined, { ...headers, ...cors, 'cache-control': 'no-store' }); return true }
       if (obo && !obo.ok) res.setHeader(OBO_STATUS_HEADER, OBO_IGNORED)
-      if (pk.ok && signals.keys.charge(pk.key, units)) { limitLog.partnerServed(pk.key, units); if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value); if (who) { who.partner = true; who.partnerId = pk.key.id }; return false }
+      if (pk.ok && signals.keys.charge(pk.key, units)) { if (charge) Object.assign(charge, { partner: pk.key, sec: Math.floor(now() / 1000), units }); limitLog.partnerServed(pk.key, units); if (obo?.ok && countOnBehalf) oboLog.record(pk.key.id, obo.value); if (who) { who.partner = true; who.partnerId = pk.key.id }; return false }
       // A partner refused for its rate is counted (stp-health tells the owner within the hour); a wrong key is a 401, not a limit.
       if (pk.ok) limitLog.partnerRefused(pk.key, units)
       const message = pk.ok ? `this key allows ${pk.key.units_per_minute} units a minute; slow down a little` : pk.error
@@ -3406,7 +3550,7 @@ export function createStocksWeb ({
       return true
     }
     const ip = clientIp(req)
-    if (!limited(ip, units, charge)) { noteUse(req, res, clientKey(ip), units); return false }
+    if (!limited(ip, units, charge)) { noteUse(req, res, clientKey(ip), units); if (charge) charge.use = req[PAY_USE]; return false }
     const key = clientKey(ip)
     const noStore = { 'cache-control': 'no-store' }
     /** A plain 429 counted where it belongs: the pass's when the caller saw one live (passSeen), else the free minute's. */
@@ -3439,7 +3583,20 @@ export function createStocksWeb ({
     // purchase and the bookkeeping after it, whatever the client's socket does (outside audit of PR 657, 18.12).
     const release = drain.hold()
     let started = false
-    const buy = async () => { started = true; try { return await limitBuy(req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore }) } finally { release() } }
+    const buy = async ({ refuses: ask = refuses, further = 0, id: rpcId = id } = {}) => {
+      started = true
+      try {
+        // Asked for a header in the form of a payment only: any other is refused by the purchase itself, at no more cost.
+        if (ask && paymentFormOk(pay.header)) {
+          const a = await askedUntaken(res, key, units + further, ask)
+          if (a.waitS) { plainRefused(); return sendUntaken(res, a.waitS, { mcp, id: rpcId, headers: { ...headers, ...cors } }) }
+          if (a.refused) return false
+        }
+        if (clientGone(req, res)) return true
+        if (!passHasRoom(key, units + further)) { plainRefused(); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '10' }); return true }
+        return await limitBuy(req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore })
+      } finally { release() }
+    }
     // A header that cannot be a payment at all is refused now, not held: the route would otherwise read and check a body
     // for a client past its minute only to refuse the payment after (outside review, 15.12). The form check is cheap and
     // decides nothing about the money: a header that passes it still goes through the whole purchase when it is taken.
@@ -3454,6 +3611,8 @@ export function createStocksWeb ({
     }
     return buy()
   }
+  /** Whether the caller broke the connection off already: there is nobody to answer, so nothing is taken from it. */
+  const clientGone = (req, res) => Boolean(res.destroyed || res.closed || req.socket?.destroyed)
   async function limitBuy (req, res, { key, ip, pay, units, charge, headers, cors, mcp, noStore }) {
     // The route it was paid on goes to the facilitator with the payment (30.11, the x402 Bazaar). The free routes carry no
     // Bazaar extension: they answer 200 to a stranger, and the Bazaar lists only a route that answers a stranger with 402.
@@ -3473,6 +3632,7 @@ export function createStocksWeb ({
     for (const [h, v] of Object.entries({ ...PAY_EXPOSE, ...receiptHeaders(r, pay.version) })) res.setHeader(h, v)
     if (limited(ip, units, charge)) { limitLog.passRefused(key, units, x402.passRate); send(res, 429, mcp ? { jsonrpc: '2.0', id: null, error: { code: -32000, message: TOO_MANY.error } } : TOO_MANY, undefined, { ...headers, ...cors, ...noStore, 'retry-after': '10' }); return true }
     noteUse(req, res, key, units)
+    if (charge) charge.use = req[PAY_USE]
     return false
   }
 
@@ -3489,9 +3649,10 @@ export function createStocksWeb ({
   const earlyCtx = {
     known: (c) => Boolean(CHAINS[c]),
     chains: Object.keys(CHAINS),
+    verifies, verifyChains: VERIFY_CHAINS,
     // verifyToken's own argument checks, with no list: bad_chain or bad_address, else 'unavailable' (no records), so
     // the words are the ones verifyOf would give after the gate.
-    verifyArgs: (c, a) => { const r = verifyToken({ chain: c, issuer: CHAINS[c]?.issuer, address: String(a || '').toLowerCase(), records: null, registryAt: null, now: now() }); return r.status === 'bad_chain' || r.status === 'bad_address' ? r : null },
+    verifyArgs: (c, a) => { const r = verifyToken({ chain: c, issuer: CHAINS[c]?.issuer, address: String(a || ''), records: null, registryAt: null, now: now() }); return r.status === 'bad_chain' || r.status === 'bad_address' ? r : null },
     bareVerify: bareVerifyBody,
     ticker: TICKER,
     signed: (q) => signedAskOf(q, signedVerdicts.on).error ?? null,
@@ -3606,7 +3767,8 @@ export function createStocksWeb ({
   // `named`: a named offer of the payment module ('key30'), sold here instead of the pass: its own 402 and its own
   // purchase, and the module's answer handed back in `paid.r` for the route to act on (the key, its ref). A live pass buys
   // nothing of it: its route passes `spent` as always true.
-  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false, offerOnly = false, named = null, paid = null, claim = null, bodyMore = null }) {
+  // `refuses` and `further`: as limitGate's. A call that would be refused once paid for goes on to its refusal untaken.
+  async function passGate (req, res, { cors = {}, why, extensions = null, v2Body = false, spent = null, brief = false, offerOnly = false, named = null, paid = null, claim = null, bodyMore = null, refuses = null, further = 0 }) {
     const key = clientKey(clientIp(req))
     if (x402.passActive(key) && !(spent && spent())) return false
     const noStore = { 'cache-control': 'no-store' }
@@ -3639,6 +3801,13 @@ export function createStocksWeb ({
     // in scope here, never passed on by hand to a helper that a later argument would miss (the 19.12 deploy gate).
     const release = drain.hold()
     try {
+      if (refuses && paymentFormOk(pay.header)) {
+        const a = await askedUntaken(res, key, further || 1, refuses)
+        if (a.waitS) { limitLog.freeRefused(key, further || 1, RATE.perMinute); return sendUntaken(res, a.waitS, { headers: cors }) }
+        if (a.refused) return false
+      }
+      if (clientGone(req, res)) return true
+      if (further > 0 && !passHasRoom(key, further)) { limitLog.freeRefused(key, further, RATE.perMinute); send(res, 429, TOO_MANY, undefined, { ...cors, ...noStore, 'retry-after': '10' }); return true }
       // The route and its Bazaar extension go to the facilitator with the payment, the same ones its 402 named (30.11).
       const r = await purchaseOrUnknown(pay.header, key, named ? { name: named, claim, resource: resourceOf(req), extensions } : { resource: resourceOf(req), extensions }, named || 'pass', req, res)
       if (!r.ok) {
@@ -3651,6 +3820,25 @@ export function createStocksWeb ({
       if (paid) paid.r = r
       return false
     } finally { release() }
+  }
+  /**
+   * The one way for a route whose answer comes from memory (apps/answer-first.mjs): `gate` charges the call or takes its
+   * payment, `write` is the route's own code with a HeldAnswer for its response. A call that brings a payment has its
+   * answer made before it is taken; every other call has it made after the gate, as before. A refusal or a fault gives a
+   * key's or a pass's units back (giveBack).
+   * @param {import('node:http').IncomingMessage} req
+   * @param {import('node:http').ServerResponse} res
+   * @param {(o: { refuses: () => Promise<boolean>, charge: object }) => Promise<boolean>} gate  true when it has answered
+   * @param {(out: any) => unknown} write
+   */
+  async function answerThenCharge (req, res, gate, write) {
+    const first = answerFirst({ make: () => heldAnswer(write), refused: (a) => a.refused })
+    const charge = {}
+    if (await gate({ refuses: first.refuses, charge })) return
+    let a
+    try { a = await first.answer() } catch (e) { giveBack(req, charge); throw e }
+    if (a.refused) giveBack(req, charge, a.status)
+    return send(carry5xx(a, res), ...a.sent)
   }
   const passFails = createFailTable({ now }) // client key -> { since, n }: failed purchases in the current window
 
@@ -3876,19 +4064,24 @@ export function createStocksWeb ({
     const keyUntil = opener ? keySeriesUntil(now()) : 0
     const key = opener ? `key:${opener.id}` : clientKey(clientIp(req))
     const until = () => (opener ? keyUntil : x402.passUntil(key))
+    // Built before a payment is taken for it (apps/answer-first.mjs), and before the credits are spent: an answer that
+    // fails to build costs nothing of either.
+    const made = answerFirst({ refused: (a) => (a === null ? 503 : 0), make: async () => {
+      try { return await seriesAnswer({ store: series, history, anchorOf, query: q, now: now() }) } catch (e) { log(`[series] ${String(e && e.message || e).slice(0, 300)}`); return null }
+    } })
     if (opener) {
       // Its credits for this window are spent: wait for the next, never a pass's 402 (a pass would not add to them).
       if (!seriesBudget.has(key, keyUntil, q.cost)) return send(res, 429, { error: `this key's History credits for these ${KEY_SERIES_WINDOW_MIN} minutes are spent; they come again at ${new Date(keyUntil).toISOString()}`, ...codeFields('rate_limited') }, undefined, { ...noStore, 'access-control-expose-headers': 'retry-after', 'retry-after': String(Math.max(1, Math.ceil((keyUntil - now()) / 1000))) })
     } else {
       const why = `the history series is paid: this request takes ${q.cost} of the ${seriesBudget.perPass} series credits a pass buys for ${x402.priceUsd} USDC`
       // Its 402 carries the Bazaar description of the call, as /api/pass's does: /openapi.json lists it as paid.
-      if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent: () => !seriesBudget.has(key, until(), q.cost) })) return
+      if (await passGate(req, res, { cors, why, extensions: SERIES_BAZAAR, brief: true, spent: () => !seriesBudget.has(key, until(), q.cost), refuses: made.refuses, further: SERIES_UNITS })) return
     }
-    if (await limitGate(req, res, { units: SERIES_UNITS, cors, keyRead: sentKey })) return
-    // Built before the credits are spent: an answer that fails to build costs none of them.
-    let body
-    try { body = await seriesAnswer({ store: series, history, anchorOf, query: q, now: now() }) } catch (e) {
-      log(`[series] ${String(e && e.message || e).slice(0, 300)}`)
+    const charge = {}
+    if (await limitGate(req, res, { units: SERIES_UNITS, cors, keyRead: sentKey, charge, refuses: made.refuses })) return
+    const body = await made.answer()
+    if (!body) {
+      giveBack(req, charge)
       return send(res, 503, { error: 'the series could not be read; no credits were spent' }, undefined, { ...noStore, 'retry-after': '60' })
     }
     // Two requests of one client at once may both pass the gate; only one spends the last credits.
@@ -3901,6 +4094,14 @@ export function createStocksWeb ({
     return send(res, 200, body, undefined, noStore)
   }
 
+  /** The tools whose answer asks a node or a quote source: before a payment only their first steps are run. */
+  const MCP_COSTLY = new Set(['simulate_buy', 'check_before_buy', 'scan_wallet'])
+  /** The refusal such a tool would give a paid caller from memory alone, or null. The arguments passed precheck. */
+  async function mcpLook (msg, ip, seen) {
+    const args = mcp.argumentsOf(msg)
+    if (canonicalTool(msg.params.name) === 'scan_wallet') return scanForAgent(parseScan({ wallet: args.wallet, chain: args.chain }).input, { client: clientKey(ip), paid: true, source: 'mcp', look: true })
+    return canonicalTool(msg.params.name) === 'simulate_buy' ? simulateOf(args, { ip, look: true, seen }) : checker.look(withoutSigned(args), { ip, seen })
+  }
   async function routeMcp (req, res) {
     const startedAt = now() // simulate_buy's deadline runs from here, before the rate gate
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', MCP_HEADERS)
@@ -3942,18 +4143,49 @@ export function createStocksWeb ({
     // A tool call refused whatever happens (an unknown tool, arguments its schema or the tool's own parser refuses) is
     // answered before a held payment is taken: nobody pays to be told the call was wrong (outside review, 15.12; the
     // parser's refusals since 26.12).
-    if (typeof gate === 'function') {
-      const refused = mcp.precheck(msg)
-      if (refused) return send(res, refused.status, refused.json, undefined, MCP_HEADERS)
-    }
-    if (typeof gate === 'function' && await gate()) return
     // A batch verify is several lookups: it counts one unit per ADDRESSES_PER_UNIT addresses beyond the first ADDRESSES_PER_UNIT.
-    const extra = batchUnits(msg, { signedOn: signedVerdicts.on }) - 1
+    const extra = batchUnits(msg, { signedOn: signedVerdicts.on, argumentsOf: mcp.argumentsOf }) - 1
+    const reply = ({ status, json }) => {
+      if (status < 400) analytics.mcp(clientIp(req), req.headers, msg, mcp.toolNames, json)
+      return json == null ? send(res, status, '', 'text/plain', MCP_HEADERS) : send(res, status, json, undefined, MCP_HEADERS)
+    }
+    // Before the call's further units as well, which are the ones a client with a unit left would pay for, and whatever
+    // word the chain was asked by (outside review, 27.12). A chain served for verify alone says here what it cannot answer.
+    if (typeof gate === 'function' || extra > 0) {
+      const refused = mcp.precheck(msg)
+      if (refused) {
+        // On the free minute a refused call costs what it did, further units and all, when there is room for them: no key and
+        // no pass is charged for them, and nobody is shown an offer.
+        // A caller past its minute is answered from its allowance of such refusals (askedUntaken).
+        if (typeof gate === 'function') {
+          const a = await askedUntaken(res, clientKey(clientIp(req)), 1 + extra, async () => 400)
+          if (a.waitS) { limitLog.freeRefused(clientKey(clientIp(req)), 1 + extra, RATE.perMinute); return sendUntaken(res, a.waitS, { mcp: true, id: msg.id, headers: MCP_HEADERS }) }
+        } else if (extra > 0 && !paidOf(clientKey(clientIp(req)), who.partner === true)) limited(clientIp(req), extra)
+        return reply(refused)
+      }
+    }
+    // A notification, or a client's answer to us, is never answered: nothing is paid or charged for it beyond its own unit.
+    if (msg.id === undefined || msg.method === undefined) return reply({ status: 202, json: null })
     const charge = {}
-    if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false })) return
-    const { status, json } = await mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null, msg })
-    if (status < 400) analytics.mcp(clientIp(req), req.headers, msg, mcp.toolNames, json)
-    return json == null ? send(res, status, '', 'text/plain', MCP_HEADERS) : send(res, status, json, undefined, MCP_HEADERS)
+    const seen = {}
+    const answer = (given = null) => mcp.handle(raw, { ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null, given, seen, msg })
+    // `seen.refused`: a 200 of simulate_buy or check_before_buy that gives nothing (refusedAs).
+    const refusal = (a) => toolRefusedAs(a.json) || (seen.refused ?? 0)
+    // The answer first, then the payment (apps/answer-first.mjs), whether the call's own unit takes it or its further ones:
+    // whole for a tool that answers from memory, its first steps for one that asks a node.
+    const costly = msg.method === 'tools/call' && MCP_COSTLY.has(canonicalTool(msg.params?.name))
+    const first = answerFirst({ make: () => answer(), refused: refusal, look: !costly ? null : async () => {
+      const refused = mcp.precheck(msg)
+      if (refused) return refused
+      const found = await mcpLook(msg, clientIp(req), seen)
+      return found ? answer(found) : null
+    } })
+    if (typeof gate === 'function' && await gate({ refuses: first.refuses, further: extra, id: msg.id })) return
+    if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false, refuses: first.refuses, id: msg.id })) return
+    const made = await first.answer()
+    // A refused call costs a key or a pass its own unit, taken before its body was read, and none of its further ones.
+    if (refusal(made)) giveBack(req, charge)
+    return reply(made)
   }
 
   /**
@@ -4013,8 +4245,12 @@ export function createStocksWeb ({
     // key or a malformed on-behalf-of header with a key gets its own 401, 403 or 400 first.
     const charge = {}
     const who = {}
-    if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who })) return
-    const r = await simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null })
+    // A payment sent with the call is taken only when the first steps of the answer, from memory, do not refuse it.
+    const seen = {}
+    const first = answerFirst({ refused: refusedAs, look: () => simulateOf(raw, { fromText: true, ip: clientIp(req), look: true, seen }), make: () => simulateOf(raw, { fromText: true, ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null, seen }) })
+    if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who, refuses: first.refuses })) return
+    const r = await first.answer()
+    if (refusedAs(r)) giveBack(req, charge, refusedAs(r))
     return send(carry5xx(r, res), r.status, withNextBody('simulate_buy', r, p.input), undefined, { ...SIM_HEADERS, ...(r.headers || {}) })
   }
 
@@ -4076,7 +4312,11 @@ export function createStocksWeb ({
     if (p.error) return send(res, 400, { error: p.error, ...codeFields('bad_arguments') }, undefined, SCAN_API_HEADERS)
     const charge = {}
     const who = {}
-    if (await limitGate(req, res, { units: SCAN_UNITS, cors: SCAN_API_HEADERS, charge, who })) return
+    const refusedScan = (r) => send(res, r.status, { ...r.body, action: 'ask_again_later' }, undefined, { ...SCAN_API_HEADERS, 'retry-after': '60' })
+    // Lists not read, no node, or the scans' node calls of the minute spent: said before a payment is taken for the scan.
+    let early = null
+    if (await limitGate(req, res, { units: SCAN_UNITS, cors: SCAN_API_HEADERS, charge, who, refuses: async () => (early = await scanForAgent(p.input, { client: clientKey(clientIp(req)), paid: true, look: true }))?.status ?? 0 })) return
+    if (early) return refusedScan(early)
     let r
     const key = clientKey(clientIp(req)), paid = paidOf(key, who.partner), took = {}
     const capped = dailyGate(key, p.input.wallet, paid, took)
@@ -4087,8 +4327,8 @@ export function createStocksWeb ({
       dailyGiveBack(key, p.input.wallet, took)
       return send(res, 503, { error: 'the scan failed; try again in a minute', ...codeFields('unavailable') }, undefined, { ...SCAN_API_HEADERS, 'retry-after': '60' })
     }
-    const body = r.status === 200 ? { summary: r.lead, ...r.body } : { ...r.body, action: 'ask_again_later' }
-    return send(res, r.status, body, undefined, r.status === 200 ? SCAN_API_HEADERS : { ...SCAN_API_HEADERS, 'retry-after': '60' })
+    if (r.status !== 200) return refusedScan(r)
+    return send(res, r.status, { summary: r.lead, ...r.body }, undefined, SCAN_API_HEADERS)
   }
 
   /**
@@ -4133,7 +4373,90 @@ export function createStocksWeb ({
     return send(res, 404, { error: 'not found' })
   }
 
-  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null, early: earlyAllowed, refusalGate })
+  const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null, giveBack, early: earlyAllowed, refusalGate })
+
+  /** /api/list/<hash>, past the gate: the list by its hash, or why there is none. `lm`: the route's match. */
+  function listAnswer (res, lm) {
+    const hit = listByHash(lm[1])
+    if (!hit) return send(res, 404, { error: 'no list with this hash: neither read recently nor in the archive' }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=60' })
+    const bytes = listBytes(hit.canonical, lm[1])
+    if (!bytes) { log(`[list] ${hit.chain} ${lm[1]}: the stored list does not hash to its name`); return send(res, 500, { error: 'internal error' }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }) }
+    // The chain this list is from, in a header: the body is the hashed list itself, and a receipt check needs to know a
+    // Robinhood list from a Base one (evm/core/stocks/receipt.mjs LIST_CHAIN_HEADER, outside review, 24.11).
+    const imm = { 'access-control-allow-origin': '*', 'access-control-expose-headers': LIST_CHAIN_HEADER, [LIST_CHAIN_HEADER]: hit.chain, 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': 'noindex' }
+    return lm[2] ? send(res, 200, bytes.addresses, 'text/plain; charset=utf-8', imm) : send(res, 200, bytes.body, 'application/json; charset=utf-8', imm)
+  }
+
+  /**
+   * A batch /verify, past its own checks and the gate: every result against one read of the list, or why there is none.
+   * `ahead`: the answers verifyOnlyLook has already worked out, or null.
+   */
+  async function verifyBatchAnswer (res, { c, list, big, signedAsk, nonce, cors, ahead }) {
+    // One registry snapshot for the whole batch and its one proof.
+    const reg = registries.get(c)
+    const results = []
+    for (const [i, a] of list.entries()) {
+      const r = ahead ? ahead[i] : verifyAny(c, a, reg)
+      if (r.status === 'unavailable') return send(carry5xx(r, res), 503, r.body, undefined, { ...cors, 'cache-control': 'no-store', 'retry-after': '60' })
+      // A chain verify does not serve is a bad request for the whole batch, never a result inside it.
+      // Nor is an address refused only now, on a list read since the checks above.
+      if (r.status === 'bad_chain' || r.status === 'bad_address') return send(res, 400, bodyWithFix('verify_stock_tokens', 400, r.body), undefined, { ...cors, 'cache-control': 'no-store' })
+      results.push(r.body)
+    }
+    // Each result signed on its own: a statement names one token. Its fields go last, after the answer's own.
+    if (signedAsk) { const sv = await signedVerdicts.forVerifyBodies(c, results, nonce, reg); for (let i = 0; i < results.length; i++) results[i] = { ...results[i], ...sv[i] } }
+    const proof = proofAny(c, reg)
+    // valid_until: the batch holds as long as its shortest answer (each result carries its own, and its fingerprint).
+    const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)), market: marketBlock(now()) }
+    // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
+    return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body }, { chain: c }), undefined, { ...cors, 'cache-control': big || signedAsk ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
+  }
+
+  /** /verify of one address, past the gate. `ahead`: as verifyBatchAnswer's. */
+  async function verifyOneAnswer (req, res, url, cors, ahead) {
+    // A bare /verify, with no address at all, is mostly a person who clicked a link: still a 400, but one that shows
+    // a working request and where the route is described (owner, 27.11). Every other request is answered as before.
+    // Answered above, before the gate; kept here so the route reads whole.
+    if (url.searchParams.get('address') == null) return send(res, 400, bareVerifyBody(), undefined, cors)
+    const c = url.searchParams.get('chain')
+    if (!verifies(c)) return send(res, 400, { error: `chain must be one of ${VERIFY_CHAINS.join(', ')}` }, undefined, { 'access-control-allow-origin': '*' })
+    const reg = registries.get(c)
+    const r = ahead ? ahead[0] : verifyAny(c, url.searchParams.get('address'), reg)
+    if (r.status === 'bad_address' || r.status === 'bad_chain') return send(res, 400, bodyWithFix('verify_stock_tokens', 400, r.body), undefined, { 'access-control-allow-origin': '*' })
+    if (r.status === 'unavailable') return send(carry5xx(r, res), 503, r.body, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'retry-after': '60' })
+    const proof = proofAny(c, reg)
+    // signed=1 (apps/signed-verdicts.mjs): only when this server signs. Its fields go after the answer's own, and a
+    // signed answer is never shared by a cache: it names a time and the caller's nonce.
+    const sa = signedAskOf(url.searchParams, signedVerdicts.on)
+    if (sa.error) return send(res, 400, sa.error, undefined, { 'access-control-allow-origin': '*' })
+    const signedFields = sa.ask ? (await signedVerdicts.forVerifyBodies(c, [r.body], sa.nonce, reg))[0] : null
+    // receipt=1: a receipt of this check to keep (evm/core/stocks/receipt.mjs); scripts/receipt-check.mjs checks it later.
+    // With attestations on (apps/eas-signer.mjs), the receipt also carries its EAS offchain attestation, made over the
+    // receipt's own sha256 and left out of it; off, the answer is exactly what it was. Built here once, for a signed
+    // answer and a plain one alike: the signed one had its own copy without the attestation and without the lists a
+    // negative verdict rests on (audit of main, 23.12).
+    const receiptOf = () => {
+      const at = now()
+      // A negative verdict rests on every issuer list read on the chain: with signing on, the receipt names each with
+      // when it was read, so the attestation's list age is the oldest one's (evm/core/stocks/eas-attestation.mjs).
+      const checked = new Set(r.body.registries_checked || [])
+      const listsRead = easSigner?.on && !r.body.listed ? verdictListsOf(c).filter((l) => checked.has(`${l.issuer}:${c}`)).map((l) => ({ issuer: l.issuer, read_at: new Date(l.readAtMs).toISOString() })) : undefined
+      return withAttestation(easSigner, makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at, listsRead }), at, clientKey(clientIp(req)), { coverage: r.body.coverage_verdict })
+    }
+    if (signedFields && url.searchParams.get('receipt') === '1') {
+      const signed = receiptOf()
+      return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: signed.receipt, ...signed.extra, ...signedFields }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+    }
+    if (signedFields) return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body: { ...r.body, list_proof: r.body.list_proof ?? proof, ...signedFields } }, { chain: c }), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'private, no-store' })
+    if (url.searchParams.get('receipt') === '1') {
+      const signed = receiptOf()
+      return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: signed.receipt, ...signed.extra }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
+    }
+    const lp = r.body.list_proof ?? proof
+    // A minute for every answer, listed or not (outside audit, 06.12): a shared cache held "listed" for 5 minutes after
+    // the issuer took a token off, on top of the list's own read interval.
+    return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body: { ...r.body, list_proof: lp } }, { chain: c }), undefined, { 'access-control-allow-origin': '*', 'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })
+  }
 
   async function route (req, res) {
     let url
@@ -4171,7 +4494,7 @@ export function createStocksWeb ({
     if (url.pathname === BASE_PATH + CHECK_PATH) { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'check'); return watched(faults, 'check_before_buy', res, () => routeCheck(req, res, url)) }
     // The signal feed and its webhooks (apps/stocks-signals.mjs): before the GET-only rule, since webhooks take POST and DELETE.
     if (url.pathname === BASE_PATH + '/api/signals' || url.pathname.startsWith(BASE_PATH + '/api/signals/')) {
-      return signals.route(req, res, url, url.pathname.slice(BASE_PATH.length), { send, limitGate, passActive: (r) => x402.enabled && x402.passActive(clientKey(clientIp(r))) })
+      return signals.route(req, res, url, url.pathname.slice(BASE_PATH.length), { send, limitGate, giveBack, passActive: (r) => x402.enabled && x402.passActive(clientKey(clientIp(r))) })
     }
     if (url.pathname.startsWith(BASE_PATH + '/api/agent-test')) {
       const out = await agentTest.handle(req.method, url.pathname.slice(BASE_PATH.length), () => readJsonBody(req), clientKey(clientIp(req)))
@@ -4190,6 +4513,14 @@ export function createStocksWeb ({
     if (url.pathname === BASE_PATH) return send(res, 301, { moved: BASE_PATH + '/' }, undefined, { location: BASE_PATH + '/' + url.search })
     if (!url.pathname.startsWith(BASE_PATH + '/')) return send(res, 404, { error: 'not found' })
     const sub = url.pathname.slice(BASE_PATH.length)
+    // A person who opens /verify in a browser with nothing to check is sent to the home page's check box (site review, 27.12),
+    // not shown the API's JSON error. Only that: no parameter at all, an Accept that prefers a page (prefersHtml) and no
+    // header that carries a payment or says who is asking: a request with one is a program's. Before every
+    // count below, as the other redirects a person follows: no use row, nothing off the free minute; the home page it
+    // lands on counts its own view. Anything else is a program's request and is answered further down as it was.
+    if (sub === '/verify' && url.searchParams.size === 0 && prefersHtml(req.headers.accept) && !carriesPayment(req) && !PROGRAM_HEADERS.some((k) => req.headers[k] !== undefined)) {
+      return send(res, 302, '', 'text/plain', { location: publicOrigin + publicPath + TERMINAL_TARGET, 'cache-control': 'no-store', vary: 'Accept' })
+    }
     const useRoute = sub === '/verify' || sub === '/api/verify' ? 'verify' : sub === '/badge.svg' ? 'badge' : sub === '/api/history' || sub.startsWith('/api/history/') ? 'history' : sub.startsWith('/api/list/') ? 'list' : ({ '/api/find': 'find', '/api/passport': 'passport', '/api/overview': 'overview', '/api/impostors': 'impostors', '/api/matrix': 'matrix', '/api/archive/at': 'archive' })[sub] || null
     if (useRoute && req.method === 'GET') {
       const n = useRoute === 'verify' && url.searchParams.get('addresses') ? url.searchParams.get('addresses').split(',').map((s) => s.trim()).filter(Boolean).length : 1
@@ -4449,31 +4780,23 @@ export function createStocksWeb ({
     // else's page would read as our outage.
     if (sub === '/badge.svg') {
       const c = url.searchParams.get('chain'), a = url.searchParams.get('address')
-      const r = CHAINS[c] ? verifyOf(c, a) : { status: 'unavailable', body: { address: a } }
+      const r = verifies(c) ? verifyAny(c, a) : { status: 'unavailable', body: { address: a } }
       const st = badgeState(r)
       // The cache /verify gives the same answer (audit, 08.12): a "listed" badge outlived the listing by up to five minutes
       // in a shared cache, and one decided from a list whose last read failed was cached too.
-      const lp = r.status === 'ok' ? r.body.list_proof ?? proofOf(c, registries.get(c)) : null
+      const lp = r.status === 'ok' ? r.body.list_proof ?? proofAny(c, registries.get(c)) : null
       // `private` (owner, 16.12): the CDN caches a public .svg by its extension and its Browser Cache TTL then rewrites
       // our max-age to hours (deployment/CLOUDFLARE.md). A private answer is neither cached nor rewritten at the edge, so
       // a browser keeps the badge no longer than this, and a delisted or flagged token loses its badge within a minute.
       const cache = st === 'unavailable' || lp?.stale ? 'no-store' : 'private, max-age=60'
       analytics.embed(clientIp(req), req.headers, 'badge')
-      return send(res, 200, badgeSvg(r, { address: String(a || '').toLowerCase() }), 'image/svg+xml; charset=utf-8', { 'cache-control': cache, 'access-control-allow-origin': '*' })
+      return send(res, 200, badgeSvg(r, { address: foldAddress(a) }), 'image/svg+xml; charset=utf-8', { 'cache-control': cache, 'access-control-allow-origin': '*' })
     }
     // A list by its hash (list_proof.list_url): the exact bytes registry_hash names, or its addresses. Immutable, so
     // cached for a year; checked against its name before it leaves; 1 unit of the limit like any API read.
     const lm = sub.match(/^\/api\/list\/([0-9a-f]{64})(\/addresses)?$/)
     if (lm) {
-      if (await limitGate(req, res, { cors: { 'access-control-allow-origin': '*' } })) return
-      const hit = listByHash(lm[1])
-      if (!hit) return send(res, 404, { error: 'no list with this hash: neither read recently nor in the archive' }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=60' })
-      const bytes = listBytes(hit.canonical, lm[1])
-      if (!bytes) { log(`[list] ${hit.chain} ${lm[1]}: the stored list does not hash to its name`); return send(res, 500, { error: 'internal error' }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }) }
-      // The chain this list is from, in a header: the body is the hashed list itself, and a receipt check needs to know a
-      // Robinhood list from a Base one (evm/core/stocks/receipt.mjs LIST_CHAIN_HEADER, outside review, 24.11).
-      const imm = { 'access-control-allow-origin': '*', 'access-control-expose-headers': LIST_CHAIN_HEADER, [LIST_CHAIN_HEADER]: hit.chain, 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': 'noindex' }
-      return lm[2] ? send(res, 200, bytes.addresses, 'text/plain; charset=utf-8', imm) : send(res, 200, bytes.body, 'application/json; charset=utf-8', imm)
+      return answerThenCharge(req, res, (o) => limitGate(req, res, { cors: { 'access-control-allow-origin': '*' }, ...o }), (out) => listAnswer(out, lm))
     }
     if (sub === '/verify' || sub === '/api/verify') {
       const cors = { 'access-control-allow-origin': '*' }
@@ -4491,7 +4814,7 @@ export function createStocksWeb ({
         // the gate (earlyAllowed): nothing to a key, nothing on a pass, never a 402 or a payment; one unit of the free
         // minute otherwise, so a client that sends only bad requests runs out of its minute. A request the gate must
         // answer first (a malformed on-behalf-of header with a key) goes to it.
-        const refuseEarly = async (body) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, 400, body, undefined, cors) }
+        const refuseEarly = async (body, status = 400, headers = {}) => { if (earlyAllowed(req, res, 1) || !(await limitGate(req, res, { units: 1, cors, keyRead: sentKey, noPay: true }))) return send(res, status, body, undefined, { ...cors, ...headers }) }
         if (url.searchParams.get('address') != null) return refuseEarly({ error: 'give address or addresses, not both' })
         const list = many.split(',').map((s) => s.trim()).filter(Boolean)
         if (!list.length) return refuseEarly({ error: 'addresses needs at least one address' })
@@ -4499,84 +4822,36 @@ export function createStocksWeb ({
         // A key opens the big batch as a pass does (owner, 22.12), on a server with or without passes.
         const keyed = big ? keyOpening(req, sentKey) : null
         if (big && (!(x402.enabled || keyed) || list.length > PAID_VERIFY_BATCH)) return refuseEarly({ error: x402.enabled || keyed ? `addresses takes at most ${PAID_VERIFY_BATCH} (more than ${MAX_VERIFY_BATCH} with a pass or a key)` : `addresses takes at most ${MAX_VERIFY_BATCH}` })
-        const bad = list.findIndex((a) => !/^0x[0-9a-fA-F]{40}$/.test(a))
-        if (bad >= 0) return refuseEarly(bodyWithFix('verify_stock_tokens', 400, { error: `addresses[${bad}] must be 0x followed by 40 hex characters` }))
+        // By the chain's own form (evm/core/stocks/address.mjs): hex, unless the chain served is one that writes base58.
+        const asked = url.searchParams.get('chain'), base58 = addressKindOf(asked) === 'solana'
+        const bad = list.findIndex((a) => (base58 ? !normAddress(asked, a) : !/^0x[0-9a-fA-F]{40}$/.test(a)))
+        if (bad >= 0) return refuseEarly(bodyWithFix('verify_stock_tokens', 400, { error: `addresses[${bad}] must be ${addressFormOf(asked) ?? '0x followed by 40 hex characters'}` }))
         // Every check that can refuse the request runs before passGate: a payment is never taken for an answer that
         // would then be a 400 (review, 19.11: chain=bogus with 51 addresses and X-PAYMENT bought a pass for nothing).
         const c = url.searchParams.get('chain')
-        if (!CHAINS[c]) return refuseEarly({ error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` })
+        if (!verifies(c)) return refuseEarly({ error: `chain must be one of ${VERIFY_CHAINS.join(', ')}` })
+        const { vo, ahead } = verifyOnlyLook(c, list, url.searchParams)
+        if (vo) { carry5xx(vo.from, res); return refuseEarly(vo.body, vo.status, vo.headers) }
         // signed=1 and nonce (apps/signed-verdicts.mjs): refused with a 400 here, before any payment, when malformed or
         // when this server does not sign (signing_off).
         const sa = signedAskOf(url.searchParams, signedVerdicts.on)
         if (sa.error) return refuseEarly(sa.error)
         const signedAsk = sa.ask, nonce = sa.nonce
-        if (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key` })) return
-        if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return
-        // One registry snapshot for the whole batch and its one proof.
-        const reg = registries.get(c)
-        const results = []
-        for (const a of list) {
-          const r = verifyOf(c, a, reg)
-          if (r.status === 'unavailable') return send(carry5xx(r, res), 503, r.body, undefined, { ...cors, 'cache-control': 'no-store', 'retry-after': '60' })
-          // A chain verify does not serve is a bad request for the whole batch, never a result inside it.
-          if (r.status === 'bad_chain') return send(res, 400, bodyWithFix('verify_stock_tokens', 400, r.body), undefined, { ...cors, 'cache-control': 'no-store' })
-          results.push(r.body)
-        }
-        // Each result signed on its own: a statement names one token. Its fields go last, after the answer's own.
-        if (signedAsk) { const sv = await signedVerdicts.forVerifyBodies(c, results, nonce, reg); for (let i = 0; i < results.length; i++) results[i] = { ...results[i], ...sv[i] } }
-        const proof = proofOf(c, reg)
-        // valid_until: the batch holds as long as its shortest answer (each result carries its own, and its fingerprint).
-        const body = { chain: c, count: results.length, listed: results.filter((r) => r.listed).length, impostors: results.filter((r) => r.impostor).length, results, list_proof: proof, valid_until: earliestValidUntil(results.map((r) => r.valid_until)), market: marketBlock(now()) }
-        // A paid batch is never shared by a cache: a "cache everything" rule at the edge would hand it to unpaid clients.
-        return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body }, { chain: c }), undefined, { ...cors, 'cache-control': big || signedAsk ? 'private, no-store' : proof?.stale || results.some((x) => x.list_proof?.stale) ? 'no-store' : 'public, max-age=60' })
+        const units = Math.ceil(list.length / ADDRESSES_PER_UNIT)
+        return answerThenCharge(req, res, async (o) => (big && !keyed && await passGate(req, res, { cors, why: `a batch of more than ${MAX_VERIFY_BATCH} addresses needs a pass or a key`, refuses: o.refuses, further: units })) || limitGate(req, res, { units, cors, keyRead: sentKey, ...o }),
+          (out) => verifyBatchAnswer(out, { c, list, big, signedAsk, nonce, cors, ahead }))
       }
       // A missing address, an unknown chain, a malformed address, or a signed or nonce that can only be refused is
       // refused before the gate (answeredEarly): no unit of a key or a pass, no 402, no payment taken for a request that
       // could only be a 400.
       if (answeredEarly(req, res, sub, url)) return
-      if (await limitGate(req, res, { cors })) return
-      // A bare /verify, with no address at all, is mostly a person who clicked a link: still a 400, but one that shows
-      // a working request and where the route is described (owner, 27.11). Every other request is answered as before.
-      // Answered above, before the gate; kept here so the route reads whole.
-      if (url.searchParams.get('address') == null) return send(res, 400, bareVerifyBody(), undefined, cors)
-      const c = url.searchParams.get('chain')
-      if (!CHAINS[c]) return send(res, 400, { error: `chain must be one of ${Object.keys(CHAINS).join(', ')}` }, undefined, { 'access-control-allow-origin': '*' })
-      const reg = registries.get(c)
-      const r = verifyOf(c, url.searchParams.get('address'), reg)
-      if (r.status === 'bad_address' || r.status === 'bad_chain') return send(res, 400, bodyWithFix('verify_stock_tokens', 400, r.body), undefined, { 'access-control-allow-origin': '*' })
-      if (r.status === 'unavailable') return send(carry5xx(r, res), 503, r.body, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store', 'retry-after': '60' })
-      const proof = proofOf(c, reg)
-      // signed=1 (apps/signed-verdicts.mjs): only when this server signs. Its fields go after the answer's own, and a
-      // signed answer is never shared by a cache: it names a time and the caller's nonce.
-      const sa = signedAskOf(url.searchParams, signedVerdicts.on)
-      if (sa.error) return send(res, 400, sa.error, undefined, { 'access-control-allow-origin': '*' })
-      const signedFields = sa.ask ? (await signedVerdicts.forVerifyBodies(c, [r.body], sa.nonce, reg))[0] : null
-      // receipt=1: a receipt of this check to keep (evm/core/stocks/receipt.mjs); scripts/receipt-check.mjs checks it later.
-      // With attestations on (apps/eas-signer.mjs), the receipt also carries its EAS offchain attestation, made over the
-      // receipt's own sha256 and left out of it; off, the answer is exactly what it was. Built here once, for a signed
-      // answer and a plain one alike: the signed one had its own copy without the attestation and without the lists a
-      // negative verdict rests on (audit of main, 23.12).
-      const receiptOf = () => {
-        const at = now()
-        // A negative verdict rests on every issuer list read on the chain: with signing on, the receipt names each with
-        // when it was read, so the attestation's list age is the oldest one's (evm/core/stocks/eas-attestation.mjs).
-        const checked = new Set(r.body.registries_checked || [])
-        const listsRead = easSigner?.on && !r.body.listed ? verdictListsOf(c).filter((l) => checked.has(`${l.issuer}:${c}`)).map((l) => ({ issuer: l.issuer, read_at: new Date(l.readAtMs).toISOString() })) : undefined
-        return withAttestation(easSigner, makeReceipt({ body: r.body, proof: r.body.list_proof ?? proof, appVersion, at, listsRead }), at, clientKey(clientIp(req)), { coverage: r.body.coverage_verdict })
-      }
-      if (signedFields && url.searchParams.get('receipt') === '1') {
-        const signed = receiptOf()
-        return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: signed.receipt, ...signed.extra, ...signedFields }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
-      }
-      if (signedFields) return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body: { ...r.body, list_proof: r.body.list_proof ?? proof, ...signedFields } }, { chain: c }), undefined, { 'access-control-allow-origin': '*', 'cache-control': 'private, no-store' })
-      if (url.searchParams.get('receipt') === '1') {
-        const signed = receiptOf()
-        return send(res, 200, { ...r.body, list_proof: r.body.list_proof ?? proof, receipt: signed.receipt, ...signed.extra }, undefined, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' })
-      }
-      const lp = r.body.list_proof ?? proof
-      // A minute for every answer, listed or not (outside audit, 06.12): a shared cache held "listed" for 5 minutes after
-      // the issuer took a token off, on top of the list's own read interval.
-      return send(res, 200, withNextBody('verify_stock_tokens', { status: 200, body: { ...r.body, list_proof: lp } }, { chain: c }), undefined, { 'access-control-allow-origin': '*', 'cache-control': lp?.stale ? 'no-store' : 'public, max-age=60' })
+      const { vo, ahead } = verifyOnlyLook(url.searchParams.get('chain'), [url.searchParams.get('address')], url.searchParams)
+      if (vo && earlyAllowed(req, res, 1)) return send(carry5xx(vo.from, res), vo.status, vo.body, undefined, { ...cors, ...vo.headers })
+      // A refusal the gate must answer first (a key it refuses, a malformed on-behalf-of header) is never sold anything.
+      return answerThenCharge(req, res, (o) => limitGate(req, res, { cors, noPay: Boolean(vo), ...o }), (out) => (vo
+        // The gate answered nothing: the refusal still stands.
+        ? send(carry5xx(vo.from, out), vo.status, vo.body, undefined, { ...cors, ...vo.headers })
+        : verifyOneAnswer(req, out, url, cors, ahead)))
     }
     // The owner's dashboard. Only nginx's password-protected location sets the gate header (and every other location
     // clears it), so a request that did not pass the password gets the same 404 as any unknown path.
@@ -4621,9 +4896,15 @@ export function createStocksWeb ({
     }
     // The articles (apps/stocks-articles.mjs): fixed text, built once on first request like the guides.
     if (sub === '/articles/' || sub.startsWith('/articles/')) {
-      const slug = sub.slice('/articles/'.length)
+      const [slug, file] = sub.slice('/articles/'.length).split(/\/(?=card\.png$)/)
       const a = slug ? publishedArticles().find((x) => x.slug === slug) || null : null
       if (slug && !a) return notFound(req, res, sub, { error: 'no such article', index: site + '/articles/' })
+      // The article's share picture, a fixed file whose link changes with it. Not a page view.
+      if (file) {
+        const card = articleCards.get(slug)
+        if (!card) return notFound(req, res, sub, { error: 'no picture for this article', index: site + '/articles/' })
+        return send(res, 200, card.png, 'image/png', { 'cache-control': 'public, max-age=86400' })
+      }
       if (req.method === 'GET') analytics.load(clientIp(req), req.headers, sub, req.url)
       return send(res, 200, articleHtml(slug, a), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
@@ -4687,6 +4968,24 @@ export function createStocksWeb ({
       // One address per share: any case, or an issuer's symbol of it (NVDAc), moves to the ticker in capitals.
       if (word !== T) { res.writeHead(301, { location: `${publicPath}/token/${encodeURIComponent(T)}${url.search}`, 'cache-control': 'public, max-age=3600' }); return res.end() }
       return send(res, 200, tokenPageOf(T), 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60' })
+    }
+    // One stock's tokens from two issuers side by side, only while its switch is on: off, this whole block is not there
+    // and the address falls to the ordinary 404 below. Everything it shows is in memory already; nothing is fetched.
+    if (compare && sub === '/' + compare.COMPARE_CSS) return send(res, 200, compareCss().body, 'text/css; charset=utf-8', { 'cache-control': url.searchParams.get('v') === compareCss().v ? 'public, max-age=31536000, immutable' : 'public, max-age=86400' })
+    if (compare && sub.startsWith('/compare/')) {
+      let word = ''
+      try { word = decodeURIComponent(sub.slice('/compare/'.length)) } catch (_) { word = '' }
+      const read = { ...tokenChains(), listReadAt: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, registries.get(c)?.at ?? null])) }
+      const w = compare.wordOf(word, read)
+      if (w.is === 'unknown') return notFound(req, res, sub)
+      if (w.is === 'unread') return send(res, 503, `${w.lists}: not read lately, so whether this is a ticker there is not known yet; try again in a minute.`, 'text/plain; charset=utf-8', { 'retry-after': '60' })
+      if (w.is === 'moved') { res.writeHead(301, { location: `${publicPath}/compare/${encodeURIComponent(w.ticker)}${url.search}`, 'cache-control': 'no-store' }); return res.end() }
+      if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/compare', req.url)
+      const page = cachedPage(`/compare/${w.ticker}`, () => withHead(compare.comparePage({ ticker: w.ticker, read, now: now(),
+        assets: { css: `../style.css?v=${version('/style.css')}`, docsCss: `../docs.css?v=${version('/docs.css')}`, compareCss: `../${compare.COMPARE_CSS}?v=${compareCss().v}`, beacon: `../beacon.js?v=${version('/beacon.js')}` } }),
+      { url: `${site}/compare/${encodeURIComponent(w.ticker)}`, ...seo }))
+      // The page says how old its figures are: it is built again each minute (pageInputs), and kept by nobody for longer.
+      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60', 'x-robots-tag': 'noindex' })
     }
     // The wallet scan (owner, 17.12): the page only; the scan itself is POST /api/scan, streamed (routeScan).
     if (sub === '/scan') {
@@ -4898,6 +5197,12 @@ export function createStocksWeb ({
     if (sub === '/api/status/payments') {
       return send(res, 200, paymentsStatus(), undefined, { 'cache-control': 'no-store' })
     }
+    // The chains served for verify alone (apps/stocks-verify-only.mjs), only while one is on; off, this path is none of ours.
+    // ⚠ Never a key of /api/status: every reader of that body, the installed stdio MCP servers among them, takes each key
+    // for a chain with every part, and one more key reads as a chain that is down (outside review, 26.12).
+    if (verifyOnly && sub === '/api/status/verify-only') {
+      return send(res, 200, { chains: verifyOnly.status() }, undefined, { 'cache-control': 'no-store' })
+    }
     // The faults simulate_buy and check_before_buy served since this process started (apps/route-faults.mjs), for
     // stp-health, which tells them. For monitoring, like the payment state: counts only, no request, no unit.
     // The last sitemap build's dating (sitemapDating above), for stp-health; built: false until a crawler asks for one.
@@ -4955,8 +5260,11 @@ export function createStocksWeb ({
     // not), so that 403 is answered before the gate too, charged as every refusal answered there (earlyAllowed): never a
     // 402, never a pass bought that could not open them. A key, valid or not, goes through the gate as before.
     if (sub === '/api/history/cases' && !signals.keys.fromRequest(req) && olderCasesAsked(url.searchParams) && earlyAllowed(req, res, 1)) return olderRefused(res, { 'access-control-allow-origin': '*' }, `case events older than ${CASES_FREE_DAYS} days`)
-    if (await limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1 })) return
+    return answerThenCharge(req, res, (o) => limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1, ...o }), (out) => memoryAnswer(req, out, url, sub))
+  }
 
+  /** Every other metered route, past the gate, and the 404 of an address that is none: each answers from what this process holds. */
+  async function memoryAnswer (req, res, url, sub) {
     const chain = url.searchParams.get('chain')
     if (sub === '/api/hit') {
       const hit = parseHit(url.searchParams, Object.keys(CHAINS), beaconPageExists)
@@ -5172,6 +5480,8 @@ export function createStocksWeb ({
     examRefresh: (force) => exam.refresh(force),
     // The co-issuer lists (apps/stocks-co-issuers.mjs), for the tests that wait for a read refreshAll does not await.
     coRefresh: () => asService(RPC_SOURCE.coLists, () => coLists.refresh()).finally(bumpPages),
+    // The chains served for verify alone, for the tests that wait for their read; nothing with every switch off.
+    verifyOnlyRefresh: () => (verifyOnly ? verifyOnly.refresh() : Promise.resolve()),
     // The new-listing hold's chain checks under way (apps/stocks-listing-hold.mjs), for the tests that wait for them.
     holdSettled: () => listingHold.settled(),
     // How many Impostor Report case pages are held built, for the test that they are cached and bounded.
@@ -5251,7 +5561,7 @@ if (isEntryPoint(import.meta.url)) {
     errorReport.flushSpool().catch(() => {})
   }
   // The landing's live example is asked only by the running service; STP_LANDING_EXAMPLE=0 turns it off.
-  const app = createStocksWeb({ errorReport })
+  const app = createStocksWeb({ errorReport, compare: await loadCompare() })
   app.example(process.env.STP_LANDING_EXAMPLE !== '0')
   // The code reader (code_fingerprint) runs in the service; STP_CODE_FINGERPRINT=off turns it off.
   app.code(process.env.STP_CODE_FINGERPRINT !== 'off')

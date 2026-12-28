@@ -31,6 +31,9 @@ import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
  * @typedef {object} EarlyContext
  * @property {(chain: string | null) => boolean} known  the route's own chain test, `Boolean(CHAINS[chain])`
  * @property {string[]} chains  Object.keys(CHAINS), in the order the routes name them
+ * @property {(chain: string | null) => boolean} [verifies]  the verify route's chain test, where it serves more chains than
+ *   the others (apps/stocks-verify-only.mjs); `known` when absent
+ * @property {readonly string[]} [verifyChains]  the chains it names then; `chains` when absent
  * @property {(chain: string, address: string | null) => (null | { status: string, body: Record<string, unknown> })} verifyArgs
  *   verifyToken's own argument checks for a chain the route knows: its bad_chain or bad_address, else null
  * @property {() => Record<string, unknown>} bareVerify  the body of a bare /verify (no address): its example and docs
@@ -54,7 +57,7 @@ const HEX40 = /^0x[0-9a-fA-F]{40}$/
 const HEX40_LOWER = /^0x[0-9a-f]{40}$/
 
 /**
- * @param {string[]} chains
+ * @param {readonly string[]} chains
  * @returns {string}
  */
 const chainWords = (chains) => `chain must be one of ${chains.join(', ')}`
@@ -82,7 +85,7 @@ export function refusalBeforeGate (sub, q, ctx) {
     // A batch has its own checks, already ahead of its gates.
     if (q.get('addresses') != null) return null
     if (q.get('address') == null) return refusal(ctx.bareVerify(), true)
-    if (!ctx.known(chain)) return refusal({ error: chainWords(ctx.chains) }, true)
+    if (!(ctx.verifies || ctx.known)(chain)) return refusal({ error: chainWords(ctx.verifyChains || ctx.chains) }, true)
     const r = ctx.verifyArgs(String(chain), q.get('address'))
     if (r && (r.status === 'bad_address' || r.status === 'bad_chain')) return refusal(r.body, true, 'verify_fix')
     // signed and nonce: the route read them after its list's state (a 503 while the list is not loaded). A request whose

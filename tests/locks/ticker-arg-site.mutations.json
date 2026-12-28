@@ -26,14 +26,14 @@
     },
     {
       "name": "/api/passport searches a ticker before the charge",
-      "find": "    if (await limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1 })) return",
-      "replace": "    if (sub !== '/api/passport' && await limitGate(req, res, { units: 1 })) return",
+      "find": "(o) => limitGate(req, res, { units: sub === '/api/passport' ? PASSPORT_UNITS : 1, ...o })",
+      "replace": "async (o) => sub !== '/api/passport' && limitGate(req, res, { units: 1, ...o })",
       "expect": "FAIL /api/passport?ticker= past the limit"
     },
     {
       "name": "an MCP tool call searches before the tool is charged",
-      "find": "    if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false })) return",
-      "replace": "    if (false && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false })) return",
+      "find": "    if (extra > 0 && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false, refuses: first.refuses, id: msg.id })) return",
+      "replace": "    if (false && await limitGate(req, res, { units: extra, mcp: true, headers: MCP_HEADERS, charge, countOnBehalf: false, refuses: first.refuses, id: msg.id })) return",
       "expect": "FAIL the free minute runs out on refused tickers"
     }
   ]

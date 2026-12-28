@@ -27,6 +27,8 @@ export const RPC_SOURCE = Object.freeze({
   code: 'code-reader',
   /** The co-issuer lists (apps/stocks-co-issuers.mjs). */
   coLists: 'co-lists',
+  /** The lists and contracts of the chains served for verify alone (apps/stocks-verify-only.mjs): free public nodes only. */
+  verifyOnly: 'verify-only',
   /** A request sent by one of our own probes. */
   ownProbes: 'own-probes',
 })

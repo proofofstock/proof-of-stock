@@ -229,6 +229,18 @@ export function createPartnerKeys ({ dir = null, soldDir = null, now = () => Dat
     b.n += units
     return true
   }
+  /**
+   * Gives back up to `units` of what charge() took from a key in second `sec`, and returns how many: never more than that
+   * second still holds, and nothing once it has left the window.
+   */
+  function giveBack (key, sec, units) {
+    const b = buckets.get(key.id)
+    if (!b || !(units > 0) || !Number.isInteger(sec) || Math.floor(now() / 1000) - sec >= WINDOW_S || b.sec - sec >= WINDOW_S) return 0
+    const i = sec % WINDOW_S, back = Math.min(units, b.slots[i])
+    b.slots[i] -= back
+    b.n -= back
+    return back
+  }
 
   /** Whether a key id is live now (held, not revoked, not expired): a webhook of any other key is not delivered. */
   const active = (id) => state(id) === 'active'
@@ -249,5 +261,5 @@ export function createPartnerKeys ({ dir = null, soldDir = null, now = () => Dat
   }
   /** Whether the server holds any keys: the partner tier is on only then. */
   const enabled = () => { load(); return byId.size > 0 }
-  return { fromRequest, recordOf, charge, active, state, enabled, header: KEY_HEADER, sessions }
+  return { fromRequest, recordOf, charge, giveBack, active, state, enabled, header: KEY_HEADER, sessions }
 }

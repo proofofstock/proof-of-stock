@@ -120,6 +120,10 @@ MCP tools give for the same answer (the closed set and the rule that a look-alik
 
 Is this exact address on the issuer's registry for this chain? Also served at `/api/verify`.
 
+A browser that opens the bare address `/verify` is redirected (302) to the check box on the home page: no parameter, an
+`Accept` that prefers `text/html` to `application/json`, and none of `X-PAYMENT`, `PAYMENT-SIGNATURE`, `X-POS-Claim`,
+`Authorization` or `X-POS-Key`. Every other request gets the API's answer, `/api/verify` always.
+
 ```bash
 curl -s 'https://proofofstock.com/verify?chain=base&address=0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 ```
@@ -737,8 +741,8 @@ The answer, abridged (every number made up; the shape is the point):
 | 429 | over the rate limit | `Retry-After: 60` |
 | 503 | no verdict: the registry is not loaded or stale, or a record [held by the list locks](#route-verify), with the same body and `reason` as `/verify`; no quote is made | `Retry-After: 60` |
 | 503 | `{ "error": "the chain node is busy; try again in a minute", "cause": "node_busy", "retry_after_s" }`: the server's cap on answers that ask a chain node, per minute; a share of it is kept for callers with a pass, and the answer to anyone else says so in `skip_queue`. When the minute is busy (seven tenths of the cap already used), no caller takes more than a quarter of the answers open to it: a quarter of the cap less the pass share without a pass, a quarter of the whole cap with one, and a quarter of the pass share from that share (a partner key is one caller from any address). Past its own share a caller gets the same 503, with no `skip_queue` and `retry_after_s` the seconds until its oldest answer of the minute expires. On a quiet minute a lone caller is not held to a share. This rule is being phased in: until it is switched on, the call is answered and only counted. Only 3 units of the call are kept | `Retry-After` |
-| 503 | `{ "error": "the simulation could not finish in time, so nothing was decided; ask again in a few seconds", "code": "simulation_timeout", "action": "ask_again_later", "cause": "simulation_timeout", "retry_after_s" }`: the answer was not ready by its hard deadline, about 9 s from the request's arrival. No verdict, price or dry run is sent half made. Only 3 units of the call are kept. A part that misses the parts' own deadline (8 s) inside an answer that is sent is `unknown` with `timed_out`, as before | `Retry-After: 2` |
-| 503 | `{ "error": "the quote source is busy; try again in a few seconds", "cause": "aggregator_busy", "retry_after_s" }`: the server's shared cap on outgoing aggregator calls (on Robinhood Chain, when Uniswap's line has no quote either; otherwise, and on Base, only the aggregator's line is lost). Not the caller's fault, so never a 402: a pass cannot buy more of someone else's API. Only 3 units of the call are kept. The cap counts calls as they go out, after the cache; no client may send more than a quarter of a second's cap, so on Robinhood Chain a call whose sell-back or build finds the client's share used gets that part `aggregator_busy` | `Retry-After` |
+| 503 | `{ "error": "the simulation could not finish in time, so nothing was decided; ask again in a few seconds", "code": "simulation_timeout", "action": "ask_again_later", "cause": "simulation_timeout", "retry_after_s" }`: the answer was not ready by its hard deadline, about 9 s from the request's arrival. No verdict, price or dry run is sent half made. Only 3 units of the call are kept, and none of a key's or a pass's. A part that misses the parts' own deadline (8 s) inside an answer that is sent is `unknown` with `timed_out`, as before | `Retry-After: 2` |
+| 503 | `{ "error": "the quote source is busy; try again in a few seconds", "cause": "aggregator_busy", "retry_after_s" }`: the server's shared cap on outgoing aggregator calls (on Robinhood Chain, when Uniswap's line has no quote either; otherwise, and on Base, only the aggregator's line is lost). Not the caller's fault, so never a 402: a pass cannot buy more of someone else's API. Only 3 units of the call are kept, and none of a key's or a pass's. The cap counts calls as they go out, after the cache; no client may send more than a quarter of a second's cap, so on Robinhood Chain a call whose sell-back or build finds the client's share used gets that part `aggregator_busy` | `Retry-After` |
 
 A 503 of the server's own says why in `cause`: `node_busy`, `aggregator_busy` or `simulation_timeout`; each means only
 "ask again". `reason` on a 503 stays what `/verify` gives (a hold reason, `registry_unavailable`): a fact about the
@@ -944,7 +948,7 @@ quote's rules `not_reached`: a look-alike is never priced. When the issuer's lis
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
 quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`.
 
-**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refusal of the request's form (400, or 413 for a body over its cap: a wallet in the URL, `signed` or `nonce`, a POST with a query, a body that is not JSON, a malformed token, `usd` or policy field, an unknown argument) costs 1 unit, as on MCP: a key is charged it and a pass holder's minute counts it; without either it uses 1 unit of the free minute while room is left there, and past it the answer is still the refusal, never the pass's 402, and a payment sent with it is never taken. **Known limit:** a ticker is resolved against the issuer's list after the limit, so a ticker refused there (no exact match, `ticker_not_exact`; several, `ticker_ambiguous`; or tickers not taken on this server) costs the call's full units, and past the free minute it can come after the pass's 402 and a payment; send the contract address to avoid it. An unknown chain is the exception: it is [never priced](#paid-passes), nothing is charged to a key or counted on a pass, and without either it uses its 1 unit of the free minute.
+**Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refusal of the request's form (400, or 413 for a body over its cap: a wallet in the URL, `signed` or `nonce`, a POST with a query, a body that is not JSON, a malformed token, `usd` or policy field, an unknown argument) costs 1 unit, as on MCP: a key is charged it and a pass holder's minute counts it; without either it uses 1 unit of the free minute while room is left there, and past it the answer is still the refusal, never the pass's 402, and a payment sent with it is never taken. **Known limit:** a ticker is resolved against the issuer's list after the limit, so a ticker refused there (no exact match, `ticker_not_exact`; several, `ticker_ambiguous`; or tickers not taken on this server) costs the call's full units of the free minute; send the contract address to avoid it. A payment sent with it [is not taken](#paid-passes), and a key or a pass keeps 1 unit for it. An unknown chain is the exception: it is [never priced](#paid-passes), nothing is charged to a key or counted on a pass, and without either it uses its 1 unit of the free minute.
 
 ---
 
@@ -2045,6 +2049,28 @@ is not JSON, not declared JSON or over its cap, arguments it cannot read), each 
 answered with a 402, no payment is taken for it, nothing is charged to a key and nothing is counted on a pass. Without a key or a pass it still
 uses its units of the free minute, as before, so a client that sends only bad requests runs out of its minute; even then
 it is answered the 400, not the offer.
+
+**A payment is not taken for a call that would then be refused.** A request that brings a payment is looked at before the
+payment is settled. Where the answer comes from our own memory (`/verify`, `/api/passport`, `/api/find`, `/api/list`,
+`/api/signals`, History and every other route but the three below), the whole answer is made first: if it is a refusal (an
+issuer list we have not read, an unknown hash, a ticker that names no single token, an address that is none), you get the
+refusal and keep the payment. `/api/simulate`, `/api/check_before_buy` and `/api/scan_wallet` ask a node or a quote source,
+so only their first steps are run before the payment: the token, its verdict, the lists, and whether our node calls of the
+minute are spent. The issuer's list read there is the one a simulation or a check you paid for is answered from. An answer
+that comes with a `200` and gives you nothing is a refusal here too: a simulation with `outcome: "refused"` that our own
+data settles (a ticker that names no single token, a token we do not quote), and a check that says `unknown` because the
+issuer's list could not be read or does not settle the token yet. A check that says `deny` is an answer. What can still fail after it is the node or the quote source itself, and our own deadline; the pass you
+bought then stays live for its full time, so ask again on it. A call refused for what it asked (a `4xx`, or such a
+simulation) keeps 1 unit of a key or a pass, one that failed on our side (a `5xx`, or such a check) none, and over MCP
+either keeps 1, the call's own.
+
+Past the free minute, refusals given this way to a caller who sent a payment have an allowance: a free minute's worth of
+units a minute, each counted at the call's price, and at 1 unit when it failed on our side. A request refused for its form
+before our data is looked at is not counted there, except over MCP. Past the allowance you get a `429`: nothing was looked
+at and the payment was not taken. It carries `code` `rate_limited`, `action` `ask_again_later`, `retry_after_s` (and
+`Retry-After`), `payment_taken: false` and `pass`, the address where a pass is sold, which works at once; over MCP they are
+in `error.data`. A ticker that names no single token is refused there with its `reason` and `code` but without `candidates`,
+and the text says so: ask within the free minute, or with a pass or a key, to see them.
 
 <a id="route-pass"></a>
 ### `GET /api/pass`

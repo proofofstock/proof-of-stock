@@ -12,13 +12,15 @@
 /** The routes answered at exactly this path (under the site's base path). */
 export const API_EXACT = Object.freeze([
   '/api/status', '/api/status/agents', '/api/status/b20', '/api/status/b20/events', '/api/status/faults', '/api/status/heartbeat',
-  '/api/status/limits', '/api/status/payments', '/api/status/signals', '/api/status/sitemap',
+  '/api/status/limits', '/api/status/payments', '/api/status/signals', '/api/status/sitemap', '/api/status/verify-only',
   '/api/pass', '/api/hit', '/api/exam', '/api/exam/badge.json',
   '/api/verify', '/api/find', '/api/overview', '/api/passport', '/api/impostors', '/api/matrix', '/api/archive/at',
   '/api/history', '/api/history/series', '/api/history/pools', '/api/history/cases', '/api/history/registry',
   '/api/simulate', '/api/check_before_buy', '/api/scan', '/api/scan_wallet', '/api/widget', '/api/denylist/decisions',
   '/api/signals', '/api/signals/webhooks', '/api/agent-test',
 ])
+/** The routes that answer only while a switch is on; off, each is a 404 like any unknown path, and no public page names it. */
+export const API_SWITCHED = Object.freeze(['/api/status/verify-only'])
 /** The routes that take an id after a fixed prefix: counted under the prefix's group. Longest first. */
 export const API_PREFIXES = Object.freeze([
   ['/api/signals/webhooks/', 'api/signals/webhooks'],

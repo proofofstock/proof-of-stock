@@ -86,8 +86,8 @@ No outside firm has audited this service. Plainly, that means none of these has 
 - the method, how an answer reaches its verdict ([`docs/explanation/methodology.md`](docs/explanation/methodology.md));
 - the `@proofofstock/guard` package;
 - the signed verdicts. While signing is on, they are signed with a test-stage key that carries no standing
-  ([`docs/reference/signed-verdicts.md`](docs/reference/signed-verdicts.md)); a production key comes only after an
-  outside audit.
+  ([`docs/reference/signed-verdicts.md`](docs/reference/signed-verdicts.md)); no production key is
+  planned: it would need an outside audit first, and none is promised.
 
 What there is instead: the tests above, a second review of every change before it ships, a public test suite, and
 proofs that anyone can check without trusting us ([`docs/how-to/check-us.md`](docs/how-to/check-us.md)). If you ask

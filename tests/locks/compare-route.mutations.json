@@ -1,0 +1,46 @@
+{
+  "_finding": "With its switch off the comparison page must not exist: no route, no stylesheet, no trace in what the site serves. With it on, it answers from memory, tells search engines not to list it, and does not call a ticker unknown while a list is unread.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/compare-switch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the entry point ignores the switch",
+      "find": "createStocksWeb({ errorReport, compare: await loadCompare() })",
+      "replace": "createStocksWeb({ errorReport, compare: await loadCompare({ STP_COMPARE_PAGE: '1' }) })",
+      "expect": "FAIL the server never imports the page on its own, and the entry point goes by the switch"
+    },
+    {
+      "name": "its stylesheet joins the site's files, switch or not",
+      "find": "  '/docs.css': ['docs.css', 'text/css; charset=utf-8'],\n",
+      "replace": "  '/docs.css': ['docs.css', 'text/css; charset=utf-8'],\n  '/compare.css': ['compare.css', 'text/css; charset=utf-8'],\n",
+      "expect": "FAIL its stylesheet is a 404 too, as a made-up file is"
+    },
+    {
+      "name": "the header does not say noindex",
+      "find": "and kept by nobody for longer.\n      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60', 'x-robots-tag': 'noindex' })",
+      "replace": "and kept by nobody for longer.\n      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60' })",
+      "expect": "FAIL noindex, in the head once and in the headers"
+    },
+    {
+      "name": "an unread list makes an unknown ticker a 404",
+      "find": "      if (w.is === 'unknown') return notFound(req, res, sub)\n      if (w.is === 'unread') return send(res, 503, `${w.lists}: not read lately, so whether this is a ticker there is not known yet; try again in a minute.`",
+      "replace": "      if (w.is === 'unknown' || w.is === 'unread') return notFound(req, res, sub)\n      if (w.is === 'unread') return send(res, 503, `${w.lists}: not read lately, so whether this is a ticker there is not known yet; try again in a minute.`",
+      "expect": "FAIL ...and an unknown ticker is a 503 to retry, not a 404"
+    },
+    {
+      "name": "the page is kept for an hour",
+      "find": "and kept by nobody for longer.\n      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60'",
+      "replace": "and kept by nobody for longer.\n      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=3600'",
+      "expect": "FAIL a page a minute old is built again, and is stored by nobody for longer"
+    },
+    {
+      "name": "a moved address is moved for good",
+      "find": "${encodeURIComponent(w.ticker)}${url.search}`, 'cache-control': 'no-store' }); return res.end() }\n      if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/compare'",
+      "replace": "${encodeURIComponent(w.ticker)}${url.search}`, 'cache-control': 'public, max-age=31536000' }); return res.end() }\n      if (req.method === 'GET') analytics.load(clientIp(req), req.headers, '/compare'",
+      "expect": "FAIL any case or an issuer's symbol moves to the ticker (301)"
+    }
+  ]
+}

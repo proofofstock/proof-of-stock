@@ -18,6 +18,7 @@
 //   background refresh from what it already holds in memory (the history store, the readings window, the B20 reader).
 
 import { TYPE_NAMES, SIGNAL_TYPES, NOT_ADVICE, PREMIUM_SIGNAL_AT, PREMIUM_CLEAR_AT, parseFilter, registrySignals, caseSignals, premiumSignals, b20Signals, poolSignals, poolEventsOf } from '../evm/core/stocks/signals.mjs'
+import { answerFirst, refusedAs } from './answer-first.mjs'
 import { createSignalStore, RETAIN_DAYS } from './signals-store.mjs'
 import { createWebhooks } from './signals-webhooks.mjs'
 import { createPartnerKeys, KEY_HEADER } from './partner-keys.mjs'
@@ -158,7 +159,7 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
    * The HTTP routes under /api/signals. Returns true when it answered. `ctx` is the site's own plumbing: send, the
    * limit gate (which charges a key to its own minute), and whether an x402 pass is live for this client.
    */
-  async function route (req, res, url, sub, { send, limitGate, passActive }) {
+  async function route (req, res, url, sub, { send, limitGate, passActive, giveBack = () => {} }) {
     if (sub !== '/api/signals' && !sub.startsWith('/api/signals/')) return false
     const cors = { 'access-control-allow-origin': '*' }
     const noStore = { 'cache-control': 'no-store' }
@@ -178,10 +179,15 @@ export function createSignals ({ chains, origin, history, readingsOf, trustedOf,
       // same for every other route).
       const k = keys.fromRequest(req)
       if (k && !k.ok) { send(res, k.status, { error: k.error }, undefined, { ...cors, ...noStore }); return true }
-      if (await limitGate(req, res, { cors })) return true
-      const sy = symbolTokens(q, { tool: 'GET /api/signals' })
-      if (sy.status) { send(res, sy.status, sy.body, undefined, { ...cors, ...(sy.status === 503 ? { 'retry-after': '30' } : {}) }); return true }
+      // The search, once: before a payment is taken for the call, else after the gate. The page itself is read after the
+      // payment, since what it shows depends on the pass; what it would refuse (since, limit) is asked before it.
+      const first = answerFirst({ make: () => symbolTokens(q, { tool: 'GET /api/signals' }), refused: (s) => refusedAs(feed(q, 'free', s)) })
+      const charge = {}
+      if (await limitGate(req, res, { cors, charge, refuses: first.refuses })) return true
+      const sy = await first.answer()
+      if (sy.status) { giveBack(req, charge, sy.status); send(res, sy.status, sy.body, undefined, { ...cors, ...(sy.status === 503 ? { 'retry-after': '30' } : {}) }); return true }
       const r = feed(q, k ? 'partner' : passActive(req) ? 'pass' : 'free', sy)
+      if (r.status !== 200) giveBack(req, charge, r.status)
       send(res, r.status, r.body, undefined, { ...cors, ...noStore })
       return true
     }

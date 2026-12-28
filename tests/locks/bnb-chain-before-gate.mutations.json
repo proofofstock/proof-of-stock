@@ -1,0 +1,40 @@
+{
+  "_finding": "A chain with verify alone is never charged and then refused (26.12): what it cannot answer is said before the minute, a key or a payment is touched.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/bnb-chain-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one address: the refusal waits for the gate",
+      "find": "      if (vo && earlyAllowed(req, res, 1)) return send(carry5xx(vo.from, res), vo.status, vo.body, undefined, { ...cors, ...vo.headers })\n",
+      "replace": "",
+      "expect": "FAIL a held address: 503 past the free minute with a payment attached, and the payment is not taken"
+    },
+    {
+      "name": "a batch: the refusal waits for the gate",
+      "find": "        if (vo) { carry5xx(vo.from, res); return refuseEarly(vo.body, vo.status, vo.headers) }\n",
+      "replace": "",
+      "expect": "FAIL a batch with a held address: 503 past the free minute without a payment, not the offer"
+    },
+    {
+      "name": "a receipt is given",
+      "find": "params.get('receipt') === '1' || ",
+      "replace": "",
+      "expect": "FAIL a receipt: 400 past the free minute with a payment attached, and the payment is not taken"
+    },
+    {
+      "name": "its state is a key of /api/status again",
+      "find": "      for (const c of Object.keys(body)) if (fh[c]) body[c] =",
+      "replace": "      if (verifyOnly) body.verify_only = verifyOnly.status()\n      for (const c of Object.keys(body)) if (fh[c]) body[c] =",
+      "expect": "FAIL get_data_freshness, here and in an installed copy, says the same as with the switch off"
+    },
+    {
+      "name": "simulate and check_before_buy see the chain's listings",
+      "find": "known: (c) => Boolean(CHAINS[c])",
+      "replace": "known: verifies",
+      "expect": "FAIL a passport: 400 past the free minute without a payment, not the offer"
+    }
+  ]
+}

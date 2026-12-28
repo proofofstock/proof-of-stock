@@ -19,7 +19,8 @@ import { fileURLToPath } from 'node:url'
 
 const PASS_RATE = 600
 const UNTIL = '2099-01-01T00:00:00Z'
-const LIST = '/api/list/' + 'ab'.repeat(32) // 1 unit, answered 404 at once: a route through limitGate that reads nothing
+// 1 unit, and answered: a refused call takes no payment and gives a live pass its units back (apps/answer-first.mjs).
+const ONE = '/api/status'
 
 if (process.env.PASS_UNDER_FREE_CASE) {
   // The child: a server with the raise as the environment gives it, and a fake payment module that counts purchases.
@@ -36,10 +37,10 @@ if (process.env.PASS_UNDER_FREE_CASE) {
   const app = createStocksWeb(/** @type {any} */ ({ listLocks: false, roots: { base: path.join(root, 'b'), robinhood: path.join(root, 'r') },
     fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }), log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: fakeX402 }))
   const { port } = /** @type {import('node:net').AddressInfo} */ (await app.start(0, '127.0.0.1'))
-  const url = `http://127.0.0.1:${port}/stocks${LIST}`
+  const url = `http://127.0.0.1:${port}/stocks${ONE}`
   try {
     let served = 0
-    for (let i = 0; i < free; i++) { const r = await fetch(url); await r.arrayBuffer(); if (r.status === 404) served++ }
+    for (let i = 0; i < free; i++) { const r = await fetch(url); await r.arrayBuffer(); if (r.status === 200) served++ }
     const bare = await fetch(url)
     const bareBody = await bare.text()
     const paid = await fetch(url, { headers: { 'x-payment': Buffer.from(JSON.stringify({ x402Version: 1, scheme: 'exact', network: 'base', payload: {} })).toString('base64') } })

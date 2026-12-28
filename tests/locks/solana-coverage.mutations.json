@@ -1,0 +1,16 @@
+{
+  "_finding": "A \"not listed\" on Solana names Ondo as an issuer whose list is not read there (27.12).",
+  "target": "evm/core/stocks/coverage.mjs",
+  "runner": [
+    "node",
+    "apps/solana-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the issuer is not named",
+      "find": "const missing = UNREAD_ISSUERS[chain] ?",
+      "replace": "const missing = false ?",
+      "expect": "FAIL \"not listed\" names an issuer whose own list is not read here"
+    }
+  ]
+}

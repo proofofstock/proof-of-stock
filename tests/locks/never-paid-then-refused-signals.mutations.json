@@ -1,0 +1,34 @@
+{
+  "_finding": "The feed by symbol searches before a payment is taken for it (27.12).",
+  "target": "apps/stocks-signals.mjs",
+  "runner": [
+    "node",
+    "apps/never-paid-then-refused.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the feed takes the payment without the search",
+      "find": "{ cors, charge, refuses: first.refuses })",
+      "replace": "{ cors, charge })",
+      "expect": "FAIL /api/signals by symbol, the free minute used up: refused, and the payment is not taken"
+    },
+    {
+      "name": "a refused search keeps a key's unit",
+      "find": "{ giveBack(req, charge, sy.status); send(res, sy.status",
+      "replace": "{ send(res, sy.status",
+      "expect": "FAIL /api/signals by symbol, a key: refused, and its minute is whole but for 0"
+    },
+    {
+      "name": "a feed call that failed keeps its unit",
+      "find": "{ giveBack(req, charge, sy.status); send(res, sy.status",
+      "replace": "{ giveBack(req, charge, 400); send(res, sy.status",
+      "expect": "FAIL /api/signals by symbol, a key: refused, and its minute is whole but for 0"
+    },
+    {
+      "name": "a refused search costs a key nothing",
+      "find": "{ giveBack(req, charge, sy.status); send(res, sy.status",
+      "replace": "{ giveBack(req, charge); send(res, sy.status",
+      "expect": "FAIL /api/signals of an unknown symbol, a key: refused, and its minute is whole but for 1"
+    }
+  ]
+}

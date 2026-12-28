@@ -57,6 +57,7 @@ import { tokenPause, midAtQuote } from './simulate/pool-mid.mjs'
 import { sequencerOf } from '../evm/core/stocks/chainlink.mjs'
 import { hasSequencer } from '../evm/core/stocks/chains.mjs'
 import { modeOf, decide, MODES } from './rule-modes.mjs'
+import { refusedAs } from './answer-first.mjs'
 import { tag5xx, carry5xx, caughtReason } from './server-5xx-reasons.mjs'
 
 /**
@@ -217,9 +218,9 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   /**
    * One of the server's node answers of this minute: true, or false when the minute's are spent (anonymous callers stop
    * at cap − reserve), or { retryS } when `client` has taken its own share of a contended minute and the share is
-   * enforced. No `client` (a background read) counts in the cap only.
+   * enforced. No `client` (a background read) counts in the cap only. `look`: the same answer, and nothing is taken.
    */
-  function nodePermit (paid, client = null) {
+  function nodePermit (paid, client = null, look = false) {
     const t = now()
     while (nodeAnswers.length && t - nodeAnswers[0].t >= 60_000) nodeAnswers.shift()
     const isPaid = paid === true
@@ -229,14 +230,14 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       const own = isPaid ? paidPerClient : freePerClient
       let mine = 0, mineReserve = 0, oldest = null
       for (const a of nodeAnswers) if (a.client === client) { mine++; if (a.fromReserve) mineReserve++; if (oldest == null) oldest = a.t }
-      if ((mine >= own || (fromReserve && mineReserve >= reservePerClient)) && decide(nodeShareMode, 'node_share', onRule) === 'refuse') {
+      if ((mine >= own || (fromReserve && mineReserve >= reservePerClient)) && decide(nodeShareMode, 'node_share', look ? undefined : onRule) === 'refuse') {
         // The oldest answer of the caller's that the window still holds frees its place; past the reserve's own share
         // that is the oldest one taken from it.
         const first = fromReserve && mine < own ? nodeAnswers.find((a) => a.client === client && a.fromReserve).t : oldest
         return { retryS: Math.max(1, Math.ceil((first + 60_000 - t) / 1000)) }
       }
     }
-    nodeAnswers.push({ t, client, fromReserve })
+    if (!look) nodeAnswers.push({ t, client, fromReserve })
     return true
   }
   // Unset is the default; anything set must be a whole number, and at least MIN_FAIR_CAP. Zero, a word or a fraction is
@@ -360,11 +361,23 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
       return tag5xx({ status: 503, timedOut: true, body: { error: SIMULATION_TIMEOUT, code: 'simulation_timeout', cause: 'simulation_timeout', retry_after_s: TIMEOUT_RETRY_S }, headers: { 'retry-after': String(TIMEOUT_RETRY_S) } }, 'timeout')
     } finally { clearTimeout(tm); gate.done = true }
   }
+  /**
+   * The refusal the answer's first steps would give now, from memory: the list, the verdict, the passport and whether the
+   * node answers of the minute are spent. Null when the answer would go on to a node. Nothing is asked,
+   * taken or counted. `opts.seen`, given to run() after it, holds what was read.
+   */
+  async function look (input, opts = {}) {
+    const r = await answer(input, opts, { done: false, deadlineAt: Infinity, look: true })
+    return r && refusedAs(r) ? r : null
+  }
   // `client`: the limiter's key, for the aggregator's per-second share. `shareKey`: whose share of the node answers this
   // is (a partner key's id from any address, else the client); it keys nodePermit only, so the aggregator's share is
   // keyed as before (coordinator's audit of #720).
-  async function answer (input, { client = 'anonymous', shareKey = client, startedAt = null, paid = false } = {}, gate) {
+  async function answer (input, { client = 'anonymous', shareKey = client, startedAt = null, paid = false, seen = null } = {}, gate) {
     const { chain } = input
+    // `seen`: what the look before a payment read from memory, kept for the answer that was paid for, so a list that lapses
+    // while the payment settles does not refuse it. Without one, every read is made here.
+    const once = (k, read) => (!seen ? read() : Object.hasOwn(seen, k) ? seen[k] : (seen[k] = read()))
     const C = CHAINS_SIM[chain]
     const t0 = now()
     // The deadline runs from the request's arrival (before the rate gate), so the whole request stays under the proxy's.
@@ -388,19 +401,21 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     }
     const lateQuote = (source) => ({ result: 'unknown', reason: 'timed_out', source, quotedAt: null })
 
+    // `refused` on a 200 below: an answer from memory that quotes nothing (apps/answer-first.mjs refusedAs), for which no
+    // payment is taken. A refusal read from the token itself, after a node was asked, is not one of them.
     // 1 to 3. One registry snapshot for the ticker, the verdict, the list proof and the passport.
-    const snapshot = data.snapshot(chain)
+    const snapshot = once('snapshot', () => data.snapshot(chain))
     let address = input.byAddress ? input.token : null
     if (!address) {
       // The one ticker rule every tool shares (evm/core/stocks/ticker-arg.mjs): the issuer's list only, never a look-alike.
       let r
-      try { r = resolveTokenArg(data.find, chain, input.token, { prefer: 'checked' }) } catch (e) { return unavailable({ error: e && e.public ? e.message : `the ${chain} registry is not loaded yet` }, caughtReason(e, unreadReason)) }
-      if (r.refusal) return { status: 200, body: assemble({ input, refusal: r.refusal, candidates: r.candidates, listProof: data.listProof(chain, snapshot), stable: C.stable, links, now: t0 }) }
+      try { r = once('ticker', () => resolveTokenArg(data.find, chain, input.token, { prefer: 'checked' })) } catch (e) { return unavailable({ error: e && e.public ? e.message : `the ${chain} registry is not loaded yet` }, caughtReason(e, unreadReason)) }
+      if (r.refusal) return { status: 200, refused: 400, body: assemble({ input, refusal: r.refusal, candidates: r.candidates, listProof: data.listProof(chain, snapshot), stable: C.stable, links, now: t0 }) }
       // A held record goes through the verdict like any address, and gets its 503 with its reason there.
       address = r.address
       if (r.also_listed) { gate.alsoListed = r.also_listed; gate.alsoListedFor = r.address }
     }
-    const v = data.verify(chain, address, snapshot)
+    const v = once('verdict', () => data.verify(chain, address, snapshot))
     if (v.status === 'unavailable') return unavailable(v.body, v)
     if (v.status !== 'ok') return { status: 400, body: v.body }
     // An address only another issuer's list names (Ondo on Robinhood Chain: the verdict widened by
@@ -411,7 +426,7 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     links.passport = v.body.passport ?? `${origin}/?chain=${chain}&address=${address}`
     let passport = null, current = null
     if (v.body.listed) {
-      const p = await data.passport(chain, address, snapshot)
+      const p = await once('passport', () => data.passport(chain, address, snapshot))
       if (p.status !== 200) return unavailable(p.body, p)
       passport = p.body
       // The issuer's own state now, from the verified snapshot: a reading of ours may be up to a day old.
@@ -436,18 +451,20 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
     // read (no reader, or a reader that gave nothing) says so, `unknown` / not_read, never nothing (pre-merge audit, 09.12).
     const seqRead = hasSequencer(chain) && typeof data.sequencer === 'function' ? data.sequencer(chain) : null
     const sequencer = !hasSequencer(chain) ? null : seqRead && typeof seqRead === 'object' ? seqRead : SEQUENCER_NOT_READ
-    if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, stable: C.stable, links, now: t0 }) }
-    if (chainPause === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'transfers_paused', stable: C.stable, links, now: t0 }) }
+    if (refusalOf(v.body, passport, pauseFrom)) return { status: 200, refused: 400, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, stable: C.stable, links, now: t0 }) }
+    if (chainPause === true) return { status: 200, refused: 400, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'transfers_paused', stable: C.stable, links, now: t0 }) }
     // The issuer's pause of MINT or BURN on chain (isPaused(feature)), from a current reading: a refusal of its own
     // (issuer_paused), as a MINT or REDEEM pause on the issuer's list is. One not read leaves transfers `unknown`.
-    if (transfers && transfers.current === true && transfers.pause && transfers.pause.issuer_paused === true) return { status: 200, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'issuer_paused', stable: C.stable, links, now: t0 }) }
+    if (transfers && transfers.current === true && transfers.pause && transfers.pause.issuer_paused === true) return { status: 200, refused: 400, body: assemble({ input, verify: v.body, listProof, passport, current: pauseFrom, transfers, sequencer, refusal: 'issuer_paused', stable: C.stable, links, now: t0 }) }
     // From here the answer asks a node: one of the server's node answers of this minute, or busy (outside review, 09.12).
     // A paid caller (paid === true, set by the site only for a verified pass) may take the reserve; an anonymous one is told
     // in one line that paying skips the queue, where a pass is sold.
     // Past the caller's own share (NODE_CLIENT_SHARE) it is the same busy answer, timed to its share, with no offer to pay.
-    const np = nodePermit(paid, shareKey)
-    if (np === false) { counters.node_busy++; return tag5xx({ status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueueNow() ? { skip_queue: skipQueueNow() } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'busy') }
-    if (np !== true) { counters.node_busy++; counters.node_share_busy++; return tag5xx({ status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: np.retryS }, headers: { 'retry-after': String(np.retryS) } }, 'busy') }
+    const np = nodePermit(paid, shareKey, gate.look === true)
+    if (np !== true && gate.look !== true) counters.node_busy++ // a look that finds it is no answer refused yet
+    if (np === false) return tag5xx({ status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: NODE_BUSY_RETRY_S, ...(paid !== true && skipQueueNow() ? { skip_queue: skipQueueNow() } : {}) }, headers: { 'retry-after': String(NODE_BUSY_RETRY_S) } }, 'busy')
+    if (np !== true) { if (gate.look !== true) counters.node_share_busy++; return tag5xx({ status: 503, busy: true, body: { error: NODE_BUSY, cause: 'node_busy', retry_after_s: np.retryS }, headers: { 'retry-after': String(np.retryS) } }, 'busy') }
+    if (gate.look === true) return null
     const { url, label } = rpcUrlOf(chain, env)
     // On Robinhood Chain (no B20 reader) the token contract's own paused(), read for this answer at a pinned head: true
     // refuses the swap (transfers_paused), as the chain's pause does on Base. No answer goes on, said in
@@ -846,5 +863,5 @@ export function createSimulator ({ data, fetchImpl, env = process.env, now = Dat
   }
   // nodePermit: the code reader's cycle takes one of the same node answers (apps/code-reader.mjs), as an anonymous
   // caller: a background read never spends the paid reserve.
-  return { run, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin, nodePaidReserve: reserve, nodeAnonPerMin: anonMin, nodeFreePerClient: freePerClient, nodePaidPerClient: paidPerClient, nodeReservePerClient: reservePerClient, nodeContendedAt: contendedAt, nodeShareMode }, nodePermit: () => nodePermit(false) === true }
+  return { run, look, counters, cap: { perS, perClient, nodeAnswersPerMin: perMin, nodePaidReserve: reserve, nodeAnonPerMin: anonMin, nodeFreePerClient: freePerClient, nodePaidPerClient: paidPerClient, nodeReservePerClient: reservePerClient, nodeContendedAt: contendedAt, nodeShareMode }, nodePermit: () => nodePermit(false) === true }
 }

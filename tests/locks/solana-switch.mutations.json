@@ -1,0 +1,22 @@
+{
+  "_finding": "Solana is served only behind STP_CHAIN_SOLANA=1 (27.12): any other value is off, off is an unknown chain everywhere, and neither switch opens the other chain.",
+  "target": "evm/core/stocks/chains.mjs",
+  "runner": [
+    "node",
+    "apps/solana-off.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any value turns it on",
+      "find": "=== '1'",
+      "replace": "!== undefined",
+      "expect": "FAIL the table does not hold the chain, and a mint has no form"
+    },
+    {
+      "name": "one switch opens both",
+      "find": "env: 'STP_CHAIN_SOLANA'",
+      "replace": "env: 'STP_CHAIN_BSC'",
+      "expect": "FAIL the table does not hold the chain, and a mint has no form (BNB Chain on)"
+    }
+  ]
+}

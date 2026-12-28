@@ -14,6 +14,7 @@ off, and one more when it clears.
 | the site does not answer | `GET http://127.0.0.1:3005/stocks/api/status` fails | `stp-health`, every 15 min |
 | an issuer list is not read | older than 15 min, or a read error (the site then answers "registry unavailable", never "not listed") | `/api/status` |
 | another issuer's list is not read (`co-list:<chain>:<issuer>`) | a co-issuer list (Ondo on Robinhood, Dinari on Base) is not fresh (Ondo's older than an hour; Dinari's last full read older than 24 hours, its last change check older than an hour, or a changed length not read yet; or never read): `/denylist.json` is 503 for both chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike until it is read | `/api/status` (`co_lists`) |
+| the chains served for verify alone (`verify-*`) | only while `STP_CHAIN_BSC` or `STP_CHAIN_SOLANA` is on: a list not read, a list that lost more than half, most listings held, old readings, nodes that do not agree. [Their own section](#the-chains-served-for-verify-alone) | a file `stp-web` writes on the host, `stp-health` |
 | price readings are stale | the newest is older than 30 min | `/api/status` |
 | the look-alike list is old | older than 3 h (rebuilt every hour) | `/api/status` |
 | the recorder stopped | no run for 30 min, a list read error, or a run that stopped early | the last run row |
@@ -158,6 +159,33 @@ run itself; `npm test` injects its fetch and asks nobody.
 The 8 hours for the token streams come from the host (12.11, 30 days of `observed_at`): ordinary quiet stretches last
 up to 5.1 h, and the one real outage (1 to 2 Nov) lasted about 30 h on both chains. `STP_TOKEN_STREAM_MAX_AGE_H` in the
 unit overrides it.
+
+## The chains served for verify alone
+
+BNB Chain and Solana are not in `/api/status`. While one of them is on, `stp-web` writes how it stands to
+`/var/lib/stp-co-issuers/verify-only-health.json` at each refresh, and `stp-health` reads it
+(`apps/verify-only-health.mjs`, `scripts/stocks/verify-only-alerts.mjs`). No route serves the file. With both switches off
+there is no file, no check and no line.
+
+| Key | Told when | Meanwhile a person sees |
+|---|---|---|
+| `verify-list:<chain>:<issuer>` 🔴 | the list is no longer fresh: an hour since its last good read, or never read 20 minutes after a start. One that is read and refused for what is gone from it is said to be refused, not unread | the chain's own list: a 503 on every address. The second issuer's: its tokens are not said to be listed, and the answer says so |
+| `verify-shrunk:<chain>:<issuer>` 🔴 | for half an hour the list has been refused for naming less than half of the tokens held | nothing yet; from an hour after the last good read, the same as above, until a restart |
+| `verify-held:<chain>:<issuer>` 🔴 | for an hour more than half of the issuer's listed tokens have been held, by the chain or with no end set | a 503 on each of them, with no verdict |
+| `verify-waiting:<chain>:<issuer>` 🟢 | for an hour more than half of the issuer's have been in the window of a new listing. Expected after the switch; at another time the issuer's list was replaced | a 503 on each of them until the window ends |
+| `verify-old:<chain>:<issuer>` 🟡 | for an hour the readings of more than half of the issuer's have been old: two hours on Solana, eighteen on BNB Chain | Solana: "listed" with every field of `chain_facts` null. BNB Chain: nothing |
+| `verify-wallets:<chain>` 🟡 | for an hour the issuer's wallets have been unread for more than half a day, or since a start | nothing; a 503 on every listing after a day |
+| `verify-split:<chain>` 🟡 | nodes have gone on disagreeing about a token for three hours, and no two said the same | the answer read before, which may be old |
+| `verify-only:silent` 🟡 | the site answers and the file is older than 45 minutes, dated more than 5 minutes ahead of the clock, or cannot be read | nothing: these alerts are blind |
+
+Each limit is longer than an ordinary slow night of free nodes; the reasons are at the top of
+`scripts/stocks/verify-only-alerts.mjs`. A state that comes and goes is one state: it has ended when nothing of it was seen
+for half an hour, and only then is it said to be over. One cause is one message: a list refused for shrinking is not told
+as unread too, nor held tokens as ones with old readings. Each chain and issuer has its own message and its own RESOLVED,
+also when one cause has stopped several of them: a key already open would hide the second. The table says what a person
+sees when nothing else is wrong; the message itself says it of the state as it is then. The times are kept in the site's
+memory, so a restart begins them again and tells nothing by itself. The red ones are repeated every 6 hours while they
+last, like every alert; the others once a day. When a chain is switched off, its alerts stop without a RESOLVED.
 
 ## Set up (the owner)
 

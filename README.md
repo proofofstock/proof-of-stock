@@ -244,7 +244,7 @@ How the answers are computed, and the known limits: [Methodology](docs/explanati
 
 ## Run the tests
 
-Node 20 or later.
+Node 20 or later. A suite of a TypeScript module needs 22.18, where Node runs such a file as it is; below that it says SKIP.
 
 ```bash
 npm install

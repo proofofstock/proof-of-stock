@@ -22,6 +22,11 @@
 //     limit or on the cap. On the harness's own signal or deadline (killAllActive) it runs right after SIGKILL has been
 //     sent to the group, without waiting for the kernel to reap it, because the process is about to exit: a process
 //     that has been sent SIGKILL runs no more code of its own, but may not have been removed yet;
+//   - what the command itself printed before process.exit() arrives: a Node command would lose what the pipe had no room
+//     for, so it is started with scripts/lib/whole-output.mjs, which makes its writes wait for the reader. The tail can
+//     still be lost when a child that shares its stdio is alive at the end, when a suite runs itself again with that
+//     stdio, or when a child's exit cuts one very large write. That can make a caught mutation look uncaught, never the
+//     other way round;
 //   - every run in flight is listed, so the caller's SIGINT / SIGTERM handler ends them all with killAllActive().
 //
 // A PID IS ONLY SIGNALLED WHILE IT CANNOT BELONG TO ANYONE ELSE. On Linux a pid is not handed out again while a process
@@ -40,8 +45,22 @@
 // its handler until the suite ended on its own, and a child in its own group no longer gets a terminal's Ctrl-C. With
 // the loop free, the harness hears the signal at once and ends the group itself.
 import { spawn, spawnSync } from 'node:child_process'
+import path from 'node:path'
 
 const WIN = process.platform === 'win32'
+
+const WHOLE_OUTPUT = new URL('./whole-output.mjs', import.meta.url).href
+/**
+ * The environment for `cmd`: a Node command loads scripts/lib/whole-output.mjs first, so its last lines arrive (limits: header).
+ * Windows writes to a pipe that way already, and another command's own children must not get it.
+ * @param {string} cmd
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function wholeOutputEnv (cmd, env) {
+  if (WIN || (cmd !== process.execPath && path.basename(cmd) !== 'node')) return env
+  return { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS === undefined ? '' : env.NODE_OPTIONS + ' '}--import=${WHOLE_OUTPUT}` }
+}
 
 /** setTimeout's longest delay. A longer one overflows, and Node then fires it after 1 ms. */
 export const MAX_TIMER_MS = 2 ** 31 - 1
@@ -159,7 +178,7 @@ export function runGroup (cmd, args, opts) {
     /** @type {import('node:child_process').ChildProcess} */
     let child
     try {
-      child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      child = spawn(cmd, args, { cwd: opts.cwd, env: wholeOutputEnv(cmd, opts.env ?? process.env), detached: !WIN, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     } catch (e) {
       cleanup()
       resolve({ status: null, signal: null, out: String(/** @type {Error} */ (e).message), pid: undefined, spawnError: true })

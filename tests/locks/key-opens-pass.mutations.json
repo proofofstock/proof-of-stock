@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the big batch is not opened by a key",
-      "find": "if (big && !keyed && await passGate(",
-      "replace": "if (big && await passGate(",
+      "find": "(big && !keyed && await passGate(",
+      "replace": "(big && await passGate(",
       "expect": "FAIL a partner key: a batch of 150 answers 200"
     },
     {
@@ -32,8 +32,8 @@
     },
     {
       "name": "a key's batch is not charged to its minute",
-      "find": "if (await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return",
-      "replace": "if (!keyed && await limitGate(req, res, { units: Math.ceil(list.length / ADDRESSES_PER_UNIT), cors, keyRead: sentKey })) return",
+      "find": "|| limitGate(req, res, { units, cors, keyRead: sentKey, ...o }),",
+      "replace": "|| (!keyed && limitGate(req, res, { units, cors, keyRead: sentKey, ...o })),",
       "expect": "FAIL a key at 20 units a minute"
     },
     {

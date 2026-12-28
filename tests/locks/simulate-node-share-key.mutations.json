@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the node share keyed by the address again",
-      "find": "    const np = nodePermit(paid, shareKey)\n",
-      "replace": "    const np = nodePermit(paid, client)\n",
+      "find": "    const np = nodePermit(paid, shareKey, gate.look === true)\n",
+      "replace": "    const np = nodePermit(paid, client, gate.look === true)\n",
       "expect": "FAIL ...one key is one caller from any address"
     }
   ]

@@ -13,6 +13,7 @@
 // ⚠ BUSY IS NOT UNKNOWN. A quote source over its share answers 503 with Retry-After, as simulate_buy does: the caller
 //   asks again in seconds, rather than reading "unknown" as a property of the token.
 
+import { answerFirst, refusedAs } from './answer-first.mjs'
 import { ownErrorOf, busyTailOf } from './mcp-errors.mjs'
 import { withNextBody, bodyWithFix } from './next-steps-web.mjs'
 import {
@@ -77,7 +78,9 @@ export function createChecker ({ simulate, passport, find = null, now = Date.now
     docs: `${origin}/docs/how-to/check-before-buy.md`,
   })
   /** One answer. `raw` is checked here; the caller has charged unitsOf(raw) already, simulateOf refunds a busy one. */
-  async function run (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false, partnerId = null } = {}) {
+  async function run (raw, { fromText = false, ip = null, charge = null, startedAt = null, partner = false, partnerId = null, look = false, seen = null } = {}) {
+    // `seen`: as simulate_buy's (apps/stocks-simulate.mjs), one for both.
+    const once = (k, read) => (!seen ? read() : Object.hasOwn(seen, k) ? seen[k] : (seen[k] = read()))
     const p = parseInput(raw, { fromText })
     if (p.error) return { status: 400, body: { error: p.error } }
     let input = p.input
@@ -86,27 +89,37 @@ export function createChecker ({ simulate, passport, find = null, now = Date.now
     if (!input.byAddress) {
       if (typeof find !== 'function') return { status: 400, body: { error: TICKER_NOT_TAKEN, code: 'bad_arguments' } }
       let t
-      try { t = resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' }) } catch (e) { return tag5xx({ status: 503, body: { error: e && e.public ? e.message : 'registry unavailable' }, headers: { 'retry-after': '30' } }, caughtReason(e, () => (typeof unreadReason === 'function' ? unreadReason(input.chain) : 'other'))) }
+      try { t = once('check_ticker', () => resolveTokenArg(find, input.chain, input.token, { prefer: 'checked' })) } catch (e) { return tag5xx({ status: 503, body: { error: e && e.public ? e.message : 'registry unavailable' }, headers: { 'retry-after': '30' } }, caughtReason(e, () => (typeof unreadReason === 'function' ? unreadReason(input.chain) : 'other'))) }
       if (t.refusal) return { status: 400, body: tickerRefusalBody(t, input.chain) }
       input = { ...input, token: t.address, ticker: input.token, byAddress: true, ...(t.also_listed ? { also_listed: t.also_listed } : {}) }
     }
-    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true, partnerId })
+    const sim = await simulate(simulateArgsOf(input), { ip, charge, startedAt, partner: partner === true, partnerId, look, seen })
+    const passportNow = () => once('check_passport', () => passport(input.chain, input.token))
+    if (!sim) { try { await passportNow() } catch (_) { /* read again after the payment, and said as not read */ } return null }
     if (sim.busy) return sim
     // Only the two 503s that ARE a fact about the token become a decision: the issuer's list could not be read, or it
     // names the address while the chain does not back it. Any other 503 (a list read again mid-answer, a registry not
     // loaded yet) is passed on as it is, to be asked again (outside review, 01.12).
     const sb = sim.body || {}
-    if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable')) { const nb = assembleNoVerdict({ input, body: sb, now: now(), links: linksOf(input) }); return { status: 200, body: withResolved(nb, input) } }
+    if (sim.status === 503 && ((typeof sb.reason === 'string' && sb.reason) || sb.error === 'registry unavailable')) { const nb = assembleNoVerdict({ input, body: sb, now: now(), links: linksOf(input) }); return { status: 200, ...(nb.decision === 'unknown' ? { refused: 503 } : {}), body: withResolved(nb, input) } }
     if (sim.status !== 200) return carry5xx(sim, { status: sim.status, body: sim.body, ...(sim.headers ? { headers: sim.headers } : {}) })
     // The passport after the quote, from memory: a list read again in between is caught by the list-proof comparison.
     // With it, the issuer's record from the same read of the list (`current`, currentOf): the halt and the pending
     // multiplier as the list says them now, beside the reading's.
     let pass = null, current = null
-    try { const pp = await passport(input.chain, input.token); pass = pp && pp.status === 200 ? pp.body : null; current = pass && pp.current ? pp.current : null } catch (_) { pass = null; current = null }
+    try { const pp = await passportNow(); pass = pp && pp.status === 200 ? pp.body : null; current = pass && pp.current ? pp.current : null } catch (_) { pass = null; current = null }
     const body = assemble({ input, sim: sim.body, passport: pass, current, now: now(), links: linksOf(input) })
     return { status: 200, body: withResolved(body, input) }
   }
-  return { run }
+  /**
+   * The refusal the check would give from memory, before any quote or node, or null: asked before a payment is taken. A
+   * `deny` is no refusal, it is what the check is asked for; an `unknown` because the issuer's list could not be read is.
+   */
+  async function look (raw, { fromText = false, ip = null, seen = null } = {}) {
+    const r = await run(raw, { fromText, ip, seen, look: true })
+    return r && refusedAs(r) ? r : null
+  }
+  return { run, look }
 }
 
 const CHECK_HEADERS = Object.freeze({ 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'cache-control': 'no-store' })
@@ -124,11 +137,12 @@ const CHECK_HEADERS = Object.freeze({ 'access-control-allow-origin': '*', 'acces
 // answered now (apps/stocks-web.mjs earlyAllowed: no key unit, no pass minute, never a 402 or a payment taken; counted
 // on the free minute as the gate would). An unknown chain goes that way: a request for a chain not served is refused
 // first and costs nothing a client paid for. Every other refusal still costs its one unit, as below.
+// `giveBack`: (req, charge, status) → gives a refused call's units back to a key or a pass (apps/stocks-web.mjs).
 // `refusalGate`: null, or (req, res, { units, cors }) → true when the route may send a refusal that costs its unit
 // (apps/stocks-web.mjs refusalGate: a key is charged it and a pass holder's minute counts it, as through the gate; a
 // client with neither has it counted on its free minute while room is left and is answered the 400 past it, never the
 // pass's 402 and never a payment taken). Null: the plain gate, as before.
-export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clientIp, now = Date.now, signed = null, early = null, refusalGate = null }) {
+export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clientIp, now = Date.now, signed = null, early = null, refusalGate = null, giveBack = () => {} }) {
   return async function routeCheck (req, res, url) {
     const startedAt = now()
     if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', CHECK_HEADERS)
@@ -175,8 +189,11 @@ export function createCheckRoute ({ checker, limitGate, readJsonBody, send, clie
     if (p.error) return refuse(400, p.error)
     const charge = {}
     const who = {}
-    if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge, who })) return
-    const r = await checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null })
+    const seen = {}
+    const first = answerFirst({ refused: refusedAs, look: () => checker.look(raw, { fromText, ip: clientIp(req), seen }), make: () => checker.run(raw, { fromText, ip: clientIp(req), charge, startedAt, partner: who.partner === true, partnerId: who.partnerId ?? null, seen }) })
+    if (await limitGate(req, res, { units: unitsOf(raw), cors: CHECK_HEADERS, charge, who, refuses: first.refuses })) return
+    const r = await first.answer()
+    if (refusedAs(r)) giveBack(req, charge, refusedAs(r))
     if (signedAsk && r.status === 200) r.body = { ...r.body, ...await signed(r.body, nonce) }
     return send(carry5xx(r, res), r.status, withNextBody('check_before_buy', r, p.input), undefined, { ...CHECK_HEADERS, ...(r.headers || {}) })
   }

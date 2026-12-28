@@ -149,6 +149,23 @@ copy followed in the evening, so the outside check was red for hours and every a
 **So: a deploy that changes anything in `KNOWN` is followed by the public export in the same sitting**, not next
 week. A false alert costs more than a late export: it is the thing that teaches everybody to ignore the alarm.
 
+## The comparison page: turning it on
+
+`/compare/<TICKER>` (one stock's tokens from two issuers side by side) is off unless the web process has
+`STP_COMPARE_PAGE=1` in its environment, exactly that value. Off, the address is an ordinary 404 and the page's modules
+are not loaded.
+
+1. On the host, `node --version` must be 22.18 or newer: the modules are TypeScript, which Node runs without a build
+   from there on. On an older one the page stays off and the log says `[compare] ... stays off`; the site runs as before.
+2. Append `STP_COMPARE_PAGE=1` to `/etc/pos/web.env` and restart `stp-web`.
+3. Open `/compare/<TICKER>` for a stock with a pool on both chains. The page is `noindex` and no page links to it.
+4. The page has no line in the changelog while it is off: the changelog is served in `/llms-full.txt` and in the docs, so
+   the line would name an address that is a 404. Add it in the release that shows the page.
+
+To turn it off, remove the line and restart. Before turning it on for good, read the issuers' documents again: the terms
+in `apps/stocks-compare-terms.ts` carry the day they were read, and the documents change. `apps/compare-page.test.mjs` pins them word for word, so a changed
+term is changed in both.
+
 ## Each release
 
 The protocol, every Monday, is [RELEASING.md](RELEASING.md): `node scripts/release.mjs <x.y.z> --summary "..."` moves `package.json`, `package-lock.json`, `server.json`, the changelog and README's table together, then the deploy, the export, the GitHub release, this registry publish (`scripts/mcp-registry-publish.sh`, by hand) and the guard. The guard takes a new version whenever a file npm ships changes (`packages/proofofstock-guard/shipped.json`, held in CI).

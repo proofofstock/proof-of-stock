@@ -55,6 +55,12 @@
       "expect": "FAIL the caps are pinned"
     },
     {
+      "name": "xStocks' cap raised",
+      "find": "dinari: 20, xstocks: 20 })",
+      "replace": "dinari: 20, xstocks: 200 })",
+      "expect": "FAIL the caps are pinned"
+    },
+    {
       "name": "the fallback cap raised",
       "find": "const GROWTH_FALLBACK = 20",
       "replace": "const GROWTH_FALLBACK = 200",

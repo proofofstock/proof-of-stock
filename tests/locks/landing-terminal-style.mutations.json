@@ -29,6 +29,18 @@
       "find": "max-width: var(--w-text); margin: 14px auto 0; padding: 0 4px; }",
       "replace": "padding: 0 4px; }",
       "expect": "FAIL they line up with the terminal"
+    },
+    {
+      "name": "the card's column grows to its longest value",
+      "find": "main.term .fields { grid-template-columns: minmax(0, 1fr); }",
+      "replace": "",
+      "expect": "FAIL a card's fields stay as wide as the card"
+    },
+    {
+      "name": "a long value stays on one line",
+      "find": "main.term .field .v { min-width: 0; white-space: normal; }",
+      "replace": "main.term .field .v { min-width: 0; }",
+      "expect": "FAIL a card's fields stay as wide as the card"
     }
   ]
 }

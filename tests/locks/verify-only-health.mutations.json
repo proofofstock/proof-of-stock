@@ -1,0 +1,52 @@
+{
+  "_finding": "The word the site leaves for stp-health on the chains served for verify alone (27.12): a state keeps the time it began, a file of another shape is not read, and none is left when no chain is on.",
+  "target": "apps/verify-only-health.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/verify-only-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one good look begins the time again",
+      "find": "good !== null && t - good >= CLEAR_MS ? null : s.bad_since",
+      "replace": "null",
+      "expect": "FAIL a state good for less than its time keeps the time it began; good for all of it, it begins anew"
+    },
+    {
+      "name": "a state never ends",
+      "find": "good !== null && t - good >= CLEAR_MS ? null : s.bad_since",
+      "replace": "s.bad_since",
+      "expect": "FAIL the first hours (bsc): one word on each issuer's waiting window, and one when it is over"
+    },
+    {
+      "name": "the file of a chain now off is left",
+      "find": "  if (dir) { try { fs.rmSync(healthFile(dir), { force: true }) }",
+      "replace": "  if (dir) { try { healthFile(dir) }",
+      "expect": "FAIL a file left by a chain that was on is removed at the next start"
+    },
+    {
+      "name": "another shape is taken for no state",
+      "find": "      if (!isObject(s)) return { why: 'another shape' }\n",
+      "replace": "      if (!isObject(s)) continue\n",
+      "expect": "FAIL a file that cannot be read, or of another shape, is told, never taken for good news"
+    },
+    {
+      "name": "a file that is not JSON is none",
+      "find": "return code === 'ENOENT' ? { none: true }",
+      "replace": "return true ? { none: true }",
+      "expect": "FAIL a file that cannot be read, or of another shape, is told, never taken for good news"
+    },
+    {
+      "name": "a file of any size is read",
+      "find": "if (fs.statSync(file).size > MAX_BYTES)",
+      "replace": "if (false)",
+      "expect": "FAIL a file larger than ours can be is not read"
+    },
+    {
+      "name": "the word is written in place",
+      "find": "  const tmp = `${file}.${process.pid}.tmp`\n",
+      "replace": "  const tmp = file\n",
+      "expect": "FAIL a write that fails half-way leaves the word before it whole"
+    }
+  ]
+}

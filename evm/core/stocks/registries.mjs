@@ -289,22 +289,47 @@ export function ondoCsvUrlOf (markdown) {
   return u.toString()
 }
 
-/** RFC 4180 CSV into rows of strings. Pure. Quoted fields may hold commas, quotes ("") and newlines. */
+/**
+ * A string of its own. V8 may make a slice of a long text a view into it, and one such view keeps the whole text alive;
+ * trim() may return a view too. UTF-16 both ways, so nothing in the string can change.
+ * @param {string} s
+ * @returns {string}
+ */
+const own = (s) => Buffer.from(s, 'utf16le').toString('utf16le')
+
+/**
+ * RFC 4180 CSV into rows of strings. Pure. Quoted fields may hold commas, quotes ("") and newlines.
+ *
+ * Every field is sliced from the text, never built up character by character: the list is read again and again inside
+ * the public web process, and a string per character is garbage many times the size of the file. A field may therefore
+ * be a view into `text`: a caller that keeps one for long copies it (own, above).
+ * @param {unknown} text
+ * @returns {string[][]}
+ */
 export function parseCsv (text) {
-  const rows = []
-  let row = [], f = '', q = false
   const s = String(text)
+  /** @type {string[][]} */
+  const rows = []
+  /** @type {string[]} */
+  let row = []
+  // The field so far is f, then the text from `start` to here; f is empty until a quote cuts the field into pieces.
+  let f = '', start = 0, q = false
+  const lastOfRow = (/** @type {string} */ v) => { row.push(v.endsWith('\r') ? v.slice(0, -1) : v); rows.push(row) }
   for (let i = 0; i < s.length; i++) {
-    const c = s[i]
+    const c = s.charCodeAt(i)
     if (q) {
-      if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++ } else q = false } else f += c
-    } else if (c === '"') q = true
-    else if (c === ',') { row.push(f); f = '' }
-    else if (c === '\n') { row.push(f.endsWith('\r') ? f.slice(0, -1) : f); rows.push(row); row = []; f = '' }
-    else f += c
+      if (c !== 34 /* " */) continue
+      if (s.charCodeAt(i + 1) === 34) i++ // a doubled quote: the slice below takes the first of the two, never the second
+      else q = false
+      f += s.slice(start, i)
+      start = i + 1
+    } else if (c === 34 /* " */) { f += s.slice(start, i); start = i + 1; q = true }
+    else if (c === 44 /* , */) { row.push(f + s.slice(start, i)); f = ''; start = i + 1 }
+    else if (c === 10 /* \n */) { lastOfRow(f + s.slice(start, i)); row = []; f = ''; start = i + 1 }
   }
   if (q) throw new Error('csv: an unterminated quoted field')
-  if (f !== '' || row.length) { row.push(f.endsWith('\r') ? f.slice(0, -1) : f); rows.push(row) }
+  f += s.slice(start)
+  if (f !== '' || row.length) lastOfRow(f)
   return rows.filter((r) => !(r.length === 1 && r[0] === ''))
 }
 
@@ -316,20 +341,23 @@ export function ondoRecordsOf (csvText, chainId) {
   if (rows.length < 2) throw new Error('ondo: the list has no rows')
   const head = rows[0].map((h) => h.trim())
   const at = (name) => head.indexOf(name)
+  const kept = (r, name) => str(own(r[at(name)].trim()))
   for (const h of [...ONDO_REQUIRED, column]) if (at(h) < 0) throw new Error(`ondo: the list has no "${h}" column`)
   const out = []
   const seen = new Set()
   for (const r of rows.slice(1)) {
     if (r.length !== head.length) throw new Error(`ondo: a row of ${r.length} fields under a header of ${head.length}`)
-    const cell = r[at(column)].trim()
+    // Every kept field is a copy (own): a view into the file would keep the whole file with it. Copied before low(), since
+    // a regular expression also holds on to the last string it matched.
+    const cell = own(r[at(column)].trim())
     if (!cell) continue // the token is not deployed on this chain
     const address = low(cell)
     if (!address) throw new Error('ondo: a cell in the chain column that is not an address')
     if (seen.has(address)) throw new Error('ondo: an address listed twice')
     seen.add(address)
     out.push({
-      issuer: 'ondo', chain_id: chainId, address, symbol: str(r[at('Symbol')].trim()), name: str(r[at('Name')].trim()), isin: str(r[at('ISIN')].trim()),
-      underlying_symbol: str(r[at('Stock Ticker')].trim()),
+      issuer: 'ondo', chain_id: chainId, address, symbol: kept(r, 'Symbol'), name: kept(r, 'Name'), isin: kept(r, 'ISIN'),
+      underlying_symbol: kept(r, 'Stock Ticker'),
       // Ondo's tokens are priced per token through a shares multiplier its list does not carry (its oracle is on Ethereum
       // and BNB Chain only): unknown here, never 1.
       multiplier: null, multiplier_pending: null, multiplier_pending_at: null,

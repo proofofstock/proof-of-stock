@@ -13,6 +13,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 ## [Unreleased]
 
 ### Added
+- **Three articles for a person who holds a stock token** (owner, 27.12), each read from the issuers' own documents and
+  linked to them: whether the token makes you a shareholder (`/articles/do-i-own-the-stock`), where the dividend and the
+  vote go (`/articles/stock-token-dividends-and-voting`), and what the documents say if the issuer, the firm holding the
+  shares or the listed company fails (`/articles/stock-token-issuer-bankruptcy`). They are in the sitemap, in llms.txt
+  and on /articles/.
 - **Articles: longer, dated pieces at /articles/** (owner, 25.12). Each one is a page of its own with an "Updated"
   line, the site's head and an Article in its JSON-LD, listed on /articles/, in the sitemap and in llms.txt, and linked
   from the footer and the docs home. The text is markdown rendered with every HTML tag from it shown as text and only
@@ -24,8 +29,16 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `/api/status/heartbeat`, `/api/status/limits` and `/api/status/sitemap` are described beside the other monitoring
   routes under `GET /api/status`, and `/api/exam/badge.json` has its own entry under `GET /api/exam`: what each answers,
   its parameters, its cost and its caching. The live audit no longer warns that they are undocumented.
+- **Alerts for the chains served for verify alone**, while one of them is on: a list that is not read or lost more than
+  half, most listings held, readings that are old, nodes that do not agree. The site writes how each chain stands to a
+  file on its own host; no answer changes, and with both switches off nothing is written or checked.
 
 ### Changed
+- **The article on closed-market prices** says why the price differs at night and at the weekend and what each of the
+  two prices is for, and that some venues trade US stocks overnight on weeknights.
+- **Corrected: Coinbase does publish a list of announced dividends and splits.** The article on trusting a pre-trade layer said that
+  we knew of no Coinbase source for pending multiplier changes. There is one, and the service does not read it yet. The
+  other articles that said so, or could be read so, are corrected.
 - **The B20 transfer rules are read in larger Multicall chunks** (owner, 24.12: the background reads cost more node
   calls than they needed). Each aggregate3 now carries up to a thousand calls instead of two hundred, so the same reads,
   at the same block, from the same two nodes, take several times fewer calls. The reads still run every 5 minutes and
@@ -59,6 +72,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     the host's node settles it. The second node's answer is never taken alone either: when the public node fails the
     events read, every slot is read, confirmed by the second. Base keeps its rule (confirmed, or every slot is read).
   - `/api/status` `code_reader.free_nodes` reads 2 on Robinhood Chain.
+- **Ondo's list is read with far less garbage** (memory of the public web process, 27.12). The CSV parser built every
+  field one character at a time; it now slices the fields out of the text and gives exactly the same rows. The records
+  kept between reads hold copies of their fields, never views that would keep the whole file in memory. No answer
+  changes.
 - **The home page is shorter: what it said twice is said once** (owner, 24.12, after an outside read of the page and a
   prototype). The comparison with a typical scanner is one line, "A scanner tells you what the token is. We tell you
   what your trade will do."; the running strip of gaps is gone (/now has them all); the look-alike board is one line
@@ -114,6 +131,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   says nothing about price, size or liquidity. `buy_ok` now comes only with `buy_allowed`, from check_before_buy.
   An agent that bought on `/verify` alone must call check_before_buy first. No code or action was added or removed.
   - A signed verdict made before this change with `issuer_listed` and `buy_ok` no longer verifies (R6_code).
+- **The mutation locks run in twenty-eight shards, and all but the newest lock are weighed from a full run's own logs**
+  (`scripts/lock-weights.json`). There were too many for twenty-four to stay within the time limit on a busy host; the
+  limit is as it was.
+- **The public copy's lock weight table names only the locks that are in it.** A row for a private lock had turned the
+  public CI red.
 - **The two heaviest browser canary locks are cut in two** (`tests/locks/canary-browser-checks-3` and `-4`, now also
   `-5` and `-6`). Same mutations, divided, the ones that run longest in files of their own, so no single canary lock
   weighs on one lock shard as much; `scripts/lock-weights.json` prices the parts until the next lock job logs replace
@@ -132,6 +154,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `0x07fEF10Bd1F4eEb26db3E55F37E5aE163Eed3EAC`, with new testnet stand-ins and test tokens; the contract sources are
   verified on Sourcify. It supersedes the earlier testnet guard. No halter or beater was granted at deployment. It protects
   nothing, and its tokens are worthless test tokens.
+- **The pictures shown with a shared link are redrawn** (owner, 27.12). The articles' pictures and the site's own picture
+  share one plainer, more serious style: a header with the site's name, the words, and one engraved drawing. The site's
+  picture no longer shows a terminal window or the address line under it. Each picture's description in words says what
+  the new drawing shows.
 - **The host's live simulate_buy probe runs about every 30 minutes instead of every 15** (owner, 25.12: fewer paid node
   calls). `stp-health` still runs every 15 minutes and reads the faults the site served on every pass; the probe's three
   calls run on every other pass, when 25 minutes or more have gone since the last run its state file keeps
@@ -205,6 +231,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - Tests hold it: `grant.test.mjs` runs the real `grant.mjs` against a stand-in node and expects it to end on its own
     (exit 0) a few seconds after the grant, with the page's connection still open; `buy.test.mjs` fails if any script
     of the skill calls `process.exit` again.
+- **A link to an article shows the article's own picture** (owner, 27.12). In a post on X or in Telegram every article
+  showed the home page's picture. Each article now has one of its own: its question in a few words and one drawing, with
+  the picture described in words for a reader who cannot see it.
 - **/status says what `/denylist.json` holds, not every open flag** (site audit, 24.12). Its row named the open flags of
   both chains as the file's size, while the free file names only the look-alikes first seen in the last 14 days. It now
   says "N addresses first seen in the last 14 days, of M open flags", from the new `lookalike_feed.in_window` and
@@ -241,6 +270,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   file. A yes wins over any other line, and stderr is never read as the answer. An answer that is not yes or no, for
   any unit, stops a deploy and a gate like drift; `POS_UNITS_DRIFT_UNKNOWN=warn` on `scripts/ship.sh` turns it into a
   `WARNING` naming the unit, for a transient fault checked by hand.
+- **PosGuard's pages no longer name an outside audit as a coming step.** None has been done and none is promised; the
+  contract stays on a testnet, and a mainnet step would be a separate decision.
+- **The recipe "Re-check before you sign" does not trust your clock alone.** With a slow clock its code took an expired
+  answer for a fresh one. It now also counts the answer's life from the moment you asked.
 - **The docs say what a held issuer price does to `check_before_buy`** (how-to and both references). The caution on a
   gap after the close, and its max(3 x the limit, 10%) cap, apply only while the reference is frozen since the close
   and still under an hour old. Once it is held, `max_premium` is `unknown`, `reference_held`, at any gap; a deny on an
@@ -285,6 +318,16 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - each step waits on the thing itself (animations run to their end, drawn frames) instead of a guessed time;
   - a page load may take up to a minute before the test calls it failed, and a failing step names itself.
   motion.js, the page and its animation are unchanged, and every mutation lock on the suite is still caught.
+- **A mutation lock no longer goes red because a suite's last lines were lost.** On Linux a Node suite that prints a lot
+  and then calls `process.exit()` throws away what the full pipe has not taken yet, and its FAIL line is among the last.
+  The harness then said that the line was absent from a mutation the suite had caught. A suite's writes now wait for the
+  harness (`scripts/lib/whole-output.mjs`), and nothing the suite starts inherits that. No lock asks for less than before.
+- **An MCP call costs its published units however its arguments are written.** The server takes other names for a field
+  (`address` for `token`, `amount_usd` for `usd`) and other spellings of a value (`"Base"`, `"100"`, a list in one string),
+  but the units were counted from the arguments as sent, so such a call was charged 1 unit instead of its price.
+  `simulate_buy` and `check_before_buy` are 10 units, 15 with a wallet; `scan_wallet` 15; `verify_stock_tokens` 1 per ten
+  addresses. A caller who used those names on the free minute gets about 6 simulations a minute instead of about 60, which
+  is the published price.
 - **A mutation run ends with everything it started** (Lead, 25.12: on the CI host a lock's `web-user.sh apply` and the
   `web-user-walk.py` under it were found alive days after their run). `scripts/mutate-lock.mjs` killed a suite on its
   time limit and nothing the suite had started. Each run now starts in a process group of its own
@@ -301,6 +344,31 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     else's), and a Node suite that exits there already takes the children it started with it.
   - Tested by `scripts/mutate-lock-children.test.mjs` (a suite that starts a grandchild and hangs) and held by two new
     locks, `tests/locks/run-group.mutations.json` and `tests/locks/mutate-lock-children.mutations.json`.
+- **A payment is no longer taken for a call that our own data already refuses.** A payment sent with a call used to be
+  taken first and the call looked at after it, so a few calls were paid for and then refused: an MCP batch with a chain we
+  do not serve, `/verify` while an issuer's list was not read, `/api/list` with an unknown hash. There is no refund, so the
+  order is now the other way round on every route and tool: the answer is made first, a refusal is sent and the payment is
+  left alone, and an answer is the one you get even if a list grows old while the payment settles.
+  - `simulate_buy`, `check_before_buy` and `scan_wallet` ask a node or a quote source, and that is not done for a call
+    that is not paid for yet. Their first steps are: the token, its verdict, the lists, and whether our node calls of the
+    minute are spent. The issuer's list read there is kept for `simulate_buy` and `check_before_buy`, so a list that grows
+    old while the payment settles does not fail them. A node or a quote source that fails after that can still fail a paid call; the pass it bought stays
+    live for its full time.
+  - Over MCP a call whose arguments are wrong, whatever word it names the chain by, is refused before its further units
+    are asked for, so a client with one unit left gets the reason and no offer; and a notification, which is never
+    answered, takes no payment.
+  - A `/verify` batch on a chain served for verify alone is worked out once, not twice.
+  - A call refused for what it asked keeps 1 unit of a key or a pass, and one that failed on our side none; over MCP either
+    keeps the call's own unit. On the free minute a refused call counts as before.
+  - An answer that comes with a 200 and gives nothing takes no payment either: a simulation our own data refuses (a ticker
+    that names no single token, a token we do not quote), and a `check_before_buy` that is `unknown` because the issuer's
+    list could not be read or does not settle the token yet. A `deny` is an answer and is paid for.
+  - Past the free minute, a caller whose payment was not taken has an allowance of refusals that our data had to be looked
+    at for: a free minute's worth of units a minute, 1 unit for a failure of ours. After it comes a 429 that says the
+    payment was not taken, when to ask again and where a pass is sold. A ticker refused there comes without its candidates,
+    and the answer says why.
+  - A pass is not sold where the caller's last minute leaves it no room for the call: it gets a 429 with the wait instead.
+  - The 402 offer, the prices and what an answered call costs are unchanged.
 - **PosGuard testnet anchors check: the clearAnchor simulations are capped per pass** (final review of the PosGuard
   audit fixes, before mainnet). The `posguard:anchors` pass of stp-health simulated `clearAnchor` for every watched
   token at once, so a long watch list could run past the pass's time and call budget. It now simulates at most a fixed
@@ -331,6 +399,13 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `multiplier_not_pending` holds only when the issuer's record says "none pending" in Robinhood's own word (an empty
   `pendingMultiplier`). A record where the field is missing, null or not a number now answers `unknown` (`no_source`)
   instead of reading as nothing pending. Robinhood's list carries the empty field today, so no answer changes now.
+- **A person who opens /verify with nothing to check is sent to the check box on the home page** (site review, 27.12),
+  not shown a JSON error. Redirected: only a browser that opens the bare address (no parameter, HTML preferred to
+  JSON, no payment, claim, login or key header). `/api/verify` is never redirected.
+- **The guides send a reader to xStocks' own products page for its contract addresses** (site review, 27.12), not to
+  its documentation home page, which has no such list.
+- **The passport says when the issuer gave no multiplier for a token** (site review, 27.12). Before, the line was left out,
+  as for a token with nothing to say. Only for Coinbase and Robinhood, whose lists carry multipliers.
 - **/stats calls them "probes" everywhere** (site audit, 24.12). The Agents view that hides clients whose name says
   probe, health, catalog, registry and the like reads "Without probes", and its notes, hover lines and empty states say
   the same. The page test now fails if the old word appears anywhere in the rendered page, attributes included, and the
@@ -346,6 +421,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The "Pricing in the footer" lock checks the footer again.** The footer check in the /pricing test runs before any
   server starts, so taking Pricing out of the footer fails that check instead of only stopping the server, and the
   lock breaks the link four ways.
+- **The terminal's card shows every value.** On a wide screen a long note made the card's rows wider than the card, so
+  the issuer, the prices and the rest of the values were cut off at its right edge. Rows now keep to the card and a long
+  value wraps. Phones already wrapped.
 
 ### Security
 - **An unknown chain is refused before the limit on every route that checks one** (audit of the chain checks, 25.12).
@@ -422,8 +500,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     more than 2 decimals, a policy field out of its range or kind) are refused with `-32602` before a payment held with
     the call is taken, as schema refusals already were, instead of an error result after the payment.
   - Known limit: a ticker `check_before_buy` cannot resolve to one issuer-listed token (`ticker_not_exact`,
-    `ticker_ambiguous`) is read against the list after the limit, so it still costs the call's full units and can come
-    after a payment; the contract address avoids it.
+    `ticker_ambiguous`) is read against the list after the limit, so it still costs the call's full units of the free
+    minute; the contract address avoids it. A payment sent with it is not taken.
 
 ## [0.12.0] - 2026-12-24
 

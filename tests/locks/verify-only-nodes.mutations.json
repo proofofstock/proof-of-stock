@@ -1,0 +1,106 @@
+{
+  "_finding": "A second opinion asked of one node alone could be the bad one at every run, for either chain (27.12): two more are asked, none twice, the run begins with a node by chance, and a node that stands still says nothing.",
+  "target": "apps/stocks-verify-only.mjs",
+  "runner": [
+    "node",
+    "apps/verify-only-nodes.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one other node is asked",
+      "find": "const OTHERS_ASKED = 2\n",
+      "replace": "const OTHERS_ASKED = 1\n",
+      "expect": "FAIL a pause (solana): told by the first run that begins with a good node, wherever the bad one is"
+    },
+    {
+      "name": "every node is asked",
+      "find": "const OTHERS_ASKED = 2\n",
+      "replace": "const OTHERS_ASKED = 9\n",
+      "expect": "FAIL a pause (solana): no node gives its word twice in a run, and no more than two others are asked"
+    },
+    {
+      "name": "the one that said otherwise is asked again",
+      "find": "asked: [...asked, by], said: rest",
+      "replace": "asked, said: rest",
+      "expect": "FAIL a pause (solana): told by the first run that begins with a good node, wherever the bad one is"
+    },
+    {
+      "name": "the one in doubt is asked again",
+      "find": "asked: [...asked, by], said: rest",
+      "replace": "asked: [by], said: rest",
+      "expect": "FAIL a pause (solana): the bad node's own word changes nothing"
+    },
+    {
+      "name": "one node changes our mind",
+      "find": "        doubts.set(f.by, (doubts.get(f.by) || new Map()).set(a, f))\n",
+      "replace": "        keep(a, f)\n",
+      "expect": "FAIL a pause (solana): the bad node's own word changes nothing"
+    },
+    {
+      "name": "runs begin with the next node in turn",
+      "find": "  const anyNode = () => Math.floor(random() * 0x7fffffff)\n",
+      "replace": "  let turn = 0\n  const anyNode = () => turn++\n",
+      "expect": "FAIL a late node is not the first asked every time a token is read (solana)"
+    },
+    {
+      "name": "a node that stands still is heard",
+      "find": "    if (had && f.slot <= had.slot) { had.slot = f.slot; return true }\n",
+      "replace": "",
+      "expect": "FAIL two nodes of three that stand still renew nothing: the old state is not given as read now"
+    },
+    {
+      "name": "only a slot that goes back is a standstill",
+      "find": "f.slot <= had.slot)",
+      "replace": "f.slot < had.slot)",
+      "expect": "FAIL two nodes of three that stand still renew nothing: the old state is not given as read now"
+    },
+    {
+      "name": "a slot far ahead shuts its node out for good",
+      "find": "{ had.slot = f.slot; return true }",
+      "replace": "return true",
+      "expect": "FAIL a node that once gave a slot far ahead is heard again after one answer"
+    },
+    {
+      "name": "one slot in one run is a standstill",
+      "find": "    if (had && now() - had.at < LOCK_RETRY_MS) return false\n",
+      "replace": "",
+      "expect": "FAIL every token of one answer counts, though all are of one slot"
+    },
+    {
+      "name": "a second word from a node that stands still counts",
+      "find": "if (heard && alike",
+      "replace": "if (alike",
+      "expect": "FAIL a second opinion of a node that stands still is none"
+    },
+    {
+      "name": "only the first node's doubts are settled",
+      "find": "let open = [...doubts].map(",
+      "replace": "let open = [...doubts].slice(0, 1).map(",
+      "expect": "FAIL doubts that began with two nodes are all settled in the run"
+    },
+    {
+      "name": "only the first node that contradicted is followed",
+      "find": "for (const [by, rest] of apart) still.push",
+      "replace": "for (const [by, rest] of [...apart].slice(0, 1)) still.push",
+      "expect": "FAIL ...and so are those that two other nodes contradicted"
+    },
+    {
+      "name": "second opinions begin at the first node of the list",
+      "find": "start, without: asked })",
+      "replace": "start: 0, without: asked })",
+      "expect": "FAIL the second opinion is the next node's, not the first one's of the list"
+    },
+    {
+      "name": "a standstill begins anew at each answer",
+      "find": "{ had.slot = f.slot; return true }",
+      "replace": "{ had.slot = f.slot; had.at = now(); return true }",
+      "expect": "FAIL a node that stands still is not heard at its second call either"
+    },
+    {
+      "name": "one height for a node of two chains",
+      "find": "`${chain} ${f.by}`",
+      "replace": "`${f.by}`",
+      "expect": "FAIL a node of two chains is held against its own slot on each"
+    }
+  ]
+}

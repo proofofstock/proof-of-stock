@@ -8,7 +8,8 @@
 // answers as for any unknown chain, and nothing has to remember to say "not here".
 //
 // A capability is a promise of the whole path behind it, not of one function:
-//   verify            the issuer's list is read and /verify, verify_stock_tokens, find and badges answer for the chain
+//   verify            the issuer's list is read and /verify, verify_stock_tokens and badges answer for the chain
+//   find              find_stock_token and /api/find search the chain's lists
 //   passport          get_stock_passport and the token page
 //   impostors         the look-alike list, /impostors, /denylist.json and the digest
 //   peg               the price recorder: pools against the issuer's reference, the premium, the daily series, signals
@@ -26,19 +27,48 @@
 // sequencer is read as up. The field is required in every entry and not derived from anything: a new chain says it
 // explicitly, and a chain that has a sequencer with no reader for it is "not read", never up.
 //
+// ⚠ A CHAIN BEHIND A SWITCH (SWITCHED below) is not in the table at all until its environment variable is exactly "1" when
+// the process starts: no enum, no page, no feed names it, and ?chain=<it> is answered as any unknown chain is
+// (apps/bnb-chain-off.test.mjs, apps/solana-off.test.mjs). A chain with `verify` alone is served by apps/stocks-verify-only.mjs; the maps of the
+// price recorder (scripts/stocks/stock-peg.mjs CHAINS) hold the chains with every capability and never see it.
+//
 // Static copies that cannot import this module (the browser scripts under apps/stocks-web/, the published npm packages,
 // the JSON schemas) keep their own literal lists; apps/chains-consistency.test.mjs holds each of them equal to the list
 // here, so they cannot drift silently.
 
-/** @typedef {'verify'|'passport'|'impostors'|'peg'|'simulate'|'check_before_buy'|'signed'|'wallet_scan'|'tokenlist'} Capability */
-/** @typedef {'evm'} AddressKind */
+/** @typedef {'verify'|'find'|'passport'|'impostors'|'peg'|'simulate'|'check_before_buy'|'signed'|'wallet_scan'|'tokenlist'} Capability */
+/** @typedef {'evm'|'solana'} AddressKind */
 /** @typedef {{ readonly address_kind: AddressKind, readonly sequencer: boolean, readonly capabilities: readonly Capability[] }} ChainEntry */
 
 /** @type {readonly Capability[]} */
-export const CAPABILITIES = Object.freeze(['verify', 'passport', 'impostors', 'peg', 'simulate', 'check_before_buy', 'signed', 'wallet_scan', 'tokenlist'])
+export const CAPABILITIES = Object.freeze(['verify', 'find', 'passport', 'impostors', 'peg', 'simulate', 'check_before_buy', 'signed', 'wallet_scan', 'tokenlist'])
 
 /** @type {readonly Capability[]} */
 const ALL = Object.freeze([...CAPABILITIES])
+
+/** @type {readonly Capability[]} */
+const VERIFY_ONLY = Object.freeze(/** @type {Capability[]} */ (['verify']))
+
+/**
+ * Chains served only while their switch is on: the variable that turns each on, and its entry in the table then.
+ * @type {Readonly<Record<string, ChainEntry & { readonly env: string }>>}
+ */
+const SWITCHED = Object.freeze(Object.assign(Object.create(null), {
+  // BNB Chain: a chain of its own, with no sequencer. Off by default; nothing on it but the issuer-list answer.
+  bsc: Object.freeze({ address_kind: 'evm', sequencer: false, capabilities: VERIFY_ONLY, env: 'STP_CHAIN_BSC' }),
+  // Solana: no EVM chain, so its addresses are base58 and nothing of an EVM reader applies. Off by default, the same one answer.
+  solana: Object.freeze({ address_kind: 'solana', sequencer: false, capabilities: VERIFY_ONLY, env: 'STP_CHAIN_SOLANA' }),
+}))
+/** Every chain that has a switch, on or off. @type {readonly string[]} */
+export const SWITCHED_CHAIN_IDS = Object.freeze(Object.keys(SWITCHED))
+/**
+ * Whether a switched chain is on: its variable is exactly "1". Anything else ("true", "on", " 1") leaves it off, so a
+ * typo never opens a chain.
+ * @param {string} chain
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {boolean}
+ */
+export const chainSwitchedOn = (chain, env = process.env) => Object.hasOwn(SWITCHED, chain) && env[SWITCHED[chain].env] === '1'
 
 // No prototype: a chain named "constructor" or "__proto__" must not find an inherited member.
 /** @type {Readonly<Record<string, ChainEntry>>} */
@@ -47,6 +77,8 @@ const CHAIN_TABLE = Object.freeze(Object.assign(Object.create(null), {
   base: Object.freeze({ address_kind: 'evm', sequencer: true, capabilities: ALL }),
   // Robinhood Chain: no sequencer feed is read and none gates its comparisons, as before this module.
   robinhood: Object.freeze({ address_kind: 'evm', sequencer: false, capabilities: ALL }),
+  // The switched chains that are on, after the others: read once, at start.
+  ...Object.fromEntries(SWITCHED_CHAIN_IDS.filter((c) => chainSwitchedOn(c)).map((c) => [c, SWITCHED[c]])),
 }))
 
 /** Every chain served, in display order. @type {readonly string[]} */
@@ -89,7 +121,20 @@ export function chainsFor (capability) {
 }
 
 /**
- * How the chain writes an address: 'evm' (0x + 40 hex). null for a chain not served.
+ * The chains that answer `verify` and nothing else, in display order: apps/stocks-verify-only.mjs serves them, every
+ * other route and tool refuses them as unknown.
+ * @returns {readonly string[]}
+ */
+export const verifyOnlyChains = () => CHAIN_IDS.filter((c) => { const caps = CHAIN_TABLE[c].capabilities; return caps.length === 1 && caps[0] === 'verify' })
+/**
+ * The capabilities a served chain does not have, in the table's order: what an answer about it cannot say.
+ * @param {string} chain
+ * @returns {readonly Capability[]}
+ */
+export const missingCapabilities = (chain) => (isChain(chain) ? CAPABILITIES.filter((c) => !CHAIN_TABLE[chain].capabilities.includes(c)) : CAPABILITIES)
+
+/**
+ * How the chain writes an address: 'evm' (0x + 40 hex) or 'solana' (base58, 32 bytes, case kept). null for a chain not served.
  * @param {unknown} chain
  * @returns {AddressKind | null}
  */

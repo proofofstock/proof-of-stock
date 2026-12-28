@@ -1,0 +1,40 @@
+{
+  "_finding": "Every article shared the home page's link-preview picture, so a post that linked an article showed the home page (owner, 27.12). Each has its own now, never older than its words.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/article-cards.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page keeps the shared picture",
+      "find": "type: 'article', ...seo, ...own, jsonLd: articleJsonLd(",
+      "replace": "type: 'article', ...seo, jsonLd: articleJsonLd(",
+      "expect": "FAIL tokenized-stock-price-when-market-closed: the page names its own picture, with the picture's version"
+    },
+    {
+      "name": "the link has no version, so X keeps the old picture",
+      "find": "/card.png?v=${card.version}`, imageAlt: card.alt, imageWidth: ARTICLE_CARD_W",
+      "replace": "/card.png`, imageAlt: card.alt, imageWidth: ARTICLE_CARD_W",
+      "expect": "FAIL tokenized-stock-price-when-market-closed: the page names its own picture, with the picture's version"
+    },
+    {
+      "name": "the picture's words are the home page's",
+      "find": "imageAlt: card.alt, imageWidth: ARTICLE_CARD_W",
+      "replace": "imageWidth: ARTICLE_CARD_W",
+      "expect": "FAIL tokenized-stock-price-when-market-closed: the picture in words is its own"
+    },
+    {
+      "name": "the Article data keeps the shared picture",
+      "find": "image: own.image || seo.image",
+      "replace": "image: seo.image",
+      "expect": "FAIL tokenized-stock-price-when-market-closed: the Article data names the same picture"
+    },
+    {
+      "name": "the picture's link gives the page",
+      "find": "      if (file) {\n        const card = articleCards.get(slug)",
+      "replace": "      if (false) {\n        const card = articleCards.get(slug)",
+      "expect": "FAIL tokenized-stock-price-when-market-closed: its link gives that file as a picture a cache may keep"
+    }
+  ]
+}

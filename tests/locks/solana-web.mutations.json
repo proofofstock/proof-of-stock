@@ -1,0 +1,28 @@
+{
+  "_finding": "An address of another chain's form is refused before any charge, and no route changes a base58 letter (27.12).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/solana-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a batch takes any address on Solana",
+      "find": "(base58 ? !normAddress(asked, a) :",
+      "replace": "(base58 ? false :",
+      "expect": "FAIL one of them in a batch: 400 without a payment too, not the offer"
+    },
+    {
+      "name": "the early check lowers the address",
+      "find": "address: String(a || ''), records: null",
+      "replace": "address: String(a || '').toLowerCase(), records: null",
+      "expect": "FAIL a held mint: 503, and the payment is not taken"
+    },
+    {
+      "name": "the changed case waits for the gate",
+      "find": "    if (changed >= 0) return",
+      "replace": "    if (false) return",
+      "expect": "FAIL a listed address in another letter case: 400 without a payment too, not the offer"
+    }
+  ]
+}

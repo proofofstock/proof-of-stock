@@ -24,6 +24,10 @@ const LITERAL = /(?:\berror: |\bunavailable\(|\.unchecked = |export const (?:BUS
 
 // What each ${…} holds, by its exact text: a sample of the value it is filled with. An expression not here fails.
 const SAMPLE = {
+  "VERIFY_CHAINS.join(', ')": 'base, robinhood',
+  'LETTER_CASE_CHANGED.error': 'the letter case of this address was changed',
+  'addressFormOf(chain)': '0x followed by 40 hex characters',
+  "addressFormOf(asked) ?? '0x followed by 40 hex characters'": '0x followed by 40 hex characters',
   "Object.keys(CHAINS).join(', ')": 'base, robinhood',
   "chains.join(', ')": 'base, robinhood',
   'REGISTRY_FRESH_S / 60': '30',
@@ -44,6 +48,7 @@ const SAMPLE = {
   badT: '3',
   MAX_SYMBOLS: '20',
   bad: '2',
+  changed: '1',
   "TYPE_NAMES.join(', ')": 'issuer_listed, b20_rule_changed, pool_gone',
   "chainsFor('verify').join(', ')": 'base, robinhood',
   "chainsFor('check_before_buy').join(', ')": 'base, robinhood',
@@ -52,6 +57,7 @@ const SAMPLE = {
 
 // Reached over HTTP only, never as an MCP tool's error (the routes named): each by its literal as written.
 const HTTP_ONLY = new Set([
+  '`receipt and signed are not available on ${chain}`', // /verify on a chain served for verify alone; the MCP tool refuses signed itself
   "'paid passes are not enabled'", '`no pass is sold now: the free minute is ${RATE.perMinute} units, as much as a pass gives (${x402.passRate})`', // /api/pass
   "'the 30-day key is not on sale on this server; write to hello@proofofstock.com'", "'method not allowed: POST the key in X-POS-Key'", "'this key is not a 30-day key bought here: it needs no session'", "'this server holds no 30-day keys'", "'your payment is settled and kept, and nothing more is taken, but the paying wallet could not be read, so no key was written. Ask again later with the same payment header (and the same X-POS-Claim), or write to hello@proofofstock.com with this ref; never pay again'", "'a new key for this payment is signed for by the wallet that paid: sign this message (personal_sign) and ask again with X-POS-Reissue-Nonce and X-POS-Reissue-Signature'", "'the payment module answered in a way this route does not know; no key was written. Write to hello@proofofstock.com'", "'the key could not be noted as received right now; send the same request again in a minute'", "'that is not this payment\\'s key'", "'X-POS-Claim must be 64 hex characters (32 random bytes of your own); nothing was taken'", // /api/key30
   "'no anchor directory on this server'", "'no anchor written yet'", '`no Base transaction in the last ${Math.min(days.length, 4)} anchors`', // /anchors/ routes
@@ -59,13 +65,13 @@ const HTTP_ONLY = new Set([
   '`${what} need a 30-day key; the last ${CASES_FREE_DAYS} days are free`', // /api/history/cases, older events without a partner key
   "'the history series is sold with paid passes, which are not enabled on this server'", "'the series could not be read; no credits were spent'",
   "'POST one JSON-RPC message; this server offers no SSE stream'", "'POST the arguments as a JSON body, with nothing in the URL'",
-  "'method not allowed'", "'not found'", "'the picture is not ready; try again in a minute'", "'no such page'", "'no such guide'", "'no such article'", "'internal error'", // HTTP framing
+  "'method not allowed'", "'not found'", "'the picture is not ready; try again in a minute'", "'no such page'", "'no such guide'", "'no such article'", "'no picture for this article'", "'internal error'", // HTTP framing
   '`the ${t.missing.join(\' and \')} issuer list has not been read in the last ${REGISTRY_FRESH_S / 60} minutes; no token list is given from an old copy`',
   "'the token list failed its own schema check and is withheld'", '`the ${unread.join(\' and \')} list of flags could not be checked against the issuer list right now`',
   "'the list failed its own check and is withheld'", "'no list with this hash: neither read recently nor in the archive'", // /tokenlist, /denylist, /lists
   '`the ${t.missing.join(\' and \')} list of flags could not be checked against the issuer list right now`', "'the impostor token list failed its own schema check and is withheld'", // /tokenlist-impostors.json
   '`no look-alike first seen in the last ${PUBLIC_WINDOW_DAYS} days can be listed with its decimals right now; a token list needs one entry at least`',
-  "'give address or addresses, not both'", "'addresses needs at least one address'", '`addresses[${bad}] must be 0x followed by 40 hex characters`',
+  "'give address or addresses, not both'", "'addresses needs at least one address'", '`addresses[${bad}] must be ${addressFormOf(asked) ?? \'0x followed by 40 hex characters\'}`', '`addresses[${changed}]: ${LETTER_CASE_CHANGED.error}`',
   '`give chain and address, for example ${example} (the route is described at ${docsUrl})`', // /api/verify query parsing
   "'paid passes are not enabled on this server'", "'date needs a chain'", "'until must be an ISO time'", "'event must be one of opened, kind_changed, listed, gone'",
   "'token needs a chain'", "'token must be a 0x address'", '`event must be one of ${POOL_EVENTS.join(\', \')}`', "'q is required'", // /api/history, /api/pools, /api/find

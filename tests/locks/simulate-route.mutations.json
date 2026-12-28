@@ -8,13 +8,13 @@
   "mutations": [
     {
       "name": "the route's units are set to 1",
-      "find": "    if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who })) return",
-      "replace": "    if (await limitGate(req, res, { units: 1, cors: SIM_HEADERS, charge, who })) return",
+      "find": "if (await limitGate(req, res, { units: simulateUnits(p.input), cors: SIM_HEADERS, charge, who, refuses: first.refuses })) return",
+      "replace": "if (await limitGate(req, res, { units: 1, cors: SIM_HEADERS, charge, who, refuses: first.refuses })) return",
       "expect": "FAIL ...and on the route: six calls a free minute"
     },
     {
       "name": "the MCP units are set to 1",
-      "find": "parseSimulate(m.params.arguments ?? {}).error ? 1 : simulateUnits(m.params.arguments)",
+      "find": "parseSimulate(args ?? {}).error ? 1 : simulateUnits(args)",
       "replace": "1",
       "expect": "FAIL the units in batchUnits()"
     },

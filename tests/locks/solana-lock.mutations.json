@@ -1,0 +1,34 @@
+{
+  "_finding": "On Solana a listed mint must be under an authority the issuer publishes (27.12): another one, none, or wallets not read lately hold the listing.",
+  "target": "evm/core/stocks/chain-lock.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/chain-lock.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any mint authority passes",
+      "find": "wallets.has(reading.mintAuthority) ? null",
+      "replace": "true ? null",
+      "expect": "FAIL one it does not publish, none at all, or none read: held"
+    },
+    {
+      "name": "a mint without an authority passes",
+      "find": "return typeof reading.mintAuthority === 'string' && wallets.has(reading.mintAuthority) ? null",
+      "replace": "return reading.mintAuthority == null || wallets.has(reading.mintAuthority) ? null",
+      "expect": "FAIL one it does not publish, none at all, or none read: held"
+    },
+    {
+      "name": "wallets never read pass",
+      "find": "  if (wallets === undefined) return null\n",
+      "replace": "  if (!wallets) return null\n",
+      "expect": "FAIL the wallets never read, or too long ago: held as unread"
+    },
+    {
+      "name": "old wallets stand",
+      "find": " || now - wallets.at > LOCK_FRESH_MS) return 'issuer_wallets_unread'",
+      "replace": ") return 'issuer_wallets_unread'",
+      "expect": "FAIL the wallets never read, or too long ago: held as unread"
+    }
+  ]
+}

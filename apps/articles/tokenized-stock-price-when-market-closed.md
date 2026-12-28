@@ -4,14 +4,14 @@ h1: "Why a tokenized stock drifts from its reference price when the US market is
 title: "Why a tokenized stock drifts from its reference price when the US market is closed · Proof of Stock"
 description: "Tokenized stock pools trade all weekend while the issuer's price stands still. Why a gap opens, and how an agent should read it before it buys."
 published: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 A tokenized stock has two prices: one in its on-chain pool, which trades around the clock, and a reference from the token's issuer, which follows the US-listed stock and can stand still when that market is shut. The pool can still move over a weekend while the reference does not, so a gap opens, and until the stock trades again no reference price tells whether it is news or noise.
 
 ## Two prices, two clocks
 
-A tokenized stock is a blockchain token that follows one listed share. Its first price is the issuer's reference. On the Base blockchain, Coinbase publishes a net asset value (NAV) per token in its token records. On Robinhood Chain, Robinhood publishes a bid and an ask for each token. Both references track a share listed in the US. It trades in a regular session from 9:30 a.m. to 4:00 p.m. New York time, with pre-market from 4:00 a.m. and after-hours until 8:00 p.m. (5:00 p.m. on days when the regular session closes early).
+A tokenized stock is a blockchain token that follows one listed share. Its first price is the issuer's reference. On the Base blockchain, Coinbase publishes a net asset value (NAV) per token in its token records. On Robinhood Chain, Robinhood publishes a bid and an ask for each token. Both references track a share listed in the US. It trades in a regular session from 9:30 a.m. to 4:00 p.m. New York time, with pre-market from 4:00 a.m. and after-hours until 8:00 p.m. (5:00 p.m. on days when the regular session closes early). Some venues also trade overnight on weeknights; see below.
 
 The second is the pool: an exchange contract (Uniswap, Aerodrome) that prices the token against, usually, a dollar stablecoin. It has no hours.
 
@@ -25,11 +25,21 @@ The two numbers are usually minutes apart in the session, days apart on a weeken
 
 ## What changes when the market closes
 
-**The reference stops.** Every move in the pool then shows up as gap.
+**The reference can stop.** While it stands still, every move in the pool shows up as gap.
 
 **The pool still moves.** News, a related market or one large swap can move it.
 
 **Less arbitrage pulls it back.** A weekend offers no live stock price to hedge against, so a gap can stay open.
+
+## Why is the price different at night and at the weekend, and which one is right?
+
+The token's pool trades around the clock. The issuer's reference moves only when new prices for the share reach it. When they stop, or the reference does not take them in, the two can drift apart. Neither is wrong: they answer different questions.
+
+**Weeknights.** On some venues US stocks now trade for most of the night. [NYSE Arca's hours page](https://www.nyse.com/trade/hours-calendars), read on 27 December 2026, lists an overnight session from 9:00 p.m. to 4:00 a.m. New York time, Sunday to Thursday nights. [Blue Ocean](https://blueocean-tech.io/), a trading venue outside the exchanges, covers 8:00 p.m. to 4:00 a.m. on the same nights. So the reference can still move, but each issuer has its own rule. For Coinbase's tokens that have a price feed, [Base's docs](https://docs.base.org/specifications/b20/tokenized-stocks) say that the feed holds its last value when overnight trading is thin. They do not say how thin.
+
+**Weekends and holidays.** After Friday's late session, which normally ends at 8:00 p.m., those two venues stay shut until Sunday evening. NYSE Arca also skips the night before a market holiday; Blue Ocean's page does not mention holidays. The pool stays open, so it can react to news before the reference does. One large order can move it too.
+
+**Which one is right?** The pool shows what a very small trade in the token costs now; a larger order gets a worse price. The reference shows the issuer's last published value. The gap between them is a premium or a discount, and whoever trades at the pool's price accepts it. Neither tells you where the stock will open. Before you compare them, look at how old the reference is, and at a quote for your own amount.
 
 ## What the readings show
 
@@ -54,7 +64,7 @@ We suspect errors, with gaps far above 5%, on one token in the Robinhood live-qu
 
 ## The Christmas closure
 
-On Thursday 24 December 2026, the [New York Stock Exchange](https://www.nyse.com/markets/hours-calendars) closed early, at 1:00 p.m. New York time, with late sessions until 5:00 p.m. With Christmas Day and the weekend, the next regular session is Monday 28 December at 9:30 a.m., about 92 hours later.
+On Thursday 24 December 2026, the [New York Stock Exchange](https://www.nyse.com/trade/hours-calendars) closed early, at 1:00 p.m. New York time, with late sessions until 5:00 p.m. With Christmas Day and the weekend, the next regular session was due on Monday 28 December at 9:30 a.m., about 92 hours later.
 
 Just after 3 p.m. New York time on 24 December, the [/now](https://proofofstock.com/now) page showed 13 Coinbase tokens on Base with a current price. Of those, 12 carried the asterisk that marks a held issuer price: the NAV was an hour or more old. The largest gap on Base was 0.50%. On Robinhood Chain, 57 tokens had a current price. Robinhood was still quoting most of them after the close, and 1 was marked held. The largest gap there was 0.97%.
 

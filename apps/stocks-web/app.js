@@ -660,6 +660,22 @@
   // ---------- the passport ----------
   const field = (k, v, small) => h('div', { class: 'field' }, h('span', { class: 'k' }, k), h('span', { class: 'dots-fill' }), h('span', { class: 'v' }, v, small ? h('small', null, small) : null))
 
+  // ── multiplier line: begin (apps/passport-multiplier.test.mjs runs this block as it stands)
+  // Coinbase's and Robinhood's lists carry a multiplier for each token. Ondo's list has none for these chains and
+  // Dinari's factory says nothing of one (evm/core/stocks/registries.mjs), so their null is no missing figure.
+  const MULTIPLIER_ISSUERS = ['coinbase', 'robinhood']
+  // A multiplier of exactly 1 with nothing pending says nothing. Null from an issuer that publishes them is said, so
+  // that unknown does not look like "nothing special" (site review, 27.12).
+  function multiplierField (i) {
+    const pending = i.multiplier_pending != null ? 'pending ' + i.multiplier_pending : null
+    if (i.multiplier == null) {
+      if (!pending && !MULTIPLIER_ISSUERS.includes(i.name)) return null
+      return field('multiplier', 'unknown', 'the issuer gave no figure for this token' + (pending ? ' · ' + pending : ''))
+    }
+    return Number(i.multiplier) !== 1 || pending ? field('multiplier', String(+Number(i.multiplier).toFixed(6)), pending) : null
+  }
+  // ── multiplier line: end
+
   /** The plain-words line under the fields. Under 0.5% apart is "about the issuer price" and not coloured; under 2% "a bit"; more "noticeably". */
   // Each reason a difference could not be computed gets its own sentence, so the line never contradicts the fields above it.
   function bottomLine (p) {
@@ -888,8 +904,7 @@
       ...(l && l.liquidity && i.minted !== false ? [field('pool depth', h('span', { class: l.liquidity.thin ? 'warn' : '' }, l.liquidity.deepest_pool_usd == null ? 'under ' + big(10000) : big(l.liquidity.deepest_pool_usd)), l.liquidity.thin ? 'thin liquidity: a trade of a few thousand dollars can move the price' : 'deepest pool, both sides')] : []),
       field('on-chain vs issuer', h('span', null, h('span', { class: sign(l && l.premium) }, blank(pct(l && l.premium))), l && l.premium != null ? gapBadge(p.market) : null), l && l.premium != null ? '+ means on-chain costs more' + (l.age_s != null ? ' · read ' + age(l.age_s) : '') + (p.market && p.market.reference_frozen_since ? ' · ' + p.market.note : '') : 'nothing to compare'),
       field('market', (SESSION[m.session] || m.session) + (m.holiday ? ' · ' + m.holiday : m.reason === 'weekend' ? ' · weekend' : '')),
-      // A multiplier of exactly 1 with nothing pending says nothing; it is shown only when it matters.
-      i.multiplier != null && (Number(i.multiplier) !== 1 || i.multiplier_pending != null) ? field('multiplier', String(+Number(i.multiplier).toFixed(6)), i.multiplier_pending != null ? 'pending ' + i.multiplier_pending : null) : null,
+      multiplierField(i),
       i.isin ? field('isin', i.isin) : null)
 
     const folds = []

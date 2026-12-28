@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "no server-wide cap",
-      "find": "    const np = nodePermit(paid, shareKey)\n",
+      "find": "    const np = nodePermit(paid, shareKey, gate.look === true)\n",
       "replace": "    const np = true\n",
       "expect": "FAIL past the minute's node answers, every client is \"busy\""
     },

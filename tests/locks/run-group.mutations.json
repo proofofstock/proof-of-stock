@@ -103,6 +103,17 @@
         "darwin"
       ],
       "platforms_why": "a run in flight is only reached through its process group there; on Windows libuv ends the child tree when the harness exits, so the deadline case passes either way"
+    },
+    {
+      "name": "a suite's last lines can be lost again",
+      "find": "env: wholeOutputEnv(cmd, opts.env ?? process.env),",
+      "replace": "env: opts.env,",
+      "expect": "FAIL all a suite printed before process.exit() arrives, its last line too",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "platforms_why": "Windows writes to a pipe without a queue already, so the mutation changes nothing there"
     }
   ]
 }

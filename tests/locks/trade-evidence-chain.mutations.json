@@ -1,0 +1,112 @@
+{
+  "_finding": "Trade evidence, step one: the facts of a transaction count only when nodes of two different operators gave the same ones, parsed strictly.",
+  "target": "scripts/lib/trade-evidence/chain.ts",
+  "runner": [
+    "node",
+    "scripts/trade-evidence.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "two nodes that differ: the first is believed",
+      "find": "  if (sameKey(facts[0]) !== sameKey(facts[1])) return",
+      "replace": "  if (false) return",
+      "expect": "FAIL two nodes that differ on the amount: cannot tell"
+    },
+    {
+      "name": "one node is enough",
+      "find": "  if (got.length < 2) {\n",
+      "replace": "  if (got.length < 1) {\n",
+      "expect": "FAIL only one node answers: cannot tell"
+    },
+    {
+      "name": "one operator counts twice",
+      "find": "  const nodes = independent(rpcs)",
+      "replace": "  const nodes = [...rpcs]",
+      "expect": "FAIL ...so two nodes of one operator are not enough"
+    },
+    {
+      "name": "this machine is many operators",
+      "find": "  return (oneByOperator([...urls]) as string[]).filter((u) => {\n",
+      "replace": "  return (oneByOperator([...urls]) as string[]).filter((u) => {\n    if (u) return true\n",
+      "expect": "FAIL two addresses of one operator are one vote"
+    },
+    {
+      "name": "one node calling it final is enough",
+      "find": "got.every((f) => f.final)",
+      "replace": "got.some((f) => f.final)",
+      "expect": "FAIL one of the two has not seen it final"
+    },
+    {
+      "name": "the chain id is not looked at",
+      "find": "if (count(await call('eth_chainId', [])) !== chainId)",
+      "replace": "if (count(await call('eth_chainId', [])) === 0)",
+      "expect": "FAIL a node on another chain is not counted"
+    },
+    {
+      "name": "a log taken back counts",
+      "find": "l.removed === true || ",
+      "replace": "",
+      "expect": "FAIL a node that gives a log taken back is not counted"
+    },
+    {
+      "name": "the same log counts twice",
+      "find": "    if (at <= last) throw malformed()\n",
+      "replace": "",
+      "expect": "FAIL a node that gives the same log twice is not counted"
+    },
+    {
+      "name": "the block is not looked up by its number",
+      "find": "hex(b.hash, 64) !== blockHash || ",
+      "replace": "",
+      "expect": "FAIL a node that gives a block that is not on its own chain is not counted"
+    },
+    {
+      "name": "another transaction's receipt is taken",
+      "find": "  if (hex(r.transactionHash, 64) !== hash || hex(t.hash, 64) !== hash) throw malformed()\n",
+      "replace": "",
+      "expect": "FAIL a node that gives another transaction's receipt is not counted"
+    },
+    {
+      "name": "nodes named only by an address are each an operator",
+      "find": "if (operatorName(operatorOf(u)) && !/",
+      "replace": "if (!/",
+      "expect": "FAIL ...and so are all nodes that do not say who runs them"
+    },
+    {
+      "name": "the block the answer names is left out of the comparison",
+      "find": "(_, v) => (typeof v === 'bigint' ? v.toString() : v)",
+      "replace": "(k, v) => (k === 'answerBlock' ? undefined : typeof v === 'bigint' ? v.toString() : v)",
+      "expect": "FAIL two nodes that differ on the block the answer names"
+    },
+    {
+      "name": "the receipt and the transaction need not name one sender",
+      "find": "  if (hex(t.from, 40) !== from || (",
+      "replace": "  if ((",
+      "expect": "FAIL a node that gives one sender in the receipt and another in the transaction"
+    },
+    {
+      "name": "a node may send the reader elsewhere",
+      "find": "redirect: 'error'",
+      "replace": "redirect: 'follow'",
+      "expect": "FAIL a node that sends the reader elsewhere is not followed"
+    },
+    {
+      "name": "any number is a time",
+      "find": "if (n < 1 || n > 99_999_999_999) throw malformed(); ",
+      "replace": "if (n < 1 || n > 99_999_999_999) return 1; ",
+      "expect": "FAIL a time of the block past what a date can hold"
+    },
+    {
+      "name": "one node has it, and the report says that none do",
+      "find": "missing >= 2 && !got.length ? 'not_found'",
+      "replace": "missing >= 2 ? 'not_found'",
+      "expect": "FAIL one node has it and two do not"
+    },
+    {
+      "name": "any block passes for the one the answer names",
+      "find": "      if (count(o.number) !== answerBlock) throw malformed()\n",
+      "replace": "",
+      "expect": "FAIL a node that gives another block than the one the answer names"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_finding": "The page ships off. Off must mean the ordinary 404 and not one TypeScript module loaded: a host whose Node cannot run them must still run the site, and only the value 1 may turn it on.",
+  "target": "apps/stocks-compare-switch.mjs",
+  "runner": [
+    "node",
+    "apps/compare-switch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any value turns it on",
+      "find": "env.STP_COMPARE_PAGE === '1'",
+      "replace": "!!env.STP_COMPARE_PAGE",
+      "expect": "FAIL only the character 1 turns it on"
+    }
+  ]
+}

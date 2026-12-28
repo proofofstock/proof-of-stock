@@ -1,0 +1,52 @@
+{
+  "_finding": "The look-alike unit (27.12, outside review): it writes to its own directory alone, sees no key and no other unit's private file, and its limits hold.",
+  "target": "deployment/systemd/stp-lookalikes.service",
+  "runner": [
+    "node",
+    "scripts/stocks/lookalike-collect.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the file system is open to it",
+      "find": "ProtectSystem=strict",
+      "replace": "ProtectSystem=no",
+      "expect": "FAIL ...it writes to its own directory alone"
+    },
+    {
+      "name": "the keys are there for it",
+      "find": "InaccessiblePaths=-/etc/pos -/etc/stp",
+      "replace": "#",
+      "expect": "FAIL ...it writes to its own directory alone"
+    },
+    {
+      "name": "another unit's private files are there for it",
+      "find": "InaccessiblePaths=-/var/lib/stp-wallet-watch",
+      "replace": "#",
+      "expect": "FAIL ...it writes to its own directory alone"
+    },
+    {
+      "name": "no limit on memory",
+      "find": "MemoryMax=512M",
+      "replace": "#",
+      "expect": "FAIL the unit runs as pos"
+    },
+    {
+      "name": "it starts before the network",
+      "find": "After=network-online.target",
+      "replace": "#",
+      "expect": "FAIL ...after the network is up"
+    },
+    {
+      "name": "it is stopped before a run ends itself",
+      "find": "TimeoutStartSec=120min",
+      "replace": "TimeoutStartSec=95min",
+      "expect": "FAIL ...its time outlasts the run's own"
+    },
+    {
+      "name": "it can gain rights",
+      "find": "NoNewPrivileges=true",
+      "replace": "NoNewPrivileges=false",
+      "expect": "FAIL ...it can gain no right it was not given"
+    }
+  ]
+}

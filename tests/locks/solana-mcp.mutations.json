@@ -1,0 +1,22 @@
+{
+  "_finding": "verify_stock_tokens takes each chain's own form of an address, and refuses another before any charge (27.12).",
+  "target": "apps/stocks-mcp-http.mjs",
+  "runner": [
+    "node",
+    "apps/solana-verify.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the form is not held to the chain",
+      "find": " || addressProblem(tool.name, f.args)",
+      "replace": "",
+      "expect": "FAIL ...as is a listed address in another letter case, told so"
+    },
+    {
+      "name": "a changed letter case is not a bad argument",
+      "find": "typeof data.caseChanged === 'function' ? data.caseChanged(a.chain, a.addresses) : -1",
+      "replace": "-1",
+      "expect": "FAIL ...as is a listed address in another letter case, told so"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "_finding": "An article's picture is a fixed file: words or a drawing changed without a new picture, or a picture without its hash, must fail or fall back to the shared one.",
+  "target": "apps/stocks-article-cards.mjs",
+  "runner": [
+    "node",
+    "apps/article-cards.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "words changed, picture not",
+      "find": "lines: ['I bought', 'a stock token.', 'Do I own', 'the stock?']",
+      "replace": "lines: ['I hold', 'a stock token.', 'Do I own', 'the stock?']",
+      "expect": "FAIL do-i-own-the-stock: the picture is the one made from today's words and drawing"
+    },
+    {
+      "name": "a picture with no valid hash is used",
+      "find": "if (!m || !/^[0-9a-f]{64}$/.test(m.sha256)) continue",
+      "replace": "if (!m) continue",
+      "expect": "FAIL only a picture that is on disk and named with its hash is used"
+    },
+    {
+      "name": "a missing folder is a crash",
+      "find": "catch (_) { return out }",
+      "replace": "catch (e) { throw e }",
+      "expect": "ENOENT"
+    }
+  ]
+}

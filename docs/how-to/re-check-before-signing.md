@@ -73,24 +73,41 @@ const hex = (s) => Uint8Array.from(Buffer.from(String(s).slice(2), 'hex'))
 const k = (code) => '0x' + Buffer.from(keccak_256(hex(code))).toString('hex')
 const addr = (word) => '0x' + String(word).slice(-40).toLowerCase()
 
-/** true when the chain now runs the code a verdict was about. `verdict` is a /verify answer or a check_before_buy answer. */
-export async function stillTheSame (rpc, token, verdict) {
+/**
+ * true while the answer still holds. `askedAt` is performance.now() from just before you sent the request. Two clocks,
+ * and either may end it: the answer's own life counted from your request (so a slow clock on your side cannot stretch it;
+ * a /verify answer may come from a shared cache, up to 60 s old, a check_before_buy answer never does), and the wall
+ * clock (which keeps going while the computer sleeps). A time that does not parse ends it, and so does an askedAt that is
+ * not from performance.now(). A computer that slept and has a slow clock is not caught: ask again after a wake.
+ */
+export function inTime (verdict, askedAt) {
+  const until = Date.parse(verdict.valid_until)
+  const life = until - Date.parse(verdict.generated_at ?? verdict.checked_at)
+  const waited = typeof askedAt === 'number' ? performance.now() - askedAt : NaN
+  return waited >= 0 && waited < life && Date.now() < until
+}
+
+/**
+ * true when the chain now runs the code a verdict was about. `verdict` is a /verify answer or a check_before_buy answer.
+ * It throws when your node fails or is silent for 10 seconds: not a yes either, so do not sign.
+ */
+export async function stillTheSame (rpc, token, verdict, askedAt) {
   const fp = verdict.code_fingerprint
-  if (!fp || Date.now() > Date.parse(verdict.valid_until)) return false // not bound to the code, or too old: ask again
+  if (!fp || !inTime(verdict, askedAt)) return false // not bound to the code, or too old: ask again
   if (fp.proxy === 'unknown') return false // the code it runs is not covered: ask again right before signing
   const calls = { code: ['eth_getCode', [token, 'latest']] }
   if (fp.slot) calls.slot = ['eth_getStorageAt', [token, fp.slot, 'latest']]
   if (fp.beacon) calls.beacon = ['eth_call', [{ to: fp.beacon, data: '0x5c60da1b' }, 'latest']]
   if (fp.implementation) calls.impl = ['eth_getCode', [fp.implementation, 'latest']]
   const ids = Object.keys(calls)
-  const res = await (await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' },
+  const res = await (await fetch(rpc, { method: 'POST', signal: AbortSignal.timeout(10_000), headers: { 'content-type': 'application/json' },
     body: JSON.stringify(ids.map((id) => ({ jsonrpc: '2.0', id, method: calls[id][0], params: calls[id][1] }))) })).json()
   const r = Object.fromEntries(res.map((x) => [x.id, x.result]))
   if (k(r.code) !== fp.code_keccak) return false
-  if (!fp.slot) return true
+  if (!fp.slot) return inTime(verdict, askedAt)
   if (addr(r.slot) !== (fp.beacon ?? fp.implementation)) return false
   if (fp.beacon && addr(r.beacon) !== fp.implementation) return false
-  return k(r.impl) === fp.implementation_code_keccak
+  return k(r.impl) === fp.implementation_code_keccak && inTime(verdict, askedAt) // your node may have been slow
 }
 ```
 

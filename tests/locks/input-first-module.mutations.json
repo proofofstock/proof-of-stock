@@ -10,7 +10,7 @@
       "name": "a bad address on /verify is left to the gate",
       "find": "    if (r && (r.status === 'bad_address' || r.status === 'bad_chain')) return refusal(r.body, true, 'verify_fix')\n",
       "replace": "",
-      "expect": "FAIL bad address past the free minute with a payment: 400, and no pass is bought"
+      "expect": "FAIL verify: a bare request, an unknown chain and a bad address are refused, in that order"
     },
     {
       "name": "the verify 400 loses its fix",

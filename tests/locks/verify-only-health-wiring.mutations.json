@@ -1,0 +1,22 @@
+{
+  "_finding": "The alerts on the chains served for verify alone are only worth anything if stp-health runs them (27.12).",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/verify-only-alerts.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "stp-health never runs them",
+      "find": "  checks.push(...readVerifyOnlyChecks({ siteUp: Boolean(status), now: Date.now() }))\n",
+      "replace": "",
+      "expect": "FAIL stp-health adds these checks to its own, a site that is down included"
+    },
+    {
+      "name": "a site that is down is taken for one that is up",
+      "find": "  checks.push(...readVerifyOnlyChecks({ siteUp: Boolean(status), now: Date.now() }))\n",
+      "replace": "  checks.push(...readVerifyOnlyChecks({ siteUp: true, now: Date.now() }))\n",
+      "expect": "FAIL stp-health adds these checks to its own, a site that is down included"
+    }
+  ]
+}
