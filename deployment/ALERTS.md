@@ -14,6 +14,7 @@ off, and one more when it clears.
 | the site does not answer | `GET http://127.0.0.1:3005/stocks/api/status` fails | `stp-health`, every 15 min |
 | an issuer list is not read | older than 15 min, or a read error (the site then answers "registry unavailable", never "not listed") | `/api/status` |
 | another issuer's list is not read (`co-list:<chain>:<issuer>`) | a co-issuer list (Ondo on Robinhood, Dinari on Base) is not fresh (Ondo's older than an hour; Dinari's last full read older than 24 hours, its last change check older than an hour, or a changed length not read yet; or never read): `/denylist.json` is 503 for both chains, the chain gives no look-alike list, and no address off the primary list is called a look-alike until it is read | `/api/status` (`co_lists`) |
+| Coinbase's list of dividends and splits is not read (`corporate-actions:base`, daily message) | no good read for an hour, or none in the first 20 minutes after a start: passports then say `not_read`, never "none announced". No verdict reads it, so nothing else changes | `base.corporate_actions` in `/api/status` |
 | the chains served for verify alone (`verify-*`) | only while `STP_CHAIN_BSC` or `STP_CHAIN_SOLANA` is on: a list not read, a list that lost more than half, most listings held, old readings, nodes that do not agree. [Their own section](#the-chains-served-for-verify-alone) | a file `stp-web` writes on the host, `stp-health` |
 | price readings are stale | the newest is older than 30 min | `/api/status` |
 | the look-alike list is old | older than 3 h (rebuilt every hour) | `/api/status` |
@@ -132,7 +133,8 @@ Owner, 05.12.2026: too many alerts to read. So the checks are split in two (`scr
   told at once until its exact key is named in the digest (`DIGEST_STATES`, `DIGEST_EVENTS`).
 - **In the daily message** at 06:00 UTC (09:00 in Istanbul), together with the heartbeat: a deepest pool apart
   (`lone-pool:`), sources disagreeing (`disagree:`), DexScreener failing (`dexscreener:`), slow recorder runs
-  (`slow:`), publishing lag (`stale:`), a B20 pair that lost one RPC (`b20:base:pair`), format changes (`shape:`), the
+  (`slow:`), publishing lag (`stale:`), a B20 pair that lost one RPC (`b20:base:pair`), Coinbase's list of dividends and splits not read
+  (`corporate-actions:base`), format changes (`shape:`), the
   peg audit of the day before (`audit:`, under its own title) and the pool events ("pools changed"). The message
   says what is still open and since when, what came and went with its start and end, and only counts a condition that
   cleared within an hour (a flap). It is kept in `digest.json` beside the alert state (`STP_DIGEST_STATE` overrides);

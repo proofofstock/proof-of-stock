@@ -70,6 +70,7 @@ export const ALERT_LEVELS = Object.freeze([
   ['list-awaiting:*', 'medium'],
   ['mirror-stale:*', 'medium'],
   ['mirror-revoked:*', 'medium'],
+  ['mirror-unwalked:*', 'medium'],
   ['impostors:*', 'medium'],
   ['impostor-buyers:*', 'medium'],
   ['impostor-buyers-ledger:*', 'medium'],
@@ -90,6 +91,7 @@ export const ALERT_LEVELS = Object.freeze([
   ['b20:base:derivation', 'critical'], // a listing Base's B20 precompile contradicts: held as sources_disagree
   ['b20:base:derivation-dark', 'medium'], // the precompile reads nothing: holds stand, new contradictions go unseen
   ['b20:base:salts', 'low'], // a listed record with no salt pinned: the table wants a rebuild
+  ['corporate-actions:*', 'medium'], // passports say not read; no verdict rests on it
   ['b20:state', 'medium'],
   ['b20:undelivered:*', 'medium'],
   ['token-streams:*', 'medium'],

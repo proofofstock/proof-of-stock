@@ -4,7 +4,7 @@ h1: "Do stock tokens pay dividends, and do I get a vote?"
 title: "Do stock tokens pay dividends, and do I get a vote? · Proof of Stock"
 description: "Most of the stock tokens we read about reinvest the dividend after tax, and most give no vote. What five issuers' documents say, and how to see it."
 published: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 You usually get the value of the dividend, less tax and, with some issuers, less a fee. Often it does not come as cash: most of the five issuers we read use it to buy more shares, so your holding stands for a little more than before. You usually get no vote at the company's meetings; the clearest exception we found needs a holder the issuer has approved, a written request and a fee, and the issuer only has to try.
@@ -90,7 +90,7 @@ In a split a company turns each share into several cheaper ones; a reverse split
 ## How to check it yourself
 
 1. **Make sure the token is the issuer's.** Open our page for the share, such as [/token/NVDA](/token/NVDA), and compare the whole contract address with that of your token. It covers Base and Robinhood Chain, not xStocks; for the rest see [the first step here](/articles/do-i-own-the-stock). A copy is not the issuer's token.
-2. **Read the shares per token.** For a Coinbase or Robinhood Chain token, open its "Full passport" on that page and look for "multiplier", the issuer's figure: 1.01 means 1.01 shares per token. No line means that the issuer's current figure is exactly 1, and "unknown" means that the issuer gave no figure. For Coinbase's tokens the page does not show announced changes: see Coinbase's [list of corporate actions](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions), a data file: search it for your token's symbol, such as NVDAc. "ANNOUNCED" means that the change has not been applied yet. For Ondo's tokens the page never shows the line: see "Shares Per Token" on its own page, such as [NVDAon](https://app.ondo.finance/assets/nvdaon).
+2. **Read the shares per token.** For a Coinbase or Robinhood Chain token, open its "Full passport" on that page and look for "multiplier", the issuer's figure: 1.01 means 1.01 shares per token. No line means that the issuer's current figure is exactly 1, and "unknown" means that the issuer gave no figure. For a Coinbase token, go back to the share's own page from step 1, such as [/token/NVDA](/token/NVDA): the token's card there, not the full passport, has a line "Dividends and splits" with what Coinbase has announced and not yet applied, with its dates, from Coinbase's [list of corporate actions](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions). It does not give the new number of shares per token, and not every change is announced ahead. For Ondo's tokens the full passport never shows the "multiplier" line: see "Shares Per Token" on its own page, such as [NVDAon](https://app.ondo.finance/assets/nvdaon).
 3. **Compare before and after.** Note that number (or that there was no line), or your wallet's balance for xStocks, before and after a dividend.
 4. **Search the prospectus or terms** for "withholding", "dividend", "distribution" and "voting". For Robinhood Chain, open your token's final terms too.
 

@@ -13,6 +13,7 @@ import Ajv from 'ajv'
 import addFormats from 'ajv-formats'
 import { createStocksWeb } from '../../apps/stocks-web.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../../evm/core/stocks/registries.mjs'
+import { CORPORATE_ACTIONS_URL } from '../../evm/core/stocks/corporate-actions.mjs'
 import { NOTE_CODES } from '../../evm/core/stocks/passport.mjs'
 
 let passed = 0, failed = 0
@@ -83,6 +84,13 @@ fs.writeFileSync(path.join(baseRoot, 'stock-peg', 'impostors.json'), JSON.string
 const fetchImpl = async (url) => {
   const u = String(url)
   const ok = (b) => ({ ok: true, status: 200, json: async () => b })
+  // One announced dividend and one split of A, made up; the list's address starts with the token list's.
+  if (u.startsWith(CORPORATE_ACTIONS_URL)) {
+    const rows = [['1', 'Cash Dividend'], ['2', '3-for-1 Stock Split']].map(([n, description]) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, contract_address: A, symbol: 'NVDAc', description, status: 'CORPORATE_ACTION_STATUS_ANNOUNCED', announced_at: '2026-11-09T10:00:00Z' }))
+    const e = rows.find((r) => u.endsWith('/' + r.id))
+    if (!e) return ok({ corporate_actions: rows })
+    return ok({ ...e, announcement_tx_hash: '0x' + '1f'.repeat(32), terms: e.description === 'Cash Dividend' ? { type: 'CORPORATE_ACTION_TYPE_CASH_DIVIDEND', ex_date: '2026-11-12', record_date: '2026-11-12', payment_date: '2026-11-26' } : { type: 'CORPORATE_ACTION_TYPE_STOCK_SPLIT', effective_date: '2026-11-20', split_ratio_numerator: '3', split_ratio_denominator: '1' } })
+  }
   if (u.startsWith(COINBASE_URL)) {
     return ok({ tokens: [
       { contract_address: A, symbol: 'NVDAc', name: 'NVIDIA', isin: 'US67066G1040', multiplier: '1.011', nav_price: '180', nav_price_updated_at: '2026-11-10T14:40:00Z', total_supply: '5' },
@@ -144,6 +152,18 @@ console.log('an issuer-listed token (Base)')
   check('the pool rule lists the chain\'s reference assets by address', p.sources.pools_counted.paired_with_addresses.includes(USDC_BASE))
   const short = await passport('base', A, '&hours=1&series=1')
   check('hours narrows series and series_points alike', short.body.series.window_h === 1 && short.body.series.readings === 2 && short.body.series_points.length === 2 && short.body.series_points.every(([t]) => t >= NOW - 3600e3) && validate(short.body), errorsOf())
+}
+
+console.log('Coinbase\'s announced dividends and splits')
+{
+  await app.corporateActionsRefresh()
+  const { body: p } = await passport('base', A)
+  // The MCP answer is the passport and its lead sentence, `summary`.
+  const { summary: _lead, ...m } = (await mcpPassport({ chain: 'base', address: A })).structuredContent
+  check('a passport with announced actions validates, over HTTP and MCP', validate(p) && p.corporate_actions.announced.length === 2 && p.corporate_actions.announced_count === 2 && validate(m), errorsOf())
+  check('...a rate Coinbase does not give is null, the split has its ratio', p.corporate_actions.announced[0].dividend_rate_per_share === null && p.corporate_actions.announced[1].split_ratio_numerator === '3')
+  const bad = JSON.parse(JSON.stringify(p)); bad.corporate_actions.announced[0].surprise = 1
+  check('...and a field the schema does not name is refused', !validate(bad))
 }
 
 console.log('premium_at_reference_time')

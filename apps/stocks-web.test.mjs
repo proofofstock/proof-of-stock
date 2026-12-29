@@ -1582,15 +1582,16 @@ console.log('verify and badge')
     await small.stop()
   }
   // Every place a cycle moves the generation, counted (outside review of #748): each of its timed parts as it settles,
-  // the end of the awaited parts (in a finally), the exam, the B20 and code readers and the co-issuer lists as each
-  // settles, and the end of the cycle. One fewer is a page input that can lag until the next cycle.
+  // the end of the awaited parts (in a finally), the exam, the B20 and code readers, the co-issuer lists and
+  // Coinbase's announced dividends and splits as each settles, and the end of the cycle. One fewer is a page input that
+  // can lag until the next cycle.
   {
     const gen = () => Number(appG.pageGeneration().split('.')[0])
     await settle()
     const r0 = gen()
     await appG.refreshAll(); await settle()
     const parts = Object.keys(appG.timings.current().jobs).length
-    check('a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end', parts >= 22 && gen() - r0 === parts + 6, `${gen() - r0} for ${parts} parts`)
+    check('a cycle moves the generation once per part, once after the parts, once per part it does not await, and at its end', parts >= 22 && gen() - r0 === parts + 7, `${gen() - r0} for ${parts} parts`)
   }
   // The refresh's synchronous section is recorded for the Server panel (stocks-server-timings.mjs refresh_block).
   check('each refresh cycle records how long it held the event loop', appG.timings.current().refresh_block.n >= 2 && Object.keys(appG.timings.current().refresh_block.hist).length >= 1)

@@ -22,6 +22,7 @@ import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { gapBadgeHtml } from './stocks-gap-badge.mjs'
 import { HOLD_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
+import { actionWords } from '../evm/core/stocks/corporate-actions.mjs'
 
 export const CHAIN_LABEL = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 export const ISSUER_LABEL = Object.freeze({ coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari', xstocks: 'xStocks' })
@@ -324,6 +325,21 @@ const STATUS = Object.freeze({
   held: ['warn', 'Held: no verdict'],
 })
 
+/**
+ * What Coinbase has announced for this token (evm/core/stocks/corporate-actions.mjs), as the card's row: each action with
+ * a link to Coinbase's own entry. A list not read lately is said so, never "none".
+ */
+function announcedRow (b) {
+  if (b.state !== 'read' || !b.announced) return 'unknown: Coinbase\'s list was not read lately'
+  const read = `Coinbase's list, read ${esc(utc(Date.parse(b.read_at)))}`
+  const odd = b.other_status ? `<span class="nw-sub">${esc(b.other_status)} ${b.other_status === 1 ? 'entry' : 'entries'} in a state we do not know</span>` : ''
+  if (!b.announced.length) return `${odd ? 'none marked announced' : 'none announced'}${odd}<span class="nw-sub">${read}</span>`
+  const items = b.announced.slice(0, 3).map((a) => { const w = actionWords(a).replace(/^an? /, ''); return `${esc(w[0].toUpperCase() + w.slice(1))} <a href="${esc(a.source)}" target="_blank" rel="noopener noreferrer nofollow">source</a>` })
+  const count = b.announced_count ?? b.announced.length
+  const more = count > items.length ? `<span class="nw-sub">and ${count - items.length} more</span>` : ''
+  return `${items.join('<br>')}${more}${odd}<span class="nw-sub">announced, new multiplier not given. ${read}</span>`
+}
+
 function versionCard (v) {
   const [cls, label] = STATUS[v.status]
   const who = ISSUER_LABEL[v.issuer] || v.issuer
@@ -337,6 +353,7 @@ function versionCard (v) {
     ['On-chain price', v.dex_price_usd != null ? `${esc(usd(v.dex_price_usd))}<span class="nw-sub">read ${esc(ago(v.reading_age_s))} ago</span>` : v.priced ? 'no current reading' : 'not followed'],
     // Spec C: a gap against a reference frozen since the close carries its session's badge.
     ['Gap', v.premium != null ? `<b class="nw-gap">${esc(pct(v.premium))}</b>${gapBadgeHtml(v.market)}<span class="nw-sub">chain over issuer price</span>` : 'n/a'],
+    ...(v.corporate_actions ? [['Dividends and splits', announcedRow(v.corporate_actions)]] : []),
   ]
   return `<article class="tk-v" id="${esc(v.chain + '-' + v.symbol)}">
   <h3><b>${esc(v.symbol)}</b> <span class="nw-issuer">${esc(who)} · ${esc(CHAIN_LABEL[v.chain] || v.chain)}</span></h3>

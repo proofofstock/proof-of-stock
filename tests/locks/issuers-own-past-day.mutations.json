@@ -1,0 +1,16 @@
+{
+  "_finding": "29.12: tokens the issuer's own factory made and its list does not name were called look-alikes (issuer_name_suffix beside issuer_factory.created: true).",
+  "target": "apps/stocks-archive.mjs",
+  "runner": [
+    "node",
+    "apps/issuers-own-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a past day calls the issuer's own a look-alike",
+      "find": " || v === CLAIM.own || v === CLAIM.doubt) {",
+      "replace": ") {",
+      "expect": "FAIL made by the factory: not a look-alike on the day its case was open either"
+    }
+  ]
+}

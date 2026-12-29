@@ -46,9 +46,9 @@ Every field has a default; send only what you change. A number set to `null` (or
 | `min_liquidity_usd` | 50000 | you may need to sell the position back soon | you buy small amounts of a new listing |
 | `max_price_impact` | 0.02 | the amount is large against the pool | the amount is tiny and fees dominate, or the route has no single pool whose mid is read with the quote (a KyberSwap route across pools; on Robinhood Chain, a route that is not one pool a known factory names), where the rule is `unknown` (`no_mid_at_quote`) |
 | `require_dry_run` | false | you never want an allow without your wallet's own dry run | (off is the default) |
-| `multiplier_not_pending` | true | (on is the default) | you have read the issuer's notice of the split (on Base there may be none: Coinbase may change the multiplier with no notice) |
+| `multiplier_not_pending` | true | (on is the default) | you have read the issuer's notice of the split (on Base, a dividend or split Coinbase has announced is in the rule's evidence, `corporate_actions`; not every change is announced ahead, so Coinbase may still change the multiplier with no notice) |
 | `pool_not_drained_24h` | true | (on is the default since 15.12: no pool that dropped, drained or vanished in a day; a pool under pool life's $10,000 floor is not tracked, and the rule then answers `unknown`, never held) | you buy a pool pool life does not track and accept no fall check: `false` |
-| `strict` | Base true, Robinhood Chain false | (on is the default on Base: no allow rests on a field the issuer does not publish, Base's halts and pending multipliers, `basis: not_reported`, so no allow on Base today, code `buy_unverified`) | your human accepts the weaker check: `strict: false` lets those two rules hold unchecked, and the allow names them (`allow_basis: "partly_unverified"`) |
+| `strict` | Base true, Robinhood Chain false | (on is the default on Base: no allow rests on a field the issuer's token list does not carry, Base's halts and pending multipliers, `basis: not_reported`, so no allow on Base today, code `buy_unverified`) | your human accepts the weaker check: `strict: false` lets those two rules hold unchecked, and the allow names them (`allow_basis: "partly_unverified"`) |
 
 The issuer's list, the look-alike check, a halt and the issuer's transfer rules are not in the table: they are always
 checked, and a policy that names one is refused.
@@ -62,7 +62,7 @@ dependencies. The buy itself is left as a stub: wire your own swap there.
 // check-then-buy.mjs: node check-then-buy.mjs
 const SITE = 'https://proofofstock.com'
 const WALLET = process.env.WALLET // your PUBLIC address; never a private key
-// strict is left at its default: on Base no allow rests on a rule whose source publishes nothing to check (the table
+// strict is left at its default: on Base no allow rests on a rule the issuer's token list has no field for (the table
 // above). Sending strict: false is the weaker check, and it is your human's call, not the agent's.
 const POLICY = { max_premium: 0.02, min_liquidity_usd: 100000, require_dry_run: Boolean(WALLET) }
 

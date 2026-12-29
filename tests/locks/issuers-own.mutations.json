@@ -1,0 +1,28 @@
+{
+  "_finding": "29.12: tokens the issuer's own factory made and its list does not name were called look-alikes (issuer_name_suffix beside issuer_factory.created: true).",
+  "target": "scripts/stocks/issuers-own.mjs",
+  "runner": [
+    "node",
+    "apps/issuers-own-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "what the factory made is not the issuer's own",
+      "find": "    if (has(a)) return 'issuer_made'\n",
+      "replace": "",
+      "expect": "FAIL made by the factory: /api/verify says not_listed and no impostor"
+    },
+    {
+      "name": "a record that does not settle it accuses",
+      "find": "return completeTo !== null && seen <= completeTo ? null : 'factory_undecided'",
+      "replace": "return null",
+      "expect": "FAIL no naming accusation while the factory's record cannot be read"
+    },
+    {
+      "name": "the doubt covers a copy the record settles",
+      "find": "completeTo !== null && seen <= completeTo",
+      "replace": "false",
+      "expect": "FAIL a copy named the issuer's way is still called one"
+    }
+  ]
+}

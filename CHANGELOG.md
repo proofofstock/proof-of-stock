@@ -25,6 +25,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   for it: it has no page, no index entry and no sitemap line until the code it describes is in the build.
   - `scripts/articles-import.mjs` turns an editor's draft into the article file and drops the parts meant only for
     editors (source markers, editor notes, the internal sources list); it refuses a result that still carries one.
+- **The dividends and splits Coinbase has announced, on every Coinbase token's passport.** The service reads Coinbase's
+  public list of corporate actions every five minutes and shows what is announced for a contract and not yet applied:
+  the kind, the dates and the rate or ratio as Coinbase gives them, a link to Coinbase's own entry and when it was read.
+  It is the new field `corporate_actions` in the passport over HTTP and MCP (Base only), a row "Dividends and splits"
+  on the share's page (`/token/<ticker>`; the home page's full passport view does not have it yet), and a part of
+  `/api/status`, the status page and `get_data_freshness` with its own state, left out of the overall one. A list that
+  was not read is said as `not_read`, never as none announced. Coinbase does not give the new multiplier there, so none
+  is computed and `multiplier_pending` stays `null`. `check_before_buy` carries the announced actions as evidence beside `multiplier_not_pending`; its decisions do
+  not change.
 - **The HTTP reference names every public status route** (owner, 24.12). `/api/status/b20/events`,
   `/api/status/heartbeat`, `/api/status/limits` and `/api/status/sitemap` are described beside the other monitoring
   routes under `GET /api/status`, and `/api/exam/badge.json` has its own entry under `GET /api/exam`: what each answers,
@@ -72,6 +81,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     the host's node settles it. The second node's answer is never taken alone either: when the public node fails the
     events read, every slot is read, confirmed by the second. Base keeps its rule (confirmed, or every slot is read).
   - `/api/status` `code_reader.free_nodes` reads 2 on Robinhood Chain.
+- **The docs no longer say that Coinbase publishes nothing about a coming change.** Its token list carries no pending
+  multiplier, which stays true; its separate list announces dividends and splits. Corrected in the passport, HTTP and
+  tools references, the methodology, the legal page, the `check_before_buy` texts and seven articles.
 - **Ondo's list is read with far less garbage** (memory of the public web process, 27.12). The CSV parser built every
   field one character at a time; it now slices the fields out of the text and gives exactly the same rows. The records
   kept between reads hold copies of their fields, never views that would keep the whole file in memory. No answer
@@ -305,6 +317,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   slow line it ran later, and the card then showed no motion at all. It now replays at once inside the boxes the page
   already drew (opacity and transform only, no layout shift), from dimmed, never blank; the comparison and the
   look-alikes play when they come into view, whenever the script ran.
+- **A contract the issuer's own factory made is never called a look-alike** (29.12). Tokens that Robinhood's factory made
+  and its list does not name were answered as `imitates`, because they carry the issuer's way of naming, beside
+  `issuer_factory.created: true`. Being on an issuer's list once is not a ground by itself. The answer is
+  `not_listed` and says who made it.
+  - One guard (`scripts/stocks/issuers-own.mjs`) for every answer, list and feed, and for the hourly rules.
+  - Open cases of such tokens close with `gone_reason` `issuer_made`; nothing is deleted.
+  - A token first seen after our record of the factory was last read is not called a look-alike for its naming alone until
+    the record reaches it.
+  - The track record counts these closes as our errors (`closed_issuers_own` in `/api/history`), apart from other closes.
 - **The landing motion browser test holds on a busy or slow machine** (25.12). It failed now and then in a full
   test run and passed alone. Run beside other copies of itself and a CPU load, its "no layout shift" check went red: the
   fonts came in after the first paint and shifted the hero as they swapped in, and that was counted as the card's

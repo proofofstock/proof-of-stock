@@ -14,14 +14,14 @@
     },
     {
       "name": "recordCases does not pass the failed read on",
-      "find": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed })",
-      "replace": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null })",
+      "find": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed, own })",
+      "replace": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, own })",
       "expect": "FAIL D recordCases with the co-issuer read failed opens no case at all, and says so"
     },
     {
       "name": "the chain is asked for text of cases that will not open",
-      "find": "firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed }).filter(",
-      "replace": "firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null }).filter(",
+      "find": "firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed, own }).filter(",
+      "replace": "firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null, own }).filter(",
       "expect": "FAIL D pendingCaseAddresses asks the chain for nothing on such a run"
     },
     {

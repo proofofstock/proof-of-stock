@@ -91,6 +91,18 @@ console.log('B20 transfer rules (Base)')
   check('a last good read over half an hour old is down, whatever its split', old.startsWith('down'))
 }
 
+console.log('Coinbase\'s announced dividends and splits: a row of its own, never the headline')
+{
+  const ca = (o = {}) => ({ fresh: true, read_age_s: 60, last_read_failed: false, announced: 3, terms_unread: 1, other_status: 2, uptime_s: 7200, ...o })
+  const good = page({ base: { corporate_actions: ca() } }), row = (html) => rowOf(html.split('<h2>Base</h2>')[1], 'Dividends and splits')
+  check('read: the count, the terms still unread and the ones in a status we do not know', row(good).startsWith('ok') && row(good).includes('3 announced') && row(good).includes('1 with terms not read yet') && row(good).includes('2 in a state we do not know'), row(good))
+  check('...and everything is up to date', good.includes('<h1>All systems up to date</h1>'))
+  const failed = page({ base: { corporate_actions: ca({ last_read_failed: true }) } })
+  check('a failed read: the row is late, the page stays green and speaks of what a check reads', row(failed).startsWith('late') && row(failed).includes('last read failed') && failed.includes('class="st-hero ok"') && failed.includes('<h1>Everything a check reads is up to date</h1>'), row(failed))
+  const fresh = page({ base: { corporate_actions: ca({ fresh: false, read_age_s: null, announced: null, terms_unread: null, other_status: null }) } })
+  check('a site just started: not read yet, no number, the page still green', row(fresh).startsWith('down') && row(fresh).includes('not read yet') && fresh.includes('class="st-hero ok"'), row(fresh))
+}
+
 console.log('node operators, by name only')
 {
   const html = page()

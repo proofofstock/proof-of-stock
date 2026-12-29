@@ -574,7 +574,7 @@
     const from = c.source === 'backfilled' ? 'first seen by our collector ' : 'flagged '
     const text = c.status === 'listed_by_issuer' ? 'Before the issuer listed it, this contract was on our impostor list (' + from + seen + ', listed ' + String(c.closed_at).slice(0, 10) + ').'
       : c.status === 'closed' ? 'Was on our impostor list (' + from + seen + '), left it ' + String(c.closed_at).slice(0, 10) + '.'
-        : c.status === 'listed_now' || c.status === 'unchecked' ? String(c.withheld_note || '') + ' (' + from + seen + ')'
+        : c.status === 'listed_now' || c.status === 'issuers_own' || c.status === 'unchecked' ? String(c.withheld_note || '') + ' (' + from + seen + ')'
         : 'In our dated archive since ' + seen + (c.source === 'backfilled' ? ' (from collector history)' : '') + '.'
     return h('div', { class: 'line faint' }, text + ' ', h('a', { href: 'history' }, 'history'))
   }

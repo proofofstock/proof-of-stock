@@ -4,7 +4,7 @@ h1: "A pre-trade checklist for AI trading agents (tokenized stocks)"
 title: "A pre-trade checklist for AI trading agents (tokenized stocks) · Proof of Stock"
 description: "Nine checks an AI agent should run before it buys a tokenized stock, each mapped to a Proof of Stock field, with a policy block to paste."
 published: 2026-12-25
-updated: 2026-12-28
+updated: 2026-12-29
 requires: listed-asks-check-before-buy
 ---
 
@@ -58,7 +58,7 @@ Branch on fields, not words: `decision`, `code`, `action` and, on an allow, `all
 
 **Why.** A corporate action such as a split can change how many shares one token stands for (its share multiplier). While one is pending, comparing prices can mislead.
 
-**How.** For `multiplier_not_pending` and `trading_not_halted` on Base, Coinbase's token list carries no pending-multiplier or halt field ([tools reference](/docs/reference/tools.md)), and the check does not yet read Coinbase's separate list of corporate actions, so both say `basis: "not_reported"`. `strict`, on by default on Base and off on Robinhood Chain, makes such a rule `unknown`; without it the rule passes unread. When nothing else is unknown, the answer is `unknown` / `buy_unverified`. A human may choose `policy: {strict: false}`, the weaker check. Its allow says `allow_basis: "partly_unverified"` and names those rules in `unverified_rules`, as does an allow without a wallet. Only `allow_basis: "checked"` means every rule the policy left on rested on a read.
+**How.** For `multiplier_not_pending` and `trading_not_halted` on Base, Coinbase's token list carries no pending-multiplier or halt field ([tools reference](/docs/reference/tools.md)), so both say `basis: "not_reported"`. A dividend or split on Coinbase's separate list of corporate actions is shown in the evidence of `multiplier_not_pending` (`corporate_actions`), without the new multiplier, which that list does not give, and it does not change the answer. `strict`, on by default on Base and off on Robinhood Chain, makes such a rule `unknown`; without it the rule passes unread. When nothing else is unknown, the answer is `unknown` / `buy_unverified`. A human may choose `policy: {strict: false}`, the weaker check. Its allow says `allow_basis: "partly_unverified"` and names those rules in `unverified_rules`, as does an allow without a wallet. Only `allow_basis: "checked"` means every rule the policy left on rested on a read.
 
 ### 7. Drained pools
 

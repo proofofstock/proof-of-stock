@@ -1,0 +1,103 @@
+{
+  "_finding": "Coinbase's list of announced dividends and splits: a list not read must never read as none announced, a cut or empty list must never replace the good copy, one that lost most entries only once enough reads say the same, terms must be read again, one entry's terms must never be shown as another's, and a status we do not know must not be lost",
+  "target": "evm/core/stocks/corporate-actions.mjs",
+  "runner": ["node", "evm/core/stocks/corporate-actions.test.mjs"],
+  "mutations": [
+    {
+      "name": "a copy past the hour reads as none announced",
+      "find": "announced: own ? own.slice(0, SHOWN_PER_TOKEN).map(action) : null,",
+      "replace": "announced: own ? own.slice(0, SHOWN_PER_TOKEN).map(action) : [],",
+      "expect": "FAIL past the hour: not_read, stale, announced null, never an empty list"
+    },
+    {
+      "name": "an old copy stays fresh for ever",
+      "find": "return a !== null && a <= FRESH_S }",
+      "replace": "return a !== null }",
+      "expect": "FAIL past the hour: not_read, stale, announced null, never an empty list"
+    },
+    {
+      "name": "an empty list is taken",
+      "find": "    if (!l.ids.length) throw new Error('corporate actions: an empty list')\n",
+      "replace": "    if (!l.ids.length) kept = null\n",
+      "expect": "FAIL an empty list is refused, not read as none announced"
+    },
+    {
+      "name": "a list that lost more than half is taken",
+      "find": "if (l.ids.length * 2 < kept.total || gone",
+      "replace": "if (gone",
+      "expect": "FAIL a list that lost more than half is refused"
+    },
+    {
+      "name": "a full page with no token is trusted",
+      "find": "    if (last && !cross && rows.length >= pageSize) {",
+      "replace": "    if (last && !cross && rows.length > pageSize) {",
+      "expect": "FAIL a full page with no token that hides more entries is refused as cut"
+    },
+    {
+      "name": "an unknown status is dropped in silence",
+      "find": "      else if (e.status !== 'CORPORATE_ACTION_STATUS_APPLIED') other.push(address)\n",
+      "replace": "",
+      "expect": "FAIL a status we do not know is counted for its address, not shown as announced and not lost"
+    },
+    {
+      "name": "terms of another contract are taken",
+      "find": " || typeof b.contract_address !== 'string' || b.contract_address.toLowerCase() !== entry.address) throw",
+      "replace": ") throw",
+      "expect": "FAIL terms refused: another contract's answer"
+    },
+    {
+      "name": "terms are read again every cycle",
+      "find": "e.id)?.at ?? -Infinity) >= TERMS_FRESH_MS &&",
+      "replace": "e.id)?.at ?? -Infinity) >= 0 &&",
+      "expect": "FAIL terms just read are not read again the next cycle"
+    },
+    {
+      "name": "a list that lost every announced entry is taken",
+      "find": " || gone * 2 > kept.ids.length) {",
+      "replace": ") {",
+      "expect": "FAIL a list that lost every announced entry and kept the applied ones is refused, never none announced"
+    },
+    {
+      "name": "an entry marked applied counts as gone",
+      "find": "const seen = new Set(l.ids), gone",
+      "replace": "const seen = new Set(l.announced.map((e) => e.id)), gone",
+      "expect": "FAIL announced entries now marked applied are not gone: taken at once"
+    },
+    {
+      "name": "a withdrawn entry is refused for ever",
+      "find": "        if (shrunk.reads < SHRUNK_READS) throw",
+      "replace": "        throw",
+      "expect": "FAIL ...and believed once enough full reads in a row said the same, a failed read between them not counted"
+    },
+    {
+      "name": "any reads that shrank count together",
+      "find": "shrunk?.said === said ? shrunk.reads + 1 : 1 }",
+      "replace": "(shrunk?.reads ?? 0) + 1 }",
+      "expect": "FAIL a full read that says something else starts the count again"
+    },
+    {
+      "name": "terms once read are never read again",
+      "find": "now() - (terms.get(e.id)?.at ?? -Infinity) >= TERMS_FRESH_MS &&",
+      "replace": "!terms.has(e.id) &&",
+      "expect": "FAIL past six hours they are read again, the oldest first, within the same cap"
+    },
+    {
+      "name": "a page of any size is read",
+      "find": "await getJson(fetchImpl, `${CORPORATE_ACTIONS_URL}?page_size=${pageSize}${token ? '&page_token=' + encodeURIComponent(token) : ''}`, PAGE_MAX_BYTES, overall)",
+      "replace": "await getJson(fetchImpl, `${CORPORATE_ACTIONS_URL}?page_size=${pageSize}${token ? '&page_token=' + encodeURIComponent(token) : ''}`, Infinity, overall)",
+      "expect": "FAIL refused: a page over the size cap"
+    },
+    {
+      "name": "a redirect is followed",
+      "find": ", redirect: 'error' })",
+      "replace": " })",
+      "expect": "FAIL one request, to Coinbase's own list, with a time limit and no redirect followed"
+    },
+    {
+      "name": "unknown statuses do not count against the cap",
+      "find": "if (announced.length + other.length > MAX_ANNOUNCED)",
+      "replace": "if (announced.length > MAX_ANNOUNCED)",
+      "expect": "FAIL entries in a status we do not know count against the same cap"
+    }
+  ]
+}

@@ -13,7 +13,7 @@ import { keyTermsOf } from './stocks-impostors-public.mjs'
 import { symbolLabel, nameLabel, UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import { replayCases, HISTORY_DIR } from '../evm/core/stocks/history.mjs'
+import { ownRecordedOf, replayCases, HISTORY_DIR } from '../evm/core/stocks/history.mjs'
 
 // ⚠ LISTS ARE A WINDOW, AN ADDRESS IS ALWAYS ANSWERED. The archive is what nobody else has, so a list shows only the
 //   last BULK_WINDOW_DAYS days of observed events, at most BULK_MAX at a time; backfilled cases are never listed. Any
@@ -54,14 +54,18 @@ export const BEYOND_KEY_NOTE = `This 30-day key (X-POS-Key) reaches back ${CASES
 //   while the issuer list and every co-issuer list on the chain are fresh and none of them names the address. The rows
 //   on disk are never changed; what is withheld is said, with why.
 /** What the publication gate answers for an address. */
+// own: the issuer's factory made it, or an issuer's list named it once; doubt: named the issuer's way while the factory's
+// record does not settle it (scripts/stocks/issuers-own.mjs).
 // removed: the maintainers' decision on a dispute (evm/core/stocks/denylist-decisions.mjs) takes the flag back: no claim.
-export const CLAIM = Object.freeze({ ok: 'ok', listed: 'listed', unchecked: 'unchecked', removed: 'removed' })
+export const CLAIM = Object.freeze({ ok: 'ok', listed: 'listed', unchecked: 'unchecked', removed: 'removed', own: 'own', doubt: 'doubt' })
 /** Why a case event is not shown as a look-alike claim now, by the gate's answer (`withheld` on a public event). */
-export const WITHHELD = Object.freeze({ listed: 'listed_now', unchecked: 'lists_not_read', removed: 'removed_on_dispute' })
+export const WITHHELD = Object.freeze({ listed: 'listed_now', unchecked: 'lists_not_read', removed: 'removed_on_dispute', own: 'issuers_own', doubt: 'factory_undecided' })
 export const WITHHELD_NOTE = Object.freeze({
   listed_now: 'An issuer\'s own list names this address now. The archive records the close on the collector\'s next pass; until then it is not an open case.',
   lists_not_read: 'An issuer list on this chain could not be checked just now, so no look-alike claim is made for this address.',
   removed_on_dispute: 'The flag was disputed and removed on review (the dated decision log, /api/denylist/decisions): no look-alike claim is made for this address.',
+  issuers_own: 'The issuer\'s own factory made this contract, so it is not a look-alike.',
+  factory_undecided: 'It is named the way the issuer names its tokens, and our record of the issuer\'s factory does not settle yet whether the issuer made it, so no look-alike claim is made for this address.',
 })
 // No gate wired: nothing can be checked, so nothing is claimed.
 const CLOSED_GATE = () => { const g = () => CLAIM.unchecked; g.unchecked = 'no issuer list is wired to this archive'; return g }
@@ -129,14 +133,14 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
         const last = registry.filter((r) => Date.parse(r.fetched_at) <= t && (r.added_addresses.includes(e.registry_address) || r.removed_addresses.includes(e.registry_address))).pop()
         e.gone_reason = e.registry_address && last && last.removed_addresses.includes(e.registry_address) ? 'imitated_left_list' : 'no_longer_matches'
       }
-      state.set(chain, { events, byAddress, open: replayCases(events), startedAt: events.length ? events[0].at : null, registry, error: null, stamp })
+      state.set(chain, { events, byAddress, open: replayCases(events), ownRecorded: ownRecordedOf(events), startedAt: events.length ? events[0].at : null, registry, error: null, stamp })
     } catch (e) {
       const prev = state.get(chain)
-      state.set(chain, { ...(prev || { events: [], byAddress: new Map(), open: new Map(), startedAt: null, registry: [] }), error: 'the history archive could not be read' }) // public; the original only in the journal
+      state.set(chain, { ...(prev || { events: [], byAddress: new Map(), open: new Map(), ownRecorded: new Map(), startedAt: null, registry: [] }), error: 'the history archive could not be read' }) // public; the original only in the journal
       log(`[history ${chain}] ${String(e && e.message || e).slice(0, 300)}`)
     }
   }
-  const of = (chain) => state.get(chain) || { events: [], byAddress: new Map(), open: new Map(), startedAt: null, registry: [], error: 'not loaded yet' }
+  const of = (chain) => state.get(chain) || { events: [], byAddress: new Map(), open: new Map(), ownRecorded: new Map(), startedAt: null, registry: [], error: 'not loaded yet' }
 
   /**
    * Observed case events of the last BULK_WINDOW_DAYS days, newest first, with filters: the newest BULK_MAX at most.
@@ -180,8 +184,10 @@ export function createHistoryStore ({ roots, now = () => Date.now(), log = () =>
     // An open case is open only while the gate lets us claim it: listed_now while an issuer's list names the address,
     // unchecked while a list it must be checked against is not fresh. The events are the archive's, as recorded.
     const v = status === 'open' ? g(address) : CLAIM.ok
-    const withheld = v === CLAIM.ok ? null : WITHHELD[v] || WITHHELD.unchecked
-    if (withheld) status = withheld === WITHHELD.listed ? 'listed_now' : withheld === WITHHELD.removed ? 'removed_on_dispute' : 'unchecked'
+    // A case closed because the token is the issuer's own says so, before the close and after it.
+    const own = last.event === 'gone' && last.gone_reason === 'issuer_made'
+    const withheld = own ? WITHHELD.own : v === CLAIM.ok ? null : WITHHELD[v] || WITHHELD.unchecked
+    if (withheld) status = withheld === WITHHELD.listed ? 'listed_now' : withheld === WITHHELD.removed ? 'removed_on_dispute' : withheld === WITHHELD.own ? 'issuers_own' : 'unchecked'
     return { status, ...(withheld ? { withheld_note: WITHHELD_NOTE[withheld] } : {}),
       first_seen_at: opened?.first_seen_at ?? null, flagged_at: opened?.flagged_at ?? null, source: opened?.source ?? null,
       archived_at: opened?.at ?? null, closed_at: ['listed', 'gone'].includes(last.event) ? last.at : null, events: ev.map((e) => gated(publicEvent(e), e, g)) }
@@ -227,9 +233,10 @@ function addressOut (e, explorer) {
   const host = (() => { try { return new URL(explorer).host } catch (_) { return 'the explorer' } })()
   const href = `${esc(explorer)}/token/${esc(String(e.address).toLowerCase())}`
   // An issuer list we cannot check now: no claim, so neither a warning nor a link.
-  if (e.withheld === WITHHELD.unchecked) return code
+  if (e.withheld === WITHHELD.unchecked || e.withheld === WITHHELD.doubt) return code
   // The issuer has listed it since (or an issuer's list names it now): it is the stock token now, and opens without a warning.
   if (e.event === 'listed' || e.withheld === WITHHELD.listed) return `<a class="hs-plain" href="${href}" target="_blank" rel="noopener noreferrer nofollow" title="Open on ${esc(host)}">${code}</a>`
+  if (e.withheld === WITHHELD.own) return `<a class="hs-plain" href="${href}" target="_blank" rel="noopener noreferrer nofollow" title="Open on ${esc(host)}">${code}</a>`
   const what = e.imitates_symbol ? `the issuer's ${esc(e.imitates_symbol)}` : 'a listed stock token'
   return `<details class="hs-out"><summary title="Open on ${esc(host)}, after a warning">${code}</summary><div class="hs-warn" role="note"><b>&#9888; This is a look-alike, not the stock.</b> It is not ${what}. Reading it on the explorer is safe; do not buy it, approve it or send anything to it. <a href="${href}" target="_blank" rel="noopener noreferrer nofollow">I understand, open the contract on ${esc(host)}</a></div></details>`
 }
@@ -284,8 +291,8 @@ export function historyPage ({ store, chains, now, version, assets, explorers = 
   const regRows = shownReg.map((r) => `<li class="hs-row reg" data-hash="${esc(r.hash)}" data-records="${esc(r.records)}">${when(r.fetched_at, 16)}<span class="hs-ev reg">registry</span><span class="hs-what"><b>${esc(r.records)}</b> tokens${r.prev_hash ? ` · ${[r.added && `+${r.added}`, r.removed && `−${r.removed}`, r.changed && `${r.changed} changed`].filter(Boolean).join(' · ')}` : ' · first snapshot'}</span><code class="hs-hash" title="${esc(r.hash)}">${esc(String(r.hash).slice(7, 19))}</code></li>`).join('')
   const evRows = shownCases.map((e) => {
     const word = { opened: 'flagged', kind_changed: 'changed', listed: 'listed by issuer', gone: 'closed' }[e.event] || e.event
-    const why = e.event !== 'gone' ? '' : e.gone_reason === 'imitated_left_list' ? ` &middot; closed because ${esc(e.imitates_symbol || 'the stock it imitated')} left the ${esc(issuer)} list` : e.gone_reason === 'rule_narrowed' ? ' &middot; closed: our name rule was narrowed; the token did not change' : ' &middot; closed: it no longer copies a listed stock'
-    const nowNote = e.withheld === WITHHELD.listed ? ' &middot; an issuer\'s list names it now: not a look-alike claim' : e.withheld === WITHHELD.unchecked ? ' &middot; not checked now: an issuer list on this chain was not read lately' : ''
+    const why = e.event !== 'gone' ? '' : e.gone_reason === 'imitated_left_list' ? ` &middot; closed because ${esc(e.imitates_symbol || 'the stock it imitated')} left the ${esc(issuer)} list` : e.gone_reason === 'rule_narrowed' ? ' &middot; closed: our name rule was narrowed; the token did not change' : e.gone_reason === 'issuer_made' ? ` &middot; closed: made by the ${esc(issuer)} factory, not a look-alike` : e.gone_reason === 'was_listed' ? ' &middot; closed: an issuer\'s list named it before, not a look-alike' : ' &middot; closed: it no longer copies a listed stock'
+    const nowNote = e.withheld === WITHHELD.own ? (e.event === 'gone' ? '' : ' &middot; the issuer\'s own token: not a look-alike claim') : e.withheld === WITHHELD.doubt ? ' &middot; not decided: our record of the issuer\'s factory does not reach it yet' : e.withheld === WITHHELD.listed ? ' &middot; an issuer\'s list names it now: not a look-alike claim' : e.withheld === WITHHELD.unchecked ? ' &middot; not checked now: an issuer list on this chain was not read lately' : ''
     const how = e.source === 'backfilled' ? `<span class="hs-src" title="Archived from our collector's earlier history when the archive began; first seen ${esc(String(e.first_seen_at || '').slice(0, 10))}">from collector history</span>` : ''
     const href = `./?chain=${esc(c)}&amp;address=${esc(e.address)}`
     const at = e.source === 'backfilled' ? e.first_seen_at || e.at : e.at

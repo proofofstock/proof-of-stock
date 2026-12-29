@@ -172,7 +172,7 @@
       "name": "Coinbase multiplier reads as checked",
       "find": "  if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported',",
       "replace": "  if (chain === 'nowhere') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported',",
-      "expect": "FAIL Base: Coinbase publishes no pending multiplier"
+      "expect": "FAIL Base: Coinbase's token list carries no pending multiplier"
     },
     {
       "name": "missing field reads as none pending",

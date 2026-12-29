@@ -133,12 +133,17 @@ export function coClosedOf (rows) {
   return out
 }
 
-export function caseEvents (open, list, { registry, at, chainId, firstArchive, coListed = null, coHeld = null, coFailed = false }) {
+// `own`: the guard of the issuer's own tokens (scripts/stocks/issuers-own.mjs): what the issuer's factory made opens no case, and its open case closes with that reason, whatever the list's completeness.
+// `list.undecided_addresses`: tokens this run could not tell from the issuer's own; their cases stay as they are.
+export function caseEvents (open, list, { registry, at, chainId, firstArchive, coListed = null, coHeld = null, coFailed = false, own = null }) {
   const atIso = new Date(at).toISOString()
   const base = (event, source) => ({ _schema_version: '1.0', chain_id: chainId, event, at: atIso, source, rule_version: CASE_RULE_VERSION })
   const out = []
   const co = coListed instanceof Map ? coListed : new Map()
   const held = coHeld instanceof Set ? coHeld : new Set()
+  const ownOf = (address, x) => (own ? own(address, x.kind, x.first_seen_at ?? x.flagged_at ?? null) : null)
+  const undecided = new Set(Array.isArray(list.undecided_addresses) ? list.undecided_addresses : [])
+  list = { ...list, items: list.items.filter((it) => !ownOf(it.address, it)) }
   const now = new Map(list.items.filter((it) => !co.has(it.address) && !held.has(it.address)).map((it) => [it.address, it]))
   for (const [a, it] of now) {
     if (coFailed === true) break
@@ -164,6 +169,10 @@ export function caseEvents (open, list, { registry, at, chainId, firstArchive, c
     // look-alike had mended its ways.
     if (registry.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null })
     else if (co.has(a)) out.push({ ...base('listed', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, listed_by: co.get(a) })
+    else if (ownOf(a, prev) === 'issuer_made') out.push({ ...base('gone', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, gone_reason: ownOf(a, prev) })
+    // A doubt holds a case only while it rests on the issuer's naming: a case opened for another kind is a claim the token
+    // no longer makes, and closes as any other would.
+    else if (ownOf(a, prev) || (undecided.has(a) && prev.kind === 'issuer_name_suffix')) continue
     else if (complete && !deferredHeld.has(a)) out.push({ ...base('gone', 'observed'), ...caseFields(prev), flagged_at: prev.flagged_at ?? null, gone_reason: goneReason(prev, registry) })
   }
   return out
@@ -173,10 +182,10 @@ export function caseEvents (open, list, { registry, at, chainId, firstArchive, c
  * The addresses that would get a new observed event (opened, kind_changed) in this run: the ones whose text the chain is
  * asked for (scripts/stocks/text-evidence.mjs). None on the archive's first run, which is a backfill.
  */
-export function pendingCaseAddresses ({ root, list, registry = new Set(), chainId = null, at = Date.now(), coListed = null, coFailed = false }) {
+export function pendingCaseAddresses ({ root, list, registry = new Set(), chainId = null, at = Date.now(), coListed = null, coFailed = false, own = null }) {
   const rows = readRows(histDir(root), 'cases-')
   if (!rows.length) return []
-  return caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed }).filter((e) => e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')).map((e) => e.address)
+  return caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: false, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed, own }).filter((e) => e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')).map((e) => e.address)
 }
 
 /**
@@ -184,10 +193,10 @@ export function pendingCaseAddresses ({ root, list, registry = new Set(), chainI
  * optional): what the chain returned for symbol() and name(); a new observed opened or kind_changed event carries its
  * entry, or null when the chain was not read. Older events are never given evidence after the fact.
  */
-export function recordCases ({ root, list, registry, chainId, at, validate = null, log = () => {}, textEvidence = undefined, coListed = null, coFailed = false }) {
+export function recordCases ({ root, list, registry, chainId, at, validate = null, log = () => {}, textEvidence = undefined, coListed = null, coFailed = false, own = null }) {
   const dir = histDir(root)
   const rows = readRows(dir, 'cases-')
-  const events = caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed })
+  const events = caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed, own })
   if (textEvidence !== undefined) for (const e of events) if (e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')) e.text_evidence = textEvidence.get(e.address) ?? null
   const ok = []
   let invalid = 0
@@ -231,6 +240,24 @@ export function registryDiff (prev, next) {
     changed: [...n.keys()].filter((a) => p.has(a) && p.get(a) !== n.get(a)),
   }
 }
+
+/**
+ * What the archive itself says of an issuer's own tokens: every case closed as the factory's own ('issuer_made').
+ * Append-only, so it holds when the factory's record is missing. Pure. Nothing that only says an issuer's list once named
+ * the address (registry snapshots, `listed` closes): a wrong list would clear a copy for good (review 29.12).
+ * @param {Iterable<any>} caseRows
+ * @returns {Map<string, 'issuer_made'>}
+ */
+export function ownRecordedOf (caseRows) {
+  const out = new Map()
+  for (const e of caseRows) {
+    if (typeof e?.address !== 'string') continue
+    if (e.event === 'gone' && e.gone_reason === 'issuer_made') out.set(e.address.toLowerCase(), 'issuer_made')
+  }
+  return out
+}
+/** The same, read from the archive of one chain. Throws when the archive cannot be read: unknown is not "never listed". */
+export const ownRecorded = (root) => ownRecordedOf(readRows(histDir(root), 'cases-'))
 
 /**
  * When each address first appeared on the issuer's list, from the registry archive (append-only, so stable across a

@@ -80,6 +80,7 @@ Addresses are shortened with `…` here only; the API always returns 42-characte
 - [`resembles`](#field-resembles) and [`impostor_listing`](#field-impostor_listing)
 - [`same_stock_elsewhere`](#field-same_stock_elsewhere)
 - [`links`](#field-links) and [`sources`](#field-sources)
+- [`corporate_actions`](#field-corporate_actions): the dividends and splits Coinbase has announced (Base)
 - [`list_proof`](#field-list_proof): the issuer list the answer was decided against, and how to check it
 
 <a id="units"></a>
@@ -166,6 +167,7 @@ with `listed_since` and `hold_until`): a new real listing becomes buyable after 
 | `list_proof` | object or null | | before the first read of the list | [`list_proof`](#field-list_proof) |
 | `issuer_factory` | object or null | | while the chain mirror has not caught up, or is not built | [`issuer_factory`](#field-issuer_factory) |
 | `base_precompile` | object | Base only | never null on Base; absent on Robinhood Chain | [`base_precompile`](#field-base_precompile) |
+| `corporate_actions` | object | Base only | absent for every token not on Coinbase's own list, and for one on it whose listing is held | [`corporate_actions`](#field-corporate_actions) |
 | `readings_loaded` | boolean | | never null. `false` until the server has loaded its readings window once; until then a listed token shows `latest: null` and `no_readings` | `true` |
 | `registry_age_s` | integer | seconds | never null | `120` |
 | `valid_until` | string | ISO time | never null. Do not act on this passport after it: ask again | [`code_fingerprint`](#field-code_fingerprint) |
@@ -224,7 +226,7 @@ Present only when `in_registry` is `true`.
 | `minted` | boolean or null | | Robinhood, Ondo and Dinari: always `null`, because none of their lists reports supply. Base: `false` when Coinbase reports no supply, else `true` | `true` |
 | `minted_basis` | string | | why `minted` is what it is: `reported` (the issuer's list carries supply: Coinbase) or `not_reported` (the issuer publishes no supply: Robinhood, Ondo, Dinari). A `null` minted with `not_reported` means not known, never "not minted" | `"reported"` |
 | `multiplier` | number or null | shares per token | the issuer gave none. Taken from the latest reading when one falls in the window, else from the registry | `1.011` |
-| `multiplier_pending` | number or null | shares per token | no change announced. Coinbase never sets it: its list publishes no pending multiplier, and Coinbase may change a Base token's multiplier with no notice, so on Base `null` means none published, not none coming. Read `multiplier` again right before you trade | `1.02` |
+| `multiplier_pending` | number or null | shares per token | no change announced. Never set for a Coinbase token: its token list carries no pending multiplier, and Coinbase may change a Base token's multiplier with no notice, so on Base `null` means no new multiplier is published, not that none is coming. A dividend or split Coinbase has announced is in [`corporate_actions`](#field-corporate_actions), without the new multiplier. Read `multiplier` again right before you trade | `1.02` |
 | `multiplier_pending_at` | string (ISO 8601) or null | | no change announced, or the issuer gives no time. Robinhood announces it; until then the token trades on its old multiplier | `"2026-11-20T14:30:00.000Z"` |
 | `paused` | string[] or null | | Coinbase: its `paused_features`. Robinhood: the asset status when it is not `ASSET_STATUS_ACTIVE`. `[]` when nothing is paused. `null` for Ondo and Dinari, whose lists publish no pause state: unknown, with the note `pause_not_reported`, never "not paused" | `[]` |
 | `rights` | string | | constant | `"set by the issuer's prospectus, not by the token contract"` |
@@ -818,6 +820,43 @@ health check alerts. The contradiction stands until two RPCs agree, at a later b
 address: a read that cannot say (one RPC, two that disagree, calls that revert, a restart) never lifts it, and the
 field then keeps `sources_disagree` with `last_read` saying why. A record never contradicted keeps its verdict when the
 precompile cannot be read; the health check tells three such cycles in a row.
+
+<a id="field-corporate_actions"></a>
+## `corporate_actions`
+
+Only for a token on Coinbase's own list on Base, and absent while its listing is held: the dividends and splits Coinbase has announced for this contract and
+not marked applied, from
+[its public list](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions) (no key), read every five minutes.
+Entries are matched by contract address, never by symbol. Added 29.12.2026.
+
+**It is shown, and it decides nothing.** Coinbase's list gives an announced action's kind, dates and rate. It does not
+give the new multiplier, and it does not say on which of the dates the multiplier changes. (Only an applied
+action's own entry names the multiplier before and after.) So this service computes no new multiplier, `issuer.multiplier_pending` stays `null`, and no rule of `check_before_buy` reads this field (the answer
+carries it as evidence beside `multiplier_not_pending`). Not every change is announced ahead: some entries carry the
+same time for the announcement and the change. Read
+the multiplier again right before you sign.
+
+| Field | Type | What it says |
+|---|---|---|
+| `state` | string | `read`: from a copy of the list read within the last hour. `not_read`: no such copy, so nothing is said about what is announced |
+| `reason` | string or null | with `not_read`: `never_read` (not read since the server started) or `stale` (the last good copy is over an hour old) |
+| `announced` | object[] or null | the announced actions. `[]`: the list was read and names none for this contract. `null`: not read, which is never "none" |
+| `announced_count` | integer or null | how many are announced for this contract. `announced` names the newest 20 at most; `null`: not read |
+| `announced[].kind` | string or null | `cash_dividend`, `stock_split`, or `other` for a type this service does not know; `null` until known |
+| `announced[].status` | string | always `announced` |
+| `announced[].announced_at` | string (ISO 8601) | when Coinbase announced it |
+| `announced[].ex_date`, `record_date`, `payment_date` | string or null | a dividend's dates, as Coinbase gives them (`YYYY-MM-DD`); `null` where it gives none or the terms are not read yet |
+| `announced[].dividend_rate_per_share` | string or null | US dollars per share of the stock, before withholding and fees, as Coinbase writes it; `null` where it gives none |
+| `announced[].effective_date` | string or null | a split's effective date, as Coinbase gives it |
+| `announced[].split_ratio_numerator`, `split_ratio_denominator` | string or null | a split's ratio: `"3"` and `"1"` for 3-for-1 |
+| `announced[].announcement_tx` | string or null | the transaction of the announcement on Base |
+| `announced[].terms_read_at` | string or null | when the entry's own terms were last read (again about every six hours; earlier terms stay while a new read fails); `null`: not yet, so its dates and rate are unknown, not absent |
+| `announced[].source` | string | Coinbase's own entry |
+| `other_status` | integer or null | entries for this contract whose status is neither announced nor applied: counted, not described |
+| `read_at`, `age_s` | string or null, integer or null | when the copy was read, and how old it is |
+| `last_read_failed` | boolean | `true`: the latest read failed and this is the last good copy |
+| `source` | string | the list. A read in which most entries are gone is not believed until about an hour of reads says the same, so an entry Coinbase withdraws can stay that long |
+| `note` | string | the limits above, in the answer |
 
 <a id="field-code_fingerprint"></a>
 ## `valid_until`, `checked_block`, `code_fingerprint` and `code_fingerprint_status`

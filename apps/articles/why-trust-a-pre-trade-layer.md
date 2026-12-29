@@ -4,7 +4,7 @@ h1: "Why should an AI agent trust a pre-trade layer? Track record over promises"
 title: "Why should an AI agent trust a pre-trade layer? Track record over promises · Proof of Stock"
 description: "Why an AI agent buying tokenized stocks should trust a pre-trade layer only as far as its public record and fail-closed defaults let it check."
 published: 2026-12-25
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 An agent should trust a third-party verdict only as far as it can check it: a public record of past answers, wrong ones included, and rules that refuse by default instead of guessing. Proof of Stock has no bond, no company standing behind it and no outside audit, so this page sets out the record it offers instead, its limits, and how to test it first.
@@ -61,7 +61,7 @@ A known limit, stated on the security page: if a refresh fails, answers use the 
 
 `check_before_buy` returns `allow`, `deny` or `unknown`, with each rule's value, limit and evidence. By default a rule that could not be checked makes the decision `unknown`, never `allow`, so an `allow` means every enforced rule was checked and passed. It says nothing about the issuer's finances or whether to buy.
 
-On Base two rules stay unchecked: trading halts, and pending changes of the share multiplier (how much of one share each token stands for). We know of no Coinbase source for halts. Coinbase does announce dividends and splits in a public [list of corporate actions](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions), and as of 27 December 2026 our service does not read it. Not every change is announced ahead: some entries carry the same time for the announcement and the change. So when every other rule passes, the action is `ask_human`. A caller can opt into the weaker check with `strict: false`; an `allow` then names the rules that held unchecked (`allow_basis: "partly_unverified"`).
+On Base two rules stay unchecked: trading halts, and pending changes of the share multiplier (how much of one share each token stands for). We know of no Coinbase source for halts. Coinbase does announce dividends and splits in a public [list of corporate actions](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions), and our service shows what it announces. That list does not give the new multiplier, so no rule decides on it. Not every change is announced ahead: some entries carry the same time for the announcement and the change. So when every other rule passes, the action is `ask_human`. A caller can opt into the weaker check with `strict: false`; an `allow` then names the rules that held unchecked (`allow_basis: "partly_unverified"`).
 
 Correction, 27 December 2026: this page used to say that we knew of no Coinbase source for pending multiplier changes either.
 

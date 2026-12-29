@@ -1,0 +1,22 @@
+{
+  "_finding": "29.12: tokens the issuer's own factory made and its list does not name were called look-alikes (issuer_name_suffix beside issuer_factory.created: true).",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/issuers-own-web.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "verify does not ask the guard",
+      "find": "impostor: own ? null : flag, delisted:",
+      "replace": "impostor: flag, delisted:",
+      "expect": "FAIL made by the factory: /api/verify says not_listed and no impostor"
+    },
+    {
+      "name": "the publication gate does not ask the guard",
+      "find": "return !why ? CLAIM.ok : isIssuersOwn(why) ? CLAIM.own : CLAIM.doubt",
+      "replace": "return CLAIM.ok",
+      "expect": "FAIL /denylist.json holds none of the issuer's own"
+    }
+  ]
+}

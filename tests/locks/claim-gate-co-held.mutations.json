@@ -14,8 +14,8 @@
     },
     {
       "name": "recordCases ignores a failed co-issuer read",
-      "find": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed })",
-      "replace": "firstArchive: rows.length === 0, coListed, coHeld: null })",
+      "find": "firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed, own })",
+      "replace": "firstArchive: rows.length === 0, coListed, coHeld: null, own })",
       "expect": "FAIL D recordCases with the co-issuer read failed writes no false open day"
     },
     {

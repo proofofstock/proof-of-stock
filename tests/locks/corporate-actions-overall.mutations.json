@@ -1,0 +1,25 @@
+{
+  "_finding": "Coinbase's announced dividends and splits are shown and no check decides on them: one failed read, or a site just started, must not make the service's overall state late or down, and the part's own state must still be said",
+  "target": "apps/stocks-status.mjs",
+  "runner": ["node", "apps/mcp-site-tools.test.mjs"],
+  "mutations": [
+    {
+      "name": "the side list counts in the overall state",
+      "find": "    rows.push({ chain: c, key: 'corporate_actions', aside: true, limits:",
+      "replace": "    rows.push({ chain: c, key: 'corporate_actions', limits:",
+      "expect": "FAIL dividends and splits, a failed read, the last copy still good: the part is late, not counted, and the overall state stays ok on both"
+    },
+    {
+      "name": "the page counts a row left aside",
+      "find": "  const judged = rows.filter((r) => !r.aside)\n",
+      "replace": "  const judged = rows\n",
+      "expect": "FAIL dividends and splits, a site just started: the part is down, not counted, and the overall state stays ok on both"
+    },
+    {
+      "name": "a list too old to use is said as on time",
+      "find": "state: known ? (a.last_read_failed ? 'late' : judge(a.read_age_s, LIMITS.corporate_actions)) : 'down' })",
+      "replace": "state: known ? (a.last_read_failed ? 'late' : judge(a.read_age_s, LIMITS.corporate_actions)) : 'ok' })",
+      "expect": "FAIL dividends and splits, too old to use: the part is down, not counted, and the overall state stays ok on both"
+    }
+  ]
+}

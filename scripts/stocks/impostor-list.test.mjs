@@ -189,7 +189,7 @@ console.log('the internal radar signals (W2-static)')
   // names, registry_addresses (for the case archive, TZ §H1) and internal are split off by the entry point before
   // impostors.json is written, so the published file keeps exactly the legacy keys.
   // `deferred` (10.12): how many tokens the step deadline left for the next run, 0 on a run that checked them all.
-  const LEGACY_KEYS = 'generated_at,chain,chain_id,issuer,note,registry_records,tokens_scanned,torn_files,counts,deferred,checked,listed,more,truncated,items,names,registry_addresses,deferred_addresses,internal'
+  const LEGACY_KEYS = 'generated_at,chain,chain_id,issuer,note,registry_records,tokens_scanned,torn_files,counts,deferred,checked,listed,more,truncated,items,names,registry_addresses,deferred_addresses,undecided_addresses,internal'
   const ITEM_KEYS = 'address,symbol,name,kind,ticker,registry_symbol,registry_address,first_seen_at,deployer'
   check('the published list keeps today\'s keys; the radar sits only under `internal`', Object.keys(l).join() === LEGACY_KEYS, Object.keys(l).join())
   check('published items keep today\'s fields, with no signals on them', l.items.every((i) => Object.keys(i).join() === ITEM_KEYS))

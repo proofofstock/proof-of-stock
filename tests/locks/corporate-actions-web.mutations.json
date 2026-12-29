@@ -1,0 +1,20 @@
+{
+  "_finding": "the announced dividends and splits belong to Coinbase's own tokens on Base only: never to Robinhood Chain, never to a contract off Coinbase's list",
+  "target": "apps/stocks-web.mjs",
+  "runner": ["node", "apps/stocks-corporate-actions.test.mjs"],
+  "timeoutMs": 600000,
+  "mutations": [
+    {
+      "name": "the block is given on Robinhood Chain too",
+      "find": "const b = chain === 'base' ? corporateActions.blockOf(addr) : null;",
+      "replace": "const b = corporateActions.blockOf(addr);",
+      "expect": "FAIL never on Robinhood Chain, even for an address the list names"
+    },
+    {
+      "name": "the block is given for a contract off the list",
+      "find": "...(inRegistry ? corporateActionsField(chain, addr) : {}),",
+      "replace": "...corporateActionsField(chain, addr),",
+      "expect": "FAIL never for a contract off Coinbase's list, even with its symbol"
+    }
+  ]
+}

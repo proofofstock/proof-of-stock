@@ -350,7 +350,7 @@ the owner of this site sees only daily counts (how many wallets are watched, how
 Our servers send nothing about a visitor to anyone. To do their work they read from, and in three cases write to,
 these services; each is named so that a reader can check what leaves our host:
 
-- **the issuers**: Coinbase's tokenized-stocks API and Robinhood's assets and prices APIs, for the lists and the
+- **the issuers**: Coinbase's tokenized-stocks API (its token list and its list of dividends and splits) and Robinhood's assets and prices APIs, for the lists and the
   reference prices;
 - **market data**: DexScreener and GeckoTerminal, for pools and for the symbol search that finds look-alikes;
 - **quotes**: when someone asks `simulate_buy`, KyberSwap's route API (and, with a wallet, its swap builder, which is

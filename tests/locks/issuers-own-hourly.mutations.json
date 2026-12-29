@@ -1,0 +1,16 @@
+{
+  "_finding": "29.12: tokens the issuer's own factory made and its list does not name were called look-alikes (issuer_name_suffix beside issuer_factory.created: true).",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/issuers-own.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the hourly list does not ask the guard",
+      "find": "    if (spared(address, r.kind, t.first != null ? new Date(t.first).toISOString() : null)) continue\n",
+      "replace": "",
+      "expect": "FAIL nothing is listed for its naming alone"
+    }
+  ]
+}

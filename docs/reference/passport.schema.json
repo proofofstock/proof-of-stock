@@ -409,8 +409,8 @@
       "required": ["status", "first_seen_at", "flagged_at", "source", "archived_at", "closed_at", "events"],
       "additionalProperties": false,
       "properties": {
-        "status": { "enum": ["open", "listed_by_issuer", "closed", "listed_now", "unchecked"], "description": "listed_now: the archive holds the case open, but an issuer's own list names the address now (the collector records the close on its next pass); unchecked: an issuer list on the chain was not read lately, so no look-alike claim is made. Neither is a look-alike claim." },
-        "withheld_note": { "type": "string", "description": "present with listed_now and unchecked: why the case is not served as open" },
+        "status": { "enum": ["open", "listed_by_issuer", "closed", "listed_now", "issuers_own", "unchecked"], "description": "issuers_own: the issuer's own factory made the contract, or an issuer's list named it before, so it is no look-alike; listed_now: the archive holds the case open, but an issuer's own list names the address now (the collector records the close on its next pass); unchecked: an issuer list on the chain was not read lately, so no look-alike claim is made. Neither is a look-alike claim." },
+        "withheld_note": { "type": "string", "description": "present with listed_now, issuers_own and unchecked: why the case is not served as open" },
         "first_seen_at": { "$ref": "#/definitions/iso_time_or_null" },
         "flagged_at": { "$ref": "#/definitions/iso_time_or_null" },
         "source": { "enum": ["observed", "backfilled", null] },
@@ -435,6 +435,38 @@
       ]
     },
     "base_precompile": {"type": "object", "description": "Base only: whether Coinbase's factory created this contract, recomputed on Base's B20 factory precompile (0xb20f…): getB20Address(ASSET, factory, salt) equals the address and isB20Initialized is true, read on two RPCs at one block. It proves who created the contract, not who issues the stock. sources_disagree: Coinbase's list names it but the precompile does not give it for that factory and salt (the record is held, never listed). unavailable never changes a verdict. A contradiction stands until two RPCs agree, at a later block, that the factory created the address: while the latest read cannot check it again, the field keeps sources_disagree with the block it was seen at, and last_read says why. Added 18.12.2026.", "additionalProperties": false, "required": ["state", "created_by_issuer_factory", "b20_initialized", "salt", "block", "block_hash", "read_at", "reason", "source", "precompile", "factory", "variant", "says"], "properties": {"state": {"enum": ["agree", "sources_disagree", "salt_unknown", "unavailable", "not_checked"]}, "created_by_issuer_factory": {"type": ["boolean", "null"]}, "b20_initialized": {"type": ["boolean", "null"]}, "salt": {"type": ["integer", "null"], "minimum": 0}, "salt_from": {"const": "creation_event", "description": "Only with agree, on a token the pinned salt table does not have yet: the salt is the one its creation event names, and the precompile gave this address for it. Added 19.12.2026."}, "block": {"type": ["integer", "null"]}, "block_hash": {"type": ["string", "null"], "pattern": "^0x[0-9a-f]{64}$"}, "read_at": {"type": ["string", "null"], "format": "date-time"}, "reason": {"enum": [null, "event_salt_not_derived", "not_read_yet", "read_failed", "single_source", "rpc_disagree", "stale", "bad_answer", "not_on_issuer_list", "listed_by_other_issuer", "not_base"]}, "says": {"type": "string"}, "source": {"type": "string"}, "precompile": {"const": "0xb20f000000000000000000000000000000000000"}, "factory": {"const": "0x4ba3e29e254f25e94e61c4c9d67b37027331534d"}, "variant": {"const": "ASSET"}, "last_read": {"type": "object", "additionalProperties": false, "required": ["state", "reason", "block"], "properties": {"state": {"enum": ["unavailable", "salt_unknown"]}, "reason": {"type": ["string", "null"]}, "block": {"type": ["integer", "null"]}}, "description": "only on a standing sources_disagree: the latest read, which could not check it again"}}},
+    "corporate_actions": {
+      "description": "Only for a token on Coinbase's own list on Base: the dividends and splits Coinbase has announced for this contract, as its public list gives them. Shown, never decided on: it names no new multiplier. Added 29.12.2026.",
+      "type": "object",
+      "required": ["state", "reason", "announced", "announced_count", "other_status", "read_at", "age_s", "last_read_failed", "source", "note"],
+      "additionalProperties": false,
+      "properties": {
+        "state": { "enum": ["read", "not_read"] },
+        "reason": { "enum": ["never_read", "stale", null] },
+        "announced": { "description": "[]: read, and none announced. null: not read. The newest 20 at most", "type": ["array", "null"], "maxItems": 20, "items": {
+          "type": "object",
+          "required": ["kind", "status", "announced_at", "ex_date", "record_date", "payment_date", "effective_date", "dividend_rate_per_share", "split_ratio_numerator", "split_ratio_denominator", "announcement_tx", "terms_read_at", "source"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "enum": ["cash_dividend", "stock_split", "other", null] },
+            "status": { "const": "announced" },
+            "announced_at": { "$ref": "#/definitions/iso_time" },
+            "ex_date": { "type": ["string", "null"] }, "record_date": { "type": ["string", "null"] }, "payment_date": { "type": ["string", "null"] }, "effective_date": { "type": ["string", "null"] },
+            "dividend_rate_per_share": { "type": ["string", "null"] }, "split_ratio_numerator": { "type": ["string", "null"] }, "split_ratio_denominator": { "type": ["string", "null"] },
+            "announcement_tx": { "type": ["string", "null"] },
+            "terms_read_at": { "$ref": "#/definitions/iso_time_or_null" },
+            "source": { "type": "string" }
+          }
+        } },
+        "announced_count": { "description": "how many are announced for this contract; null: not read", "type": ["integer", "null"] },
+        "other_status": { "type": ["integer", "null"] },
+        "read_at": { "$ref": "#/definitions/iso_time_or_null" },
+        "age_s": { "type": ["integer", "null"] },
+        "last_read_failed": { "type": "boolean" },
+        "source": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    },
     "issuer_factory": {
       "description": "Did the issuer's own token factory create this contract? Read from the factory's events on chain (scripts/stocks/issuer-mirror.mjs): a second source beside the issuer's list, never the list itself. null while the chain mirror has not caught up or is not built.",
       "oneOf": [
@@ -531,7 +563,7 @@
         "links": { "$ref": "#/definitions/links" },
         "sources": { "$ref": "#/definitions/sources" },
         "list_proof": { "$ref": "#/definitions/list_proof" },
-        "checked_issuers": { "description": "the issuers whose lists this answer read (the issuers of registries_checked in /verify): a token from an issuer not named here is not covered. Added in v0.7.0.", "type": "array", "items": { "type": "string" } }, "coverage_verdict": { "description": "the coverage decision as a field: none is no verdict (no list read, another issuer's list not read lately, or the answer from a last good copy), definite is not on the lists read; on a listed passport, definite is on a list read fresh (added there 14.12.2026). Added 12.12.2026.", "enum": ["none", "definite"] }, "code": { "description": "the decision as a code (docs/reference/tools.md, Answer codes): issuer_listed on a list read fresh in the regular session (whose contract it is, not that the trade is fine: its action is check_before_buy), issuer_listed_off_hours outside it, or list_stale when the list is from its last good copy; imitates and not_listed only on a definite verdict, else cannot_tell. Added 12.12.2026.", "enum": ["issuer_listed", "issuer_listed_off_hours", "list_stale", "imitates", "not_listed", "cannot_tell"] }, "action": { "description": "what the agent should do, one per code (docs/reference/tools.md, Answer codes). A passport never carries buy_ok: issuer_listed and issuer_listed_off_hours ask for check_before_buy (issuer_listed since 24.12.2026, before it buy_ok), and buy_ok comes only with check_before_buy's buy_allowed. Added 12.12.2026.", "enum": ["buy_ok", "do_not_buy", "ask_again_later", "do_not_pay_again", "buy_pass", "fix_arguments", "check_before_buy", "ask_human"] }, "list_stale": { "description": "true when the latest read of the issuer list failed and this answer is from its last good copy. Added 12.12.2026.", "const": true }, "issuer_factory": { "$ref": "#/definitions/issuer_factory" }, "base_precompile": { "$ref": "#/definitions/base_precompile" }, "next": { "$ref": "#/definitions/next" }, "resolved_from_ticker": { "description": "the ticker the passport was asked by (?ticker=), as asked; address is the one contract it resolved to on the issuer's own list. Added 15.12.2026.", "type": "string", "pattern": "^[A-Za-z0-9.-]{1,16}$" },
+        "checked_issuers": { "description": "the issuers whose lists this answer read (the issuers of registries_checked in /verify): a token from an issuer not named here is not covered. Added in v0.7.0.", "type": "array", "items": { "type": "string" } }, "coverage_verdict": { "description": "the coverage decision as a field: none is no verdict (no list read, another issuer's list not read lately, or the answer from a last good copy), definite is not on the lists read; on a listed passport, definite is on a list read fresh (added there 14.12.2026). Added 12.12.2026.", "enum": ["none", "definite"] }, "code": { "description": "the decision as a code (docs/reference/tools.md, Answer codes): issuer_listed on a list read fresh in the regular session (whose contract it is, not that the trade is fine: its action is check_before_buy), issuer_listed_off_hours outside it, or list_stale when the list is from its last good copy; imitates and not_listed only on a definite verdict, else cannot_tell. Added 12.12.2026.", "enum": ["issuer_listed", "issuer_listed_off_hours", "list_stale", "imitates", "not_listed", "cannot_tell"] }, "action": { "description": "what the agent should do, one per code (docs/reference/tools.md, Answer codes). A passport never carries buy_ok: issuer_listed and issuer_listed_off_hours ask for check_before_buy (issuer_listed since 24.12.2026, before it buy_ok), and buy_ok comes only with check_before_buy's buy_allowed. Added 12.12.2026.", "enum": ["buy_ok", "do_not_buy", "ask_again_later", "do_not_pay_again", "buy_pass", "fix_arguments", "check_before_buy", "ask_human"] }, "list_stale": { "description": "true when the latest read of the issuer list failed and this answer is from its last good copy. Added 12.12.2026.", "const": true }, "issuer_factory": { "$ref": "#/definitions/issuer_factory" }, "base_precompile": { "$ref": "#/definitions/base_precompile" }, "corporate_actions": { "$ref": "#/definitions/corporate_actions" }, "next": { "$ref": "#/definitions/next" }, "resolved_from_ticker": { "description": "the ticker the passport was asked by (?ticker=), as asked; address is the one contract it resolved to on the issuer's own list. Added 15.12.2026.", "type": "string", "pattern": "^[A-Za-z0-9.-]{1,16}$" },
         "issuer_like_address": { "type": "null" },
         "same_stock_elsewhere": { "type": "array", "items": { "$ref": "#/definitions/elsewhere" } },
         "series_points": { "description": "Only with series=1 on /api/passport, or include_series in MCP.", "type": "array", "maxItems": 401, "items": { "$ref": "#/definitions/series_point" } },

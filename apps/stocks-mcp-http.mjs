@@ -18,6 +18,7 @@ import { invalidDetail, ISO_TIME_PATTERN, isIsoTime } from '../scripts/lib/mcp-a
 import { forgive, withForgiven, closestTool } from './mcp-forgiving.mjs'
 import { canonicalTool, withDeprecation, TOOL_ALIASES } from '../scripts/lib/mcp-tool-aliases.mjs'
 import { LIMITS, judge, extraParts } from './stocks-status.mjs'
+import { corporateActionsSentence } from '../evm/core/stocks/corporate-actions.mjs'
 import { TYPE_NAMES as SIGNAL_TYPE_NAMES, PREMIUM_SIGNAL_AT } from '../evm/core/stocks/signals.mjs'
 import { CHECK_TOOLS, checkToolCall, keyIn } from './stocks-check-before-buy.mjs'
 import { parseInput as parseCheckArgs } from '../evm/core/stocks/check-before-buy.mjs'
@@ -37,7 +38,7 @@ import { TICKER, TICKER_REFUSALS, tickerToolResult, tickerBodyToolResult } from 
 import { withNextResult, withFix, messageWithFix } from './next-steps-web.mjs'
 import { heldError, OWN_SENTENCE_REASONS } from '../evm/core/stocks/listing-hold.mjs'
 import { chainsFor, chainWords, hasCapability, isChain, verifyOnlyChains } from '../evm/core/stocks/chains.mjs'
-import { VERIFY_ONLY_LABEL } from '../evm/core/stocks/coverage.mjs'
+import { VERIFY_ONLY_LABEL, OWN_NOTES } from '../evm/core/stocks/coverage.mjs'
 import { normAddress, addressFormOf, LETTER_CASE_CHANGED } from '../evm/core/stocks/address.mjs'
 import { BASE58_KEY_SHAPE } from '../evm/core/stocks/base58.mjs'
 
@@ -168,7 +169,7 @@ export const SITE_TOOLS = Object.freeze([
   },
   {
     name: 'get_data_freshness',
-    description: 'Call before trusting an answer that looks old: how current is this service\'s data? Returns per chain when each part was last read, with ok, late or down. Check how fresh this service\'s data is, per chain: when the issuer list was last read, when the newest on-chain pool price was recorded, when the look-alike list was rebuilt, and every other part a check reads (the B20 rules on Base, pool life, the code reader, the co-issuer lists), each with its age and a state (ok, late or down) judged against the cadence that part keeps. Use it before trusting an answer that seems old, or when list_largest_gaps leaves rows out as stale; it answers about the service, not about any token. The same facts as the site\'s /status page. Takes no argument.',
+    description: 'Call before trusting an answer that looks old: how current is this service\'s data? Returns per chain when each part was last read, with ok, late or down. Check how fresh this service\'s data is, per chain: when the issuer list was last read, when the newest on-chain pool price was recorded, when the look-alike list was rebuilt, and every other part a check reads (the B20 rules on Base, pool life, the code reader, the co-issuer lists), plus the dividends and splits Coinbase has announced (Base; no check decides on them, so they are left out of the overall state), each with its age and a state (ok, late or down) judged against the cadence that part keeps. Use it before trusting an answer that seems old, or when list_largest_gaps leaves rows out as stale; it answers about the service, not about any token. The same facts as the site\'s /status page. Takes no argument.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false, examples: [{}] },
     annotations: { title: 'Data freshness', ...READ_ONLY },
   },
@@ -251,7 +252,7 @@ const COVERAGE_NOTES = [
   'No verdict: no issuer list was read for this answer, so it says nothing about whether the token is listed\\.',
   `No verdict: the ${NOTE_ISSUERS.replace(/, /g, ' and ')} list on ${NOTE_PLACE} was not read lately and may name this address\\.`,
   `No verdict: the latest read of the issuer list for ${NOTE_PLACE} failed, so this answer comes from its last good copy and does not confirm the token is absent from it\\.`,
-  `Not on the issuer lists we check for ${NOTE_PLACE} \\(${NOTE_ISSUERS}\\)\\. (It looks like [A-Za-z0-9._-]{1,24}, not [A-Za-z0-9._-]{1,24}: it copies a listed token's symbol or name\\.|It looks like an issuer token, not one: it copies a listed token's symbol or name\\.|A token from another issuer( \\(${NOTE_ISSUERS} among them\\))? is not covered; this alone does not mean it is fake\\.)`,
+  `Not on the issuer lists we check for ${NOTE_PLACE} \\(${NOTE_ISSUERS}\\)\\. (It looks like [A-Za-z0-9._-]{1,24}, not [A-Za-z0-9._-]{1,24}: it copies a listed token's symbol or name\\.|It looks like an issuer token, not one: it copies a listed token's symbol or name\\.|A token from another issuer( \\(${NOTE_ISSUERS} among them\\))? is not covered; this alone does not mean it is fake\\.|${Object.values(OWN_NOTES).map((s) => s.replace(/\./g, '\\.')).join('|')})`,
 ].map((p) => new RegExp('^(?:' + p + ')$'))
 // No verdict, decided by the field coverage.mjs sets; the note's first words only widen it (fail closed), never narrow it.
 // ⚠ FAIL CLOSED (outside review of #511): only coverage_verdict 'definite' is a verdict. A missing or unknown field, a
@@ -270,6 +271,8 @@ export function batchListedCode (listed) {
 const NO_VERDICT_WORDS = 'No verdict: the issuer lists for this answer could not all be read as current (coverage_note in the JSON), so it says nothing about whether the token is listed.'
 const STALE_WORDS = ' (issuer list read failed; from last good copy)'
 export const coverOf = (n) => (typeof n === 'string' && n.length <= 400 && COVERAGE_NOTES.some((re) => re.test(n)) ? n : null)
+/** Which of OWN_NOTES a quoted note ends with, or null. @param {string | null} note */
+const ownNoteOf = (note) => Object.values(OWN_NOTES).find((s) => String(note || '').endsWith(s)) || null
 
 const CHAIN_LONG = Object.freeze({ base: 'Base', robinhood: 'Robinhood Chain' })
 /** The tools that decide or price a buy: a chain is never inferred for them (review of #714). */
@@ -344,6 +347,8 @@ function passportWords (p, chainName, pctOf, usdOf) {
   else if (l) parts.push(`No on-chain price (${code(l.premium_refused)}), read ${ageWords(l.age_s).replace(' old', ' ago')}.`)
   const tw = transfersWords(p.transfers)
   if (tw) parts.push(tw)
+  const announced = corporateActionsSentence(p.corporate_actions)
+  if (announced) parts.push(announced)
   if (Array.isArray(p.notes) && p.notes.length) parts.push('Notes: ' + p.notes.map(code).join(', ') + '.')
   parts.push(LISTED_IS_NOT_A_PRICE)
   return parts.join(' ')
@@ -467,12 +472,13 @@ export function freshnessOf (numbers, now) {
     }
     // Every other part a check reads (sourceless-checks audit, 15.12): the B20 reader, pool life, the code reader and the
     // co-issuer lists, judged as /status judges them, so "up to date" cannot hide one that stalled. A part this server
-    // does not run is `off`, said and not counted.
+    // does not run is `off`, said and not counted. A part no check decides on (aside: Coinbase's announced dividends and
+    // splits) has its own state and `counted: false`, and leaves the overall state alone.
     for (const r of extraParts(c, s)) {
       const off = (r.key === 'b20' && s.b20 && s.b20.reader !== 'on')
       const state = off ? 'off' : r.state
-      if (state === 'down' || (state === 'late' && worst === 'ok')) worst = state
-      chains[c][r.key] = { last_at: at(r.age), age_s: r.age ?? null, state, on_time_within_s: r.limits[0], down_after_s: r.limits[1], part: r.part, detail: r.detail }
+      if (!r.aside && (state === 'down' || (state === 'late' && worst === 'ok'))) worst = state
+      chains[c][r.key] = { last_at: at(r.age), age_s: r.age ?? null, state, on_time_within_s: r.limits[0], down_after_s: r.limits[1], part: r.part, detail: r.detail, ...(r.aside ? { counted: false } : {}) }
     }
     if (s.code_reader === null) chains[c].code_reader = { last_at: null, age_s: null, state: 'off', part: 'Code reader', detail: 'off on this server' }
     if (s.pool_life && !chains[c].pool_life) chains[c].pool_life = { last_at: null, age_s: null, state: 'off', part: 'Pool life', detail: 'not written on this server' }
@@ -482,7 +488,8 @@ export function freshnessOf (numbers, now) {
 
 /** The freshness in one sentence: the overall state first, then each part with its age, so a late part cannot hide. */
 export function freshnessLead (f) {
-  const head = f.overall === 'ok' ? 'Everything is up to date.' : f.overall === 'late' ? 'Something is running late.' : 'Something is NOT UPDATING.'
+  const aside = Object.values(f.chains).some((o) => Object.values(o).some((p) => p && p.counted === false && p.state !== 'ok'))
+  const head = f.overall === 'ok' ? (aside ? 'Everything a check reads is up to date.' : 'Everything is up to date.') : f.overall === 'late' ? 'Something is running late.' : 'Something is NOT UPDATING.'
   // The three core parts by name, then every other part the chain has (B20, pool life, code, co-issuer lists), by its row.
   const chains = Object.entries(f.chains).map(([c, o]) => `${CHAIN_LONG[c] || 'another chain'}: ` + Object.keys(o).filter((k) => o[k] && o[k].state).map((k) => {
     const p = o[k]
@@ -709,8 +716,11 @@ export function createMcpHttp (data) {
         parts.push(`${listed.length} of ${results.length} address${results.length === 1 ? '' : 'es'} ${listed.length === 1 ? 'is' : 'are'} issuer-listed on ${chain}${listed.length ? ' (' + listed.map(named).join('; ') + ')' : ''}${staleOf(listed)}.`)
         if (imp.length) parts.push(`${imp.length} imitate${imp.length === 1 ? 's' : ''} a listed token${staleOf(imp)}: ` + imp.map((r) => `${addr(r.address)} ${r.impostor.imitates_symbol ? 'imitates ' + sym(r.impostor.imitates_symbol) + ', listed ' + addr(r.impostor.listed_address) : 'copies the issuer\'s naming'}`).join('; ') + '.')
         // The rest have a definite answer: not on the lists read. Its note is quoted only in a form coverage.mjs writes.
-        const defNote = results.filter((r) => !r.listed && !r.impostor && !unreadOf(r).length && !noVerdictOf(r)).map((r) => coverOf(r.coverage_note)).find((c) => c && !/^No verdict/.test(c))
-        if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} not listed. ${defNote || `Not on the ${r0issuer(results)} registry; another issuer's token would not be either.`}`)
+        // What is said of one contract (OWN_NOTES) goes beside its own address, never over the whole batch.
+        const notes = results.filter((r) => !r.listed && !r.impostor && !unreadOf(r).length && !noVerdictOf(r)).map((r) => ({ r, c: coverOf(r.coverage_note) })).filter(({ c }) => c && !/^No verdict/.test(c)).map((x) => ({ ...x, own: ownNoteOf(x.c) }))
+        const defNote = (notes.find((x) => !x.own) || {}).c
+        const ofOwn = notes.filter((x) => x.own).map((x) => ` ${addr(x.r.address)}: ${x.own}`).join('')
+        if (rest) parts.push(`${rest} ${rest === 1 ? 'is' : 'are'} not listed. ${defNote || `Not on the ${r0issuer(results)} registry; another issuer's token would not be either.`}${ofOwn}`)
         // Why, with what to do (owner, 22.12: not_listed alone left agents guessing). An address on the other chain's
         // list is said to be there, by address and chain only; for the rest, where the issuer's address comes from.
         const defs = results.filter((r) => !r.listed && !r.impostor && !unreadOf(r).length && !noVerdictOf(r))

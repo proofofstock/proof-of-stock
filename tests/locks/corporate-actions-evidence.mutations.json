@@ -1,0 +1,19 @@
+{
+  "_finding": "a dividend or split Coinbase has announced is evidence beside multiplier_not_pending and decides nothing: the owner decides that separately",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": ["node", "evm/core/stocks/check-before-buy.test.mjs"],
+  "mutations": [
+    {
+      "name": "an announced action denies",
+      "find": "  if (!cur) return r('multiplier_not_pending', null, { evidence: ev, reason: 'issuer_record_unavailable' })\n",
+      "replace": "  if (!cur) return r('multiplier_not_pending', null, { evidence: ev, reason: 'issuer_record_unavailable' })\n  if (ev.corporate_actions?.announced?.length) return r('multiplier_not_pending', false, { evidence: ev, reason: 'pending' })\n",
+      "expect": "FAIL strict off, an allow, dividend: the same decision, reasons and words as without the list"
+    },
+    {
+      "name": "a list not read makes the rule unknown",
+      "find": "  if (!cur) return r('multiplier_not_pending', null, { evidence: ev, reason: 'issuer_record_unavailable' })\n",
+      "replace": "  if (!cur) return r('multiplier_not_pending', null, { evidence: ev, reason: 'issuer_record_unavailable' })\n  if (ev.corporate_actions?.state === 'not_read') return r('multiplier_not_pending', null, { evidence: ev, reason: 'issuer_record_unavailable' })\n",
+      "expect": "FAIL strict off, an allow, not read: the same decision, reasons and words as without the list"
+    }
+  ]
+}

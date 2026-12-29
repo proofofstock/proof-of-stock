@@ -367,6 +367,19 @@ look-alike: it only keeps the word list from narrowing a case its name and symbo
 `gone_reason: rule_narrowed`: the token did not change, our rule did. A case on an issuer-like address is never closed
 for that reason.
 
+**The issuer's own tokens are never look-alikes.** The issuer's factory also makes tokens its list does not name: tests,
+tokens not listed yet, tokens taken off the list. They carry the issuer's way of naming because the issuer named them.
+A contract the factory's record holds is therefore never called a look-alike, by
+any answer or list. It stays `not_listed`, and the answer says that the issuer's factory made it. We take our
+record of the factory as complete up to the block it was last read to only once a slow second pass over the whole range, which looks for
+logs the first reading missed, has finished at least once. A token that was there before that block and is not in the record is then not the issuer's,
+and is called a look-alike for its naming (`issuer_name_suffix`). One first seen after it, with no known first-seen time,
+or seen while the record is not taken as complete, is not called one for its naming alone. Known limit: a token the
+factory's record does not hold is treated like any other, even if an issuer's list named it once, so that a wrong list
+cannot clear a copy for good. The
+code is `scripts/stocks/issuers-own.mjs`. Until 29 December 2026 such tokens of the issuer could be called look-alikes;
+their cases close as `issuer_made`.
+
 The impostor list is built by `scripts/stocks/impostor-list.mjs` from three sources of tokens, every one through the
 same rule above. The site reads the result and makes no outbound call for a name.
 
@@ -633,9 +646,11 @@ The passport shows `latest.price_evidence` from 12.11. A reading recorded before
   about 15 minutes of its block being finalized, through the length check, then read. A factory Dinari stops adding to gives no sign of it here.
 
 <a id="evidence-exception"></a>
-**The one exception: rules that hold with nothing to read.** `check_before_buy` has two rules whose source publishes
-nothing to check on Base: `trading_not_halted` and `multiplier_not_pending` (Coinbase's list has no halt field and
-no pending multiplier: `basis: "not_reported"`). Coinbase may change a Base token's multiplier with no notice: a
+**The one exception: rules that hold with nothing to read.** `check_before_buy` has two rules whose source, the
+issuer's token list, has no field to check on Base: `trading_not_halted` and `multiplier_not_pending` (Coinbase's token list has no halt
+field and no pending multiplier: `basis: "not_reported"`). Coinbase announces dividends and splits on a separate public
+list, which names no new multiplier and not the day it changes: the answer shows them and does not decide on them.
+Coinbase may change a Base token's multiplier with no notice: a
 change can take effect in the block that announces it, so no answer of ours can say one is not coming. Since 15.12 `strict` is on by default on Base, so they are `unknown`
 (`no_source`) and a Base answer is never `allow` today (code `buy_unverified`, action `ask_human`). A caller that sends
 `strict: false` explicitly lets them hold, so that a Base token can be allowed at all. That is a

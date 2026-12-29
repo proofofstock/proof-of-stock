@@ -5,6 +5,7 @@
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
 import { trustStripOf, calledCheckText } from './stocks-trust-strip.mjs'
+import { FRESH_S as CORPORATE_ACTIONS_FRESH_S } from '../evm/core/stocks/corporate-actions.mjs'
 import { ISSUERS, CO_LIST_EVERY_MS, CO_LIST_FRESH_S, coListEveryMs, coListFreshS, coListCheck } from '../evm/core/stocks/issuers.mjs'
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -21,9 +22,9 @@ const ISSUER = { base: 'Coinbase', robinhood: 'Robinhood' }
 // SILENT_AFTER_S, kept equal by apps/status-blocks.test.mjs), and the page says not updating at the same age.
 export const HEALTH_SILENT_S = 35 * 60
 // pool_life: the recorder writes it with every run of readings; code_reader: the code reader's refresh (apps/code-reader.mjs).
-export const SCHEDULE_S = Object.freeze({ registry: 300, readings: 900, impostors: 3600, co_list: CO_LIST_EVERY_MS / 1000, b20: 300, health: 900, pool_life: 900, code_reader: 300 })
+export const SCHEDULE_S = Object.freeze({ registry: 300, readings: 900, impostors: 3600, co_list: CO_LIST_EVERY_MS / 1000, b20: 300, health: 900, pool_life: 900, code_reader: 300, corporate_actions: 300 })
 const onTime = (k) => Math.round(SCHEDULE_S[k] * 1.5)
-export const LIMITS = Object.freeze({ registry: [onTime('registry'), 1800], readings: [onTime('readings'), 3600], impostors: [onTime('impostors'), 3 * 3600], co_list: [onTime('co_list'), CO_LIST_FRESH_S], b20: [onTime('b20'), 1800], health: [onTime('health'), HEALTH_SILENT_S], pool_life: [onTime('pool_life'), 3600], code_reader: [onTime('code_reader'), 1800] })
+export const LIMITS = Object.freeze({ registry: [onTime('registry'), 1800], readings: [onTime('readings'), 3600], impostors: [onTime('impostors'), 3 * 3600], co_list: [onTime('co_list'), CO_LIST_FRESH_S], b20: [onTime('b20'), 1800], health: [onTime('health'), HEALTH_SILENT_S], pool_life: [onTime('pool_life'), 3600], code_reader: [onTime('code_reader'), 1800], corporate_actions: [onTime('corporate_actions'), CORPORATE_ACTIONS_FRESH_S] })
 // A co-issuer list keeps its own issuer's cadence (evm/core/stocks/issuers.mjs CO_LIST_CADENCE, 10.12). Dinari's is
 // renewed by a change check every 15 min and read in full only on a change or every 23 h, so its row is judged by the
 // age of its last good check, against the check's own schedule (on time to one and a half of it, late to its hour); a
@@ -44,7 +45,8 @@ const opsPhrase = (xs) => (xs.length ? xs.join(', ') : 'none')
  * The extra rows of a chain (owner, 09.12), each only when /api/status carries its field: the co-issuer lists, the B20
  * transfer rules (Base) and the node operators. A row whose source cannot be read says so with a dash, never a number.
  * `headline: false` keeps a row's "late" out of the page's headline (one node operator is a fact about the chain, not
- * data running late); its "down" still counts.
+ * data running late); its "down" still counts. `aside: true` keeps a row out of the headline and out of
+ * get_data_freshness's overall whatever its state: no check decides on it. Its own row still says late or not updating.
  */
 function moreRows (c, s) {
   const rows = []
@@ -78,6 +80,14 @@ function moreRows (c, s) {
     const p = s.pool_life
     const state = p.error ? 'down' : judge(p.age_s, LIMITS.pool_life)
     rows.push({ chain: c, key: 'pool_life', limits: LIMITS.pool_life, part: 'Pool life', detail: p.error ? `\u2014 ${p.error}` : p.updated_at ? `${p.tracked_tokens} tokens' pools tracked, written with every reading` : '\u2014 not written yet', title: `The depth of each token's pools, written by the recorder every ${SCHEDULE_S.pool_life / 60} min; check_before_buy's pool rules and the pool signals read it.`, age: p.age_s ?? null, state })
+  }
+  // Coinbase's announced dividends and splits (evm/core/stocks/corporate-actions.mjs), Base only: shown in passports, read
+  // by no rule, so aside: one failed read, or a site just started, is not "part of the data is not updating".
+  if (s.corporate_actions) {
+    const a = s.corporate_actions
+    const known = a.fresh === true && Number.isInteger(a.announced)
+    const extra = `${a.terms_unread ? `, ${a.terms_unread} with terms not read yet` : ''}${a.other_status ? `, ${a.other_status} in a state we do not know` : ''}${a.last_read_failed ? '; last read failed' : ''}`
+    rows.push({ chain: c, key: 'corporate_actions', aside: true, limits: LIMITS.corporate_actions, part: 'Dividends and splits', detail: known ? `${a.announced} announced on Coinbase's list${extra}` : `\u2014 ${a.read_age_s == null ? 'not read yet' : 'last read too old to use'}`, title: `The dividends and splits Coinbase has announced, read every ${SCHEDULE_S.corporate_actions / 60} min; a passport shows them, no check decides on them.`, age: a.read_age_s ?? null, state: known ? (a.last_read_failed ? 'late' : judge(a.read_age_s, LIMITS.corporate_actions)) : 'down' })
   }
   // The code reader behind code_fingerprint (apps/code-reader.mjs), when it is on.
   if (s.code_reader) {
@@ -132,8 +142,8 @@ export function statusOf (chains) {
     rows.push({ chain: c, part: 'Impostor list', detail: refused ? `\u2014 not published now: ${feed.reason}` : s.impostors_listed != null ? `${feed ? feed.items : s.impostors_listed} flagged, rebuilt every hour` : 'not generated yet', title: feed ? 'Published at /api/impostors and in /denylist.json.' : null, age: s.impostors_age_s, state: refused ? 'down' : judge(s.impostors_age_s, LIMITS.impostors) })
     rows.push(...moreRows(c, s))
   }
-  const counts = (r) => r.headline !== false || r.state === 'down'
-  const worst = rows.some((r) => r.state === 'down') ? 'down' : rows.some((r) => r.state === 'late' && counts(r)) ? 'late' : 'ok'
+  const judged = rows.filter((r) => !r.aside)
+  const worst = judged.some((r) => r.state === 'down') ? 'down' : judged.some((r) => r.state === 'late' && r.headline !== false) ? 'late' : 'ok'
   return { overall: worst, rows }
 }
 
@@ -288,7 +298,8 @@ function proofsSection ({ chains, lists, anchor, heartbeat, now }) {
 // record (optional): the HTML of the freshness history and the accuracy lab (apps/stocks-record.mjs statusRecordPart).
 export function statusPage ({ chains, now, version, assets, usage = null, lists = undefined, anchor = undefined, agents = undefined, heartbeat = undefined, record = '' }) {
   const { overall, rows } = statusOf(chains)
-  const headline = { ok: 'All systems up to date', late: 'Some data is running late', down: 'Part of the data is not updating' }[overall]
+  // A row left aside that is not on time: the headline then speaks of what a check reads, not of everything.
+  const headline = { ok: rows.some((r) => r.aside && r.state !== 'ok') ? 'Everything a check reads is up to date' : 'All systems up to date', late: 'Some data is running late', down: 'Part of the data is not updating' }[overall]
   const sub = { ok: 'Issuer lists, prices, transfer rules and the impostor lists are all within their schedule.', late: 'The passport still answers; some numbers are older than usual.', down: 'The passport still answers, with older data where a part has stopped. Each answer carries its own age.' }[overall]
   const byChain = Object.keys(chains).map((c) => `<section class="st-chain"><h2>${esc(CHAIN[c] || c)}</h2>` + rows.filter((r) => r.chain === c).map((r) => ({ ...r, age: r.age ?? (Number.isFinite(Date.parse(r.at)) ? Math.max(0, Math.round((now - Date.parse(r.at)) / 1000)) : null) })).map((r) =>
     `<div class="st-row ${r.state}"${r.title ? ` title="${esc(r.title)}"` : ''}><span class="st-dot" aria-hidden="true"></span><div class="st-what"><div class="st-part">${esc(r.part)}</div><div class="st-detail">${esc(r.detail)}</div></div><div class="st-when"><div class="st-word">${esc(r.word || WORD[r.state])}</div><div class="st-age">${r.age == null && r.state === 'down' ? 'no read' : `updated ${esc(ago(r.age))}`}</div></div></div>`).join('') + '</section>').join('')

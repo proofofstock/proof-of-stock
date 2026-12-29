@@ -20,6 +20,12 @@ export function issuersOf (registriesChecked) {
   return [...new Set((Array.isArray(registriesChecked) ? registriesChecked : []).map(issuerOf).filter(Boolean))]
 }
 
+/** What the guard of the issuer's own tokens (scripts/stocks/issuers-own.mjs) adds to it, by its answer. */
+export const OWN_NOTES = Object.freeze({
+  issuer_made: 'The issuer\'s own factory made this contract, but no issuer list we check names it.',
+  factory_undecided: 'It is named the way the issuer names its tokens, and our record of the issuer\'s factory does not settle yet whether the issuer made it, so we do not say whether it is a copy.',
+})
+
 /**
  * The sentence for an address that is not listed. Pure. Only a DEFINITE not-listed (every list read fresh, the address
  * absent) says "Not on the issuer lists we check": anything less says "No verdict" and why, and claims no coverage
@@ -29,9 +35,10 @@ export function issuersOf (registriesChecked) {
  * @param {string[]} o.issuers   the issuers whose lists were read (issuersOf)
  * @param {string[]} [o.unread]  co-issuer lists not read lately ("dinari:base"): they may name the address
  * @param {boolean} [o.stale]    the last read of a list failed: the answer is from its last good copy
+ * @param {'issuer_made'|'factory_undecided'|null} [o.own]  the guard of the issuer's own tokens spoke
  * @param {{symbol: string|null}|null} [o.imitates]  the address copies a listed token (symbol null: the issuer's naming)
  */
-export function coverageNote ({ chain, issuers, unread = [], stale = false, imitates = null }) {
+export function coverageNote ({ chain, issuers, unread = [], stale = false, imitates = null, own = null }) {
   const where = CHAIN_LABEL[chain] || VERIFY_ONLY_LABEL[chain] || chain
   if (!issuers.length) return 'No verdict: no issuer list was read for this answer, so it says nothing about whether the token is listed.'
   const un = [...new Set(unread.map(issuerOf))]
@@ -39,6 +46,8 @@ export function coverageNote ({ chain, issuers, unread = [], stale = false, imit
   if (stale) return `No verdict: the latest read of the issuer list for ${where} failed, so this answer comes from its last good copy and does not confirm the token is absent from it.`
   const head = `Not on the issuer lists we check for ${where} (${issuers.map(label).join(', ')}).`
   if (imitates) return `${head} It looks like ${imitates.symbol || 'an issuer token'}, not ${imitates.symbol || 'one'}: it copies a listed token's symbol or name.`
+  // scripts/stocks/issuers-own.mjs: the issuer's own contract is no look-alike, and off the list it is not listed either.
+  if (own) return `${head} ${OWN_NOTES[own]}`
   const missing = UNREAD_ISSUERS[chain] ? ` (${UNREAD_ISSUERS[chain].map(label).join(', ')} among them)` : ''
   return `${head} A token from another issuer${missing} is not covered; this alone does not mean it is fake.`
 }
@@ -48,11 +57,11 @@ export function coverageNote ({ chain, issuers, unread = [], stale = false, imit
  * listed one: the definite sentence, or "No verdict: <why>". Pure.
  * @param {object} o  { chain, registriesChecked, unread, stale, listed, imitatesSymbol: string|null|undefined (undefined: no copy) }
  */
-export function coverageFields ({ chain, registriesChecked, unread = [], stale = false, listed, imitatesSymbol }) {
+export function coverageFields ({ chain, registriesChecked, unread = [], stale = false, listed, imitatesSymbol, own = null }) {
   const issuers = issuersOf(registriesChecked)
   const out = { checked_issuers: issuers }
   if (listed !== true) {
-    out.coverage_note = coverageNote({ chain, issuers, unread, stale: stale === true || listed == null, imitates: imitatesSymbol === undefined ? null : { symbol: imitatesSymbol } })
+    out.coverage_note = coverageNote({ chain, issuers, unread, stale: stale === true || listed == null, own, imitates: imitatesSymbol === undefined ? null : { symbol: imitatesSymbol } })
     // The same decision as a field, so a reader never has to parse the note (outside review of #511, 12.12): 'none' is
     // no verdict (no list read, another issuer's list unread, or the answer from a last good copy), 'definite' is not
     // listed on the lists read.

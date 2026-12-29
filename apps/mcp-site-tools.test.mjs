@@ -137,6 +137,17 @@ for (const [k, broken] of [['b20', { b20: { ...fine.b20, last_ok_age_s: 7200 } }
   const x = freshnessOf({ base: { ...fine, ...broken } }, NOW)
   check(`a stalled ${k} makes the whole answer not up to date, said in the lead, as /status says`, x.chains.base[k].state !== 'ok' && x.overall !== 'ok' && !/^Everything is up to date/.test(freshnessLead(x)) && statusOf({ base: { ...fine, ...broken } }).overall !== 'ok', JSON.stringify(x.chains.base[k]))
 }
+// Coinbase's announced dividends and splits: no check decides on them, so their state is said and the overall one is not
+// moved by it, here and on /status (outside review of the change that added them, 27.12).
+const caFine = { fresh: true, read_age_s: 60, last_read_failed: false, announced: 3, terms_unread: 0, other_status: 0, uptime_s: 7200 }
+for (const [what, over, state] of [['on time', {}, 'ok'], ['a failed read, the last copy still good', { last_read_failed: true }, 'late'], ['a read past its time', { read_age_s: 900 }, 'late'], ['too old to use', { fresh: false, read_age_s: 7200 }, 'down'], ['a site just started', { fresh: false, read_age_s: null, announced: null, terms_unread: null, other_status: null, uptime_s: 5 }, 'down']]) {
+  const nums = { base: { ...fine, corporate_actions: { ...caFine, ...over } } }
+  const x = freshnessOf(nums, NOW), p = x.chains.base.corporate_actions, s = statusOf(nums)
+  check(`dividends and splits, ${what}: the part is ${state}, not counted, and the overall state stays ok on both`, p.state === state && p.counted === false && x.overall === 'ok' && s.overall === 'ok' && s.rows.find((r) => r.key === 'corporate_actions')?.state === state, JSON.stringify([x.overall, s.overall, p]))
+  check(`...and the lead ${state === 'ok' ? 'says everything' : 'does not say everything'} is up to date`, freshnessLead(x).startsWith(state === 'ok' ? 'Everything is up to date.' : 'Everything a check reads is up to date.') && /dividends and splits read/.test(freshnessLead(x)), freshnessLead(x))
+}
+check('...while another part that stalls still counts beside it', freshnessOf({ base: { ...fine, pool_life: { ...fine.pool_life, age_s: 7200 }, corporate_actions: caFine } }, NOW).overall === 'down')
+check('the tool description names the part and that it is left out', /the dividends and splits Coinbase has announced \(Base; no check decides on them, so they are left out of the overall state\)/.test(SITE_TOOLS.find((t) => t.name === 'get_data_freshness').description))
 const offParts = freshnessOf({ base: { ...fine, code_reader: null, b20: { reader: 'off' }, pool_life: { updated_at: null, age_s: null, tracked_tokens: 0, error: null } } }, NOW)
 check('a part this server does not run is off, said, and not counted against the rest', offParts.chains.base.code_reader.state === 'off' && offParts.chains.base.b20.state === 'off' && offParts.chains.base.pool_life.state === 'off' && offParts.overall === 'ok' && /code reader read \(off here\)/.test(freshnessLead(offParts)), JSON.stringify([offParts.overall, freshnessLead(offParts)]))
 

@@ -26,6 +26,7 @@ import { codeFields, buyCodeOf } from './answer-codes.mjs'
 import { TICKER, TICKER_REFUSALS } from './ticker-arg.mjs'
 import { sentenceSymbol } from './untrusted-text.mjs'
 import { chainsFor, hasSequencer } from './chains.mjs'
+import { evidenceOf as announcedEvidence } from './corporate-actions.mjs'
 export const DECISIONS = Object.freeze(['allow', 'deny', 'unknown'])
 
 /**
@@ -75,7 +76,7 @@ export const DEFAULT_POLICY = Object.freeze({
 })
 /**
  * A chain's own defaults over DEFAULT_POLICY (owner, 15.12): on Base `strict` is on unless the caller sets it. Coinbase
- * publishes no halt and no pending multiplier, so on Base an allow would otherwise rest on two rules nobody read. With
+ * publishes no halt and no new multiplier ahead of a change, so on Base an allow would otherwise rest on two rules nobody read. With
  * no policy at all a Base answer is therefore never ALLOW today; `strict: false`, sent explicitly, is the weaker check
  * that lets those two rules hold as `not_reported`. Robinhood Chain reads every rule, so it keeps DEFAULT_POLICY.
  */
@@ -749,15 +750,18 @@ function multiplierRule (passport, chain, current) {
   if (!iss) return r('multiplier_not_pending', null, { reason: 'passport_unavailable' })
   const cur = current || null
   const ev = { multiplier: iss.multiplier ?? null, multiplier_pending: iss.multiplier_pending ?? null, multiplier_pending_at: iss.multiplier_pending_at ?? null,
-    multiplier_in_list_now: cur ? cur.multiplier ?? null : null, multiplier_pending_in_list_now: cur ? cur.multiplier_pending ?? null : null }
+    multiplier_in_list_now: cur ? cur.multiplier ?? null : null, multiplier_pending_in_list_now: cur ? cur.multiplier_pending ?? null : null,
+    // What Coinbase has announced (evm/core/stocks/corporate-actions.mjs): shown beside the rule, read by no line below.
+    ...(chain === 'base' && passport.corporate_actions ? { corporate_actions: announcedEvidence(passport.corporate_actions) } : {}) }
   const pendingOf = (m, p) => p != null && p !== m
   const nowPending = cur ? pendingOf(cur.multiplier, cur.multiplier_pending) : false
   if (nowPending || pendingOf(iss.multiplier, iss.multiplier_pending)) return r('multiplier_not_pending', false, { value: nowPending ? cur.multiplier_pending : iss.multiplier_pending, evidence: ev, reason: 'pending' })
   if (!cur) return r('multiplier_not_pending', null, { evidence: ev, reason: 'issuer_record_unavailable' })
   // No multiplier at all (a list that carries none): no pending one is no evidence that none is coming.
   if (cur.multiplier == null || iss.multiplier == null) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })
-  // Coinbase's list carries the multiplier but no pending one (evm/core/stocks/registries.mjs): held, and named.
-  if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported', evidence: { ...ev, note: 'the issuer\'s list publishes no pending multiplier' } })
+  // Coinbase's token list carries the multiplier but no pending one (evm/core/stocks/registries.mjs): held, and named.
+  // An announced dividend or split does not change this (it names no new multiplier): evidence only.
+  if (chain === 'base') return r('multiplier_not_pending', true, { value: 'not_reported', basis: 'not_reported', evidence: { ...ev, note: 'the issuer\'s token list publishes no pending multiplier; an announced dividend or split, when there is one, is in corporate_actions and does not decide this rule' } })
   // Robinhood's list says "none pending" with an empty pendingMultiplier. A record without that word (the field missing,
   // null, a junk value num() drops) is no evidence that none is coming: unknown, failing closed.
   if (cur.multiplier_pending == null && cur.multiplier_pending_none !== true) return r('multiplier_not_pending', null, { evidence: ev, reason: 'no_source' })
@@ -1074,7 +1078,7 @@ function leadWords (a) {
   if (co) return `UNKNOWN for ${what}: the contract is on ${co.evidence.listed_by}'s own list, not ${ISSUER_OF_CHAIN[a.chain]}'s; this check reads only ${ISSUER_OF_CHAIN[a.chain]}'s list, quote and rules on this chain, so ${unk.length} enforced rules could not be checked. No evidence, no allow. ${tail}`
   // Only rules with nothing to read stop it (strict, on by default on Base): asking again changes nothing, so say whose
   // choice it is and what each choice means (code buy_unverified, action ask_human).
-  if (unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis))) return `UNKNOWN for ${what}: no rule failed, but ${unk.map((x) => x.rule).join(' and ')} ${unk.length === 1 ? 'rests' : 'rest'} on nothing to read (${own} publishes no halt and no pending multiplier), and strict is on${a.policy_source && a.policy_source.strict === 'default' ? ` by default on ${chain}` : ''}. Asking again will not change it: it is your human's choice, no buy, or policy.strict: false, the weaker check under which ${unk.length === 1 ? 'it holds' : 'they hold'} as not_reported. No evidence, no allow. ${tail}`
+  if (unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis))) return `UNKNOWN for ${what}: no rule failed, but ${unk.map((x) => x.rule).join(' and ')} ${unk.length === 1 ? 'rests' : 'rest'} on nothing to read (${own}'s token list carries no halt and no pending multiplier), and strict is on${a.policy_source && a.policy_source.strict === 'default' ? ` by default on ${chain}` : ''}. Asking again will not change it: it is your human's choice, no buy, or policy.strict: false, the weaker check under which ${unk.length === 1 ? 'it holds' : 'they hold'} as not_reported. No evidence, no allow. ${tail}`
   return `UNKNOWN for ${what}: no rule failed, but ${unk.length} could not be checked: ${unk.map(ruleWords).join('; ')}. No evidence, no allow. ${tail}`
 }
 

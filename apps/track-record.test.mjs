@@ -51,6 +51,12 @@ const events = [
 const rec = caseRecord({ events })
 check('opened counts every case our run opened, never a backfilled one (counted apart)', rec.opened === 4 && rec.backfilled === 1, JSON.stringify(rec))
 check('a close because an issuer listed it is counted as such (our error), and a gone one apart', rec.closed_listed === 1 && rec.closed_gone === 1)
+{
+  const own = caseRecord({ events: [ev('opened', OPEN, H - 2 * DAY), ev('gone', OPEN, H - DAY, { gone_reason: 'issuer_made' }), ev('opened', GONE, H - 2 * DAY), ev('gone', GONE, H - DAY, { gone_reason: 'issuer_made' })] })
+  check('a close because the token was the issuer\'s own is our error, never a plain close', own.closed_issuers_own === 2 && own.closed_gone === 0 && own.closed_listed === 0 && own.weeks.reduce((s, w) => s + w.closed_issuers_own, 0) === 2, JSON.stringify(own))
+  const h = historyRecordPart({ record: own, chain: 'robinhood', lists: {} })
+  check('...and named as ours on the page', JSON.stringify(h).includes("2 the issuer's own token all along: our errors") && JSON.stringify(h).includes('Closed: the issuer'), JSON.stringify(h).slice(0, 400))
+}
 check('the weekly counts add up to the totals', rec.weeks.reduce((s, w) => s + w.opened, 0) === rec.opened && rec.weeks.reduce((s, w) => s + w.closed_listed, 0) === rec.closed_listed && rec.weeks.reduce((s, w) => s + w.closed_gone, 0) === rec.closed_gone)
 check('a week starts on Monday (UTC)', new Date(weekOf(H) + 'T00:00:00Z').getUTCDay() === 1 && weekOf(Date.parse('2026-12-14T00:00:00Z')) === '2026-12-14' && weekOf(Date.parse('2026-12-13T23:59:00Z')) === '2026-12-07')
 check('no deployer in the record', !JSON.stringify(rec).includes(DEPLOYER.slice(2)))

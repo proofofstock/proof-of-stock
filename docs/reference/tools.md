@@ -178,7 +178,7 @@ for `check_before_buy` now. No code or action was added or removed.
 | `buy_allowed` | decision | `buy_ok` | check_before_buy returned allow under this policy and the evidence's validity |
 | `buy_denied` | decision | `do_not_buy` | check_before_buy returned deny, or simulate_buy refused the token |
 | `buy_unknown` | decision | `ask_again_later` | check_before_buy could not decide; missing evidence never permits a buy. The two Base rules with nothing to read (`basis: "not_reported"`) hold only when the caller sends `strict: false` ([check_before_buy](#tool-check_before_buy)) |
-| `buy_unverified` | decision | `ask_human` | check_before_buy's `unknown` that rests only on rules with nothing to read (`reason: "no_source"`: on Base, Coinbase publishes no halt and no pending multiplier) under `strict`, the default on Base. Asking again changes nothing: the human chooses between no buy and `strict: false`, the weaker check |
+| `buy_unverified` | decision | `ask_human` | check_before_buy's `unknown` that rests only on rules with nothing to read (`reason: "no_source"`: on Base, Coinbase's token list carries no halt and no pending multiplier) under `strict`, the default on Base. Asking again changes nothing: the human chooses between no buy and `strict: false`, the weaker check |
 | `simulation_only` | decision | `check_before_buy` | simulate_buy returned observations, not a policy decision; a quote alone never permits a buy |
 | `bad_arguments` | error | `fix_arguments` | the request was refused as given |
 | `not_found` | error | `fix_arguments` | nothing is recorded for that, or an unknown path, tool or method |
@@ -252,8 +252,10 @@ an agent using it: [Check before a buy](../how-to/check-before-buy.md).
 
 **No evidence, no allow.** A rule that could not be checked is `ok: null`, and one such rule among the enforced ones
 makes the decision `unknown`, never `allow`; a rule that failed makes it `deny`. On Base, `trading_not_halted` and
-`multiplier_not_pending` have nothing to read (`basis: "not_reported"`): Coinbase publishes no halt and no pending
-multiplier. Coinbase may also change a Base token's multiplier with no notice, so on Base no answer can say none is
+`multiplier_not_pending` have no field to read (`basis: "not_reported"`): Coinbase's token list carries no
+halt and no pending multiplier. We know of no other Coinbase source for halts. Coinbase announces dividends and splits on a separate public list, without the new
+multiplier: `multiplier_not_pending` shows them in its evidence (`corporate_actions`, the same as
+[in the passport](./passport.md#field-corporate_actions)) and does not decide on them. Coinbase may also change a Base token's multiplier with no notice, so on Base no answer can say none is
 coming: read `multiplier` again right before you sign. `strict` is on by default on Base (since 15.12), so they are `unknown` (`reason: "no_source"`) and a Base
 answer is never `allow` today; when nothing else is unknown its code is `buy_unverified`, action `ask_human`. A caller
 that sends `strict: false` explicitly opts into the weaker check: those two rules then hold unchecked, and an `allow`
@@ -280,9 +282,9 @@ rule by rule, in the same order.
 | `min_liquidity_usd` | 50000 | `min_liquidity`: the deepest pool recorded holds at least that, at a reading at most 30 minutes old |
 | `max_price_impact` | 0.02 | `max_price_impact`: the effective price at most that fraction above a pool mid read with the quote; unknown (`no_mid_at_quote`) where none was read. Against a mid read at our own head (the quote naming no block), it holds only with this wallet's dry run succeeding, judged on the tokens that dry run actually credits against the same mid (or, with no credit read, on the quoted impact plus the whole slippage) (`mid_at_head_unbacked`), that dry run of the mid's own block, at most two apart (`mid_dry_run_apart`), and a price more than 0.1% under that mid is stale (`mid_at_head_stale`) |
 | `require_dry_run` | `false` | `simulated_buy` also needs a wallet and a dry run that would succeed (a fit quote is always needed). With a wallet, a sale of the tokens that buy left that reverts, by any revert, fails the rule, `sell_reverted` (since 09.12), and so does one under the router's minimum on an exit quoted at its own block, `sell_tax_suspected`; a dry run with no sale run after it makes the rule `unknown` with `sell_leg_not_run`, and a sale that could not be read `unknown` with `sell_leg_unknown`, strict or not: the decision is never ALLOW. A wallet given and no dry run in the answer at all is `unknown` too, `dry_run_missing` |
-| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase publishes no pending multiplier), so `unknown` (`no_source`) under `strict`; `unknown` (`no_source`) where the list carries no multiplier, and on Robinhood Chain for a record whose pending field is missing, null or not a number (only an empty one says none is pending) |
+| `multiplier_not_pending` | `true` | `multiplier_not_pending`: no change of the share multiplier pending; on Base `basis: not_reported` (Coinbase's token list carries no pending multiplier; an announced dividend or split is evidence only), so `unknown` (`no_source`) under `strict`; `unknown` (`no_source`) where the list carries no multiplier, and on Robinhood Chain for a record whose pending field is missing, null or not a number (only an empty one says none is pending) |
 | `pool_not_drained_24h` | `true` (since 15.12) | `pool_not_drained_24h`: no `drop`, `drained` or `gone` of the quoted or deepest pool in 24 h; each pool of the route that trades the stock and that pool life tracks is judged by its own life (`pool_lives`), hops between other tokens named in `evidence.other_pools`, not judged; `unknown` where no tracked pool of the stock is in the route (`pool_not_tracked`), or a judged pool is drained or gone already (`pool_down`), stale or holding a fall; an untracked pool of the stock in the route holds on the deepest pool alone, `basis` `deepest_pool_only`, only when the deepest is in the route |
-| `strict` | Base `true`, Robinhood Chain `false` | any rule: one that holds only because the issuer publishes nothing to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. On by default on Base (since 15.12), so a Base answer is never `allow` today; `strict: false`, sent explicitly, is the weaker check that lets those rules hold unchecked. On Robinhood Chain every rule rests on a read, so it changes nothing there |
+| `strict` | Base `true`, Robinhood Chain `false` | any rule: one that holds only because the issuer's token list has no field to check (`basis: not_reported`: Base halts and pending multipliers) is `unknown` instead, `reason: "no_source"`. On by default on Base (since 15.12), so a Base answer is never `allow` today; `strict: false`, sent explicitly, is the weaker check that lets those rules hold unchecked. On Robinhood Chain every rule rests on a read, so it changes nothing there |
 
 A number field set to `null` turns its rule off (`enforced: false`, `reason: "turned_off"`). Always enforced, never in
 a policy: `issuer_listed`, `not_lookalike`, `trading_not_halted`, `transfers_allow_buyer`.
@@ -1390,8 +1392,10 @@ was recorded, and when the look-alike list was rebuilt, each with its age and a 
 part keeps. Every other part a check reads is there too, each under its own key with `part` and `detail`: `b20` (the
 B20 transfer rules, Base), `pool_life` (when the recorder last wrote pool life), `code_reader` (the reading behind
 `code_fingerprint`) and `co_list_<issuer>` (each co-issuer list: `co_list_ondo`, `co_list_dinari`). Any of them late or
-down makes `overall` late or down, so "up to date" never hides one that stalled. A part this server does not run is
-`state: "off"`, said and not counted. The same facts and the same thresholds as the [status page](https://proofofstock.com/status) and
+down makes `overall` late or down, so "up to date" never hides one that stalled. One part is there and
+not counted (`counted: false`): `corporate_actions`, the dividends and splits Coinbase has announced (Base). Passports
+show them and no check decides on them, so it has its own state and never changes `overall`. A part this server does not
+run is `state: "off"`, said and not counted. The same facts and the same thresholds as the [status page](https://proofofstock.com/status) and
 `GET /api/status`. Ask it before trusting an answer that seems old.
 
 ```bash

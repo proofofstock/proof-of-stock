@@ -54,6 +54,7 @@ import { installRpcUsage, asService } from '../scripts/lib/rpc-usage.mjs'
 import { RPC_SOURCE, asRequestSource } from './rpc-sources.mjs'
 import { CHAINS } from '../scripts/stocks/stock-peg.mjs'
 import { validMirror, caughtUp as mirrorCaughtUp } from '../scripts/stocks/issuer-mirror.mjs'
+import { ownGuard, isIssuersOwn, sightingOf } from '../scripts/stocks/issuers-own.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL, ONDO_ADDRESSES_URL, DINARI_FACTORY, DINARI_EXPLORER } from '../evm/core/stocks/registries.mjs'
 import { MIN_POOL_LIQUIDITY_USD } from '../evm/core/stocks/peg.mjs'
 import { RECORDER_CADENCE_S } from '../evm/core/stocks/passport.mjs'
@@ -74,6 +75,7 @@ const CO_SOURCES = Object.freeze({
   dinari: { registry: DINARI_EXPLORER[8453] + DINARI_FACTORY[8453], reference: 'none: Dinari publishes its prices only behind an API key; the price recorder does not follow Dinari tokens yet' },
 })
 import { buildPassport, DEFAULT_WINDOW_H, PUBLIC_WINDOW_H } from '../evm/core/stocks/passport.mjs'
+import { createCorporateActions } from '../evm/core/stocks/corporate-actions.mjs'
 import { usEquitySession } from '../evm/core/stocks/market-session.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { createWindowCache, readingsOf, seriesPoints } from '../evm/core/stocks/readings-window.mjs'
@@ -763,6 +765,9 @@ export function createStocksWeb ({
   // The chains served for verify alone (apps/stocks-verify-only.mjs): options for a test. No chain switched on: nothing.
   verifyOnly: voOpts = {},
   coIssuers: coOpts = {}, // apps/stocks-co-issuers.mjs options; { enabled: false } answers with the primary lists only
+  // Coinbase's list of announced dividends and splits (evm/core/stocks/corporate-actions.mjs): { enabled, fetchImpl,
+  // pauseMs }. { enabled: false } reads nothing and leaves the block out of every answer.
+  corporateActions: caOpts = {},
   // The new-listing hold (evm/core/stocks/listing-hold.mjs, apps/stocks-listing-hold.mjs): { enabled, checks, fetchImpl,
   // rpcUrls, dir, env }. On by default and not settable from the environment, like the list locks: only a test about
   // something else passes { enabled: false }. Its state is kept beside the co-issuer lists (STP_CO_ISSUERS_DIR).
@@ -792,6 +797,8 @@ export function createStocksWeb ({
   // check asks the nodes about the creation the factory mirror recorded (mirrorOf, below; hoisted).
   const listingHold = createListingHold({ roots, primary: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].issuer])), now, log, fetchImpl: holdOpts.fetchImpl || fetchImpl, dir: 'dir' in holdOpts ? holdOpts.dir : process.env.STP_CO_ISSUERS_DIR || null, enabled: holdOpts.enabled !== false, checks: holdOpts.checks !== false, rpcUrls: holdOpts.rpcUrls || {}, creationOf: holdOpts.creationOf || ((c, a) => mirrorOf(c)?.byAddress?.get(a) || null), env: holdOpts.env || process.env, ...(holdOpts.checker ? { checker: holdOpts.checker } : {}) })
   const coLists = createCoLists({ chainIds: Object.fromEntries(Object.keys(CHAINS).map((c) => [c, CHAINS[c].chainId])), fetchImpl: coOpts.fetchImpl || fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, dir: process.env.STP_CO_ISSUERS_DIR || null, hold: listingHold, ...coOpts })
+  // What Coinbase has announced for its Base tokens: shown by the passport, evidence in check_before_buy, no rule reads it.
+  const corporateActions = createCorporateActions({ fetchImpl, now, log, ...caOpts })
   // The chains that answer verify and nothing else (BNB Chain behind STP_CHAIN_BSC, Solana behind STP_CHAIN_SOLANA), or null with every switch off. They
   // are in no map below: only the verify route, the badge, the MCP verify tool and /api/list ask it.
   const verifyOnly = createVerifyOnly({ fetchImpl, now, log, listBase: `${publicOrigin}${publicPath}/api/list`, dir: process.env.STP_CO_ISSUERS_DIR || null, otherChains: () => Object.keys(CHAINS).map((c) => ({ chain: c, records: freshRecords(c) || [], held: listedRecords(c)?.held || null })), ...voOpts })
@@ -1482,6 +1489,8 @@ export function createStocksWeb ({
     asService(RPC_SOURCE.code, refreshCode).catch((e) => internal('code', e, null)).finally(bumpPages)
     // Not awaited either: a slow file share must not hold the site; a list read recently is not read again.
     asService(RPC_SOURCE.coLists, () => coLists.refresh()).catch((e) => internal('co-issuers', e, null)).finally(bumpPages)
+    // Coinbase's announced dividends and splits, on the issuer list's own clock. Not awaited: nothing waits for it.
+    corporateActions.refresh().finally(bumpPages)
     // Nor the chains served for verify alone, when one is on: no page shows them, so no page input moves.
     if (verifyOnly) asService(RPC_SOURCE.verifyOnly, () => verifyOnly.refresh()).catch((e) => internal('verify-only', e, null))
     // The signal feed, from what was just read (apps/stocks-signals.mjs): from memory, never throws; a page input too.
@@ -2216,7 +2225,9 @@ export function createStocksWeb ({
       const name = shareName(versions)
       const title = titleOf(T, name, listed, missing), description = descriptionOf(T, name, listed, missing, staleCo)
       const assets = { css: `../style.css?v=${version('/style.css')}`, docsCss: `../docs.css?v=${version('/docs.css')}`, beacon: `../beacon.js?v=${version('/beacon.js')}` }
-      const html = tokenPage({ ticker: T, versions, lookalikes, faq, dataAt, missing, staleCo, now: t, assets })
+      // What Coinbase has announced for its own token here, beside its version; a held one gets no verdict and no block.
+      const shown = versions.map((v) => (v.issuer === CHAINS[v.chain].issuer && v.status !== 'held' ? { ...v, ...corporateActionsField(v.chain, v.address) } : v))
+      const html = tokenPage({ ticker: T, versions: shown, lookalikes, faq, dataAt, missing, staleCo, now: t, assets })
       // The share's own picture, by the signature of its verdict: a changed verdict is a new link (apps/stocks-token-card.mjs).
       // Without the picture's assets, or a ticker the cache cannot name, the site's shared picture as before.
       // The look-alikes already in hand: the same rule as the route's (cardLookalikesOf), read once per page build.
@@ -2280,9 +2291,10 @@ export function createStocksWeb ({
     // The one publication gate (claimGateOf): no resemblance and no impostor listing for an address another issuer's
     // list may name. A co-issuer list on this chain that is not fresh makes it "cannot tell", never a look-alike
     // (outside audit, 08.12); the stale lists are named, as /verify names them.
-    const claim = inRegistry ? CLAIM.ok : claimGateOf(chain)(addr)
+    const claim = inRegistry ? CLAIM.ok : claimGateOf(chain)(addr, p.resembles?.kind)
     let coUnread = []
     try { coUnread = inRegistry ? [] : coLists.freshOf(chain).stale.map((i) => `${i}:${chain}`) } catch (_) { coUnread = [`co-issuers:${chain}`] }
+    const resembledAs = p.resembles?.kind
     if (claim !== CLAIM.ok) p.resembles = null
     const elsewhere = inRegistry ? sameStockElsewhere(loaded().byChain, chain, addr, now(), hours * 3600) : []
     const listed = inRegistry || claim !== CLAIM.ok ? null : impostors.get(chain)?.byAddress?.get(addr) || null
@@ -2301,8 +2313,8 @@ export function createStocksWeb ({
     let freshCo = []
     try { freshCo = inRegistry ? [] : coLists.freshOf(chain).fresh.map((l) => `${l.issuer}:${chain}`) } catch (_) { /* unread lists are named in coUnread */ }
     const imitated = p.resembles && p.resembles.kind !== 'ticker' ? (p.resembles.registry_symbol ?? null) : undefined
-    const cov = coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`, ...freshCo], unread: coUnread, stale: Boolean(reg.error), listed: inRegistry, imitatesSymbol: p.resembles ? imitated : undefined })
-    return { status: 200, body: { ...p, chain, ...cov, links, sources, issuer_factory: factoryFact(chain, addr), ...precompileField(chain, addr), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }
+    const cov = coverageFields({ chain, registriesChecked: [`${CHAINS[chain].issuer}:${chain}`, ...freshCo], unread: coUnread, stale: Boolean(reg.error), listed: inRegistry, own: inRegistry ? null : ownGuardOf(chain)(addr, resembledAs), imitatesSymbol: p.resembles ? imitated : undefined })
+    return { status: 200, body: { ...p, chain, ...cov, links, sources, issuer_factory: factoryFact(chain, addr), ...precompileField(chain, addr), ...(inRegistry ? corporateActionsField(chain, addr) : {}), issuer_like_address: inRegistry ? null : issuerLike(chain, addr, lr.trusted), list_proof: proofOf(chain, reg), same_stock_elsewhere: elsewhere, series_points: points, impostor_listing: listed ? { first_seen_at: listed.first_seen_at } : null, ...(coUnread.length ? { co_registries_unavailable: coUnread } : {}), case: caseSummary(chain, addr), readings_loaded: Boolean(w.window), registry_age_s: Math.round((now() - reg.at) / 1000), ...bindingFor(chain, addr, reg.at) } }
   }
 
   /**
@@ -2559,6 +2571,8 @@ export function createStocksWeb ({
         // (docs/b20-transfers-tz.md §5), for scripts/stocks/health-check.mjs, which keeps its own copy and alerts on each
         // change not told: per token the bound ids, the pause and each answer by account name and scope. The probe wallet
         // is named, never given by its address; no caller's wallet is in them.
+        // Coinbase's list of announced dividends and splits (evm/core/stocks/corporate-actions.mjs): its age and counts.
+        ...(c === 'base' && corporateActions.enabled ? { corporate_actions: corporateActions.status() } : {}),
         ...(c === 'base' ? { b20: b20 ? { reader: 'on', durable: b20.durable, cycles: b20.counters.cycles, failed_cycles: b20.counters.failed, third_stood_in: b20.counters.third_stood_in ?? 0, third_streak: b20.counters.third_streak ?? 0, last_ok_at: b20.counters.last_ok_at, last_error: b20.counters.last_error, last_event: b20.events(0, 0).last, tokens_count: Object.keys(b20.snapshots() || {}).length,
           // For /status: the operators whose head the last cycle asked, by name, and the trusted tokens by state now.
           last_ok_age_s: ageOfIso(b20.counters.last_ok_at),
@@ -2616,6 +2630,24 @@ export function createStocksWeb ({
 
   /** { base_precompile } on a Base answer, nothing elsewhere: spread into a body so a Robinhood answer keeps its shape. */
   const precompileField = (chain, addr, listedBy = null) => (chain === 'base' ? { base_precompile: basePrecompileOf(chain, addr, listedBy && listedBy !== CHAINS[chain].issuer ? listedBy : null) } : {})
+
+  /** { corporate_actions } for a token on Coinbase's own list on Base, nothing for any other: only Coinbase publishes them. */
+  const corporateActionsField = (chain, addr) => { const b = chain === 'base' ? corporateActions.blockOf(addr) : null; return b ? { corporate_actions: b } : {} }
+
+  /**
+   * The guard of the issuer's own tokens on a chain (scripts/stocks/issuers-own.mjs), from memory: every look-alike claim
+   * asks it. `kind` and `seenAt`: what the claim rests on; where the caller has none, the flag's, else the open case's.
+   */
+  function ownGuardOf (chain) {
+    const m = mirrorOf(chain), { ownRecorded, open } = history.raw(chain)
+    const flags = impostors.get(chain)?.byAddress
+    // Without the locks (a test about something else) nothing is in doubt.
+    const guard = ownGuard({ chain, mirror: m, made: (a) => Boolean(m?.byAddress.has(a)), recorded: (a) => ownRecorded?.get(a), doubts: listLocks })
+    return (address, kind = null, seenAt = null) => {
+      const a = String(address || '').toLowerCase(), known = flags?.get(a) || open.get(a)
+      return guard(a, kind ?? known?.kind, seenAt ?? sightingOf(known))
+    }
+  }
 
   /** The one-bit answer for an address (evm/core/stocks/verify.mjs), from memory only. */
   // `reg`: the registry snapshot to decide against; the caller passes the same one to proofOf, so a verdict and its
@@ -2676,13 +2708,15 @@ export function createStocksWeb ({
   function verifyOf (chain, address, reg = registries.get(chain)) {
     const addr = String(address || '').toLowerCase()
     const imp = impostors.get(chain)
+    const flag = imp?.byAddress?.get(addr) || null
+    const own = ownGuardOf(chain)(addr)
     const r = verifyToken({
       // `reg` is the snapshot the caller decides against (a batch passes one for all its addresses); its records are
       // narrowed to the trusted ones, and a held address gets no verdict.
       // With the locks on, a list that is not fresh (listedRecords null) is no list: never the raw records.
       chain, issuer: CHAINS[chain].issuer, address: addr, records: !reg?.records ? null : reg === registries.get(chain) ? (listedRecords(chain)?.trusted ?? null) : (listLocks ? null : reg.records), registryAt: reg?.at ?? null, now: now(),
       held: reg === registries.get(chain) ? listedRecords(chain)?.held.get(addr) || null : null,
-      impostor: imp?.byAddress?.get(addr) || null, delisted: delisted.get(chain).get(addr) || null,
+      impostor: own ? null : flag, delisted: delisted.get(chain).get(addr) || null,
       otherChains: Object.keys(CHAINS).filter((c) => c !== chain).map((c) => ({ chain: c, records: freshRecords(c) || [], held: listedRecords(c)?.held || null })),
     })
     // No verdict: tagged with why (the list not loaded, not fresh, or the record held) for the day's 5xx count.
@@ -2712,7 +2746,7 @@ export function createStocksWeb ({
       // list's that decided: a co-issuer's when it listed the address (its list_proof), else this chain's issuer's, so a
       // co-issuer list whose last read failed never gives issuer_listed on a healthy primary (outside review of #696).
       const coDecided = r.body.listed && r.body.issuer && r.body.issuer !== CHAINS[chain].issuer
-      Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: coDecided ? r.body.list_proof?.stale !== false : proofOf(chain, reg).stale === true, listed: r.body.listed, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
+      Object.assign(r.body, coverageFields({ chain, registriesChecked: r.body.registries_checked, unread: r.body.co_registries_unavailable || [], stale: coDecided ? r.body.list_proof?.stale !== false : proofOf(chain, reg).stale === true, listed: r.body.listed, own, imitatesSymbol: r.body.impostor ? r.body.impostor.imitates_symbol ?? null : undefined }))
       // How long this answer holds and the code it was about. The list that decided: a co-issuer's when it listed the
       // address (its list_proof's read_at), else this chain's issuer's.
       const coAt = r.body.listed && r.body.issuer !== CHAINS[chain].issuer ? Date.parse(r.body.list_proof?.read_at) : NaN
@@ -2796,6 +2830,8 @@ export function createStocksWeb ({
    *   ok        the chain's issuer list and every co-issuer list on it are fresh, and none of them names the address;
    *   listed    one of them names it (the primary list trusted or held, or a co-issuer's): the issuer's own list wins
    *             over our archive, which records the close on the collector's next pass;
+   *   own       the issuer's factory made it, or an issuer's list named it before: never a look-alike;
+   *   doubt     named the issuer's way while the factory's record does not settle it: no claim (both ownGuardOf);
    *   unchecked a list it must be checked against is not fresh: no claim either way.
    * The sets are built once per call; a caller holding the function answers many addresses against one read.
    */
@@ -2820,9 +2856,15 @@ export function createStocksWeb ({
     const fs0 = flagState.get(chain)
     // A removal applies to the flag it was decided on: one flagged now with other words is published again.
     const removed = (a) => (fs0 ? fs0.removedNow.has(a) || (!fs0.flagged.has(a) && isRemoved(dec, a)) : isRemoved(dec, a))
-    const g = (address) => {
-      const a = String(address || '').toLowerCase()
+    const guard = ownGuardOf(chain)
+    const byLists = (a) => {
       return own.has(a) || co.has(a) ? CLAIM.listed : removed(a) ? CLAIM.removed : CLAIM.ok
+    }
+    const g = (address, kind = null, seenAt = null) => {
+      const a = String(address || '').toLowerCase(), said = byLists(a)
+      if (said !== CLAIM.ok) return said
+      const why = guard(a, kind, seenAt)
+      return !why ? CLAIM.ok : isIssuersOwn(why) ? CLAIM.own : CLAIM.doubt
     }
     g.unchecked = null
     return g
@@ -5478,6 +5520,8 @@ export function createStocksWeb ({
     /** Turn the code reader (code_fingerprint) on or off. Only the running service calls it; a test passes code.enabled. */
     code (on) { codeOn = on === true },
     examRefresh: (force) => exam.refresh(force),
+    // Coinbase's announced dividends and splits, for the tests: refreshAll does not await the read.
+    corporateActionsRefresh: () => corporateActions.refresh().finally(bumpPages),
     // The co-issuer lists (apps/stocks-co-issuers.mjs), for the tests that wait for a read refreshAll does not await.
     coRefresh: () => asService(RPC_SOURCE.coLists, () => coLists.refresh()).finally(bumpPages),
     // The chains served for verify alone, for the tests that wait for their read; nothing with every switch off.
@@ -5520,6 +5564,7 @@ export function createStocksWeb ({
     async stop () {
       const d = await drain.stop()
       if (!d.drained) log(`[stocks-web] stopped with ${d.cut} request(s) cut${d.settling ? ` and ${d.settling} settlement(s) still running` : ''} after ${Math.round(d.ms / 1000)} s`)
+      corporateActions.stop()
       clearInterval(timer); clearInterval(sweepTimer); signals.stop(); timings.stop(); limitLog.stop()
       // The scans' counts are written by a timer: what is left goes to disk now (apps/wallet-scan-log.mjs).
       await scanLog.stop()

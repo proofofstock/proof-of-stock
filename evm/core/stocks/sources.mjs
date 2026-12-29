@@ -51,7 +51,7 @@ export const RULE_SOURCES = Object.freeze({
     robinhood: d('checked', 'the token\'s own paused() and this wallet\'s dry run'),
   }),
   multiplier_not_pending: Object.freeze({
-    base: d('not_reported', 'Coinbase\'s list carries the multiplier but no pending one'),
+    base: d('not_reported', 'Coinbase\'s token list carries the multiplier but no pending one; its corporate actions list announces dividends and splits without the new multiplier'),
     robinhood: d('checked', 'Robinhood\'s assets list, pendingMultiplier'),
   }),
   // A route through the tracked deepest pool and others: held on the deepest's silence, basis deepest_pool_only, the
@@ -84,7 +84,7 @@ export const FIELD_SOURCES = Object.freeze({
     robinhood: d('checked', 'Robinhood\'s assets list, currentMultiplier'), ondo: d('not_reported', 'Ondo\'s list carries no multiplier'),
   }),
   'issuer.multiplier_pending': Object.freeze({
-    coinbase: d('not_reported', 'Coinbase\'s list carries no pending multiplier'), dinari: d('not_reported', 'the factory says nothing of a multiplier'),
+    coinbase: d('not_reported', 'Coinbase\'s token list carries no pending multiplier; what it has announced is in corporate_actions'), dinari: d('not_reported', 'the factory says nothing of a multiplier'),
     robinhood: d('checked', 'Robinhood\'s assets list, pendingMultiplier'), ondo: d('not_reported', 'Ondo\'s list carries no multiplier'),
   }),
   'reference.halted': Object.freeze({

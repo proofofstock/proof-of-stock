@@ -191,7 +191,7 @@ console.log('no path reads the flags around publishedImpostors (post-deploy audi
 {
   // impostors.json is read directly in exactly these places, none of which publishes a list: the reload's own fallback,
   // a token's name for resemblance, the passport (only for an address it already found off every list), the status
-  // counts, /verify (whose verdict answers listed first), and publishedImpostors itself. Any other read of it, the
+  // counts, /verify (whose verdict answers listed first), the gate itself, and publishedImpostors. Any other read of it, the
   // /now counts or the agent test's look-alikes going back to the raw file, say, is a path around the check.
   const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
   const allowed = [
@@ -201,6 +201,7 @@ console.log('no path reads the flags around publishedImpostors (post-deploy audi
     /^ {6}const r = registries\.get\(c\); const w = windows\[c\]\.get\(\); const imp = impostors\.get\(c\)$/,
     /^ {4}const imp = impostors\.get\(chain\)$/,
     /^ {4}const j = impostors\.get\(chain\)$/,
+    /^ {4}const flags = impostors\.get\(chain\)\?\.byAddress$/, // ownGuardOf: the kind a claim rests on
   ]
   const reads = web.split('\n').filter((l) => l.includes('impostors.get('))
   const stray = reads.filter((l) => !allowed.some((re) => re.test(l)))

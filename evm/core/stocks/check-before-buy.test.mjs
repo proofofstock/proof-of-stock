@@ -592,7 +592,7 @@ console.log('the issuer\'s transfer rules, the multiplier, the pool')
   check('...turned off by the caller: allow', multOff.decision === 'allow' && rule(multOff, 'multiplier_not_pending').reason === 'turned_off')
   const same = decide(world({ pp: { issuer: { multiplier: 2, multiplier_pending: 2 } } }))
   check('a pending value equal to the current one is no change', rule(same, 'multiplier_not_pending').ok === true)
-  check('Base: Coinbase publishes no pending multiplier, so the rule holds as not_reported, never as checked', rule(same, 'multiplier_not_pending').basis === 'not_reported' && rule(same, 'multiplier_not_pending').value === 'not_reported')
+  check('Base: Coinbase\'s token list carries no pending multiplier, so the rule holds as not_reported, never as checked', rule(same, 'multiplier_not_pending').basis === 'not_reported' && rule(same, 'multiplier_not_pending').value === 'not_reported')
   const rhMult = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' } }))
   check('Robinhood Chain: its list carries the pending multiplier, so no pending one is checked and held', rule(rhMult, 'multiplier_not_pending').ok === true && rule(rhMult, 'multiplier_not_pending').basis === 'checked')
   const noMult = decide(world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', symbol: 'TSLA' }, pp: { issuer: { multiplier: null } } }))
@@ -1263,6 +1263,37 @@ console.log('the source lock: every rule declares, per chain, what it rests on (
       check(`${c}, ${what}: every rule that still holds carries a declared basis`, holdsOutside(a, c).length === 0, holdsOutside(a, c).join())
     }
   }
+}
+
+console.log('what Coinbase has announced (evm/core/stocks/corporate-actions.mjs) is evidence and decides nothing')
+{
+  // Synthetic: a dividend, a split, both, a list read with none, one not read, one with a status nobody knows.
+  const action = (o) => ({ kind: 'cash_dividend', status: 'announced', announced_at: '2026-11-25T10:00:00.000Z', ex_date: '2026-12-01', record_date: '2026-12-01', payment_date: '2026-12-15', effective_date: null, dividend_rate_per_share: '0.42', split_ratio_numerator: null, split_ratio_denominator: null, announcement_tx: null, terms_read_at: '2026-12-01T14:00:00.000Z', source: 'https://example.test/1', ...o })
+  const split = action({ kind: 'stock_split', ex_date: null, record_date: null, payment_date: null, dividend_rate_per_share: null, effective_date: '2026-12-01', split_ratio_numerator: '3', split_ratio_denominator: '1' })
+  const block = (o) => ({ state: 'read', reason: null, announced: [], other_status: 0, read_at: '2026-12-01T14:58:00.000Z', age_s: 120, last_read_failed: false, source: 's', note: 'n', ...o })
+  const blocks = { dividend: block({ announced: [action()] }), split: block({ announced: [split] }), both: block({ announced: [action(), split] }), none: block({}), 'not read': block({ state: 'not_read', reason: 'stale', announced: null, other_status: null }), 'unknown status': block({ other_status: 2 }), 'an odd shape': {} }
+  // Worlds that allow, deny and cannot tell, under both policies; the same world with and without the list.
+  const worlds = {
+    'the default policy': { baseDefault: true }, 'strict off, an allow': {}, 'a premium over the limit': { args: { policy: { max_premium: 0.001 } } }, 'a paused token': { pp: { issuer: { paused: ['TRANSFER'] } } },
+    'a pending multiplier in the reading': { pp: { issuer: { multiplier_pending: 2 } } }, 'no multiplier in the list': { pp: { issuer: { multiplier: null } } }, 'no quote': { noQuote: true }, 'a wallet and a dry run': { args: { wallet: W }, simulation: DRY_OK },
+    'the multiplier rule turned off': { args: { policy: { multiplier_not_pending: false } } },
+  }
+  // The answer with the block taken out of the one place it may be.
+  const without = (a) => JSON.stringify({ ...a, rules: a.rules.map((x) => (x.evidence && 'corporate_actions' in x.evidence ? { ...x, evidence: { ...x.evidence, corporate_actions: undefined } } : x)) })
+  const seen = new Set()
+  for (const [what, w] of Object.entries(worlds)) {
+    const base = world(w), plain = decide(base)
+    seen.add(plain.decision)
+    for (const [name, b] of Object.entries(blocks)) {
+      const a = decide({ ...base, passport: { ...base.passport, corporate_actions: b } })
+      check(`${what}, ${name}: the same decision, reasons and words as without the list`, a.decision === plain.decision && a.code === plain.code && without(a) === without(plain), `${plain.decision} -> ${a.decision}`)
+      // A rule the caller turned off carries no evidence at all, with or without the list.
+      if (rule(plain, 'multiplier_not_pending').evidence) check(`${what}, ${name}: the rule carries it as evidence`, rule(a, 'multiplier_not_pending').evidence.corporate_actions?.state === (b.state ?? 'not_read'))
+    }
+  }
+  check('...in worlds that allow, deny and cannot tell', ['allow', 'deny', 'unknown'].every((d) => seen.has(d)), [...seen].join())
+  const rh = world({ chain: 'robinhood', verify: { ...listed, chain: 'robinhood', issuer: 'robinhood', registries_checked: ['robinhood:robinhood'] }, pp: { reference: { kind: 'token_bid_ask_mid' } } })
+  check('on Robinhood Chain the evidence never carries it', !('corporate_actions' in (rule(decide({ ...rh, passport: { ...rh.passport, corporate_actions: blocks.split } }), 'multiplier_not_pending').evidence || {})))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -23,7 +23,7 @@ const CHAIN = `(${chainsFor('peg').join('|')})`
 /** Checks whose state (bad, then cleared) is told in the daily message. Exact keys, never a bare prefix. */
 export const DIGEST_STATES = Object.freeze([
   new RegExp(`^lone-pool:${CHAIN}$`), new RegExp(`^disagree:${CHAIN}$`), new RegExp(`^dexscreener:${CHAIN}$`), new RegExp(`^slow:${CHAIN}$`),
-  /^stale:(npm-guard|mcp-registry|release|sitemap-dates|sitemap-status)$/, /^b20:base:pair$/, /^b20:base:salts$/,
+  /^stale:(npm-guard|mcp-registry|release|sitemap-dates|sitemap-status)$/, /^b20:base:pair$/, /^b20:base:salts$/, /^corporate-actions:base$/,
 ])
 /**
  * Checks that are one-off events (a new key each time, never cleared): told once, in the daily message. The peg audit of

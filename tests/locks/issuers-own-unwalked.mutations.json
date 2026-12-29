@@ -1,0 +1,16 @@
+{
+  "_finding": "29.12: a mirror never walked in full turns naming accusations off; that must not last unseen.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/issuer-mirror.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the unwalked mirror is silent",
+      "find": "put('mirror-unwalked:' + chain, unwalked, unwalked",
+      "replace": "put('mirror-unwalked:' + chain, false, unwalked",
+      "expect": "FAIL a mirror never walked a second time in full says that nothing is flagged for its naming"
+    }
+  ]
+}

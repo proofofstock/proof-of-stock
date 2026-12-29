@@ -413,6 +413,9 @@ console.log('the health check reads success, not attempts')
   check('a finalized block stuck for days, reached again every run: alerts (last_ok.at is fresh, the block is not)', (() => { const r = run({ last_ok: { at: ago(1), target_block_time: ago(3 * 24 * 60) }, updated_at: ago(1), last_error: null }); return r.bad && /stuck/.test(r.text) })())
   check('a first backfill that is moving without an error: reported, does not page', (() => { const r = run({ last_ok: null, updated_at: ago(5), last_error: null, scanned_to: 50_000_000 }); return !r.bad && /backfilling/.test(r.text) })())
   check('...a backfill that has stopped moving, or errs, pages', run({ last_ok: null, updated_at: ago(300), last_error: null }).bad && run({ last_ok: null, updated_at: ago(5), last_error: 'rpc x' }).bad)
+  const walked = (/** @type {any} */ mirror) => { /** @type {any} */ const out = {}; mirrorChecks((/** @type {string} */ k, /** @type {boolean} */ bad, /** @type {string} */ text) => { out[k] = { bad, text } }, 'Base', 'base', mirror, now); return out['mirror-unwalked:base'] }
+  check('a mirror never walked a second time in full says that nothing is flagged for its naming', walked({ last_ok: { at: ago(2), target_block_time: ago(30) }, updated_at: ago(2), reconcile: { at: 5, finished_at: null } }).bad === true)
+  check('...and is quiet once a pass has finished, or while there is no mirror to walk', walked({ last_ok: { at: ago(2), target_block_time: ago(30) }, updated_at: ago(2), reconcile: { at: null, finished_at: ago(60) } }).bad === false && walked(null).bad === false)
   check('no mirror at all, or one it does not trust: pages, and says it is rebuilt', (() => { const r = run(null); return r.bad && /rebuilt/.test(r.text) })())
 }
 

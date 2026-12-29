@@ -1,0 +1,34 @@
+{
+  "_finding": "29.12: tokens the issuer's own factory made and its list does not name were called look-alikes (issuer_name_suffix beside issuer_factory.created: true).",
+  "target": "evm/core/stocks/history.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/issuers-own.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a case opens on the issuer's own token",
+      "find": "  list = { ...list, items: list.items.filter((it) => !ownOf(it.address, it)) }\n",
+      "replace": "",
+      "expect": "FAIL ...nor when a list still carries one"
+    },
+    {
+      "name": "the case of the factory's token closes with another reason, or not",
+      "find": "    else if (ownOf(a, prev) === 'issuer_made') out",
+      "replace": "    else if (false) out",
+      "expect": "FAIL the open case of the factory's token closes with its own reason"
+    },
+    {
+      "name": "a doubt closes the case",
+      "find": "    else if (ownOf(a, prev) || (undecided.has(a) && prev.kind === 'issuer_name_suffix')) continue\n",
+      "replace": "",
+      "expect": "FAIL ...the token that cannot be told apart keeps its case as it was"
+    },
+    {
+      "name": "a doubt holds a case of another kind",
+      "find": " && prev.kind === 'issuer_name_suffix')) continue",
+      "replace": ")) continue",
+      "expect": "FAIL ...but a case of another kind closes"
+    }
+  ]
+}

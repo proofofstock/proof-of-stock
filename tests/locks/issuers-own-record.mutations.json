@@ -1,0 +1,16 @@
+{
+  "_finding": "29.12: tokens the issuer's own factory made and its list does not name were called look-alikes (issuer_name_suffix beside issuer_factory.created: true).",
+  "target": "apps/stocks-record.mjs",
+  "runner": [
+    "node",
+    "apps/track-record.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a close as the issuer's own is counted as a plain close",
+      "find": "e.gone_reason === 'issuer_made' ? 'closed_issuers_own' : 'closed_gone'",
+      "replace": "'closed_gone'",
+      "expect": "FAIL a close because the token was the issuer's own is our error"
+    }
+  ]
+}

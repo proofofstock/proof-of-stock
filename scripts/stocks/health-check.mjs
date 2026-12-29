@@ -161,6 +161,13 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
         const who = String(co.issuer || 'another issuer'), stale = co.fresh === false
         put(`co-list:${c}:${who}`, stale, stale ? `${n}: the ${who} issuer list has not been read ${co.registry_age_s == null ? 'since the site started' : 'for ' + Math.round(co.registry_age_s / 60) + ' min'}${co.last_read_failed ? ' (its last read failed)' : ''}. Until it is, /denylist.json is 503, ${n} gives no look-alike list, and no address off the primary list is called a look-alike.` : `${n}: the ${who} issuer list is read again.`)
       }
+      // Coinbase's announced dividends and splits (evm/core/stocks/corporate-actions.mjs): not fresh, passports say not
+      // read. No verdict rests on it. Never read on a site just started is its first read under way, as a co-issuer list's.
+      const ca = s.corporate_actions
+      if (ca && !(ca.read_age_s == null && Number.isFinite(ca.uptime_s) && ca.uptime_s >= 0 && ca.uptime_s < CO_LIST_START_GRACE_S)) {
+        const stale = ca.fresh !== true
+        put(`corporate-actions:${c}`, stale, stale ? `${n}: Coinbase's list of announced dividends and splits has not been read ${ca.read_age_s == null ? 'since the site started' : 'for ' + Math.round(ca.read_age_s / 60) + ' min'}. Passports say not read, never "none announced"; no verdict changes.` : `${n}: Coinbase's list of announced dividends and splits is read again.`)
+      }
       const impOld = s.impostors_age_s == null || s.impostors_age_s > THRESHOLDS.impostors_age_s
       // Who bought the fake (scripts/stocks/impostor-buyers.mjs): runs that reach the nodes but read no window are not
       // progress, and the counts on /impostors freeze while "as of" would say now (overnight audit, 09.12). A site of a
@@ -411,6 +418,12 @@ export function mirrorChecks (put, name, chain, mirror, now) {
   const backfilling = mirror && okAge == null && !mirror.last_error && tryAge != null && tryAge <= 7200
   const bad = mirror === null || (okAge == null ? !backfilling : okAge > 7200)
   const err = mirror?.last_error ? ` Last error: ${String(mirror.last_error).slice(0, 120)}.` : ''
+  // Until the slow reconcile has walked the whole range once, issuers-own.mjs takes the record as incomplete and no token
+  // is called a look-alike for its naming alone: that must not last unseen (review 29.12).
+  const unwalked = okAge != null && !Number.isFinite(Date.parse(String(mirror?.reconcile?.finished_at ?? '')))
+  put('mirror-unwalked:' + chain, unwalked, unwalked
+    ? name + ': the chain mirror has not finished its first full second pass, so no token is called a look-alike for its naming alone until it does.'
+    : name + ': the chain mirror has finished its full second pass.')
   put('mirror-stale:' + chain, bad,
     mirror === null ? name + ': the chain mirror of the issuer list has not been built yet, or its file is not one this code trusts (it is rebuilt from the start).'
       : backfilling ? name + ': the chain mirror is backfilling to the finalized block (scanned to ' + mirror.scanned_to + ').'

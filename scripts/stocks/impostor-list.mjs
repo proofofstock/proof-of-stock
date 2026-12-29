@@ -35,7 +35,9 @@ import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { eachJsonl, dayFiles } from '../lib/jsonl.mjs'
 import { resemblances, prefixSelfCheck, RESEMBLANCE_KINDS, ADDRESS_SIGNAL_KINDS, STRONG_RESEMBLANCE_KINDS } from '../../evm/core/stocks/impostor.mjs'
 import { CHAINS } from './stock-peg.mjs'
-import { recordCases, pendingCaseAddresses } from '../../evm/core/stocks/history.mjs'
+import { recordCases, pendingCaseAddresses, ownRecorded } from '../../evm/core/stocks/history.mjs'
+import { readMirror } from './issuer-mirror.mjs'
+import { ownGuard, factoryCompleteTo, sightingOf } from './issuers-own.mjs'
 import { readTextEvidence } from './text-evidence.mjs'
 import { fillDecimals } from './impostor-decimals.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
@@ -110,7 +112,7 @@ export function readPrevious (pegDir) {
 }
 
 export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetch, now = () => Date.now(), sweepState = null, poolState = null,
-  deadlineAt = Infinity, clock = Date.now, previous = null, carryFirst = [], creators = {} }) {
+  deadlineAt = Infinity, clock = Date.now, previous = null, carryFirst = [], creators = {}, own = ownGuard({ chain, mirror: null }) }) {
   const C = CHAINS[chain]
   if (!C) throw new Error(`unknown chain ${chain}`)
   if (!tokenDataset) throw new Error('tokenDataset is required: the directory of the token streams this list is built from')
@@ -175,6 +177,8 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
   }
   const counts = Object.fromEntries(RESEMBLANCE_KINDS.map((k) => [k, 0]))
   const items = []
+  const undecided = []
+  const spared = (address, kind, seenAt) => { const why = own(address, kind, seenAt); if (why === 'factory_undecided') undecided.push(address); return why !== null }
   const names = {}
   let named = 0
   // W2-static's internal radar (evm/core/stocks/impostor.mjs, resemblances()). ⚠ It changes NOTHING above: the items,
@@ -206,8 +210,10 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
     }
     const r = published // null for a token with neither symbol nor name, exactly as before
     if (!r) continue
-    counts[r.kind]++
     if (named < MAX_NAMES) { names[address] = [t.symbol, t.name]; named++ }
+    // The issuer's own token is no copy, and one that cannot be told from the issuer's own is not said to be one.
+    if (spared(address, r.kind, t.first != null ? new Date(t.first).toISOString() : null)) continue
+    counts[r.kind]++
     if (!STRONG_KINDS.includes(r.kind)) continue
     items.push({ address, symbol: t.symbol, name: t.name, kind: r.kind, ticker: r.ticker, registry_symbol: r.registry_symbol, registry_address: r.registry_address,
       first_seen_at: t.first != null ? new Date(t.first).toISOString() : null, deployer: t.deployer })
@@ -218,7 +224,7 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
     const prevItems = new Map((previous?.items || []).map((it) => [it?.address, it]))
     const prevNames = previous?.names || {}
     for (const a of deferred) {
-      const it = prevItems.get(a)
+      const last = prevItems.get(a), it = last && spared(a, last.kind, sightingOf(last)) ? null : last
       // Not carried: a copy the issuer has listed since, or one of a stock that left the registry (a stale previous list).
       if (it && STRONG_KINDS.includes(it.kind) && !regSet.has(a) && regSet.has(String(it.registry_address || '').toLowerCase())) items.push(it)
       if (Array.isArray(prevNames[a]) && named < MAX_NAMES && !(a in names)) { names[a] = prevNames[a]; named++ }
@@ -237,6 +243,8 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
     names,
     registry_addresses: regSet,
     deferred_addresses: deferred,
+    // Named the issuer's way while the factory's record does not settle it: not listed, and their cases neither open nor close.
+    undecided_addresses: undecided,
     internal: {
       generated_at: new Date(now()).toISOString(), chain, chain_id: C.chainId,
       note: 'INTERNAL. Address-level radar signals, not published until their precision is measured (docs/stocks-truth-layer-tz.md §W2c).',
@@ -330,12 +338,22 @@ if (isEntryPoint(import.meta.url)) {
     if (r.given_up) console.error(`[stock-impostors] ALARM ${chain} pool sweep: ${r.given_up} token(s) unread after ${RETRY_TRIES} runs, given up (or the retry queue was full)`)
     if (!r.skipped && (r.error || (r.stuck && r.stuck.length))) console.error(`[stock-impostors] ALARM ${chain} pool sweep: ${r.error || `no progress on ${r.stuck.join(', ')}: ${r.stuck.map((id) => r.sources[id]?.error).join('; ')}`}`)
   } catch (e) { console.error('[stock-impostors] WARN pool sweep failed: ' + String(e && e.message || e).slice(0, 200)) }
+  // The issuer's own tokens (issuers-own.mjs): the factory's record, and the cases we already closed as the issuer's own. An
+  // archive that cannot be read fails the run here: it would close and open cases on what it cannot see.
+  const mirror = readMirror(pegDir, chain, at)
+  let recorded
+  try { recorded = ownRecorded(root) } catch (e) {
+    console.error(`[stock-impostors] ALARM ${chain}: the archive could not be read (${String(e && e.message || e).slice(0, 200)}); the list, names, internal file and history are not written`)
+    process.exit(1)
+  }
+  const own = ownGuard({ chain, mirror, recorded: (a) => recorded.get(a) })
+  if (factoryCompleteTo(mirror) === null) console.error(`[stock-impostors] ALARM ${chain}: the record of the issuer's factory (mirror.json) is missing, being built, or never walked again in full: no token is flagged for its naming alone this run, and no such case opens or closes`)
   let built
   const deferredBefore = readDeferred(pegDir, chain)
   try {
     built = await buildImpostorList({ chain, tokenDataset: dataset, now: () => at, sweepState: readSweep(pegDir), poolState: readPoolState(pegDir),
       deadlineAt: listDeadline(chain, at), previous: readPrevious(pegDir), carryFirst: deferredBefore,
-      creators: readCreators(path.resolve(arg('creators-dir') || path.join(STATE_ROOT, chain)), chain) })
+      own, creators: readCreators(path.resolve(arg('creators-dir') || path.join(STATE_ROOT, chain)), chain) })
   } catch (e) {
     // The public files, the internal file and the history all stay as the last good run left them (only the sweep, which
     // ran first, has kept its own finds). On Linux and Windows a write to stderr through a pipe is synchronous, so the
@@ -343,7 +361,7 @@ if (isEntryPoint(import.meta.url)) {
     if (e instanceof DatasetMissing) { console.error(`[stock-impostors] ALARM ${chain}: ${e.message}; the list, names, internal file and history are not written`); process.exit(1) }
     throw e
   }
-  const { names, internal, registry_addresses: registryAddresses, deferred_addresses: deferredAddresses, ...list } = built
+  const { names, internal, registry_addresses: registryAddresses, deferred_addresses: deferredAddresses, undecided_addresses: undecidedAddresses, ...list } = built
   const outcome = publishOutcome(list, deferredBefore.length)
   if (!outcome.write) {
     console.error(`[stock-impostors] ALARM ${chain}: the step deadline came before any token was checked ` + JSON.stringify({ checked: 0, deferred: list.deferred }) + '; the list, names, internal file and history are not written')
@@ -381,10 +399,10 @@ if (isEntryPoint(import.meta.url)) {
     // until it clears.
     if (coFailed.length) { console.error('[stock-impostors] ALARM co-issuer list not fresh: no case opens or changes kind this run, closes still go in: ' + coFailed.join('; ')); process.exitCode = 1 }
     // The history holds open only the deferred tokens' cases, so it is given their addresses (not published).
-    const caseList = { ...list, deferred_addresses: deferredAddresses }
-    const pending = pendingCaseAddresses({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, coListed, coFailed: coFailed.length > 0 })
+    const caseList = { ...list, deferred_addresses: deferredAddresses, undecided_addresses: undecidedAddresses }
+    const pending = pendingCaseAddresses({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, coListed, coFailed: coFailed.length > 0, own })
     const textEvidence = pending.length ? await readTextEvidence({ chain, chainId: CHAINS[chain].chainId, addresses: pending, collector: new Map(list.items.map((it) => [it.address, { symbol: it.symbol, name: it.name }])) }) : new Map()
-    const h = recordCases({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence, coListed, coFailed: coFailed.length > 0 })
+    const h = recordCases({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence, coListed, coFailed: coFailed.length > 0, own })
     if (pending.length) console.log('[stock-impostors] text evidence ' + JSON.stringify({ chain, asked: pending.length, read: textEvidence.size }))
     console.log('[stock-impostors] history ' + JSON.stringify({ chain, ...h }))
     if (h.invalid) process.exitCode = 1

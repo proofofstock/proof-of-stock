@@ -1,0 +1,34 @@
+{
+  "_finding": "29.12: tokens the issuer's own factory made and its list does not name were called look-alikes (issuer_name_suffix beside issuer_factory.created: true).",
+  "target": "scripts/stocks/issuers-own.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/issuers-own.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a token first seen after the record was read is accused",
+      "find": "completeTo !== null && seen <= completeTo",
+      "replace": "completeTo !== null",
+      "expect": "FAIL the factory's record older than the token: the naming alone accuses nobody"
+    },
+    {
+      "name": "an old record accuses nobody",
+      "find": "return caughtUp(mirror) && Number.isFinite(at) ? at : null",
+      "replace": "return caughtUp(mirror) && Date.now() - at < 0 ? at : null",
+      "expect": "FAIL an old record still accuses a copy that was there before it was read"
+    },
+    {
+      "name": "our own close falls with the record",
+      "find": "    if (said === 'issuer_made' && !revoked.has(a)) return said\n",
+      "replace": "",
+      "expect": "FAIL with the record missing, the archive's own close stands"
+    },
+    {
+      "name": "a record never walked again in full counts as complete",
+      "find": "  if (!Number.isFinite(Date.parse(String(mirror?.reconcile?.finished_at ?? '')))) return null\n",
+      "replace": "",
+      "expect": "FAIL the factory's record never walked again in full: the naming alone accuses nobody"
+    }
+  ]
+}

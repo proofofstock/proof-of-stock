@@ -67,12 +67,13 @@ const lower = (a) => String(a || '').toLowerCase()
  * Per chain, from its case archive as written (apps/stocks-history.mjs raw().events): the cases we opened ourselves
  * (an observed `opened`; one archived from the collector's earlier history is counted apart, as backfilled), the closes
  * of those cases, and the same per week (Monday, UTC). A close because an issuer's own list later named the token is
- * `closed_listed`: our flag was wrong or early, and it is counted as such.
+ * `closed_listed`: our flag was wrong or early, and it is counted as such. A close because the token was the issuer's own all
+ * along (issuer_made) is `closed_issuers_own`: our error too, never in `closed_gone`.
  * @param {{ events: object[] }} o
  */
 export function caseRecord ({ events }) {
   const weeks = new Map()
-  const bump = (w, k) => { if (!weeks.has(w)) weeks.set(w, { week: w, opened: 0, closed_gone: 0, closed_listed: 0 }); weeks.get(w)[k]++ }
+  const bump = (w, k) => { if (!weeks.has(w)) weeks.set(w, { week: w, opened: 0, closed_gone: 0, closed_listed: 0, closed_issuers_own: 0 }); weeks.get(w)[k]++ }
   const byAddress = new Map()
   for (const e of events || []) {
     if (!e || !ADDRESS_RE.test(lower(e.address))) continue
@@ -80,7 +81,7 @@ export function caseRecord ({ events }) {
     if (!byAddress.has(a)) byAddress.set(a, [])
     byAddress.get(a).push(e)
   }
-  const t = { opened: 0, backfilled: 0, closed_gone: 0, closed_listed: 0 }
+  const t = { opened: 0, backfilled: 0, closed_gone: 0, closed_listed: 0, closed_issuers_own: 0 }
   for (const evs of byAddress.values()) {
     const opened = evs.find((e) => e.event === 'opened' && e.source === 'observed')
     if (!opened) { if (evs.some((e) => e.event === 'opened' && e.source === 'backfilled')) t.backfilled++; continue }
@@ -92,7 +93,7 @@ export function caseRecord ({ events }) {
       const et = Date.parse(e.at)
       if (!Number.isFinite(et) || et < at) continue
       if (e.event === 'listed') { t.closed_listed++; bump(weekOf(et), 'closed_listed') }
-      if (e.event === 'gone') { t.closed_gone++; bump(weekOf(et), 'closed_gone') }
+      if (e.event === 'gone') { const k = e.gone_reason === 'issuer_made' ? 'closed_issuers_own' : 'closed_gone'; t[k]++; bump(weekOf(et), k) }
     }
   }
   return { ...t, weeks: [...weeks.values()].sort((x, y) => y.week.localeCompare(x.week)) }
@@ -364,10 +365,10 @@ function impostorListPhrase ({ state, denylist }) {
  *  lists says which lists answer now: { tokenlist: bool, impostor_state: one of IMPOSTOR_LIST_STATES, denylist: bool }, the
  *  same impostor_state recordBlocks takes; unsaid is "not served". */
 export function historyRecordPart ({ record, chain, lists = {} }) {
-  const rows = record.weeks.slice(0, WEEKS_SHOWN).map((w) => [esc(w.week), n(w.opened), n(w.closed_gone), n(w.closed_listed)])
+  const rows = record.weeks.slice(0, WEEKS_SHOWN).map((w) => [esc(w.week), n(w.opened), n(w.closed_gone), n(w.closed_listed), n(w.closed_issuers_own)])
   const weeks = `<h3>Look-alike cases per week</h3>
-  ${rows.length ? table(['Week of (Monday, UTC)', 'Opened', 'Closed', 'Closed: an issuer listed it'], rows) : '<ul class="hs-list"><li class="hs-empty">No case opened by our run yet.</li></ul>'}
-  <p class="hs-more">${n(record.opened)} opened by our hourly run since the archive began, ${n(record.closed_listed)} of them later named by an issuer's own list: our errors, kept and counted.${record.backfilled ? ` ${n(record.backfilled)} more were archived from our collector's earlier history and are not counted as ours.` : ''} Every week: <a href="api/history">/api/history</a>.</p>`
+  ${rows.length ? table(['Week of (Monday, UTC)', 'Opened', 'Closed', 'Closed: an issuer listed it', 'Closed: the issuer\'s own token'], rows) : '<ul class="hs-list"><li class="hs-empty">No case opened by our run yet.</li></ul>'}
+  <p class="hs-more">${n(record.opened)} opened by our hourly run since the archive began, ${n(record.closed_listed)} of them later named by an issuer's own list and ${n(record.closed_issuers_own ?? 0)} the issuer's own token all along: our errors, kept and counted.${record.backfilled ? ` ${n(record.backfilled)} more were archived from our collector's earlier history and are not counted as ours.` : ''} Every week: <a href="api/history">/api/history</a>.</p>`
   const block = `<section class="hs-api rc-record" id="track-record" aria-label="Track record"><h3>Track record</h3><ul>
   <li>Each look-alike case above links the <a href="anchors/">daily anchor</a> that first holds it: the manifest of the day its row was written, timestamped in Bitcoin, so a case cannot be dated earlier after the fact.</li>
   <li>How often the issuer lists we hold were older than their limit, and the accuracy of our guard: <a href="status#freshness">Status</a>.</li>
@@ -417,12 +418,12 @@ export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chai
   const v = (x) => (x && x.version ? `${x.version.major}.${x.version.minor}.${x.version.patch}` : null)
   const cs = Object.entries(cases)
   const opened = cs.reduce((t, [, r]) => t + r.opened, 0)
-  const listed = cs.reduce((t, [, r]) => t + r.closed_listed, 0)
+  const listed = cs.reduce((t, [, r]) => t + r.closed_listed, 0), own = cs.reduce((t, [, r]) => t + (r.closed_issuers_own ?? 0), 0)
   const since = cs.map(([, r]) => r.archive_started_at).filter(Boolean).sort()[0] || null
   const fr = Object.entries(freshness).filter(([, f]) => f && f.stats)
   return [
     { id: 'impostors', title: 'Look-alikes caught, with time', href: 'history#track-record',
-      text: cs.length ? `${n(opened)} look-alike cases opened by our hourly run${since ? ` since ${esc(since.slice(0, 10))}` : ''}, ${n(listed)} of them later named by an issuer's own list: our errors, kept and counted. Each case shows when it was first seen and the daily anchor that first holds it.` : 'The case archive has not been read yet.' },
+      text: cs.length ? `${n(opened)} look-alike cases opened by our hourly run${since ? ` since ${esc(since.slice(0, 10))}` : ''}, ${n(listed)} of them later named by an issuer's own list and ${n(own)} the issuer's own token all along: our errors, kept and counted. Each case shows when it was first seen and the daily anchor that first holds it.` : 'The case archive has not been read yet.' },
     { id: 'past', title: 'A past day, asked again', href: 'api#r-archive-at', more: 'How it answers',
       text: 'Ask what an address was on a day the archive holds: listed by its issuer, an open look-alike case, or unknown, with the daily anchor of the files that answer. A past day is answered as it was recorded that day, and an address an issuer has listed since is said to be one. Free, one address and one day a question.',
       form: pastDayForm(Object.keys(chainNames).length ? Object.keys(chainNames) : Object.keys(cases), name, anchors.newest) },

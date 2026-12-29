@@ -110,6 +110,7 @@ function verdictLine (chain, b) {
     return out('impostor', `Not on ${who}'s list. It imitates ${target ? `<b>${esc(target)}</b>` : 'the issuer\'s naming'}.`,
       ...(ADDRESS_RE.test(imp.listed_address || '') ? ['The issuer\'s own contract:', code(imp.listed_address)] : []))
   }
+  if (b.issuer_factory && b.issuer_factory.created === true) return out('not_listed', `${who}'s own factory made this contract, but ${who}'s list does not name it. It is not a listed stock token.`)
   return out('not_listed', `Not on ${who}'s list: not ${who}'s stock token here.${b.issuer_like_address ? ` Its address starts like ${who}'s, which proves nothing.` : ''}`)
 }
 

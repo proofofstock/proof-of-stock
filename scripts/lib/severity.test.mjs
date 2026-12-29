@@ -35,7 +35,7 @@ console.log('every alert key has a level')
     }
   }
   // Keys made in a way the reader above does not see.
-  for (const k of ['slow:base', 'slow:robinhood', 'stale:npm-guard', 'stale:mcp-registry', 'stale:github-release', 'disk:/var/lib/pos', 'restarts:stp-web.service', 'mirror-stale:base', 'mirror-revoked:base', 'mirror-list:base', 'probe:simulate:base', 'probe:check:base', 'watchdog:site', 'watchdog:silent']) keys.add(k)
+  for (const k of ['slow:base', 'slow:robinhood', 'stale:npm-guard', 'stale:mcp-registry', 'stale:github-release', 'disk:/var/lib/pos', 'restarts:stp-web.service', 'mirror-stale:base', 'mirror-revoked:base', 'mirror-unwalked:base', 'mirror-list:base', 'probe:simulate:base', 'probe:check:base', 'watchdog:site', 'watchdog:silent']) keys.add(k)
   // Words the reader matches that are not alert keys (a field, an argument).
   const notKeys = new Set(['checks', 'agents', 'lookalikes', 'tokens', 'other'])
   const all = [...keys].filter((k) => !notKeys.has(k))
