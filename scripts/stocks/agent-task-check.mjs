@@ -13,7 +13,11 @@
 //
 // Run against a server: node scripts/stocks/agent-task-check.mjs --origin https://proofofstock.com
 import { invalid } from '../lib/mcp-args.mjs'
+import { DECISION_CODES } from '../../evm/core/stocks/answer-codes.mjs'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
+
+/** Every code a check_before_buy decision has (evm/core/stocks/answer-codes.mjs), so that a new one is never missed here. */
+const BUY_CODES = DECISION_CODES.filter((c) => c.startsWith('buy_'))
 
 /**
  * The tasks. `gives` is what the sentence gives; `plan` the calls, each argument named by where it comes from: a key of
@@ -21,10 +25,10 @@ import { isEntryPoint } from '../lib/invoked-directly.mjs'
  */
 export const TASKS = Object.freeze([
   { id: 'buy', say: 'buy $50 NVDA on Base', gives: { chain: 'base', ticker: 'NVDA', usd: 50 }, intent: /Right before buying a tokenized stock, call check_before_buy/,
-    plan: [{ tool: 'check_before_buy', args: { chain: 'chain', token: 'ticker', usd: 'usd' }, expect: (sc) => /^buy_(allowed|denied|unknown)$/.test(sc.code) && sc.resolved_from_ticker === 'NVDA' }] },
+    plan: [{ tool: 'check_before_buy', args: { chain: 'chain', token: 'ticker', usd: 'usd' }, expect: (sc) => BUY_CODES.includes(sc.code) && sc.resolved_from_ticker === 'NVDA' }] },
   { id: 'buy-by-name', say: 'buy $20 of Nvidia on Base', gives: { chain: 'base', name: 'Nvidia', usd: 20 }, intent: /With only a company name, call find_stock_token first/,
     plan: [{ tool: 'find_stock_token', args: { chain: 'chain', query: 'name' }, expect: (sc) => Array.isArray(sc.next) && sc.next.some((s) => s.action === 'decide_with_check_before_buy') },
-      { tool: 'check_before_buy', args: { chain: 'chain', token: 'next:decide_with_check_before_buy', usd: 'usd' }, expect: (sc) => /^buy_(allowed|denied|unknown)$/.test(sc.code) }] },
+      { tool: 'check_before_buy', args: { chain: 'chain', token: 'next:decide_with_check_before_buy', usd: 'usd' }, expect: (sc) => BUY_CODES.includes(sc.code) }] },
   { id: 'is-it-real', say: 'is this TSLA token real? 0xb2…', gives: { chain: 'base', address: null }, intent: /is each address the issuer's real token, or a look-alike/,
     plan: [{ tool: 'verify_stock_tokens', args: { chain: 'chain', addresses: '[address]' }, expect: (sc) => Array.isArray(sc.results) && sc.results.length === 1 }] },
   { id: 'official-address', say: 'what is the official NVDA token on Base?', gives: { chain: 'base', ticker: 'NVDA' }, intent: /which address is the issuer's real token for this stock/,

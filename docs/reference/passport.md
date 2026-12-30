@@ -855,7 +855,7 @@ the multiplier again right before you sign.
 | `other_status` | integer or null | entries for this contract whose status is neither announced nor applied: counted, not described |
 | `read_at`, `age_s` | string or null, integer or null | when the copy was read, and how old it is |
 | `last_read_failed` | boolean | `true`: the latest read failed and this is the last good copy |
-| `source` | string | the list. A read in which most entries are gone is not believed until about an hour of reads says the same, so an entry Coinbase withdraws can stay that long |
+| `source` | string | the list. A read in which most entries are gone is not believed until about an hour of reads says the same, so an entry Coinbase withdraws can stay that long. The earlier copy is kept in memory only: after a restart of this service the first full read is taken as it is, and this protection starts again from it |
 | `note` | string | the limits above, in the answer |
 
 <a id="field-code_fingerprint"></a>

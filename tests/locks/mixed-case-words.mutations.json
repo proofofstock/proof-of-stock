@@ -1,0 +1,22 @@
+{
+  "_finding": "The mixed case of check_before_buy (one rule only a human clears, another that waits for time) is told to agents in seven places; each says buy_unverified and ask_human in the same words. The signature covers the code and the action only, and /openapi.json says so.",
+  "target": "apps/x402-discovery.mjs",
+  "runner": [
+    "node",
+    "apps/unchecked-detail-docs.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "/openapi.json no longer says what the mixed case is",
+      "find": "One rule only a human clears is enough for buy_unverified and ask_human, even while other rules wait for time; next then",
+      "replace": "next then",
+      "expect": "FAIL one rule only a human clears is enough for buy_unverified and ask_human"
+    },
+    {
+      "name": "/openapi.json no longer says that human_question and next are not signed",
+      "find": " Decide by code and action. A signed_verdict, given only when asked for (signed=1) and only while this server signs, with a test-stage key, covers those two; human_question and next are advice without a signature.",
+      "replace": "",
+      "expect": "FAIL the signature covers the code and the action, not human_question or next"
+    }
+  ]
+}

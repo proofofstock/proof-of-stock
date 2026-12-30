@@ -28,13 +28,13 @@
       "name": "a mixed UNKNOWN asks the human alone (what time can clear is dropped)",
       "find": "    if (c.time && !(none && b.code === 'buy_unverified')) out.push(",
       "replace": "    if (c.time && !c.human && !(none && b.code === 'buy_unverified')) out.push(",
-      "expect": "FAIL no_source with pool_not_tracked (code buy_unknown): ask_human, then ask_again_later, never ask_again_later alone"
+      "expect": "FAIL no_source with pool_not_tracked (code buy_unverified): ask_human, then ask_again_later, never ask_again_later alone"
     },
     {
       "name": "a mixed UNKNOWN only asks again later (the old answer: strict counted only when it was the sole cause)",
       "find": "    if (c.human || (none && b.code === 'buy_unverified')) out.push(step('ask_human', { otherIssuer: c.otherIssuer }))\n",
       "replace": "    if ((c.human && !c.time) || (none && b.code === 'buy_unverified')) out.push(step('ask_human', { otherIssuer: c.otherIssuer }))\n",
-      "expect": "FAIL no_source with pool_not_tracked (code buy_unknown): ask_human, then ask_again_later, never ask_again_later alone"
+      "expect": "FAIL no_source with pool_not_tracked (code buy_unverified): ask_human, then ask_again_later, never ask_again_later alone"
     },
     {
       "name": "no_source calls the human even with strict off",

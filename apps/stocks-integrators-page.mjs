@@ -68,7 +68,7 @@ export const KIT_SAMPLES = Object.freeze({
   "use_instead": "0xb200000000000000000000397293cb8cda9a10c5" }
 
 // an issuer's stock while its price is held
-{ "decision": "unknown", "code": "buy_unknown", "action": "ask_again_later",
+{ "decision": "unknown", "code": "buy_unverified", "action": "ask_human",
   "unchecked": ["max_reference_age", "…"] }
 
 // every rule held

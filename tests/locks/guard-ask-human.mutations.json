@@ -1,0 +1,22 @@
+{
+  "_finding": "ask_human is never a buy (27.12): the guard refuses, with that action, and the host's swap does not run until the human said yes.",
+  "target": "packages/proofofstock-guard/index.mjs",
+  "runner": [
+    "node",
+    "packages/proofofstock-guard/server-action.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a purchase nobody approved goes through",
+      "find": "      if (!yes) return { ...refusedBy('needs_approval',",
+      "replace": "      if (false) return { ...refusedBy('needs_approval',",
+      "expect": "FAIL nobody to ask, or a no: allow false with the action ask_human"
+    },
+    {
+      "name": "a refusal that asks a human is coded a buy",
+      "find": "needs_approval: 'ask_human',",
+      "replace": "needs_approval: 'buy_ok',",
+      "expect": "FAIL a refusal whose code asks a human keeps the action ask_human"
+    }
+  ]
+}

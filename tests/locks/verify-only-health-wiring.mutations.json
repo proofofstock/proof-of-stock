@@ -17,6 +17,12 @@
       "find": "  checks.push(...readVerifyOnlyChecks({ siteUp: Boolean(status), now: Date.now() }))\n",
       "replace": "  checks.push(...readVerifyOnlyChecks({ siteUp: true, now: Date.now() }))\n",
       "expect": "FAIL stp-health adds these checks to its own, a site that is down included"
+    },
+    {
+      "name": "the parts of a check are lost on the way",
+      "find": "ok: !ch.bad, parts: ch.parts }",
+      "replace": "ok: !ch.bad }",
+      "expect": "FAIL ...and hands the parts of a check to the alert"
     }
   ]
 }

@@ -5,6 +5,7 @@
     "node",
     "apps/refusals-before-pay.test.mjs"
   ],
+  "timeoutMs": 300000,
   "mutations": [
     {
       "name": "the route ignores the site's refusal rule",

@@ -1,0 +1,64 @@
+{
+  "_finding": "The new terminal's amount field must stay inside its two counts, by the server's own address, and take nothing the paid API sells.",
+  "target": "apps/stocks-terminal-check.ts",
+  "runner": [
+    "node",
+    "apps/terminal-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one address gets more",
+      "find": "PER_CLIENT = 12",
+      "replace": "PER_CLIENT = 13",
+      "expect": "FAIL twelve in a minute for one address, the thirteenth refused as that address's"
+    },
+    {
+      "name": "the site gives more",
+      "find": "PER_SITE = 24",
+      "replace": "PER_SITE = 60",
+      "expect": "FAIL the twenty-fifth on the whole site is refused, as the site's"
+    },
+    {
+      "name": "a refused call takes a place",
+      "find": "      if (own || all) return",
+      "replace": "      if (own || all) taken.push({ key, at: t })\n      if (own || all) return",
+      "expect": "FAIL a refused call takes no place"
+    },
+    {
+      "name": "a clock set back holds the places",
+      "find": "x.at <= t && t - x.at < windowMs",
+      "replace": "t - x.at < windowMs",
+      "expect": "FAIL a clock set back holds nobody"
+    },
+    {
+      "name": "the client is taken from a header",
+      "find": "const ip = clientIp(req), t =",
+      "replace": "const ip = String(req.headers['x-forwarded-for'] ?? clientIp(req)), t =",
+      "expect": "FAIL refusals took no place, and the thirteenth check is a 429 whatever its headers say"
+    },
+    {
+      "name": "each IPv6 address is a client",
+      "find": "limit.take(clientKey(ip))",
+      "replace": "limit.take(ip)",
+      "expect": "FAIL one IPv6 customer (a /56) is one client"
+    },
+    {
+      "name": "more fields are taken",
+      "find": "names.length !== FIELDS.length || ",
+      "replace": "",
+      "expect": "FAIL a ticker, a wallet, a policy, a signature, a field twice or an amount out of bounds is a 400, and nothing is run"
+    },
+    {
+      "name": "a ticker is taken",
+      "find": "    if (!ADDRESS.test(raw.token)) return refuse(ONLY)\n",
+      "replace": "",
+      "expect": "FAIL a ticker, a wallet, a policy, a signature, a field twice or an amount out of bounds is a 400, and nothing is run"
+    },
+    {
+      "name": "no limit at all",
+      "find": "if (!t.ok) return",
+      "replace": "if (false) return",
+      "expect": "FAIL refusals took no place, and the thirteenth check is a 429 whatever its headers say"
+    }
+  ]
+}

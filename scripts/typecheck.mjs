@@ -6,7 +6,7 @@
 // A TypeScript module (.ts, .mts, .cts; not a .d.ts) is typed by what it is and always checked. A JavaScript file opts
 // in with `// @ts-check` on its first line (on the second after a shebang). The list is found by scanning
 // the tree, never kept by hand, so a file that opts in is checked from the commit that adds the line. Two groups, each
-// with its own config: the site's browser scripts (apps/stocks-web/*.js, tsconfig.browser.json: DOM, no modules) and
+// with its own config: the site's browser scripts (apps/stocks-web/*.js, tsconfig.browser.json: DOM) and
 // everything else (tsconfig.json: Node, ES modules). tsc runs once per group, on exactly the opted-in files; a file
 // they import without the line is read for its types and not reported.
 //

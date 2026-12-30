@@ -10,10 +10,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb } from './stocks-web.mjs'
-import { TABS, CTA, FOOT_COLUMNS, FOOT_LINE, siteTabs, siteBar, siteFoot, siteFootCols, tabOfDoc } from './stocks-nav.mjs'
+import { TABS, CTA, FOOT_COLUMNS, FOOT_LINE, siteTabs, siteBar, siteFoot, siteFootCols, tabOfDoc, HOME_FOOT_OMIT } from './stocks-nav.mjs'
 import { tokenPage, notFoundPage } from './stocks-token-page.mjs'
 import { labPage } from './stocks-lab-page.mjs'
-import { LANDING_FOOT_IDS, landingFootRow } from './stocks-landing-foot.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -62,7 +61,9 @@ console.log('the bar itself')
   // Owner, 23.12: /about is published, and Company links it once, after Integrators.
   check('About is linked once, in Company, to /about', FOOT_COLUMNS.flatMap((c) => c.links.filter((l) => /about/i.test(l.label + l.href)).map((l) => `${c.label}:${l.href}`)).join() === 'Company:about')
   // The exam's place after Status left the footer with the home cut (owner, 24.12): the hero card's Proof names it.
-  check('on the landing, Status carries the live dot and nothing after it; elsewhere a plain link', /<a class="sf-link" href="\.\/status" id="foot-status"><span class="foot-dot" aria-hidden="true"><\/span>Status<\/a><a /.test(landingFootRow({ root: './' })) && !/<!--exam-->/.test(landingFootRow({ root: './' }) + siteFootCols()) && !/foot-status|<!--exam-->/.test(siteFoot()))
+  const homeCols = siteFootCols({ root: './', home: true })
+  check('on the landing, Status carries the live dot and nothing after it; elsewhere a plain link', /<a class="sf-link" href="\.\/status" id="foot-status"><span class="foot-dot" aria-hidden="true"><\/span>Status<\/a><a /.test(homeCols) && !/<!--exam-->/.test(homeCols + siteFootCols()) && !/foot-status|foot-dot|<!--exam-->/.test(siteFoot()))
+  check('the home columns leave out Contact, X and Telegram, which its icons give, and nothing else', HOME_FOOT_OMIT.join() === 'contact,x,telegram' && !/>(Contact|X|Telegram)</.test(homeCols) && (homeCols.match(/class="sf-link"/g) || []).length === FOOT_COLUMNS.flatMap((c) => c.links).length - 3 && />Contact</.test(siteFootCols()))
 }
 
 console.log('the bar fits: the button never hidden, the tabs never wrapped or scrolled sideways')
@@ -130,12 +131,11 @@ console.log('the landing: the bar on top, the terminal, the install the button o
   // The landing keeps its own lead (the brand, the links for agents) and its icons around the shared columns and line,
   // which the server writes in (stocks-web.mjs), so they are the same as on every other page.
   const foot = (html.match(/<footer class="site-foot foot sec">[\s\S]*?<\/footer>/) || [''])[0]
-  // Since 23.12 the landing's footer is one row of about ten of the columns' links (apps/stocks-landing-foot.mjs).
-  check('the landing footer: its lead (the brand only: no row of chips, owner 12.12), then its row of links, the note, and the shared line before its icons', /<div class="sf-lead">\s*<div class="foot-brand">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<!--site-foot-row-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
+  check('the landing footer: its lead (the brand only: no row of chips, owner 12.12), then the shared columns, the note, and the shared line before its icons', /<div class="sf-lead">\s*<div class="foot-brand">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<!--site-foot-cols-->\s*<p class="foot-note">[\s\S]*<div class="sf-bottom">\s*<!--site-foot-line-->\s*<span class="foot-meta">/.test(foot), foot.slice(0, 200))
   // Owner, 09.12: an Email button beside X, Telegram, the bot and GitHub, the same size and stroke, to hello@.
   const mailSvg = decodeURIComponent((css.match(/\.i-mail \{ --i: url\("data:image\/svg\+xml,([^"]+)"\)/) || [])[1] || '')
   check('the icon row ends with Email before GitHub: a mailto hello@, named Email, an envelope drawn in the icons\' stroke', /<span class="i i-bot" aria-hidden="true"><\/span><\/a>\s*<a class="foot-ic" href="mailto:hello@proofofstock\.com" aria-label="Email"[^>]*><span class="i i-mail" aria-hidden="true"><\/span><\/a>\s*<!--source-->/.test(foot) && /viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1\.5' stroke-linecap='round' stroke-linejoin='round'/.test(mailSvg))
-  check('the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)', !/<a |foot-nav|foot-link/.test((foot.match(/<div class="sf-lead">[\s\S]*?<!--site-foot-row-->/) || ['<a '])[0]) && ['tokenlist.json', 'denylist.json', 'docs/how-to/embed-a-badge.md'].every((h) => FOOT_COLUMNS[1].links.some((l) => l.href === h)))
+  check('the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)', !/<a |foot-nav|foot-link/.test((foot.match(/<div class="sf-lead">[\s\S]*?<!--site-foot-cols-->/) || ['<a '])[0]) && ['tokenlist.json', 'denylist.json', 'docs/how-to/embed-a-badge.md'].every((h) => FOOT_COLUMNS[1].links.some((l) => l.href === h)))
   check('the disclaimer under the columns is plain text: no dotted link inside it', /<p class="foot-note">[^<]*(<span class="rh-only">[^<]*<\/span>[^<]*)?<\/p>/.test(foot) && /named in each answer and in the methodology\.<\/p>/.test(foot))
 }
 
@@ -185,27 +185,6 @@ try {
     const fset = JSON.stringify({ cols: [...cols.matchAll(/<nav class="sf-col" aria-label="([^"]+)"><p class="sf-head">[^<]*<\/p>([\s\S]*?)<\/nav>/g)].map((m) => `${m[1]}: ` + [...m[2].matchAll(/<a class="sf-link" href="([^"]*)"[^>]*>(?:<span[^>]*><\/span>)?([^<]+)<\/a>/g)].map((a) => `${a[2]}=${/^(https|mailto):/.test(a[1]) ? a[1] : abs(a[1], p)}`).join(', ')), line: (page.match(/<span class="sf-copy">([^<]*)<\/span>/) || [])[1] })
     feet.set(p, fset)
     check(`${p}: one footer, after the page's own content`, footers.length === 1 && page.lastIndexOf('<footer class="site-foot') > page.lastIndexOf('</main>'), String(footers.length))
-    if (p === '/stocks/') {
-      // The landing's row: each link is a column's, with the column's words and target, none twice, Pricing among them.
-      const row = (page.match(/<nav class="sf-row" aria-label="Footer">([\s\S]*?)<\/nav>/) || [])[1] || ''
-      const got = [...row.matchAll(/<a class="sf-link" href="([^"]*)"[^>]*>(?:<span[^>]*><\/span>)?([^<]+)<\/a>/g)].map((a) => `${a[2]}=${abs(a[1], p)}`)
-      const all = FOOT_COLUMNS.flatMap((c) => c.links)
-      const secOn = page.includes('href="./security"')
-      const wantRow = LANDING_FOOT_IDS.map((id) => (id === 'security' && !secOn ? 'security-txt' : id)).map((id) => all.find((l) => l.id === id)).filter((l) => !!l).map((l) => `${l.label}=${abs('./' + l.href, p)}`)
-      // The home cut (owner, 24.12): these twelve. Guides, Proofs and Integrators left the row: the docs reach them (below).
-      const OWNER_ROW = ['Now=/stocks/now', 'Look-alikes=/stocks/impostors', 'Demo Agent=/stocks/demo', 'Scan a wallet=/stocks/scan', 'Docs=/stocks/docs/', 'API reference=/stocks/api', 'Pricing=/stocks/pricing', 'Track record=/stocks/record', 'Status=/stocks/status', secOn ? 'Security=/stocks/security' : 'security.txt=/stocks/.well-known/security.txt', 'Terms=/stocks/terms', 'Privacy=/stocks/privacy']
-      check('/stocks/: the footer is one row of the owner\'s twelve of the columns\' links, each with its words and target, none twice, and the same line', !page.includes('class="sf-cols"') && got.length === 12 && new Set(got).size === got.length && JSON.stringify(got) === JSON.stringify(wantRow) && JSON.stringify(got) === JSON.stringify(OWNER_ROW) && (page.match(/<span class="sf-copy">([^<]*)<\/span>/) || [])[1] === FOOT_LINE.replace(/&/g, '&amp;'), got.join(' '))
-      for (const m of row.matchAll(/href="([^"]*)"/g)) { if (/^(https|mailto):/.test(m[1])) continue; const u = abs(m[1], p).split('#')[0]; if (!opened.has(u)) opened.set(u, (await get(u)).status) }
-      // security.txt is off the row because /security, which the row links, links it in its own text; without that page
-      // it stands in the row itself. Either way the home page leads to it.
-      if (got.some((x) => x.startsWith('Security='))) {
-        const sec = await (await get('/stocks/security')).text()
-        const own = sec.replace(/<footer class="site-foot[\s\S]*?<\/footer>/, '')
-        check('/stocks/: security.txt is off the row, and /security links it in its own text', !got.some((x) => /security\.txt/.test(x)) && /<a href="https:\/\/proofofstock\.com\/\.well-known\/security\.txt">/.test(own))
-      } else check('/stocks/: with no /security page, security.txt is in the row itself', got.includes('security.txt=/stocks/.well-known/security.txt'), got.join(' '))
-      const off = landingFootRow({ root: './', security: false })
-      check('the row built without /security links security.txt in its place, and Security not at all', off.includes('<a class="sf-link" href="./.well-known/security.txt">security.txt</a>') && !off.includes('href="./security"') && off.indexOf('security.txt') > off.indexOf('Status') && off.indexOf('security.txt') < off.indexOf('Terms'))
-    }
     for (const m of cols.matchAll(/href="([^"]*)"/g)) { if (/^(https|mailto):/.test(m[1])) continue; const u = abs(m[1], p).split('#')[0]; if (!opened.has(u)) opened.set(u, (await get(u)).status) }
     for (const u of [brandOf(bar), ...tabs.map((t) => t.href)].map((h) => abs(h, p))) if (!opened.has(u)) opened.set(u, (await get(u)).status)
   }
@@ -215,6 +194,11 @@ try {
   const fwant = JSON.stringify({ cols: FOOT_COLUMNS.map((c) => `${c.label}: ` + c.links.map((l) => `${l.label}=${/^(https|mailto):/.test(l.href) ? l.href : '/stocks/' + l.href.replace(/^#/, '#')}`).join(', ').replaceAll('=/stocks/#', '=/stocks/#')), line: FOOT_LINE })
   const fodd = [...feet].filter(([p, s]) => p !== '/stocks/' && s !== fwant).map(([p]) => p)
   check('every page but the landing has the same footer: the four columns with the same links to the same pages, and the same line', fodd.length === 0, fodd.join(' ') + ' ' + (fodd[0] ? feet.get(fodd[0]) : '') + ' WANT ' + fwant)
+  // The home page (owner, 30.12): the same four columns, less the three its own icons give.
+  const hwant = JSON.parse(fwant)
+  const gone = new Set(FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => HOME_FOOT_OMIT.includes(l.id)).map((l) => `${l.label}=${l.href}`))
+  hwant.cols = hwant.cols.map((/** @type {string} */ col) => { const [head, list] = col.split(/: (.*)/); return `${head}: ${list.split(', ').filter((x) => !gone.has(x)).join(', ')}` })
+  check('/stocks/: the footer is the same four columns without Contact, X and Telegram, and the same line', gone.size === 3 && feet.get('/stocks/') === JSON.stringify(hwant), feet.get('/stocks/') + ' WANT ' + JSON.stringify(hwant))
   // The scan joined the footer with the home cut (owner, 24.12); /scan itself is the one page whose footer leaves it out,
   // so a page never links to itself there (outside review of #777). Every other footer link stays.
   {
@@ -230,21 +214,7 @@ try {
   const landing = await (await get('/stocks/')).text()
   check('the served landing: the bar before the hero, the tape over the terminal, and the #mcp install the button opens', landing.indexOf('class="site-bar') < landing.indexOf('<header class="hero">') && landing.split('<!--tape-->').length === 2 && landing.indexOf('<!--tape-->') < landing.indexOf('id="terminal"') && landing.indexOf('<header class="hero">') < landing.indexOf('id="terminal"') && / id="mcp"/.test(landing))
   check('the anchors the footer points at on the landing are there: the check (#terminal) and the install (#mcp)', FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => l.href.startsWith('#')).every((l) => landing.includes(` id="${l.href.slice(1)}"`)))
-  check('the served landing has no footer placeholder left', !/<!--site-foot-(cols|line)-->/.test(landing))
-  // The home cut (owner, 24.12): the landing's row is twelve links. Every other link the columns hold is on every docs
-  // page's footer, and every page among them is in the sitemap: dropped from the home page, never from the site.
-  {
-    const rowIds = new Set(LANDING_FOOT_IDS)
-    const dropped = FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => !rowIds.has(l.id) && !/^(https|mailto):|^#/.test(l.href))
-    const docsFoot = (await (await get('/stocks/docs/')).text()).match(/<div class="sf-cols">[\s\S]*?<\/div>/)?.[0] || ''
-    const sitemap = await (await get('/stocks/sitemap.xml')).text()
-    const inDocs = new Set([...docsFoot.matchAll(/href="([^"]*)"/g)].map((m) => abs(m[1], '/stocks/docs/')))
-    const notInDocs = dropped.filter((l) => !inDocs.has(abs('/stocks/' + l.href, '/stocks/')))
-    const FEED = /\.(json|txt|svg)$/
-    const notMapped = dropped.filter((l) => !FEED.test(l.href) && !sitemap.includes(`/${l.href.replace(/^\.\//, '')}</loc>`))
-    check('every link the landing\'s row dropped is on the docs\' footer, Guides, Proofs, Integrators, Widget, Badge, About and History among them', dropped.length >= 10 && notInDocs.length === 0 && ['guides', 'proofs', 'integrators', 'widget', 'badge', 'about', 'history'].every((id) => dropped.some((l) => l.id === id)), notInDocs.map((l) => l.id).join() + ' | ' + dropped.map((l) => l.id).join())
-    check('...and every page among them is in the sitemap', notMapped.length === 0, notMapped.map((l) => l.href).join())
-  }
+  check('the served landing has no footer placeholder left', !/<!--site-foot-(cols|line)-->/.test(landing) && / id="foot-status"><span class="foot-dot"/.test(landing))
   const docsPage = await (await get('/stocks/docs/how-to/alert-on-gap.md')).text()
   check('the docs keep their search box, in the bar', /<header class="site-bar has-extra">[\s\S]*?<input id="dx-q"[\s\S]*?<\/header>/.test(docsPage))
   // What left the bar on 09.12 is still there: every old address answers, and Docs reaches each of them.

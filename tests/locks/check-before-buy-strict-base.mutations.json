@@ -42,10 +42,16 @@
       "expect": "FAIL ...its code is buy_unverified, action ask_human: asking again changes nothing"
     },
     {
-      "name": "buy_unverified given beside another unknown",
-      "find": "!clearsOf(rules, { walletGiven }).time ?",
-      "replace": "(clearsOf(rules, { walletGiven }).human || !clearsOf(rules, { walletGiven }).time) ?",
-      "expect": "FAIL ...a held reference beside the two no_source rules is buy_unknown, ask_again_later: that one may change"
+      "name": "the sentence of the mixed case no longer says whose choice it is",
+      "find": "  const choice = humans.length ?",
+      "replace": "  const choice = false ?",
+      "expect": "FAIL ...and the sentence says so too: waiting alone will not clear those two"
+    },
+    {
+      "name": "a reason of time beside a rule only the human clears hides the human",
+      "find": "(c.human || !c.time) ?",
+      "replace": "!c.time ?",
+      "expect": "FAIL ...a held reference beside the two no_source rules is buy_unverified, ask_human too"
     },
     {
       "name": "the sentence does not say whose choice it is",

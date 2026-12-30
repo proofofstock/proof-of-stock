@@ -1,0 +1,16 @@
+{
+  "_finding": "Until the owner says otherwise the new terminal is a preview: search engines are told not to list it, in the page and in the header.",
+  "target": "apps/stocks-terminal-next-page.ts",
+  "runner": [
+    "node",
+    "apps/terminal-next-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page does not say noindex",
+      "find": "  <meta name=\"robots\" content=\"noindex\">\n",
+      "replace": "",
+      "expect": "FAIL noindex, in the head and in the headers"
+    }
+  ]
+}

@@ -176,9 +176,9 @@ console.log('the public exam on the landing')
   check('the exam is not in the terminal status bar: that line carries the state of the data, nothing else', !/exam/i.test(bar))
   // Since the home cut (owner, 24.12) the exam is named in the hero card's Proof, beside the list's hash and the block,
   // not in the footer (apps/stocks-hero-card.mjs; the server asks for it where it reads a public exam).
-  const { landingFootRow } = await import('./stocks-landing-foot.mjs')
+  const { siteFootCols } = await import('./stocks-nav.mjs')
   const card = heroCardHtml({ generated_at: '2030-01-02T07:08:00.000Z', verdict: { listed: true } }, { exam: true }) || ''
-  check('...it sits with the proof instead, in the hero card\'s Proof, and no longer in the footer', /<details class="ev-proof"><summary>Proof<\/summary><p>[^]*<span class="ev-exam" hidden>/.test(card) && !/exam/i.test(landingFootRow({ root: './' })) && !html.includes('<!--exam-->'))
+  check('...it sits with the proof instead, in the hero card\'s Proof, and no longer in the footer', /<details class="ev-proof"><summary>Proof<\/summary><p>[^]*<span class="ev-exam" hidden>/.test(card) && !/exam/i.test(siteFootCols({ root: './', home: true })) && !html.includes('<!--exam-->'))
   check('...it links to the reports on GitHub, opens apart, and is hidden until filled', EXAM_REPORTS_URL === 'https://github.com/proofofstock/proof-of-stock/tree/exam' && card.includes(`<span class="ev-exam" hidden> · <a href="${EXAM_REPORTS_URL}" target="_blank" rel="noopener noreferrer">daily public exam <span class="ev-exam-n"></span></a></span>`))
   check('...quiet like the proof around it, amber when the run is not clean', /\.ev-exam\.miss a \{ color: var\(--warn\); \}/.test(fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')))
   const fns = ['examProof', 'examView'].map((n) => (js.match(new RegExp(`async function ${n} \\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}\\n`)) || [''])[0])

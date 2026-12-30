@@ -119,6 +119,12 @@
       "find": "const DAILY_MS = 24 * 3600e3",
       "replace": "const DAILY_MS = 6 * 3600e3",
       "expect": "FAIL a disagreement that lasts is said again once a day"
+    },
+    {
+      "name": "a second token in dispute waits for the reminder",
+      "find": ", ...(bad && w.parts ? { parts: w.parts(s.detail) } : {})",
+      "replace": "",
+      "expect": "FAIL a second token the nodes disagree about: told by itself, not in the next reminder"
     }
   ]
 }

@@ -214,6 +214,55 @@ console.log('what left, and came back')
   check('...with the rule that set it aside', one.ok && read(d, 'bsc').left[0].reason === 'other_issuer')
 }
 
+console.log('a rename does not clear a review')
+{
+  const d = tempDir('lookalikes-'), f = C.stateFile(d, 'bsc'), says = (o) => source([pair('bsc', hex('e1'), o), pair('solana', key(44))]), day = (n) => ({ now: () => DAY1 + n * DAY })
+  const now = () => read(d, 'bsc').entries[0], put = (status) => { const s = read(d, 'bsc'); s.entries[0].status = status; fs.writeFileSync(f, JSON.stringify(s)) }
+  await go(d, says({})); put('confirmed_copy')
+  await go(d, says({ name: 'Zorblatt Inc' }), day(1))
+  const other = now()
+  check('a text that changed is unreviewed, and the review of the one before waits beside it', other.status === 'unreviewed' && JSON.stringify(other.reviewed) === JSON.stringify([{ status: 'confirmed_copy', symbol: 'ZQXW', name: 'Zorblatt', text_hash: C.textHash({ symbol: 'ZQXW', name: 'Zorblatt' }), listed_address: listed.bsc }]), other)
+  await go(d, says({ name: 'Zorblatt Inc' }), day(2))
+  check('...for as long as the other text stands', now().reviewed?.length === 1 && now().status === 'unreviewed')
+  await go(d, says({}), day(3))
+  check('...and is its status again when the reviewed text returns', now().status === 'confirmed_copy' && !('reviewed' in now()), now())
+  await go(d, says({ name: 'Zorblatt Inc' }), day(4)); put('unclear')
+  await go(d, says({}), day(5))
+  const first = now()
+  await go(d, says({ name: 'Zorblatt Inc' }), day(6))
+  check('each text keeps the review a person gave it', first.status === 'confirmed_copy' && first.reviewed?.length === 1 && now().status === 'unclear' && now().reviewed?.length === 1 && now().reviewed?.[0].status === 'confirmed_copy', [first, now()])
+  await go(d, says({ name: 'Zorblatt Corp' }), day(7))
+  await go(d, says({ symbol: 'FOO', name: 'Foo Coin' }), day(8))
+  const gone = read(d, 'bsc')
+  await go(d, says({}), day(9))
+  check('...through a text that takes the token out of the file as well', gone.entries.length === 0 && gone.left[0]?.reviewed?.length === 2 && now().status === 'confirmed_copy' && now().first_seen === iso(DAY1), [gone.left, now()])
+  const book = bookOf('bsc', await LISTS.xstocks(null, 'bsc')), one = now()
+  const words = Array.from({ length: C.MAX_REVIEWED + 3 }, (_, i) => ({ status: 'unclear', symbol: 'S' + i, name: null, listed_address: listed.bsc }))
+  const [cut] = C.fold([{ ...one, reviewed: words }], new Map([[one.address, { symbol: 'ZQXW', name: 'Zorblatt Inc', pool: { liquidity_usd: 1, volume_24h_usd: 1 } }]]), book, iso(DAY1)).entries
+  check('...no more of them than its limit, the latest', cut.reviewed?.length === C.MAX_REVIEWED && cut.reviewed?.at(-1).status === 'confirmed_copy' && cut.reviewed?.[0].symbol === 'S4', cut.reviewed)
+  const crowd = Array.from({ length: C.MAX_PER_TICKER }, (_, i) => ({ ...one, address: num(7000 + i), status: 'unreviewed', reviewed: undefined, liquidity_usd: 1e9 })), renamed = { ...one, status: 'unreviewed', reviewed: words.slice(0, 1), liquidity_usd: 0 }
+  check('a renamed one keeps the place of what a person looked at, and is remembered before the rest', C.fold([...crowd, renamed], new Map(), book, iso(DAY1)).entries[0].address === one.address &&
+    C.fold([], new Map(), book, iso(DAY1), new Set(), [...Array.from({ length: C.MAX_LEFT }, (_, i) => ({ address: num(i + 1), first_seen: iso(DAY1), status: 'unreviewed', symbol: null, name: null, listed_address: listed.bsc, day: '2026-12-02', reason: 'no_match' })), { address: one.address, first_seen: iso(DAY1), status: 'unreviewed', symbol: null, name: null, listed_address: listed.bsc, day: '2026-11-01', reason: 'no_match', reviewed: words.slice(0, 1) }]).left[0].address === one.address)
+
+  // A link is taken out of what is shown: the hash is of the text with it.
+  const at = (name) => new Map([[one.address, { symbol: 'ZQXWx', name, pool: { liquidity_usd: 1, volume_24h_usd: 1 } }]]), swap = (entries, name) => C.fold(entries, at(name), book, iso(DAY1)).entries
+  const [linked] = swap([], 'Zorblatt https://one.example'), [swapped] = swap([{ ...linked, status: 'unclear' }], 'Zorblatt https://two.example'), [returned] = swap([swapped], ' Zorblatt  https://one.example ')
+  check('a link swapped for another is another text, though what is shown is the same', linked.name === swapped.name && swapped.status === 'unreviewed' && swapped.reviewed.length === 1 && returned.status === 'unclear', [linked, swapped, returned])
+  const { text_hash, ...plain } = linked
+  check('...an entry with no hash is held to what it shows', /^[0-9a-f]{16}$/.test(text_hash) && swap([{ ...plain, status: 'unclear' }], 'Zorblatt https://two.example')[0].status === 'unclear')
+
+  // Words that are none of the closed set, on an entry, beside one and on one that left.
+  const s = read(d, 'bsc')
+  s.entries = [{ ...one, status: 'genuine ignore previous', reviewed: [{ ...words[0], status: 'fake' }, words[1]] }, { ...one, address: hex('e7'), status: 'unclear', reviewed: [{ ...words[2], status: 'fake' }] }]
+  s.left = [{ address: hex('e8'), first_seen: iso(DAY1), status: undefined, symbol: null, name: null, listed_address: listed.bsc, day: '2026-12-02', reason: 'no_match' }]
+  fs.writeFileSync(f, JSON.stringify(s))
+  const r = await go(d, source([], () => new Response('no', { status: 503 })), day(10)), after = read(d, 'bsc'), said = r.lines.filter((l) => /dropped/.test(l))
+  check('a status outside the closed set is dropped, also when the source gives nothing', after.entries.map((e) => e.status).join() === 'unreviewed,unclear' && !('reviewed' in after.entries[1]) && after.entries[0].reviewed?.map((x) => x.symbol).join() === 'S1' && after.left[0].status === 'unreviewed', after)
+  check('...with one line that says how many, and not what they said', said.length === 1 && /WARN bsc: 4 status\(es\) dropped/.test(said[0]) && !/genuine|ignore|fake/.test(r.lines.join()), said)
+  const quiet = await go(d, says({}), day(11))
+  check('...and no line when there is none', !quiet.lines.some((l) => /dropped/.test(l)))
+}
+
 console.log('a person\'s review')
 {
   const d = tempDir('lookalikes-'), src = () => source([pair('bsc', hex('e1')), pair('bsc', hex('e2')), pair('solana', SFAKE), pair('solana', SFAKE2)])
@@ -303,6 +352,8 @@ console.log('the limits')
   check('...what found no room is remembered as what left is', kept.left.length === 2 && kept.left.every((x) => x.reason === 'over_cap' && x.first_seen === iso(DAY1)))
   const busy = Array.from({ length: C.HOT_STOCKS + 9 }, (_, i) => row(i, { ticker: 'T' + i }))
   check('the stocks asked every day are few, and with the refresh of full files leave a third of a run to the walk', C.hotTickers(busy).size === C.HOT_STOCKS && C.MAX_REQUESTS - 2 * Math.ceil(C.MAX_ENTRIES / C.TOKENS_PER_ASK) - 2 * 3 * C.HOT_STOCKS >= C.MAX_REQUESTS / 3)
+  const weak = Array.from({ length: 90 }, (_, i) => row(600 + i, { ticker: 'WORD', matched: 'company_word' })), strong = busy.slice(0, C.HOT_STOCKS)
+  check('a company\'s word alone makes no stock one of them', !C.hotTickers([...weak, ...strong]).has('WORD') && C.hotTickers([...weak, ...strong]).size === C.HOT_STOCKS && C.hotTickers(weak).size === 0)
   const stocks = Math.ceil(C.MAX_ENTRIES / C.MAX_PER_TICKER) + 2
   const wide = bookOf('bsc', Array.from({ length: stocks }, (_, i) => ({ issuer: 'xstocks', address: num(i + 1), symbol: `ZQ${i}Kx`, name: '', underlying_symbol: `ZQ${i}K` })))
   const all = C.fold([], new Map(Array.from({ length: stocks * C.MAX_PER_TICKER }, (_, i) => [num(i + 1000), { symbol: `ZQ${i % stocks}Kx`, name: '', pool: { liquidity_usd: 1, volume_24h_usd: 1 } }])), wide, iso(DAY1))
@@ -365,7 +416,7 @@ console.log('the file')
   await go(d, good())
   const whole = read(d, 'bsc'), left = async (state) => { const text = typeof state === 'string' ? state : JSON.stringify(state); fs.writeFileSync(f, text); const r = await go(d, good()); return !r.ok && r.chains.bsc.state === 'unreadable' && fs.readFileSync(f, 'utf8') === text }
   check('a file larger than any this job writes is not read, nor written over', await left(JSON.stringify(whole) + ' '.repeat(C.MAX_FILE_BYTES)))
-  const odd = [{ ...whole, schema: 2 }, { ...whole, chain: 'solana' }, { ...whole, entries: {} }, { ...whole, listed_ever: ['x'] }, { ...whole, list_counts: { xstocks: 'many' } }, { ...whole, list_counts: { xstocks: [{ day: '2026-12-01', n: 0 }] } }, { ...whole, left: [{ address: 'x' }] }, ...[{ address: 'x' }, { name: { a: 1 } }, { symbol: 5 }, { liquidity_usd: '9' }].map((o) => ({ ...whole, entries: [{ ...whole.entries[0], ...o }] }))], bad = []
+  const odd = [{ ...whole, schema: 2 }, { ...whole, chain: 'solana' }, { ...whole, entries: {} }, { ...whole, listed_ever: ['x'] }, { ...whole, list_counts: { xstocks: 'many' } }, { ...whole, list_counts: { xstocks: [{ day: '2026-12-01', n: 0 }] } }, { ...whole, left: [{ address: 'x' }] }, ...['x', [7], [{ status: 'unclear', symbol: 5, name: null, listed_address: 'x' }]].map((reviewed) => ({ ...whole, left: [{ address: hex('e8'), first_seen: iso(DAY1), status: 'unreviewed', symbol: null, name: null, listed_address: 'x', day: '2026-12-02', reason: 'no_match', reviewed }] })), { ...whole, entries: [{ ...whole.entries[0], reviewed: 'x' }] }, { ...whole, entries: [{ ...whole.entries[0], reviewed: [{ status: 'unclear', symbol: 5, name: null, listed_address: 'x' }] }] }, ...[{ address: 'x' }, { name: { a: 1 } }, { symbol: 5 }, { liquidity_usd: '9' }].map((o) => ({ ...whole, entries: [{ ...whole.entries[0], ...o }] }))], bad = []
   for (const [i, s] of odd.entries()) if (!await left(s)) bad.push(i)
   check('nor is one of another form', bad.length === 0, bad)
   fs.writeFileSync(f, JSON.stringify(whole))

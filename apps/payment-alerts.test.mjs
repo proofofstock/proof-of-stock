@@ -239,7 +239,7 @@ console.log('stp-health turns it into alerts')
 }
 const src = fs.readFileSync(new URL('../scripts/stocks/health-check.mjs', import.meta.url), 'utf8')
 // The daily reminders only work if stp-health hands each check's everyMs to alert() (outside review, 08.12).
-check('stp-health passes a check\'s everyMs on to alert(), so a reminder repeats daily and no faster', /tell: \(ch\) => alert\(\{ key: ch\.key, text: ch\.text, ok: !ch\.bad \}, ch\.everyMs \? \{ everyMs: ch\.everyMs \} : undefined\)/.test(src))
+check('stp-health passes a check\'s everyMs on to alert(), so a reminder repeats daily and no faster', /tell: \(ch\) => alert\(\{ key: ch\.key, text: ch\.text, ok: !ch\.bad, parts: ch\.parts \}, ch\.everyMs \? \{ everyMs: ch\.everyMs \} : undefined\)/.test(src))
 check('stp-health reads the payment state from its own route and runs the checks on it', src.includes("fetch(site + '/api/status/payments'") && src.includes('checks.push(...paymentChecks({ payments, balanceWei, balanceError, now }))'))
 console.log('the owner\'s payment alert: the site writes each paid pass to its outbox, never to the public status')
 {

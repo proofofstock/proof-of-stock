@@ -47,6 +47,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   address before showing it) and for AI agents (check a purchase before signing it), each with its code and what to do
   with every answer. The page now opens with that question; the resale rules are unchanged.
 - **The long sections of /integrators are closed** (30.12): the quick start stays open and each kit is one line that opens on a press or a link to it.
+- **`check_before_buy` says what clears each rule it could not check.** An `unknown` now carries `unchecked_detail`: the
+  rule, its reason, and `clears`: `human_only` (the token list this check reads does not say), `market_open` (the
+  issuer's price has not moved since its last update and the US market is closed), `retry`, `wallet_address`, `other_issuer` or `other_rule`. `unchecked` stays as it was, and no
+  decision, code, action or rule changed.
+- **A ready question for the human.** When the action is `ask_human`, `human_question` holds plain sentences an agent can
+  pass on word for word: what could not be checked and why, then the choice, no buy first, with a reply of its own for
+  each way on. It names `strict: false` only where that changes something, and only on the reply "weaker check": a plain
+  "yes" never leads there. With every other action it is `null`.
 - **Alerts for the chains served for verify alone**, while one of them is on: a list that is not read or lost more than
   half, most listings held, readings that are old, nodes that do not agree. The site writes how each chain stands to a
   file on its own host; no answer changes, and with both switches off nothing is written or checked.
@@ -55,8 +63,12 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The article on closed-market prices** says why the price differs at night and at the weekend and what each of the
   two prices is for, and that some venues trade US stocks overnight on weeknights.
 - **Corrected: Coinbase does publish a list of announced dividends and splits.** The article on trusting a pre-trade layer said that
-  we knew of no Coinbase source for pending multiplier changes. There is one, and the service does not read it yet. The
+  we knew of no Coinbase source for pending multiplier changes. There is one. The
   other articles that said so, or could be read so, are corrected.
+- **`check_before_buy` asks your human as soon as one rule needs them.** An `unknown` with a rule only a human clears is
+  now `buy_unverified` with the action `ask_human`, even while other rules wait for time, as on Base with the US market
+  closed. It was `buy_unknown`, `ask_again_later`, and waiting alone never cleared it. `next` still gives the timed
+  re-check, after `ask_human`. No decision and no rule changed.
 - **The B20 transfer rules are read in larger Multicall chunks** (owner, 24.12: the background reads cost more node
   calls than they needed). Each aggregate3 now carries up to a thousand calls instead of two hundred, so the same reads,
   at the same block, from the same two nodes, take several times fewer calls. The reads still run every 5 minutes and
@@ -117,10 +129,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The site bar: Demo Agent, Look-alikes, Docs, Pricing**, then "Scan a wallet" and "Connect your agent". Now moved to
   the footer; Impostors is called Look-alikes (its address stays /impostors). On the home page the bar's Connect button
   shows only once the hero's own has scrolled out of view, with no shift of the layout; without script it always shows.
-- **The home page's footer is twelve links**: Now, Look-alikes, Demo Agent, Scan a wallet, Docs, API reference,
-  Pricing, Track record, Status, Security, Terms, Privacy. Guides, Proofs and Integrators stay linked from the docs and
-  from every other page's footer, and stay in the sitemap. "Scan a wallet" is now in every page's footer too (not on
-  /scan itself).
+- "Scan a wallet" is now in every page's footer too (not on /scan itself).
+- **The home page's footer is the same four columns as every other page's** (owner, 30.12), in place of its single row of
+  links. Contact, X and Telegram are left to the icons below them, and Status keeps its live dot.
 - **The home page has its comparison, its price tape and this week's look-alikes back, shorter, with fresh motion**
   (owner, 25.12: the cut of 24.12 left a first visitor with no picture of what the site does). Everything else the cut
   did stays: the menu, the hero card, the three counters, the collapsed connect block, the footer, the Proof drawer.
@@ -152,7 +163,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   says nothing about price, size or liquidity. `buy_ok` now comes only with `buy_allowed`, from check_before_buy.
   An agent that bought on `/verify` alone must call check_before_buy first. No code or action was added or removed.
   - A signed verdict made before this change with `issuer_listed` and `buy_ok` no longer verifies (R6_code).
-- **The mutation locks run in twenty-eight shards, and all but the newest lock are weighed from a full run's own logs**
+- **The mutation locks run in twenty-eight shards, and all but the newest locks are weighed from a full run's own logs**
   (`scripts/lock-weights.json`). There were too many for twenty-four to stay within the time limit on a busy host; the
   limit is as it was.
 - **The public copy's lock weight table names only the locks that are in it.** A row for a private lock had turned the
@@ -206,6 +217,14 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   - The faults stp-health reads (apps/route-faults.mjs) follow the same split: a tagged designed refusal, upstream or
     busy 503 is "unavailable", an `unhandled` one is a server error, and a tagged 500 or 502 always alerts; with no tag
     the headers decide, as before.
+- **The docs say what a restart does to the list of announced dividends and splits.** A read in which most entries are
+  suddenly gone is not believed at once; the copy it is compared with is kept in memory, so after a restart the first
+  full read is taken as it is. The HTTP reference no longer reads as if Coinbase announced nothing about a
+  coming change of the multiplier.
+- **The host's alert about that list says what is missing:** a good copy of it and for how long, because a read can fail
+  and can also be refused.
+- **What a signed verdict covers is said wherever one is described.** It signs the `code` and the `action`; the words of
+  `human_question` and the steps in `next` are advice without a signature. Nothing about the signature changed.
 - **Automated browsers are no longer counted as people** (owner, 25.12). A program that drives a real browser runs the
   page's script like a reader, so a wave of them counted as people. A visitor-day that saw only the landing page, came
   from no link (no Referer, no utm_source, no passport in its address), had no recorded action and stayed under 10
@@ -527,6 +546,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   its documentation home page, which has no such list.
 - **The passport says when the issuer gave no multiplier for a token** (site review, 27.12). Before, the line was left out,
   as for a token with nothing to say. Only for Coinbase and Robinhood, whose lists carry multipliers.
+- **`human_question` says that Base's sequencer is down, or came back up less than an hour ago, whenever the check read
+  that.** It said so only when a rule was left unknown for it; now also when every such rule was already unread for
+  another reason, and then it adds that no new check can pass until that is over. No decision, code, action or rule
+  changed.
 - **/stats calls them "probes" everywhere** (site audit, 24.12). The Agents view that hides clients whose name says
   probe, health, catalog, registry and the like reads "Without probes", and its notes, hover lines and empty states say
   the same. The page test now fails if the old word appears anywhere in the rendered page, attributes included, and the

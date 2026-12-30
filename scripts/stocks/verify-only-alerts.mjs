@@ -27,14 +27,16 @@
 //             before BNB Chain's listings are held.
 //   wallets   an hour, on top of half a day unread. They are read every ten to fifteen minutes.
 //   split     none of its own: the site counts three hours in which nodes went on disagreeing and no two were alike. A
-//             change on its way through the nodes takes minutes, and nodes that are silent disagree with nobody.
+//             change on its way through the nodes takes minutes, and nodes that are silent disagree with nobody. Answers
+//             still go out for these tokens, so one more of them is told at once, each once while the state lasts; one
+//             fewer is not told, and the end is one line for all.
 //   waiting   an hour: long enough that a restart is not told. It ends by itself, so it is information.
 //   silent    45 minutes: the site writes the file every five. A file dated more than AHEAD_MS ahead is one that a clock set
 //             back has left, and its states would look young for as long.
 import { readHealth, HEALTH_FILE_NAME, CLEAR_MS } from '../../apps/verify-only-health.mjs'
 
 /** @typedef {import('../../apps/verify-only-health.mjs').Standing} Standing */
-/** @typedef {{ key: string, bad: boolean, text: string, everyMs?: number }} Check */
+/** `parts`: what the state consists of; one not told yet is told at once (scripts/lib/alert.mjs). @typedef {{ key: string, bad: boolean, text: string, everyMs?: number, parts?: string[] }} Check */
 
 const MIN = 60e3
 /** As CO_LIST_START_GRACE_S in health-check.mjs. */
@@ -93,6 +95,7 @@ function meanwhile (states, issuer, else_) {
  * @property {(d: Record<string, unknown>) => string} bad
  * @property {string} good
  * @property {number} [everyMs]
+ * @property {(d: Record<string, unknown>) => string[]} [parts]
  */
 /**
  * One state of one chain in words, or null for a state this release does not know.
@@ -144,8 +147,9 @@ function wordsOf (chain, state, states) {
     }
     case 'split': return {
       key: `verify-split:${chain}`,
-      bad: (d) => `${n}: for hours no two nodes have said the same of ${count(d.tokens)} listed token(s)${Array.isArray(d.symbols) && d.symbols.length ? ` (${d.symbols.map(word).join(', ')})` : ''}. ${isDead(states) ? DEAD : `Meanwhile an answer for one of them, where it is not held, rests on what was read before, which may be old${chain === 'solana' ? ', paused included' : ''}.`} Run the node check of ${page} from the host: if fewer than two nodes are up to date, consider switching the chain off until there are.`,
+      bad: (d) => `${n}: for hours no two nodes have said the same of ${count(d.tokens)} listed token(s)${Array.isArray(d.symbols) && d.symbols.length ? ` (${Number(d.tokens) > 1 ? 'the latest first: ' : ''}${d.symbols.map(word).join(', ')}${Number(d.tokens) > d.symbols.length ? ` and ${Number(d.tokens) - d.symbols.length} more` : ''})` : ''}. ${isDead(states) ? DEAD : `Meanwhile an answer for one of them, where it is not held, rests on what was read before, which may be old${chain === 'solana' ? ', paused included' : ''}.`} Run the node check of ${page} from the host: if fewer than two nodes are up to date, consider switching the chain off until there are.`,
       good: `${n}: no disagreement between the nodes is open any more.`, everyMs: DAILY_MS,
+      parts: (d) => (Array.isArray(d.ids) ? d.ids.filter((x) => typeof x === 'string') : []),
     }
     default: return null
   }
@@ -186,7 +190,7 @@ export function verifyOnlyChecks ({ read, now, siteUp }) {
       const bad = badNow(s)
       if (bad ? !told(name, s) || covered(name, states) : s.bad_since !== null || s.good_since === null || now - s.good_since < CLEAR_MS) continue
       const w = wordsOf(chain, name, states)
-      if (w) out.push({ key: w.key, bad, text: bad ? w.bad(s.detail) : w.good, ...(w.everyMs ? { everyMs: w.everyMs } : {}) })
+      if (w) out.push({ key: w.key, bad, text: bad ? w.bad(s.detail) : w.good, ...(w.everyMs ? { everyMs: w.everyMs } : {}), ...(bad && w.parts ? { parts: w.parts(s.detail) } : {}) })
     }
   }
   return out

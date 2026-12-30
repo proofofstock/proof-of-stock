@@ -241,6 +241,12 @@ console.log('over MCP')
   const strictCalls = s.calls.length
   const dflt = await call({ chain: 'base', token: A, usd: 25 })
   check('MCP, Base, no policy: UNKNOWN, buy_unverified and ask_human in both representations, the lead says strict: false is the weaker check', s.calls.length > strictCalls && /^UNKNOWN /.test(dflt.result.content[0].text) && /strict: false, the weaker check/.test(dflt.result.content[0].text) && dflt.result.structuredContent.code === 'buy_unverified' && dflt.result.structuredContent.action === 'ask_human' && JSON.parse(dflt.result.content[1].text).action === 'ask_human', dflt.result && dflt.result.content[0].text)
+  // What clears each rule left unknown, and the question for the human (27.12): in both representations, and over HTTP too.
+  const bodies = [dflt.result.structuredContent, JSON.parse(dflt.result.content[1].text), (await s.checker.run({ chain: 'base', token: A, usd: 25 })).body]
+  check('unchecked_detail and human_question are the same in structuredContent, in the JSON text and in the HTTP body', bodies.every((b) => JSON.stringify(b.unchecked_detail) === JSON.stringify([{ rule: 'trading_not_halted', reason: 'no_source', clears: 'human_only' }, { rule: 'multiplier_not_pending', reason: 'no_source', clears: 'human_only' }]) && /^Before buying \$25 of TSLAc on Base, I could not check /.test(b.human_question) && b.human_question === bodies[0].human_question), JSON.stringify(bodies.map((b) => [b.unchecked_detail, b.human_question])))
+  const okd = ok.result.structuredContent
+  check('...an allow is never ask_human: an empty list and no question', okd.action === 'buy_ok' && JSON.stringify(okd.unchecked_detail) === '[]' && okd.human_question === null)
+  check('the tool names both fields', /unchecked_detail/.test(CHECK_TOOLS[0].description) && /human_question/.test(CHECK_TOOLS[0].description))
   const kp = await call({ chain: 'base', token: A, usd: 25, policy: { max_premium: 'ab'.repeat(32) } })
   // The same refusal as a key at the top level, before anything else: never the parser's later refusal of the policy
   // (which carries a call that works), so the key check itself holds.

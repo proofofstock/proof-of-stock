@@ -17,6 +17,7 @@ import util from 'node:util'
 import os from 'node:os'
 import { holdKey, loadSignerCredential, keyErrorLine, SIGNER_CREDENTIAL } from './verdict-key.mjs'
 import { ACTIONS, ACTION_OF, DECISION_CODES } from './answer-codes.mjs'
+import { answerCodeOf } from './check-before-buy.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 let passed = 0, failed = 0
@@ -234,6 +235,15 @@ for (const code of Object.keys(CODE_NUMBERS)) for (const action of Object.keys(A
   if (allowed !== (sr === null) || allowed !== (vr.exit === 0)) { pairsOk = false; console.log(`    pair ${code}/${action}/${verdict}: allowed ${allowed}, signer ${sr}, verifier ${vr.reason}`) }
 }
 check(`every (code, action, verdict): the signer and the verifier sign exactly the published pairs (${pairsSeen} tried, ${ALLOWED.size} allowed)`, pairsOk && pairsSeen === 10 * 8 * 4)
+{
+  // Coinbase's token on Base with the US market closed: two rules only the human clears, beside a price that waits for time.
+  const rule = (name, reason, basis) => ({ rule: name, enforced: true, ok: null, reason, basis })
+  const mixedCode = answerCodeOf('unknown', [rule('trading_not_halted', 'no_source', 'not_reported'), rule('max_premium', 'reference_held', 'checked'), rule('multiplier_not_pending', 'no_source', 'not_reported')])
+  const s = signed({ code: mixedCode, identity: 'listed' })
+  check('the mixed case (a rule only a human clears, another that waits) signs as buy_unverified / ask_human and verifies (R6_code)', s.message.code === 'buy_unverified' && s.message.action === 'ask_human' && verify(s).exit === 0, JSON.stringify([s.message.code, s.message.action, verify(s).reason]))
+  const half = { ...clone(s.message), code: 'buy_unknown' }
+  check('...and buy_unknown with ask_human is still refused as R6_code, by the signer and by the verifier', reasonOf(() => signVerdict('base', half, KEY)) === 'R6_code' && verify(rawSign('base', half)).reason === 'R6_code' && verify(rawSign('base', half)).exit === 1)
+}
 check('buy_ok with not_listed: R4', ruleFault('base', { ...clone(good.message), action: 'buy_ok', verdict: 'not_listed', code: 'buy_allowed' }) === 'R4_allow_needs_listed')
 check('unknown with do_not_buy: R5', ruleFault('base', { ...clone(good.message), action: 'do_not_buy', verdict: 'unknown', code: 'buy_denied', coverageVerdict: 'none' }) === 'R5_unknown_action')
 

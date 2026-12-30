@@ -24,6 +24,7 @@ import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
 /** The three decisions. */
 import { codeFields, buyCodeOf } from './answer-codes.mjs'
 import { clearsOf } from './unknown-clears.mjs'
+import { uncheckedDetailOf, humanQuestionOf, UNNAMED_ISSUER } from './unchecked-detail.mjs'
 import { TICKER, TICKER_REFUSALS } from './ticker-arg.mjs'
 import { sentenceSymbol } from './untrusted-text.mjs'
 import { chainsFor, hasSequencer } from './chains.mjs'
@@ -401,7 +402,7 @@ export function coListingOf (input, sim) {
   const name = v.issuer
   if (name === PRIMARY_KEY[input.chain]) return null
   // Anything else, a missing or malformed issuer included, is not the chain's own listing: fail closed.
-  return { label: typeof name === 'string' && Object.hasOwn(CO_ISSUER_LABEL, name) ? CO_ISSUER_LABEL[name] : 'another issuer', list_proof: listProofOf(sim) }
+  return { label: typeof name === 'string' && Object.hasOwn(CO_ISSUER_LABEL, name) ? CO_ISSUER_LABEL[name] : UNNAMED_ISSUER, list_proof: listProofOf(sim) }
 }
 function lookalikeRule (sim, input) {
   const v = sim.verdict || {}
@@ -1004,13 +1005,28 @@ export function allowBasisOf (decision, rules) {
 }
 
 /**
- * The answer's code (answer-codes.mjs): buy_unverified when the decision is unknown only for reasons asking again never
- * changes (unknown-clears.mjs): rules that hold on nothing to read, a token another issuer lists, a rule that needs the
- * buyer's address while none was given. The action is then ask_human: buy nothing and do not retry the call as it is.
- * An unknown with any reason time can clear is buy_unknown, ask_again_later. `walletGiven`: the answer's wallet_checked.
+ * The answer's code (answer-codes.mjs): buy_unverified when the decision is unknown and waiting alone cannot clear it
+ * (unknown-clears.mjs): a rule only a human's word gets past (strict refused a rule with nothing to read, or another
+ * issuer lists the token), whatever else is unread, or no reason of time at all (a rule that needs the buyer's address
+ * while none was given). The action is then ask_human: buy nothing and do not retry the call as it is. Any other unknown
+ * is buy_unknown, ask_again_later. `walletGiven`: the answer's wallet_checked.
  */
 export function answerCodeOf (decision, rules, { walletGiven = true } = {}) {
-  return decision === 'unknown' && !clearsOf(rules, { walletGiven }).time ? 'buy_unverified' : buyCodeOf(decision)
+  const c = clearsOf(rules, { walletGiven })
+  return decision === 'unknown' && (c.human || !c.time) ? 'buy_unverified' : buyCodeOf(decision)
+}
+
+/**
+ * The fields that say what clears an unknown (unchecked-detail.mjs), read from the finished answer: every rule left
+ * unknown with what clears it, and the question for the human when the action is ask_human.
+ * @template {import('./unchecked-detail.mjs').AnswerLike} T
+ * @param {T} a
+ * @param {string|null} [sequencer]  the state of the chain's sequencer as simulate_buy read it
+ * @returns {T & { unchecked_detail: import('./unchecked-detail.mjs').UncheckedEntry[], human_question: string|null }}
+ */
+const withDetail = (a, sequencer = null) => {
+  const unchecked_detail = uncheckedDetailOf(a)
+  return { ...a, unchecked_detail, human_question: humanQuestionOf(a, unchecked_detail, { chain: CHAINS[a.chain], issuer: ISSUER_OF_CHAIN[a.chain], sequencer }) }
 }
 
 /** deny when an enforced rule failed; unknown when none failed and one could not be checked; allow only when all held. */
@@ -1059,7 +1075,7 @@ function leadWords (a) {
   // The symbol enters the sentence only made of a ticker's plain characters (sentenceSymbol); otherwise it stays in the
   // JSON as `symbol`, as in simulate_buy's and verify_stock_tokens' sentences.
   const plain = sentenceSymbol(a.symbol)
-  const sym = a.symbol ? `${plain || 'this contract (symbol in the JSON)'} (${a.issuer && a.issuer !== own ? `listed by ${a.issuer}` : 'issuer-listed'})` : 'this contract'
+  const sym = a.symbol ? `${plain || 'this contract (symbol in the JSON)'} (${a.issuer && a.issuer !== own ? a.issuer === UNNAMED_ISSUER ? 'listed, by whom is not known' : `listed by ${a.issuer}` : 'issuer-listed'})` : 'this contract'
   const what = `${usdWords(a.usd)} of ${sym} on ${chain}`
   const tail = 'Under this policy, at the times its evidence states; not advice.'
   // A rule that holds because the issuer or the chain publishes nothing to check is named, never folded into "held";
@@ -1079,11 +1095,14 @@ function leadWords (a) {
   if (a.decision === 'deny') return `DENY for ${what}: ${on.filter((x) => x.ok === false).map(ruleWords).join('; ')}. ${cover ? cover + ' ' : ''}${tail}`
   const unk = on.filter((x) => x.ok !== true)
   const co = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'other_issuer')
-  if (co) return `UNKNOWN for ${what}: the contract is on ${co.evidence.listed_by}'s own list, not ${ISSUER_OF_CHAIN[a.chain]}'s; this check reads only ${ISSUER_OF_CHAIN[a.chain]}'s list, quote and rules on this chain, so ${unk.length} enforced rules could not be checked.${clearsOf(on, { walletGiven: a.wallet_checked === true }).time ? '' : ' Asking again will not change it: it is your human\'s choice.'} No evidence, no allow. ${tail}`
+  if (co) return `UNKNOWN for ${what}: ${co.evidence.listed_by === UNNAMED_ISSUER ? `the contract is on a list, but whose is not known, so it is not taken as ${own}'s` : `the contract is on ${co.evidence.listed_by}'s own list, not ${own}'s`}; this check reads only ${ISSUER_OF_CHAIN[a.chain]}'s list, quote and rules on this chain, so ${unk.length} enforced rules could not be checked. Asking again will not change it: it is your human's choice. No evidence, no allow. ${tail}`
   // Only rules with nothing to read stop it (strict, on by default on Base): asking again changes nothing, so say whose
   // choice it is and what each choice means (code buy_unverified, action ask_human).
-  if (unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis))) return `UNKNOWN for ${what}: no rule failed, but ${unk.map((x) => x.rule).join(' and ')} ${unk.length === 1 ? 'rests' : 'rest'} on nothing to read (${own}'s token list carries no halt and no pending multiplier), and strict is on${a.policy_source && a.policy_source.strict === 'default' ? ` by default on ${chain}` : ''}. Asking again will not change it: it is your human's choice, no buy, or policy.strict: false, the weaker check under which ${unk.length === 1 ? 'it holds' : 'they hold'} as not_reported. No evidence, no allow. ${tail}`
-  return `UNKNOWN for ${what}: no rule failed, but ${unk.length} could not be checked: ${unk.map(ruleWords).join('; ')}. No evidence, no allow. ${tail}`
+  if (unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis))) return `UNKNOWN for ${what}: no rule failed, but ${unk.map((x) => x.rule).join(' and ')} ${unk.length === 1 ? 'rests' : 'rest'} on nothing to read (the ${own} token list this check reads does not say), and strict is on${a.policy_source && a.policy_source.strict === 'default' ? ` by default on ${chain}` : ''}. Asking again will not change it: it is your human's choice, no buy, or policy.strict: false, the weaker check under which ${unk.length === 1 ? 'it holds' : 'they hold'} as not_reported. No evidence, no allow. ${tail}`
+  // Some of them only a human clears, beside others that wait for time (code buy_unverified): whose choice that part is.
+  const humans = unk.filter((x) => clearsOf([x], { walletGiven: a.wallet_checked === true }).human).map((x) => x.rule)
+  const choice = humans.length ? ` Waiting alone will not clear ${humans.join(' and ')}: that is your human's choice, no buy, or policy.strict: false, the weaker check.` : ''
+  return `UNKNOWN for ${what}: no rule failed, but ${unk.length} could not be checked: ${unk.map(ruleWords).join('; ')}.${choice} No evidence, no allow. ${tail}`
 }
 
 /**
@@ -1144,7 +1163,7 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
   // Re-check after valid_until; before signing, compare code_fingerprint with eth_getCode (docs/how-to/check-before-buy.md).
   Object.assign(a, decisionBinding({ verdict: v, quote: a.quote, bound, now }))
   a.summary = leadOf(a)
-  return a
+  return withDetail(a, sim.context?.sequencer?.state ?? null)
 }
 
 /**
@@ -1172,7 +1191,7 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
     market: marketOfAnswer(null, null, now),
   }
   a.summary = leadOf(a)
-  return a
+  return withDetail(a)
 }
 
 /** The answer's `market` block: simulate_buy's, the passport's, or the clock's, in that order. */

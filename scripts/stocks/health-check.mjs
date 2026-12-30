@@ -169,7 +169,7 @@ export function evaluate ({ status, siteError = null, runs = {}, prevRuns = {}, 
       const ca = s.corporate_actions
       if (ca && !(ca.read_age_s == null && Number.isFinite(ca.uptime_s) && ca.uptime_s >= 0 && ca.uptime_s < CO_LIST_START_GRACE_S)) {
         const stale = ca.fresh !== true
-        put(`corporate-actions:${c}`, stale, stale ? `${n}: Coinbase's list of announced dividends and splits has not been read ${ca.read_age_s == null ? 'since the site started' : 'for ' + Math.round(ca.read_age_s / 60) + ' min'}. Passports say not read, never "none announced"; no verdict changes.` : `${n}: Coinbase's list of announced dividends and splits is read again.`)
+        put(`corporate-actions:${c}`, stale, stale ? `${n}: we have had no good copy of Coinbase's list of announced dividends and splits ${ca.read_age_s == null ? 'since the site started' : 'for ' + Math.round(ca.read_age_s / 60) + ' min'}: it could not be read, or most of its entries were suddenly gone and that is not believed at once. Passports say not read, never "none announced"; no verdict changes.` : `${n}: Coinbase's list of announced dividends and splits is read again, and the copy is good.`)
       }
       const impOld = s.impostors_age_s == null || s.impostors_age_s > THRESHOLDS.impostors_age_s
       // Who bought the fake (scripts/stocks/impostor-buyers.mjs): runs that reach the nodes but read no window are not
@@ -1451,7 +1451,7 @@ if (isEntryPoint(import.meta.url)) {
   const hbFile = path.join(stateDir, 'heartbeat.json')
   const dg = await runDigest({
     file: digestFile(), checks, now,
-    tell: (ch) => alert({ key: ch.key, text: ch.text, ok: !ch.bad }, ch.everyMs ? { everyMs: ch.everyMs } : undefined),
+    tell: (ch) => alert({ key: ch.key, text: ch.text, ok: !ch.bad, parts: ch.parts }, ch.everyMs ? { everyMs: ch.everyMs } : undefined),
     tellPools: (send) => sendPoolEvents({ roots, send }),
     due: () => heartbeatDue({ lastDay: smallState(hbFile).day, now }) && writeSmall(hbFile, { day: new Date(now).toISOString().slice(0, 10) }),
     heartbeat: (instant) => heartbeatText(instant, notChecked, [...limitDigestLines(limits.state, now), ...sweep.lines]),

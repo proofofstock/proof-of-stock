@@ -52,6 +52,10 @@ try {
   check('...and one that stalls in the middle of its answer', twoUnknowns(half) && /timed out/.test(half.out), half.out)
   const used = await run((_q, r) => { r.writeHead(402, { 'content-type': 'application/json', 'retry-after': '41' }); r.end('{"x402Version":1,"accepts":[]}') })
   check('the free minute used up: unknown, with the wait the 402 names', twoUnknowns(used) && /retry after 41 s/.test(used.out), used.out)
+  const asks = await run((_q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ decision: 'unknown', action: 'ask_human', human_question: 'A made-up question for a human?', summary: 'a made-up answer', rules: [], next: [{ action: 'ask_human' }] })) })
+  check('an unknown only a human can clear: nothing bought, and the question is said word for word', twoUnknowns(asks) && (asks.out.match(/^ {8}A made-up question for a human\?$/gm) || []).length === 2 && /do not retry/.test(asks.out), asks.out)
+  const both = await run((_q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ decision: 'unknown', action: 'ask_human', human_question: 'A made-up question for a human?', summary: 'a made-up answer', rules: [], next: [{ action: 'ask_human' }, { action: 'ask_again_later', after_s: 3600 }] })) })
+  check('...with a wait beside it: the human first, then the wait', twoUnknowns(both) && both.out.indexOf('A made-up question') < both.out.indexOf('once your human has answered, ask again in 3600 s') && /once your human has answered, ask again in 3600 s, not sooner/.test(both.out), both.out)
   const wait = await run((_q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify({ decision: 'unknown', action: 'ask_again_later', summary: 'a made-up answer', rules: [], next: [{ action: 'ask_again_later', after_s: 3600 }] })) })
   check('an unknown with a wait: the wait is said', twoUnknowns(wait) && /ask again in 3600 s, not sooner/.test(wait.out), wait.out)
 } finally {

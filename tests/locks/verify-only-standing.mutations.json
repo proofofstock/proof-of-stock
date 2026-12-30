@@ -77,6 +77,24 @@
       "find": "    look()\n    await Promise.all(chains.map((c) => {",
       "replace": "    if (!running.size) look()\n    await Promise.all(chains.map((c) => {",
       "expect": "FAIL a sweep that never ends does not stop the word: it is written at every call, before the reads"
+    },
+    {
+      "name": "the tokens in dispute are not told apart",
+      "find": "detail: { tokens: ids.length, ids, symbols",
+      "replace": "detail: { tokens: ids.length, symbols",
+      "expect": "FAIL a second token the nodes disagree about: told by itself, not in the next reminder"
+    },
+    {
+      "name": "the ones in dispute come in any order",
+      "find": ".sort(([, a], [, b]) => b.first - a.first)",
+      "replace": "",
+      "expect": "FAIL a second token the nodes disagree about: told by itself, not in the next reminder"
+    },
+    {
+      "name": "every token in dispute is named",
+      "find": "const SPLIT_NAMED = 10",
+      "replace": "const SPLIT_NAMED = 1000",
+      "expect": "FAIL more than ten of them: ten are named, the rest counted"
     }
   ]
 }

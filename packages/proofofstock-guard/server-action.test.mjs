@@ -9,7 +9,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createGuard } from './index.mjs'
+import { createGuard, actionOf, REASON_CODES } from './index.mjs'
+import { buyAction } from './agentkit.mjs'
 import { withBaseRpc } from './examples/fake-base-rpc.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -56,6 +57,25 @@ console.log('the guard decides by facts, never by the server\'s action')
   const lying = await decide(serverWith({ action: 'do_not_buy' }, { code: 'issuer_listed', action: 'buy_ok' }))
   check('a look-alike the server labels issuer_listed / buy_ok is still refused as an impostor, action do_not_buy', lying.c.allow === false && lying.c.decision === 'impostor' && lying.c.action === 'do_not_buy', key(lying.c))
   check('...and a listed token the server labels do_not_buy is decided as without it', key(lying.l) === key(none.l), key(lying.l))
+}
+
+console.log('ask_human is never a buy')
+{
+  // The server's check_before_buy answers ask_human too (27.12); the guard's own is needs_approval. Both mean: not bought.
+  const asks = Object.keys(REASON_CODES).filter((c) => REASON_CODES[/** @type {keyof typeof REASON_CODES} */ (c)] === 'ask_human')
+  check('a refusal whose code asks a human keeps the action ask_human, and an allow never carries it', asks.length > 0 && asks.every((c) => actionOf(/** @type {any} */ ({ allow: false, reason_code: c })) === 'ask_human' && actionOf(/** @type {any} */ ({ allow: true, reason_code: c })) === 'buy_ok'), asks.join())
+  /** @param {any} approve */
+  const buy = async (approve) => {
+    /** @type {unknown[]} */
+    const swaps = []
+    const options = /** @type {any} */ ({ fetchImpl: serverWith({}, {}), retryDelayMs: 0, policy: { maxPerBuyUsd: 60, maxPerDayUsd: 60, approveAboveUsd: 20 }, ...(approve ? { approve } : {}) })
+    const d = await createGuard(options).beforeBuy({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 30 })
+    const said = await buyAction(options, { swap: async (/** @type {unknown} */ q) => { swaps.push(q); return { ok: true } } }).invoke({ chain: 'base', tokenAddress: LISTED, claimedSymbol: 'SNDK', usd: 30 })
+    return { d, said, swaps: swaps.length }
+  }
+  const nobody = await buy(null), no = await buy(async () => false), yes = await buy(async () => true)
+  check('nobody to ask, or a no: allow false with the action ask_human, and the swap never runs', [nobody, no].every((x) => x.d.allow === false && x.d.action === 'ask_human' && x.swaps === 0 && /^REFUSE .*Nothing bought\.$/.test(x.said)), JSON.stringify([key(nobody.d), nobody.said, nobody.swaps, key(no.d), no.said, no.swaps]))
+  check('...a yes: allow, buy_ok, one swap, so it is the missing yes that stopped it', yes.d.allow === true && yes.d.action === 'buy_ok' && yes.swaps === 1, JSON.stringify([key(yes.d), yes.said, yes.swaps]))
 }
 
 console.log('the shipped source reads no action or code off an answer body')

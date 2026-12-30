@@ -1,0 +1,94 @@
+{
+  "_finding": "A restart of the site carries on the tokens the nodes disagree about (27.12): forgotten, they were said to be over half an hour after every deploy, and told again hours later.",
+  "target": "apps/stocks-verify-only.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/verify-only-restart.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a restart ends a disagreement",
+      "find": "carried.set(c, new Map(had.ids.map((id) => [id, new Map()])))",
+      "replace": "void carried",
+      "expect": "FAIL in the middle of a disagreement (solana): one message, and never that it is over"
+    },
+    {
+      "name": "a day of waiting after every restart",
+      "find": "disputesSince.set(c, had.since); ",
+      "replace": "",
+      "expect": "FAIL ...it ends, by one line (solana)"
+    },
+    {
+      "name": "one node twice settles a disagreement",
+      "find": "by !== f.by && now() - x.at",
+      "replace": "now() - x.at",
+      "expect": "FAIL one node that says the same all day ends nothing"
+    },
+    {
+      "name": "one word settles a disagreement",
+      "find": "      else said.set(f.by, { at: now(), f })\n",
+      "replace": "      else waiting.delete(id)\n",
+      "expect": "FAIL in the middle of a disagreement (solana): one message, and never that it is over"
+    },
+    {
+      "name": "one left in dispute waits for its reread",
+      "find": " || again(r.address))",
+      "replace": ")",
+      "expect": "FAIL it is asked about every ten minutes for three hours, and then once an hour"
+    },
+    {
+      "name": "one no longer listed stays in dispute",
+      "find": "if (!named.has(id)) waiting.delete(id)",
+      "replace": "void named",
+      "expect": "FAIL one that the issuer no longer lists is over"
+    },
+    {
+      "name": "nodes that differ on the facts have said the same",
+      "find": " && alike(x.f, f) && alikeFacts(x.f, f)",
+      "replace": " && alike(x.f, f)",
+      "expect": "FAIL two nodes that differ on whether it is paused have not said the same"
+    },
+    {
+      "name": "a second issuer's list that is not read takes its tokens out",
+      "find": "if (waiting.size && primary && !staleCo.length) {",
+      "replace": "if (waiting.size && primary) {",
+      "expect": "FAIL while a list is not read, a token of it stays in dispute"
+    },
+    {
+      "name": "the chain's own list that is not read takes its tokens out",
+      "find": "if (waiting.size && primary && !staleCo.length) {",
+      "replace": "if (waiting.size && !staleCo.length) {",
+      "expect": "FAIL while a list is not read, a token of it stays in dispute"
+    },
+    {
+      "name": "a token in dispute again is counted twice",
+      "find": ".filter((a) => !waiting.includes(fingerprint(a)))",
+      "replace": "",
+      "expect": "FAIL and in dispute again is one token, counted and named once"
+    },
+    {
+      "name": "a word more than a day old still counts",
+      "find": " && now() - x.at <= LOCK_FRESH_MS && alike(x.f, f)",
+      "replace": " && alike(x.f, f)",
+      "expect": "FAIL ...nor does another that says it more than a day after"
+    },
+    {
+      "name": "a symbol that did not come back is a word",
+      "find": "      if (!said || (f.exists && f.symbol === null)) return\n",
+      "replace": "      if (!said) return\n",
+      "expect": "FAIL two nodes that give no symbol have said nothing of it"
+    },
+    {
+      "name": "a second word asked for is not heard",
+      "find": "{ words.get(a)?.push(s); hear(a, s) }",
+      "replace": "words.get(a)?.push(s)",
+      "expect": "FAIL a second word asked for in the same read counts"
+    },
+    {
+      "name": "asked about every ten minutes for as long as it lasts",
+      "find": "at - began < CARRIED_SOON_MS ? LOCK_RETRY_MS : CARRIED_PACE_MS",
+      "replace": "LOCK_RETRY_MS",
+      "expect": "FAIL it is asked about every ten minutes for three hours, and then once an hour"
+    }
+  ]
+}

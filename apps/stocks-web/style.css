@@ -1134,7 +1134,7 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
   .site-foot .foot-note { margin-top: 14px; font-size: var(--fs-xs); }
   .site-foot .sf-bottom { flex-direction: row; align-items: center; margin-top: 12px; }
 }
-/* The home's one-line blocks (owner, 23.12): the gaps line under the terminal, the trust line, and the footer's row. */
+/* The home's one-line blocks (owner, 23.12): the gaps line under the terminal and the trust line. */
 .term-line { max-width: var(--w-text); margin: 16px auto 0; padding: 0 4px; font: var(--fs-sm)/1.55 var(--sans); color: var(--dim); }
 .term-line .inline-link { white-space: nowrap; }
 /* One edge for the whole landing from 761px (outside layout review, 24.12): the hero and every block under it run the
@@ -1147,4 +1147,3 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
   body > .term-try, body > .term-line { padding-left: 0; padding-right: 0; }
 }
 .seal-line { margin: 8px 2px 18px; max-width: 72ch; font: var(--fs-body)/1.6 var(--sans); color: var(--text); }
-.site-foot .sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding-top: 4px; }

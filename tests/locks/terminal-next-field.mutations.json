@@ -1,0 +1,18 @@
+{
+  "_finding": "Each redraw took the amount field out of the page and put it back: it lost the focus, was written to in the middle of typing, and another amount was asked than the one typed (review, 28.12: 12, a pause, .5 asked $125).",
+  "target": "apps/stocks-web/terminal-next-dom.js",
+  "runner": [
+    "node",
+    "apps/terminal-next-browser.test.mjs",
+    "--required"
+  ],
+  "timeoutMs": 420000,
+  "mutations": [
+    {
+      "name": "a redraw takes out what stays",
+      "find": "if (!want.includes(x)) x.remove()",
+      "replace": "x.remove()",
+      "expect": "FAIL 12, the answer, then .5 asks $12.50 and not $125"
+    }
+  ]
+}

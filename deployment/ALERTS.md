@@ -178,17 +178,19 @@ there is no file, no check and no line.
 | `verify-waiting:<chain>:<issuer>` 🟢 | for an hour more than half of the issuer's have been in the window of a new listing. Expected after the switch; at another time the issuer's list was replaced | a 503 on each of them until the window ends |
 | `verify-old:<chain>:<issuer>` 🟡 | for an hour the readings of more than half of the issuer's have been old: two hours on Solana, eighteen on BNB Chain | Solana: "listed" with every field of `chain_facts` null. BNB Chain: nothing |
 | `verify-wallets:<chain>` 🟡 | for an hour the issuer's wallets have been unread for more than half a day, or since a start | nothing; a 503 on every listing after a day |
-| `verify-split:<chain>` 🟡 | nodes have gone on disagreeing about a token for three hours, and no two said the same | the answer read before, which may be old |
+| `verify-split:<chain>` 🟡 | nodes have gone on disagreeing about a token for three hours, and no two said the same. Told again when a token joins that was not in it before, once for each; one that leaves is not told, and one RESOLVED ends it for all. A restart carries them on, and one carried on ends when two nodes have said the same of it since: with one node left alive it stays open. In the first day after the chain is switched on, or after a start with no word of the run before, the RESOLVED waits for the end of that day | the answer read before, which may be old |
 | `verify-only:silent` 🟡 | the site answers and the file is older than 45 minutes, dated more than 5 minutes ahead of the clock, or cannot be read | nothing: these alerts are blind |
 
 Each limit is longer than an ordinary slow night of free nodes; the reasons are at the top of
 `scripts/stocks/verify-only-alerts.mjs`. A state that comes and goes is one state: it has ended when nothing of it was seen
 for half an hour, and only then is it said to be over. One cause is one message: a list refused for shrinking is not told
 as unread too, nor held tokens as ones with old readings. Each chain and issuer has its own message and its own RESOLVED,
-also when one cause has stopped several of them: a key already open would hide the second. The table says what a person
-sees when nothing else is wrong; the message itself says it of the state as it is then. The times are kept in the site's
-memory, so a restart begins them again and tells nothing by itself. The red ones are repeated every 6 hours while they
-last, like every alert; the others once a day. When a chain is switched off, its alerts stop without a RESOLVED.
+also when one cause has stopped several of them: a key already open would hide the second. A hold whose cause changes while
+it lasts keeps its key (the nodes answer again and the symbols now differ from the list, say): the new cause is first told
+in the next reminder, up to 6 hours later. The table says what a person sees when nothing else is wrong; the message
+itself says it of the state as it is then. The times are kept in the site's memory, so a restart begins them again and
+tells nothing by itself. The red ones are repeated every 6 hours while they last, like every alert; the others once a
+day. When a chain is switched off, its alerts stop without a RESOLVED.
 
 ## Set up (the owner)
 

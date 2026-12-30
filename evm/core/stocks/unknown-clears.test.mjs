@@ -40,7 +40,7 @@ console.log('another issuer lists the token')
   check('...and the code says the same: buy_unverified, ask_human', answerCodeOf('unknown', live) === 'buy_unverified' && ACTION_OF[/** @type {'buy_unverified'} */ (answerCodeOf('unknown', live))] === 'ask_human')
   check('...no wallet clears it either: no pass_wallet', acts(next([oi, unk('buyer_unknown')], { wallet_checked: false })) === 'ask_human')
   const mixed = [oi, unk('sequencer_not_up')]
-  check('...beside a reason time can clear: ask_human first, then ask_again_later', acts(next(mixed)) === 'ask_human,ask_again_later' && answerCodeOf('unknown', mixed) === 'buy_unknown', J(next(mixed)))
+  check('...beside a reason time can clear: ask_human first, then ask_again_later, and the code asks the human', acts(next(mixed)) === 'ask_human,ask_again_later' && answerCodeOf('unknown', mixed) === 'buy_unverified', J(next(mixed)))
 }
 
 console.log('the buyer\'s address')
@@ -52,11 +52,19 @@ for (const reason of ['buyer_unknown', 'no_wallet', 'mid_at_head_unbacked']) {
 check('no_source under strict beside no wallet: ask_human, then pass_wallet, no ask_again_later', acts(next([unk('no_source', { basis: 'not_reported' }), unk('buyer_unknown')], { wallet_checked: false, policy: { strict: true } })) === 'ask_human,pass_wallet')
 check('no_source of a record with a field missing (basis checked) is a read that may come back: ask again later, as its code says', acts(next([unk('no_source')], { policy: { strict: true } })) === 'ask_again_later' && answerCodeOf('unknown', [unk('no_source')]) === 'buy_unknown')
 
+check('what only the wallet clears beside what time clears: ask again later, as before', answerCodeOf('unknown', [unk('buyer_unknown'), unk('quote_expired')], { walletGiven: false }) === 'buy_unknown')
+
 console.log('time')
 for (const reason of UNKNOWN_REASONS.filter((x) => CLEARED_BY[x] === 'time')) check(`${reason} alone: ask_again_later, buy_unknown`, acts(next([unk(reason)])) === 'ask_again_later' && answerCodeOf('unknown', [unk(reason)]) === 'buy_unknown')
 check('a reason not in the table, or none at all, is time\'s: the answer before the table', clearsOf([unk('a_reason_from_later')]).time && clearsOf([]).time && clearsOf(null).time && clearsOf([unk('not_reached')]).time)
 check('a rule turned off, failed or held counts for nothing', J(clearsOf([unk('other_issuer', { enforced: false }), unk('other_issuer', { ok: false }), unk('other_issuer', { ok: true }), unk('quote_expired')])) === J({ human: false, otherIssuer: false, wallet: false, time: true, timeReasons: ['quote_expired'] }))
 check('an allow and a deny keep their codes whatever the rules say', answerCodeOf('allow', [unk('other_issuer')]) === 'buy_allowed' && answerCodeOf('deny', [unk('other_issuer')]) === 'buy_denied')
+
+{
+  const waits = UNKNOWN_REASONS.filter((x) => CLEARED_BY[x] === 'time')
+  const odd = waits.flatMap((x) => waits.map((y) => [unk(x), unk(y)])).filter((r) => answerCodeOf('unknown', r) !== 'buy_unknown' || acts(next(r)) !== 'ask_again_later')
+  check('only temporary reasons left, any two of them: still buy_unknown, ask_again_later, and no human in next', odd.length === 0 && ACTION_OF.buy_unknown === 'ask_again_later', J(odd.slice(0, 2)))
+}
 
 console.log('the next opening')
 for (const [what, from, open] of [

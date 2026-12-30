@@ -559,6 +559,8 @@ export const ROUTE_PROBES = {
     { name: 'valid, no wallet', path: `/api/check_before_buy?chain=base&token=${NVDA}&usd=100`, units: SIMULATE_UNITS, quote: 'base', expect: [200], timeoutMs: 60_000 },
     { name: 'missing usd', path: `/api/check_before_buy?chain=base&token=${NVDA}`, expect: [400], codes: ['bad_arguments'] },
   ],
+  // Behind a switch: off it is the 404 of any unknown address, on it refuses this call before it takes a place or a quote.
+  '/api/terminal_check': [{ name: 'missing usd, or 404 while the new terminal is off', path: `/api/terminal_check?chain=base&token=${NVDA}`, expect: [400, 404], codes: ['bad_arguments', 'not_found'] }],
   '/api/scan_wallet': [
     { name: 'the burn address', method: 'POST', path: '/api/scan_wallet', body: { wallet: SCAN_EXAMPLE_WALLET, chain: 'base' }, units: SCAN_UNITS, scan: true, expect: [200], timeoutMs: 60_000 },
     { name: 'malformed wallet', method: 'POST', path: '/api/scan_wallet', body: { wallet: BAD_ADDRESS, chain: 'base' }, expect: [400], codes: ['bad_arguments'] },

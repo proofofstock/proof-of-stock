@@ -13,6 +13,8 @@
 //   reads as "none announced". The way out is SHRUNK_READS full reads in a row that say exactly the same, about an hour:
 //   an action Coinbase withdrew, the only one there was too, then goes. A failed read in between neither counts nor
 //   starts the count again; a full read that says something else starts it again.
+//   ⚠ AFTER A RESTART THIS STARTS AGAIN. The last good copy is in memory only, so a server just started has nothing to
+//   compare with: its first full read is taken as it is, a cut one too, and the protection holds from that read on.
 // ⚠ NOT READ IS NOT "NONE ANNOUNCED". Never read, or last read more than FRESH_S ago, the block says state: not_read and
 //   announced: null. An empty announced list is said only from a copy that is fresh.
 // ⚠ BY CONTRACT ADDRESS ONLY. The list names a symbol too; it is neither kept nor compared: any contract can carry it.

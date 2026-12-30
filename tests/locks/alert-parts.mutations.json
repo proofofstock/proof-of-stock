@@ -1,0 +1,40 @@
+{
+  "_finding": "A problem that grows under an open alert is said again at once, once for each part (27.12): a second token the nodes disagree about was named a day later, in the reminder.",
+  "target": "scripts/lib/alert.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/health.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a problem that grows is not said",
+      "find": "grown = parts.some((p) => !known.includes(p))",
+      "replace": "grown = false",
+      "expect": "FAIL a problem that grows is said again at once, once for each part"
+    },
+    {
+      "name": "a part told before is forgotten when it is gone",
+      "find": "parts: [...new Set([...told, ...parts])]",
+      "replace": "parts",
+      "expect": "FAIL ...the reminder still says since when the first of them lasts"
+    },
+    {
+      "name": "the parts are never kept",
+      "find": ", ...(parts.length ? { parts: [...new Set([...told, ...parts])] } : {})",
+      "replace": "",
+      "expect": "FAIL a problem that grows is said again at once, once for each part"
+    },
+    {
+      "name": "a problem that grew began then",
+      "find": "since = Number.isFinite(last.since) ? last.since : last.at; told = known",
+      "replace": "if (!grown) since = Number.isFinite(last.since) ? last.since : last.at; told = known",
+      "expect": "FAIL ...the reminder still says since when the first of them lasts"
+    },
+    {
+      "name": "no list of parts throws",
+      "find": "Array.isArray(given) ? given : []",
+      "replace": "given",
+      "expect": "FAIL ...and no list of parts, whatever was handed over, is none"
+    }
+  ]
+}

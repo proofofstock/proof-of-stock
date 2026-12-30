@@ -7,6 +7,12 @@
   ],
   "mutations": [
     {
+      "name": "buy_unverified is not an answer the check accepts",
+      "find": "DECISION_CODES.filter((c) => c.startsWith('buy_'))",
+      "replace": "DECISION_CODES.filter((c) => c.startsWith('buy_') && c !== 'buy_unverified')",
+      "expect": "FAIL every code a purchase decision has is an answer of check_before_buy, buy_unverified too"
+    },
+    {
       "name": "a required argument the task does not give passes",
       "find": "      if (missing.length) { problems.push(",
       "replace": "      if (false) { problems.push(",

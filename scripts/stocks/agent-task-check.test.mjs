@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { checkTasks, httpRpc, TASKS } from './agent-task-check.mjs'
 import { createStocksWeb } from '../../apps/stocks-web.mjs'
+import { ACTION_OF } from '../../evm/core/stocks/answer-codes.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../../evm/core/stocks/registries.mjs'
 
 let passed = 0, failed = 0
@@ -52,6 +53,10 @@ try {
   const results = await checkTasks(rpc, { fill: { 'is-it-real': { address: NV } } })
   for (const r of results) check(`"${r.say}": reachable in ${r.calls} call${r.calls === 1 ? '' : 's'}, with what it gives`, r.ok && r.calls >= 1 && r.calls <= 2, r.problems.join('; '))
   check('between five and ten tasks, each at most two calls', TASKS.length >= 5 && TASKS.length <= 10 && TASKS.every((t) => t.plan.length <= 2))
+  // buy_unverified is an answer, not a fault: Base gives it whenever a rule only a human clears is unread.
+  const takes = TASKS.flatMap((t) => t.plan).filter((p) => p.tool === 'check_before_buy')
+  const codes = Object.keys(ACTION_OF).filter((c) => c.startsWith('buy_'))
+  check('every code a purchase decision has is an answer of check_before_buy, buy_unverified too, and no other code is', takes.length === 2 && codes.includes('buy_unverified') && takes.every((p) => codes.every((code) => p.expect({ code, resolved_from_ticker: 'NVDA' })) && ['simulation_only', 'bad_arguments', undefined].every((code) => !p.expect({ code, resolved_from_ticker: 'NVDA' }))), codes.join())
   console.log('the check catches the traps')
   const needsAddress = [{ ...TASKS[0], id: 'trap', plan: [{ tool: 'verify_stock_tokens', args: { chain: 'chain' } }] }]
   const t1 = await checkTasks(rpc, { tasks: needsAddress })

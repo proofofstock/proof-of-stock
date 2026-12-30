@@ -8,10 +8,10 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { tempDir } from '../lib/test-tmp.mjs'
 import { stopAtExpect } from '../lib/stop-at-expect.mjs'
-import { keyOf } from '../lib/test-mint.mjs'
+import { memoryDir } from '../lib/test-memory-files.mjs'
+// First of the service's modules: it switches both chains on before the chain table is read.
+import { server, settled, short, MIN, H } from '../lib/test-verify-only.mjs'
 
-process.env.STP_CHAIN_SOLANA = '1' // read once, when the chain table is loaded: before any import of it
-process.env.STP_CHAIN_BSC = '1'
 const { createVerifyOnly, VERIFY_ONLY_CONFIG } = await import('../../apps/stocks-verify-only.mjs')
 const { HEALTH_FILE_NAME, healthFile, readHealth, CLEAR_MS } = await import('../../apps/verify-only-health.mjs')
 const { readVerifyOnlyChecks, verifyOnlyChecks, verifyOnlyHealthFile, SILENT_MS } = await import('./verify-only-alerts.mjs')
@@ -27,79 +27,6 @@ const check = (/** @type {string} */ label, /** @type {unknown} */ cond, /** @ty
   console.log(line); stopAtExpect(line)
 }
 const tmp = tempDir('verify-only-alerts-')
-const MIN = 60e3, H = 60 * MIN, MINTER = keyOf(7)
-const FACTS = { paused: false, default_account_state: 'initialized', transfer_hook: null, permanent_delegate: null, multiplier: 1, next_multiplier: 1, next_at: 0 }
-
-/**
- * A server with one chain on, and the owner's telephone. Everything the world does is in `w`, to be changed as time goes.
- * @param {'bsc' | 'solana'} chain
- * @param {number} [size]
- * @param {{ ondo?: number, both?: boolean }} [o]  how many tokens Ondo lists; both chains on, `chain` the one asked
- */
-function server (chain, size = 8, { ondo = 1, both = false } = {}) {
-  const dir = fs.mkdtempSync(path.join(tmp, 'co-')), state = path.join(dir, 'alerts', 'state.json')
-  const on = both ? ['bsc', 'solana'] : [chain]
-  const address = (/** @type {number} */ k, /** @type {string} */ c = chain) => (c === 'solana' ? keyOf(60 + k) : '0x' + (0x1000 + k).toString(16).padStart(40, '0'))
-  const ondoAt = (/** @type {number} */ j) => '0x' + (0x9000 + j).toString(16).padStart(40, '0')
-  let t = Date.parse('2026-12-01T12:00:00Z'), slot = 1000, turn = 0
-  /** @type {string[]} */
-  const told = []
-  const w = {
-    /** The one chain whose xStocks list is down, while listUp. */
-    downOn: '',
-    listUp: true, ondoUp: true, listed: size, walletsUp: true, siteUp: true,
-    /** What a node says of the token k (1000 and on: Ondo's); null for a node that does not answer. @type {(node: number, k: number) => { symbol?: string, paused?: boolean } | null} */
-    says: () => ({}),
-  }
-  const NODES = 3
-  const readTokensOf = (/** @type {string} */ c) => async (/** @type {any} */ { addresses, start, without = [], onFacts = () => {} }) => {
-    /** @type {Map<string, any>} */
-    const all = new Map()
-    const known = new Map([...Array.from({ length: size }, (_, k) => /** @type {[string, number]} */ ([address(k, c), k])), ...Array.from({ length: ondo }, (_, j) => /** @type {[string, number]} */ ([ondoAt(j), 1000 + j]))])
-    for (let i = 0; i < NODES; i++) {
-      const node = (start + i) % NODES
-      if (without.includes(`n${node}`) || w.says(node, 0) === null) continue
-      slot++
-      for (const a of addresses) { const s = w.says(node, known.get(a) ?? 0); all.set(a, { exists: true, symbol: s?.symbol ?? 'Xx', by: `n${node}`, ...(c === 'solana' ? { mintAuthority: MINTER, slot, facts: { ...FACTS, paused: s?.paused ?? false } } : {}) }) }
-      break
-    }
-    onFacts(all)
-    return all
-  }
-  const row = (/** @type {string} */ a) => ({ address: a, symbol: 'Xx', trading_halted: null, trading_halted_basis: 'not_reported' })
-  const make = () => /** @type {NonNullable<ReturnType<typeof createVerifyOnly>>} */ (createVerifyOnly(/** @type {any} */ ({
-    fetchImpl: fetch, now: () => t, dir, chains: on, random: () => (turn++ % NODES + 0.5) / 0x7fffffff,
-    config: Object.fromEntries(on.map((c) => [c, { ...VERIFY_ONLY_CONFIG[c], readTokens: readTokensOf(c), ...(c === 'solana' ? { readWallets: async () => { if (!w.walletsUp) throw new Error('down'); return new Set([MINTER]) } } : {}) }])),
-    readers: () => ({
-      xstocks: async (/** @type {unknown} */ _f, /** @type {{ chain: string }} */ { chain: c }) => { if (!w.listUp || w.downOn === c) throw new Error('down'); return Array.from({ length: w.listed }, (_, k) => row(address(k, c))) },
-      ondo: async () => { if (!w.ondoUp) throw new Error('down'); return Array.from({ length: ondo }, (_, j) => row(ondoAt(j))) },
-    }),
-  })))
-  let vo = make(), ticks = 0
-  const env = { STP_ALERT_STATE: state, STP_ALERT_TELEGRAM_TOKEN: 'none', STP_ALERT_TELEGRAM_CHAT: '1' }
-  const fetchImpl = /** @type {any} */ (async (/** @type {unknown} */ _u, /** @type {any} */ o) => { told.push(JSON.parse(o.body).text); return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })) })
-  const pass = async () => { for (const c of readVerifyOnlyChecks({ now: t, siteUp: w.siteUp, file: healthFile(dir) })) await alert({ key: c.key, text: c.text, ok: !c.bad }, { env, fetchImpl, now: () => t, log: () => true, ...(c.everyMs ? { everyMs: c.everyMs } : {}) }) }
-  return {
-    w, dir, address,
-    now: () => t,
-    /** Time goes by: the site's refresh every five minutes, stp-health every fifteen. @param {number} ms @param {(at: number) => void} [each] */
-    async go (ms, each = () => {}) {
-      for (let at = 0; at < ms; at += 5 * MIN) { t += 5 * MIN; each(at); if (w.siteUp) await vo.refresh(); if (++ticks % 3 === 0) await pass() }
-    },
-    /** Only stp-health runs. @param {number} ms */
-    async wait (ms) { for (let at = 0; at < ms; at += 15 * MIN) { t += 15 * MIN; await pass() } },
-    restart () { vo = make() },
-    ask: (k = 0) => /** @type {any} */ (vo.verifyOf(chain, address(k)).body),
-    /** The messages since the last look, the reminders apart. */
-    told () { const m = told.splice(0); return m.filter((x) => !/STILL/.test(x)) },
-    /** The reminders alone, since the last look. */
-    still () { const m = told.splice(0); return m.filter((x) => /STILL/.test(x)) },
-  }
-}
-/** A server whose chain has been on since the waiting window ended, the messages of that taken. */
-/** @param {'bsc' | 'solana'} chain @param {number} [size] @param {{ ondo?: number, both?: boolean }} [o] */
-async function settled (chain, size, o) { const s = server(chain, size, o); await s.go(8 * H); const first = s.told(); return { ...s, first } }
-const short = (/** @type {string[]} */ m) => m.map((x) => x.slice(0, 90)).join(' | ')
 
 console.log('off')
 {
@@ -386,6 +313,45 @@ console.log('nodes that do not agree')
     const over = s.told()
     check(`...and one line when they agree (${chain})`, over.length === 1 && /RESOLVED .*no disagreement between the nodes is open/.test(over[0]), short(over))
   }
+  {
+    // One token, then a second, then the first alone again, then both, then none.
+    const g = await settled('solana', 8, { named: true })
+    /** @type {number[]} */
+    let apart = [3]
+    g.w.says = (node, k) => (node === 2 ? null : node === 1 && apart.includes(k) ? { symbol: 'Z' + k } : {})
+    await g.go(6 * H)
+    const one = g.told()
+    apart = [3, 5]
+    await g.go(2 * H)
+    const soon = g.told()
+    await g.go(4 * H)
+    const two = g.told()
+    check('a second token the nodes disagree about: told by itself, not in the next reminder', one.length === 1 && soon.length === 0 && two.length === 1 && /ALERT .*the same of 2 listed token\(s\) \(the latest first: T5, T3\)/.test(two[0]), short([...one, ...soon, ...two]))
+    apart = [3]
+    await g.go(6 * H)
+    const fewer = g.told(), left = JSON.parse(fs.readFileSync(healthFile(g.dir), 'utf8')).chains.solana.split.detail.tokens
+    apart = [3, 5]
+    await g.go(6 * H)
+    const again = g.told(), back = JSON.parse(fs.readFileSync(healthFile(g.dir), 'utf8')).chains.solana.split.detail.tokens
+    check('...one fewer, and the same one back: nothing', left === 1 && back === 2 && fewer.length === 0 && again.length === 0, short([String(left), String(back), ...fewer, ...again]))
+    g.restart()
+    await g.go(6 * H)
+    const anew = g.told()
+    check('...a restart ends nothing and tells nothing again', anew.length === 0, short(anew))
+    apart = []
+    await g.go(3 * H)
+    const end = g.told()
+    check('...and one line when all of them are over', end.length === 1 && /RESOLVED .*no disagreement between the nodes is open/.test(end[0]), short(end))
+  }
+  {
+    const g = await settled('solana', 30, { named: true })
+    g.w.says = (node, k) => (node === 2 ? null : node === 1 && k < 13 ? { symbol: 'Zz' } : {})
+    await g.go(6 * H)
+    const m = g.told()
+    check('more than ten of them: ten are named, the rest counted', m.length === 1 && /of 13 listed token\(s\) \(the latest first: (?:T\d+, ){9}T\d+ and 3 more\)/.test(m[0]), m.join(' | ').slice(0, 300))
+  }
+  const many = verifyOnlyChecks({ read: { health: { at: 1e12, started_at: 1, chains: { bsc: { split: { bad_since: 1, good_since: null, detail: { tokens: 12, ids: ['a', 7, 'b'], symbols: ['Aa', 'Bb'] } } } } } }, now: 1e12, siteUp: true })[1]
+  check('the message names the latest and counts the rest; its parts are the tokens, never their names', /\(the latest first: Aa, Bb and 10 more\)/.test(many.text) && many.parts?.join() === 'a,b', JSON.stringify(many))
   const f = await settled('solana')
   f.w.says = (node, k) => (node === 2 ? null : node === 1 && k === 3 ? { symbol: 'Zz' } : {})
   await f.go(12 * H)
@@ -427,6 +393,13 @@ console.log('the worst hour')
   const now = 1e12, s = (/** @type {Record<string, unknown>} */ detail = {}) => ({ bad_since: 1, good_since: null, detail }), of = (/** @type {string} */ i) => ({ [`list:${i}`]: s(), [`shrunk:${i}`]: s(), [`waiting:${i}`]: s(), [`old:${i}`]: s() })
   const all = verifyOnlyChecks({ read: { health: { at: now, started_at: 1, chains: { bsc: { ...of('xstocks'), ...of('ondo'), split: s() }, solana: { ...of('xstocks'), wallets: s({ issuer: 'xstocks' }), split: s() } } } }, now, siteUp: true }).filter((c) => c.bad)
   check('everything bad at once: twelve, each under a key of its own', all.length === 12 && new Set(all.map((c) => c.key)).size === 12, all.map((c) => c.key).join())
+  // And in that same hour one more token on each chain at every pass of stp-health.
+  /** @type {string[]} */
+  const told = []
+  const env = { STP_ALERT_STATE: path.join(memoryDir(), 'state.json'), STP_ALERT_TELEGRAM_TOKEN: 'none', STP_ALERT_TELEGRAM_CHAT: '1' }
+  const fetchImpl = /** @type {any} */ (async (/** @type {unknown} */ _u, /** @type {any} */ o) => { told.push(JSON.parse(o.body).text); return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } })) })
+  for (let k = 0; k < 4; k++) for (const c of all) await alert({ key: c.key, text: c.text, parts: c.parts && Array.from({ length: k + 1 }, (_, i) => 't' + i) }, { env, fetchImpl, now: () => now + k * 15 * MIN, log: () => true, ...(c.everyMs ? { everyMs: c.everyMs } : {}) })
+  check('...and a token more on each chain at each of an hour\'s four passes: eighteen', told.length === 18, told.length)
 }
 
 console.log('no flapping')
@@ -434,7 +407,7 @@ console.log('no flapping')
   const { createStandings, writeHealth } = await import('../../apps/verify-only-health.mjs')
   // Bad for ten minutes of every thirty, so that a pass of stp-health meets it bad and the next one good, over and over.
   let t = Math.ceil(Date.parse('2026-12-01T12:00:00Z') / (30 * MIN)) * 30 * MIN
-  const file = path.join(fs.mkdtempSync(path.join(tmp, 'flap-')), HEALTH_FILE_NAME), st1 = createStandings(() => t)
+  const file = path.join(memoryDir(), HEALTH_FILE_NAME), st1 = createStandings(() => t)
   /** @type {string[]} */
   const told = []
   const env = { STP_ALERT_STATE: path.join(path.dirname(file), 'state.json'), STP_ALERT_TELEGRAM_TOKEN: 'none', STP_ALERT_TELEGRAM_CHAT: '1' }
@@ -476,6 +449,11 @@ console.log('a word that is old, or none')
   const over = s.told()
   check('...and one line when it says so again', over.length === 1 && /RESOLVED/.test(over[0]), short(over))
   const text = fs.readFileSync(file, 'utf8')
+  const d = await settled('solana')
+  d.w.says = (node, k) => (node === 2 ? null : node === 1 && k === 3 ? { symbol: 'Zz' } : {})
+  await d.go(6 * H)
+  const inDispute = JSON.parse(fs.readFileSync(healthFile(d.dir), 'utf8')).chains.solana
+  check('the file names no address and no node, for a token in dispute either', inDispute.split.detail.ids.length === 1 && !JSON.stringify(inDispute).includes(d.address(3)) && !JSON.stringify(inDispute).includes('n1'), JSON.stringify(inDispute.split))
   check('the file names no address and no node', !text.includes(s.address(0)) && !/https?:|n0/.test(text) && Buffer.byteLength(text) < 8192, text.slice(0, 200))
   fs.writeFileSync(file, '{"schema":1,"at":')
   const bad = readVerifyOnlyChecks({ now: s.now(), siteUp: true, file })
@@ -534,6 +512,7 @@ console.log('the word as it is written')
 console.log('the wiring')
 {
   const src = fs.readFileSync(new URL('./health-check.mjs', import.meta.url), 'utf8')
+  check('...and hands the parts of a check to the alert', /^ {4}tell: \(ch\) => alert\(\{ key: ch\.key, text: ch\.text, ok: !ch\.bad, parts: ch\.parts \}, /m.test(src))
   check('stp-health adds these checks to its own, a site that is down included', /^ {2}checks\.push\(\.\.\.readVerifyOnlyChecks\(\{ siteUp: Boolean\(status\), now: Date\.now\(\) \}\)\)$/m.test(src))
 }
 

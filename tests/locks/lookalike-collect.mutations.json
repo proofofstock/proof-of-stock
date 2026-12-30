@@ -266,14 +266,14 @@
     },
     {
       "name": "an entry does not say it is unreviewed",
-      "find": "same ? statusOf(before.status) : 'unreviewed'",
-      "replace": "same ? statusOf(before.status) : /** @type {any} */ ('look_alike')",
+      "find": "status: word ? word.status : 'unreviewed'",
+      "replace": "status: word ? word.status : /** @type {any} */ ('look_alike')",
       "expect": "FAIL every entry says nobody has reviewed it"
     },
     {
       "name": "a person's word is written over",
-      "find": "same ? statusOf(before.status) : 'unreviewed'",
-      "replace": "'unreviewed'",
+      "find": "status: word ? word.status : 'unreviewed'",
+      "replace": "status: 'unreviewed'",
       "expect": "FAIL the word a person put on an entry survives a run"
     },
     {
@@ -362,21 +362,21 @@
     },
     {
       "name": "a person's word is kept though the token says something else",
-      "find": "before.name === name && ",
-      "replace": "",
-      "expect": "FAIL ...while the token says the same"
+      "find": "x.symbol === symbol && x.name === name && (x.text_hash === undefined || x.text_hash === text_hash) && x.listed_address",
+      "replace": "x.listed_address",
+      "expect": "FAIL ...a person's word only if it says what it said"
     },
     {
       "name": "a person's word is kept though the stock is another",
-      "find": " && before.listed_address === m.listed_address",
+      "find": " && x.listed_address === m.listed_address",
       "replace": "",
       "expect": "FAIL ...and of the same listed token"
     },
     {
       "name": "any word is a status",
-      "find": "STATUSES.find((x) => x === s) || 'unreviewed'",
-      "replace": "/** @type {any} */ (typeof s === 'string' ? s : 'unreviewed')",
-      "expect": "FAIL ...and only a word this job knows"
+      "find": "const status = known(e.status) ? e.status : 'unreviewed'",
+      "replace": "const status = e.status",
+      "expect": "FAIL a status outside the closed set is dropped, also when the source gives nothing"
     },
     {
       "name": "no limit on what is remembered",
@@ -506,8 +506,8 @@
     },
     {
       "name": "a person's review has no place of its own",
-      "find": "looked(a) - looked(b) || ",
-      "replace": "",
+      "find": "Number(looked(b)) - Number(looked(a)) || stale",
+      "replace": "stale",
       "expect": "FAIL where there is no room, what a person looked at comes first"
     },
     {
@@ -515,6 +515,84 @@
       "find": " || weak(a) - weak(b)",
       "replace": "",
       "expect": "FAIL where there is no room, what a person looked at comes first"
+    },
+    {
+      "name": "a company's word alone makes a stock one asked every day",
+      "find": "if (e.matched !== COMPANY_WORD) n.set(",
+      "replace": "n.set(",
+      "expect": "FAIL a company's word alone makes no stock one of them"
+    },
+    {
+      "name": "a rename clears a review",
+      "find": "...(reviewed.length ? { reviewed } : {}), lists_checked",
+      "replace": "lists_checked",
+      "expect": "FAIL a text that changed is unreviewed, and the review of the one before waits beside it"
+    },
+    {
+      "name": "the review beside an entry is never read again",
+      "find": "=> [...(e.reviewed || []), ...(e.status",
+      "replace": "=> [...(e.status",
+      "expect": "FAIL ...for as long as the other text stands"
+    },
+    {
+      "name": "what leaves loses the reviews beside it",
+      "find": ", ...(e.reviewed?.length ? { reviewed: e.reviewed } : {}) }) }",
+      "replace": " }) }",
+      "expect": "FAIL ...through a text that takes the token out of the file as well"
+    },
+    {
+      "name": "no limit on the reviews of one token",
+      "find": ".slice(-MAX_REVIEWED)",
+      "replace": "",
+      "expect": "FAIL ...no more of them than its limit, the latest"
+    },
+    {
+      "name": "a renamed one is forgotten with the rest",
+      "find": "Number(looked(b)) - Number(looked(a)) || (a.day",
+      "replace": "Number(b.status !== 'unreviewed') - Number(a.status !== 'unreviewed') || (a.day",
+      "expect": "FAIL a renamed one keeps the place of what a person looked at, and is remembered before the rest"
+    },
+    {
+      "name": "an odd word beside an entry is kept",
+      "find": "(e.reviewed || []).filter((x) => known(x.status))",
+      "replace": "(e.reviewed || [])",
+      "expect": "FAIL a status outside the closed set is dropped, also when the source gives nothing"
+    },
+    {
+      "name": "a status is dropped without a word",
+      "find": "    if (dropped) log(",
+      "replace": "    if (false) log(",
+      "expect": "FAIL ...with one line that says how many, and not what they said"
+    },
+    {
+      "name": "a review of another shape is read",
+      "find": "typeof x.listed_address === 'string' && [x.symbol, x.name].every(textOrNull)))\n",
+      "replace": "typeof x.listed_address === 'string'))\n",
+      "expect": "FAIL nor is one of another form"
+    },
+    {
+      "name": "a swapped link keeps the review",
+      "find": "(x.text_hash === undefined || x.text_hash === text_hash)",
+      "replace": "true",
+      "expect": "FAIL a link swapped for another is another text, though what is shown is the same"
+    },
+    {
+      "name": "an entry with no hash loses its review",
+      "find": "(x.text_hash === undefined || x.text_hash === text_hash)",
+      "replace": "x.text_hash === text_hash",
+      "expect": "FAIL ...an entry with no hash is held to what it shows"
+    },
+    {
+      "name": "an empty list of reviews is left behind",
+      "find": "    if (reviewed.length) out.reviewed = reviewed\n",
+      "replace": "    if (e.reviewed) out.reviewed = reviewed\n",
+      "expect": "FAIL a status outside the closed set is dropped, also when the source gives nothing"
+    },
+    {
+      "name": "the reviews of one that left are read in any shape",
+      "find": "[x.symbol, x.name].every(textOrNull) && okReviewed(x.reviewed)",
+      "replace": "[x.symbol, x.name].every(textOrNull) && (x.reviewed === undefined || Array.isArray(x.reviewed))",
+      "expect": "FAIL nor is one of another form"
     }
   ]
 }

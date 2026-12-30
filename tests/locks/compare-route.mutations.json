@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the entry point ignores the switch",
-      "find": "createStocksWeb({ errorReport, compare: await loadCompare() })",
-      "replace": "createStocksWeb({ errorReport, compare: await loadCompare({ STP_COMPARE_PAGE: '1' }) })",
+      "find": "createStocksWeb({ errorReport, compare: await loadCompare(),",
+      "replace": "createStocksWeb({ errorReport, compare: await loadCompare({ STP_COMPARE_PAGE: '1' }),",
       "expect": "FAIL the server never imports the page on its own, and the entry point goes by the switch"
     },
     {

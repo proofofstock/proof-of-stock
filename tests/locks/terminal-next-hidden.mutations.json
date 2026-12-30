@@ -1,0 +1,16 @@
+{
+  "_finding": "Until the owner says otherwise the new terminal is a preview: search engines are told not to list it, in the page and in the header.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/terminal-next-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the header does not say noindex",
+      "find": "      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'no-cache', 'x-robots-tag': 'noindex' })",
+      "replace": "      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'no-cache' })",
+      "expect": "FAIL noindex, in the head and in the headers"
+    }
+  ]
+}

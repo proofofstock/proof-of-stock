@@ -47,6 +47,12 @@
       "find": "  const tmp = `${file}.${process.pid}.tmp`\n",
       "replace": "  const tmp = file\n",
       "expect": "FAIL a write that fails half-way leaves the word before it whole"
+    },
+    {
+      "name": "the tokens in dispute are named by address",
+      "find": "createHash('sha256').update(address).digest('hex').slice(0, 12)",
+      "replace": "address",
+      "expect": "FAIL the file names no address and no node, for a token in dispute either"
     }
   ]
 }

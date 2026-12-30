@@ -10,7 +10,7 @@
       "name": "no Security in the Company column",
       "find": "    Object.freeze({ id: 'security', label: 'Security', href: 'security' }),\n",
       "replace": "",
-      "expect": "landing footer: no footer link \"security\""
+      "expect": "FAIL the footer links Security beside Terms and Privacy"
     },
     {
       "name": "the footer links /security without SECURITY.md",

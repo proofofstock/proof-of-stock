@@ -1,0 +1,76 @@
+{
+  "_finding": "The new terminal says who made a token and whether its price can be trusted. The second is the answer's own decision, and only a look-alike the answer names is called not real.",
+  "target": "apps/stocks-web/terminal-next-model.js",
+  "runner": [
+    "node",
+    "apps/terminal-next-model.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "an unknown answer reads as a pass",
+      "find": "  if (a.decision === 'allow') return",
+      "replace": "  if (a.decision !== 'deny') return",
+      "expect": "FAIL the verdict on the screen is the answer's decision, all three"
+    },
+    {
+      "name": "a deny is not read",
+      "find": "  if (a.decision === 'deny') {",
+      "replace": "  if (a.decision === 'deny' && a.failed.length > 9) {",
+      "expect": "FAIL the verdict on the screen is the answer's decision, all three"
+    },
+    {
+      "name": "any token the look-alike rule fails is called not real",
+      "find": " && n.reason === 'impostor' ?",
+      "replace": " ?",
+      "expect": "FAIL another issuer's token, one on no list and one not read are never called fake"
+    },
+    {
+      "name": "what the answer calls the real address is shown whatever it is",
+      "find": "...(real ? { realAddress: real } : {})",
+      "replace": "realAddress: String(imp.listed_address)",
+      "expect": "FAIL an address that is none is never shown as the real one"
+    },
+    {
+      "name": "a contradicted listing is not told as one",
+      "find": "  if (f.contradicted) return",
+      "replace": "  if (f.contradicted && f.listed) return",
+      "expect": "FAIL a listing the chain contradicts is a deny told as that, never as a token on no list"
+    },
+    {
+      "name": "a failed rule loses its own reason",
+      "find": "own(FAILED, `${r.rule} ${r.reason}`) ?? ",
+      "replace": "",
+      "expect": "FAIL a deny names its own reason"
+    },
+    {
+      "name": "cents after a comma are read as thousands",
+      "find": "if (/[\\s,]/.test(s) && !/",
+      "replace": "if (/[\\s,]/.test(s) && /^$/.test(s) && !/",
+      "expect": "FAIL a comma someone typed is thousands or nothing"
+    },
+    {
+      "name": "an open price impact is called an unconfirmed price",
+      "find": "PRICE_RULES.includes(x.rule) || (x.rule",
+      "replace": "[...PRICE_RULES, 'max_price_impact'].includes(x.rule) || (x.rule",
+      "expect": "FAIL the heading names what is open: the price only where the price is"
+    },
+    {
+      "name": "a held price is compared as if it were a fresh one",
+      "find": "const held = heldPrice(a), theirs",
+      "replace": "const held = false, theirs",
+      "expect": "FAIL Coinbase: a gap to a held price is one to its last price, and says so"
+    },
+    {
+      "name": "a fresh price after hours loses its time",
+      "find": "  return `${lead}; ${issuer}'s price is",
+      "replace": "  return at ? lead : `${lead}; ${issuer}'s price is",
+      "expect": "FAIL Robinhood: a fresh price after hours is from its time, never a last quote"
+    },
+    {
+      "name": "an open price outranks a drained pool",
+      "find": "  if (pool.length) {",
+      "replace": "  if (pool.length && !d.some((x) => !pool.includes(x) && priceOpen(x, a))) {",
+      "expect": "FAIL Coinbase: a drained or falling pool comes first, under a heading no milder, and the price after it"
+    }
+  ]
+}

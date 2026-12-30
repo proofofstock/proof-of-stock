@@ -113,6 +113,7 @@ try {
     const s = /** @type {any} */ (await (await fetch(`${at}/api/status`)).json())
     const health = (/** @type {any} */ over) => listCheck({ ...s, base: { ...s.base, corporate_actions: { ...s.base.corporate_actions, ...over } } })
     check('stp-health: an alert that says no verdict changes', health({})?.bad === true && /no verdict changes/.test(health({})?.text))
+    check('...it says that a good copy is missing, for how long, and that a read may have been refused, never only that nothing was read', /we have had no good copy of Coinbase's list of announced dividends and splits for 75 min: it could not be read, or most of its entries were suddenly gone and that is not believed at once\. Passports say not read/.test(String(health({ read_age_s: 4500 })?.text)) && /no good copy [^.]* since the site started: /.test(String(health({ read_age_s: null, uptime_s: 7200 })?.text)), String(health({ read_age_s: 4500 })?.text))
     check('...none for a site just started, one once its first read is overdue', health({ read_age_s: null, uptime_s: 60 }) === undefined && health({ read_age_s: null, uptime_s: 7200 })?.bad === true)
   }
 } finally { await app.stop() }

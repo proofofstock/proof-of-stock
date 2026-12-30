@@ -1,0 +1,226 @@
+{
+  "_finding": "check_before_buy's unknown put \"the token list this check reads does not say\" and \"not read this time\" in one list, and an agent had no words for its human (owner's spec of the new terminal, 27.12). What clears each rule is read from the one table, and the question for the human stands only beside ask_human.",
+  "target": "evm/core/stocks/unchecked-detail.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/unchecked-detail.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the question comes beside ask_again_later too",
+      "find": "  if (a.action !== 'ask_human') return null\n",
+      "replace": "  if (a.decision !== 'unknown') return null\n",
+      "expect": "FAIL the question is there if and only if the action is ask_human"
+    },
+    {
+      "name": "the question comes on an allow and a deny",
+      "find": "  if (a.action !== 'ask_human') return null\n",
+      "replace": "  if (a.action === 'ask_again_later') return null\n",
+      "expect": "FAIL the question is there if and only if the action is ask_human"
+    },
+    {
+      "name": "a deny lists what would clear it",
+      "find": "  if (a.decision !== 'unknown') return []\n",
+      "replace": "",
+      "expect": "FAIL an allow and a deny carry an empty list"
+    },
+    {
+      "name": "a rule the policy turned off gets an entry",
+      "find": "(x) => x.enforced && x.ok !== true && x.ok !== false",
+      "replace": "(x) => x.ok !== true && x.ok !== false",
+      "expect": "FAIL a rule held, failed or turned off has no entry"
+    },
+    {
+      "name": "a held price in the open session waits for an opening",
+      "find": "isFrozen(a.market) && UNTIL_OPEN_REASONS",
+      "replace": "UNTIL_OPEN_REASONS",
+      "expect": "FAIL a held price while the market is open is retry"
+    },
+    {
+      "name": "a frozen market makes every unread rule wait for the opening",
+      "find": "isFrozen(a.market) && UNTIL_OPEN_REASONS.includes(c.timeReasons[0])",
+      "replace": "isFrozen(a.market)",
+      "expect": "FAIL a frozen market changes only the rules that wait for its opening"
+    },
+    {
+      "name": "what follows from another issuer's listing is the human's or time's",
+      "find": "clearsOf([...beside, x], o)",
+      "replace": "clearsOf([x], o)",
+      "expect": "FAIL another issuer's token: other_issuer, with every rule that follows from it"
+    },
+    {
+      "name": "another issuer's token is said to be human_only",
+      "find": "c.otherIssuer ? 'other_issuer' : ",
+      "replace": "",
+      "expect": "FAIL another issuer's token: other_issuer, with every rule that follows from it"
+    },
+    {
+      "name": "the wallet is always taken as given",
+      "find": "walletGiven: a.wallet_checked === true",
+      "replace": "walletGiven: true",
+      "expect": "FAIL no wallet given: wallet_address"
+    },
+    {
+      "name": "a rule not reached is said to be the human's",
+      "find": "c.human ? 'human_only' : 'other_rule'",
+      "replace": "'human_only'",
+      "expect": "FAIL a rule not reached because of another one: other_rule"
+    },
+    {
+      "name": "the contract's symbol is said as it is",
+      "find": "sentenceSymbol(a.symbol)",
+      "replace": "(a.symbol || null)",
+      "expect": "FAIL a symbol that is not a ticker's plain characters never reaches the question"
+    },
+    {
+      "name": "another issuer's token is named by its symbol",
+      "find": "const symbol = other ? null : ",
+      "replace": "const symbol = ",
+      "expect": "FAIL another issuer's token is never named by its symbol"
+    },
+    {
+      "name": "a rule's own text is said",
+      "find": "(RULE_WORDS[rule] ?? 'one of its rules')",
+      "replace": "(RULE_WORDS[rule] ?? rule)",
+      "expect": "FAIL a rule without words of ours is \"one of its rules\""
+    },
+    {
+      "name": "strict: false is offered where it changes nothing",
+      "find": "  const ways = human.length\n    ? human.map(",
+      "replace": "  const ways = true\n    ? Object.values(HUMAN_REASONS).map(",
+      "expect": "FAIL only the wallet missing: it asks for the public address"
+    },
+    {
+      "name": "strict: false is offered for another issuer's token",
+      "find": "or \"${REPLIES.look}\" to look into ${by ? \"that issuer's\" : 'this'} token yourself:",
+      "replace": "or \"${REPLIES.weaker}\" to send strict: false:",
+      "expect": "FAIL another issuer's token: strict: false is not offered"
+    },
+    {
+      "name": "the question no longer says that the weaker check is sent on its own reply alone",
+      "find": "${r.does}: only then do I send ${r.sends}",
+      "replace": "${r.does} (${r.sends})",
+      "expect": "FAIL two rules the list does not speak of: what, why, no buy first, and strict: false only on its own reply"
+    },
+    {
+      "name": "the address is asked for alone, and a second question follows",
+      "find": "together with the words \"${r.reply}\"",
+      "replace": "for a new check, or \"${r.reply}\"",
+      "expect": "FAIL ...both: each with its own reason, and one reply that gives both"
+    },
+    {
+      "name": "a bare yes is the reply for the weaker check",
+      "find": "weaker: 'weaker check'",
+      "replace": "weaker: 'yes'",
+      "expect": "FAIL no reply means two things"
+    },
+    {
+      "name": "one reply for both halves",
+      "find": "stop: 'stop'",
+      "replace": "stop: 'weaker check'",
+      "expect": "FAIL no reply means two things"
+    },
+    {
+      "name": "a list whose issuer is not known is told as another issuer's",
+      "find": "a.issuer && a.issuer !== UNNAMED_ISSUER ? a.issuer : null",
+      "replace": "a.issuer || UNNAMED_ISSUER",
+      "expect": "FAIL ...on a list, but whose is missing or unknown"
+    },
+    {
+      "name": "the issuer is said to publish nothing",
+      "find": "why: 'the {issuer} token list this check reads does not say'",
+      "replace": "why: '{issuer} publishes nothing about it'",
+      "expect": "FAIL ...it says what this list does not say, never that Coinbase publishes no such thing"
+    },
+    {
+      "name": "the weaker check is offered as if it could pass at once",
+      "find": "' No new check can pass until the rest clears.' : ''",
+      "replace": "'' : ''",
+      "expect": "FAIL the list silent and the market closed: both"
+    },
+    {
+      "name": "the closed market is not named as a reason",
+      "find": "waits.some((x) => x.clears === 'market_open') ? HELD_PRICE",
+      "replace": "false ? HELD_PRICE",
+      "expect": "FAIL the list silent and the market closed: both"
+    },
+    {
+      "name": "the price is dated at the close, though the issuer may have priced it later",
+      "find": "price has not moved since its last update{last} and the US market is closed\"",
+      "replace": "price has stood still since the US market closed\"",
+      "expect": "FAIL the list silent and the market closed: both"
+    },
+    {
+      "name": "a drained pool is told as a source not read",
+      "find": "  pool_down: 'a pool this buy goes through is already drained or gone',\n",
+      "replace": "",
+      "expect": "FAIL ...a pool already drained or gone is told as that"
+    },
+    {
+      "name": "a fall not confirmed yet is told as a source not read",
+      "find": "  pool_fall_pending: 'a fall in a pool this buy goes through was seen and is not confirmed yet',\n",
+      "replace": "",
+      "expect": "FAIL ...a fall seen and not confirmed is told as that"
+    },
+    {
+      "name": "a gap past the limit is told as a price too old",
+      "find": "  reference_frozen: \"the gap to {issuer}'s price is past the limit, measured against a price that has stood still since its last update{last}\",\n",
+      "replace": "",
+      "expect": "FAIL ...a gap past the limit against a price that stands still is told as that"
+    },
+    {
+      "name": "selling back is only counted among the rest",
+      "find": "Object.freeze(['simulated_buy', 'transfers_allow_buyer'])",
+      "replace": "Object.freeze(['transfers_allow_buyer'])",
+      "expect": "FAIL ...a sale back that was not read is spoken out beside a drained pool"
+    },
+    {
+      "name": "whether the buyer can receive the token is only counted among the rest",
+      "find": "Object.freeze(['simulated_buy', 'transfers_allow_buyer'])",
+      "replace": "Object.freeze(['simulated_buy'])",
+      "expect": "FAIL ...so is whether the token lets the buyer receive it, when that was not read"
+    },
+    {
+      "name": "a rule not reached is told as one that was not read",
+      "find": "ALWAYS_NAMED.includes(x.rule) && x.clears === 'retry'",
+      "replace": "ALWAYS_NAMED.includes(x.rule)",
+      "expect": "FAIL ...for every reason a buy, or its sale back, is left to time"
+    },
+    {
+      "name": "the sequencer being down is not said",
+      "find": "? halted ?? words : words",
+      "replace": "? words : words",
+      "expect": "FAIL ...the sequencer down is told as that"
+    },
+    {
+      "name": "the sequencer being down is said only where a rule was left to it",
+      "find": "said(reason) || (reason === 'sequencer_not_up' && halted)",
+      "replace": "said(reason)",
+      "expect": "FAIL ...told also when no rule was left to it"
+    },
+    {
+      "name": "a new check is offered while the sequencer is down",
+      "find": "waits.length || halted ? ",
+      "replace": "waits.length ? ",
+      "expect": "FAIL ...told also when no rule was left to it"
+    },
+    {
+      "name": "an old price in the open session is told as a rule not checked",
+      "find": "  reference_held: \"{issuer}'s last price update{last} is too old to rely on\",\n",
+      "replace": "",
+      "expect": "FAIL ...a price held with the market open is told as old"
+    },
+    {
+      "name": "the list that was not read is said not to say it",
+      "find": "...(identity.length ? r.unlisted : {})",
+      "replace": "...{}",
+      "expect": "FAIL ...and a list that was not read is not said to say, or not to say, anything"
+    },
+    {
+      "name": "an unread identity is only counted among the rest",
+      "find": "waits.filter((x) => IDENTITY_RULES.includes(x.rule))",
+      "replace": "waits.filter(() => false)",
+      "expect": "FAIL ...an unread identity comes first"
+    }
+  ]
+}

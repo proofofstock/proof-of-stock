@@ -1,0 +1,34 @@
+{
+  "_finding": "What the run before left of the tokens the nodes disagree about is taken over whole or not at all (27.12).",
+  "target": "apps/verify-only-health.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/verify-only-restart.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any list of tokens is taken over",
+      "find": " || !ids.every((x) => typeof x === 'string' && /^[0-9a-f]{12}$/.test(x))",
+      "replace": "",
+      "expect": "FAIL ...or not at all"
+    },
+    {
+      "name": "no limit on what is taken over",
+      "find": " || ids.length > DISPUTES_MAX",
+      "replace": "",
+      "expect": "FAIL ...or not at all"
+    },
+    {
+      "name": "a disagreement with no names is none",
+      "find": " || (split.good_since === null) !== ids.length > 0",
+      "replace": "",
+      "expect": "FAIL ...or not at all"
+    },
+    {
+      "name": "a file of any age is taken over",
+      "find": " || now - r.health.at > LOCK_FRESH_MS",
+      "replace": "",
+      "expect": "FAIL ...and not when it is more than a day old"
+    }
+  ]
+}

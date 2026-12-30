@@ -39,7 +39,7 @@ import { mintFactsOf, MINT_FACTS_FRESH_MS } from '../evm/core/stocks/token-2022.
 import { BSC_DESCRIPTOR } from '../evm/chains/bsc/descriptor.mjs'
 import { createCoLists } from './stocks-co-issuers.mjs'
 import { createListingHold } from './stocks-listing-hold.mjs'
-import { createStandings, writeHealth, forgetHealth, healthFile } from './verify-only-health.mjs'
+import { createStandings, writeHealth, forgetHealth, healthFile, disputesBefore, fingerprint } from './verify-only-health.mjs'
 import { tag5xx, verifyRefusalReason } from './server-5xx-reasons.mjs'
 import { readTokenFacts, BSC_NODES } from './evm-token-reader.mjs'
 import { readMints } from './solana-mint-reader.mjs'
@@ -74,6 +74,11 @@ import { readMints } from './solana-mint-reader.mjs'
 const OTHERS_ASKED = 2
 /** Nodes that disagree for this long, with no two alike in between, are told to the owner: a change on its way through them takes minutes. */
 export const SPLIT_LONG_MS = 3 * 3600e3
+/** A token the run before left in dispute is asked about every LOCK_RETRY_MS for so long, and then once in CARRIED_PACE_MS: with one node alive it stays open for days. */
+export const CARRIED_SOON_MS = 3 * 3600e3
+export const CARRIED_PACE_MS = 3600e3
+/** So many of its tokens are named in the message, the latest first; the count says how many there are. */
+const SPLIT_NAMED = 10
 /** Readings of a chain that gives no facts are old here: half of the way from the reread to the hold is gone. */
 const READINGS_OLD_MS = (LOCK_REREAD_MS + LOCK_FRESH_MS) / 2
 /** The wallets are read every few minutes, and hold every listing once they are a day old. */
@@ -207,7 +212,20 @@ export function createVerifyOnly ({ fetchImpl, now, log = () => {}, listBase = n
    * @type {Map<string, Map<string, { first: number, last: number, by: Set<string> }>>}
    */
   const splits = new Map(chains.map((c) => [c, new Map()]))
-  const standings = createStandings(now)
+  /**
+   * The tokens the run before this one left in dispute, by fingerprint, each with what the nodes have said of it since. One
+   * leaves only when two nodes have said the same of it to this process, or no list names it any more. Like `splits` it is
+   * for the alerts alone: it makes a token due sooner, and is no reading of it.
+   * @type {Map<string, Map<string, Map<string, { at: number, f: Facts }>>>}
+   */
+  const carried = new Map(chains.map((c) => [c, new Map()]))
+  /** Since when no disagreement of a chain was forgotten: this start, where the run before left no word. @type {Map<string, number>} */
+  const disputesSince = new Map(chains.map((c) => [c, now()]))
+  for (const c of chains) {
+    const had = disputesBefore(dir, c, now())
+    if (had) { disputesSince.set(c, had.since); carried.set(c, new Map(had.ids.map((id) => [id, new Map()]))) }
+  }
+  const standings = createStandings(now), began = now()
   // The wallets each issuer publishes, where a chain's lock asks for them: in memory too, and read again after a restart.
   /** @type {Map<string, IssuerWallets & { keys: Set<string> }>} */
   const wallets = new Map()
@@ -271,13 +289,28 @@ export function createVerifyOnly ({ fetchImpl, now, log = () => {}, listBase = n
     const seen = /** @type {Map<string, TokenReading>} */ (readings.get(chain)), last = /** @type {Map<string, number>} */ (tried.get(chain))
     const at = now()
     const { primary, staleCo, fresh } = listsOf(chain), records = fresh.flatMap((l) => l.records)
-    const due = records.filter((r) => lockDue({ record: r, reading: seen.get(r.address), triedAt: last.get(r.address), now: at, rereadMs: config[chain].rereadMs })).map((r) => r.address)
+    const waiting = /** @type {Map<string, Map<string, { at: number, f: Facts }>>} */ (carried.get(chain))
+    if (waiting.size && primary && !staleCo.length) {
+      const named = new Set(records.map((r) => fingerprint(r.address)))
+      for (const id of [...waiting.keys()]) if (!named.has(id)) waiting.delete(id)
+    }
+    // One left in dispute is asked about as often as one in dispute now, for the first hours.
+    const pace = at - began < CARRIED_SOON_MS ? LOCK_RETRY_MS : CARRIED_PACE_MS
+    const again = (/** @type {string} */ a) => waiting.size > 0 && waiting.has(fingerprint(a)) && at - (last.get(a) ?? -Infinity) >= pace
+    const due = records.filter((r) => lockDue({ record: r, reading: seen.get(r.address), triedAt: last.get(r.address), now: at, rereadMs: config[chain].rereadMs }) || again(r.address)).map((r) => r.address)
     if (!due.length) return
     for (const a of due) last.set(a, at)
     const { factsOf } = config[chain]
     const keep = (/** @type {string} */ a, /** @type {Facts} */ f) => seen.set(a, { at: now(), exists: f.exists, symbol: f.symbol, ...(factsOf ? { mintAuthority: f.mintAuthority ?? null, facts: f.facts ?? null, slot: f.slot } : {}) })
     const alike = (/** @type {Extra & { exists: boolean, symbol: string | null }} */ x, /** @type {Facts} */ f) => x.exists === f.exists && x.symbol === f.symbol && (x.mintAuthority ?? null) === (f.mintAuthority ?? null)
     const alikeFacts = (/** @type {Extra} */ x, /** @type {Facts} */ f) => JSON.stringify(x.facts ?? null) === JSON.stringify(f.facts ?? null)
+    /** A node's word on a token left in dispute: settled when another node has said the same. @param {string} a @param {Facts} f */
+    const hear = (a, f) => {
+      const id = waiting.size ? fingerprint(a) : '', said = waiting.get(id)
+      if (!said || (f.exists && f.symbol === null)) return
+      if ([...said].some(([by, x]) => by !== f.by && now() - x.at <= LOCK_FRESH_MS && alike(x.f, f) && alikeFacts(x.f, f))) waiting.delete(id)
+      else said.set(f.by, { at: now(), f })
+    }
     /** The facts that would change our mind, by the node that gave them. @type {Map<string, Map<string, Facts>>} */
     const doubts = new Map()
     const split = /** @type {Map<string, { first: number, last: number, by: Set<string> }>} */ (splits.get(chain))
@@ -286,6 +319,7 @@ export function createVerifyOnly ({ fetchImpl, now, log = () => {}, listBase = n
     const take = (/** @type {Map<string, Facts>} */ got) => {
       for (const [a, f] of got) {
         if (standsStill(chain, f)) continue
+        hear(a, f)
         const had = seen.get(a), kept = had && now() - had.at <= LOCK_FRESH_MS ? had : undefined
         // A contract whose symbol did not come back this time says nothing new: what is kept stands until it is too old.
         if (f.exists && f.symbol === null && kept && (kept.symbol !== null || !kept.exists)) continue
@@ -314,7 +348,7 @@ export function createVerifyOnly ({ fetchImpl, now, log = () => {}, listBase = n
           const s = other.get(a)
           if (!s) continue
           const heard = !standsStill(chain, s)
-          if (heard) words.get(a)?.push(s)
+          if (heard) { words.get(a)?.push(s); hear(a, s) }
           if (heard && alike(s, f) && alikeFacts(s, f)) keep(a, f)
           else apart.set(s.by, (apart.get(s.by) || new Map()).set(a, f))
         }
@@ -364,7 +398,7 @@ export function createVerifyOnly ({ fetchImpl, now, log = () => {}, listBase = n
   function look () {
     try {
       for (const c of chains) standings.note(c, lookAt(c))
-      if (dir && !writeHealth(healthFile(dir), standings.health())) log('[verify-only] how the chains stand could not be written: stp-health says so only if an earlier word is there to grow old, and nothing watches these chains until it can')
+      if (dir && !writeHealth(healthFile(dir), { ...standings.health(), disputes_since: Object.fromEntries(disputesSince) })) log('[verify-only] how the chains stand could not be written: stp-health says so only if an earlier word is there to grow old, and nothing watches these chains until it can')
     } catch (e) { log(`[verify-only] how the chains stand could not be told (${e instanceof Error ? e.name : 'error'})`) }
   }
   /** @param {string} chain @returns {import('./verify-only-health.mjs').Look} */
@@ -396,8 +430,14 @@ export function createVerifyOnly ({ fetchImpl, now, log = () => {}, listBase = n
       out[`old:${l.issuer}`] = { bad: old * 2 > listed, detail: { old, listed } }
     }
     const symbols = new Map(fresh.flatMap((l) => l.records.map((r) => [r.address, r.symbol])))
-    const long = [...(splits.get(chain) || [])].filter(([, s]) => s.last - s.first >= SPLIT_LONG_MS && t - s.last <= LOCK_FRESH_MS).map(([a]) => a)
-    out.split = { bad: long.length > 0, detail: { tokens: long.length, symbols: long.slice(0, 3).map((a) => symbols.get(a) ?? null).filter((s) => typeof s === 'string' && /^[A-Za-z0-9.]{1,12}$/.test(s)) } }
+    // The latest first: they are the ones a message about a set that grew is for.
+    const long = [...(splits.get(chain) || [])].filter(([, s]) => s.last - s.first >= SPLIT_LONG_MS && t - s.last <= LOCK_FRESH_MS).sort(([, a], [, b]) => b.first - a.first).map(([a]) => a)
+    // Then what the run before left. That no token is in dispute says nothing in the first day after a start with no word of
+    // the run before, the time for which one not heard again is remembered: until then it is not judged.
+    const waiting = [...(carried.get(chain) || new Map()).keys()], late = long.filter((a) => !waiting.includes(fingerprint(a))), ids = [...late.map(fingerprint), ...waiting]
+    const byId = waiting.length ? new Map([...symbols].map(([a, s]) => [fingerprint(a), s])) : new Map()
+    const names = [...late.map((a) => symbols.get(a)), ...waiting.map((id) => byId.get(id))].slice(0, SPLIT_NAMED).filter((s) => typeof s === 'string' && /^[A-Za-z0-9.]{1,12}$/.test(s))
+    if (ids.length || t - (disputesSince.get(chain) ?? t) >= LOCK_FRESH_MS) out.split = { bad: ids.length > 0, detail: { tokens: ids.length, ids, symbols: names } }
     return out
   }
 

@@ -70,6 +70,10 @@ ListRead(bytes32 issuer,bytes32 listHash,uint64 readAt,bool stale)
 | `requestNonce` | the caller's own 32 bytes if it sent `nonce`, else zero |
 | `notice` | exactly the notice below |
 
+An agent that asked for a signature decides by the signed `code` and `action`. `human_question` and `next` of a
+check_before_buy answer are advice without a signature: neither the question's words nor the order of the steps is in the
+statement.
+
 No name, symbol, label, URL or reason text is ever signed: the only strings are the notice and the issuer ids, both
 from closed sets. A token's creator cannot put one byte of their own text into a statement.
 

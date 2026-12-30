@@ -166,6 +166,17 @@ To turn it off, remove the line and restart. Before turning it on for good, read
 in `apps/stocks-compare-terms.ts` carry the day they were read, and the documents change. `apps/compare-page.test.mjs` pins them word for word, so a changed
 term is changed in both.
 
+## The new terminal: turning it on
+
+The new terminal, at its preview address `/terminal-next`, is off unless the web process has `STP_TERMINAL_NEXT=1` in its environment, exactly that value. Off, its
+addresses are ordinary 404s and its modules are not loaded. They are TypeScript, so the host needs Node 22.18 or newer, as
+the comparison page does; on an older one it stays off and the log says `[terminal] ... stays off`.
+
+Its amount field asks `GET /api/terminal_check`: the default check_before_buy for a contract address and an amount, 12 a
+minute for one address and 24 for the whole site, counted apart from the free units (`apps/stocks-terminal-check.ts`). To
+turn it on, append the line to `/etc/pos/web.env` and restart `stp-web`; to turn it off, remove it and restart. The page is `noindex`
+and nothing links to it; like the comparison page, it has no line in the changelog while it is off.
+
 ## Each release
 
 The protocol, every Monday, is [RELEASING.md](RELEASING.md): `node scripts/release.mjs <x.y.z> --summary "..."` moves `package.json`, `package-lock.json`, `server.json`, the changelog and README's table together, then the deploy, the export, the GitHub release, this registry publish (`scripts/mcp-registry-publish.sh`, by hand) and the guard. The guard takes a new version whenever a file npm ships changes (`packages/proofofstock-guard/shipped.json`, held in CI).

@@ -16,8 +16,7 @@ import fs from 'node:fs'
 import { toolsFor } from './stocks-mcp-http.mjs'
 import { llmsTxt, loadDocs } from './stocks-web.mjs'
 import { TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
-import { FOOT_COLUMNS } from './stocks-nav.mjs'
-import { LANDING_FOOT_IDS } from './stocks-landing-foot.mjs'
+import { FOOT_COLUMNS, HOME_FOOT_OMIT } from './stocks-nav.mjs'
 import { DENYLIST_PATH } from './stocks-denylist.mjs'
 import { BLOCKED } from '../deployment/cloudflare/killswitch/logic.mjs'
 
@@ -32,9 +31,8 @@ const html = read('./stocks-web/index.html')
 const description = JSON.parse(read('../server.json')).description
 const llms = llmsTxt(loadDocs(), 'https://proofofstock.com', '0.0.0')
 // The landing's links are relative to the site's root ("tokenlist.json"); llms.txt names full URLs.
-// The landing's footer row is written in by the server from the columns (apps/stocks-landing-foot.mjs), so its links
-// count; the rest of the columns are not on the landing since 23.12 and do not.
-const footLinks = FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => LANDING_FOOT_IDS.includes(l.id))
+// The landing's footer columns are written in by the server (apps/stocks-nav.mjs), so their links count.
+const footLinks = FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => !HOME_FOOT_OMIT.includes(l.id))
 const footHrefs = footLinks.map((l) => l.href)
 const footTitles = footLinks.map((l) => l.title || '').join(' ')
 const linked = (route) => html.includes(`href="${route.slice(1)}"`) || html.includes(`href="${route}"`) || footHrefs.includes(route.slice(1)) || footTitles.includes(route + ':')
@@ -73,7 +71,7 @@ console.log('every route the kill switch guards')
 console.log('the capabilities the owner named, 27.11')
 {
   check('/tokenlist.json: one step from the landing and named in llms.txt', oneStep(TOKEN_LIST_PATH) && llms.includes('https://proofofstock.com' + TOKEN_LIST_PATH))
-  // Every other page carries the full footer columns (apps/stocks-nav.mjs), not the landing's short row: there the
+  // Every other page carries the full footer columns (apps/stocks-nav.mjs): there the
   // token list is a link and the badge link names its route.
   const allLinks = FOOT_COLUMNS.flatMap((c) => c.links)
   check('the other pages\' footer links the token list and names /badge.svg on its badge link', allLinks.some((l) => l.href === TOKEN_LIST_PATH.slice(1)) && allLinks.some((l) => (l.title || '').startsWith('/badge.svg:')))

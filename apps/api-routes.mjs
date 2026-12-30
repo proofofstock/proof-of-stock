@@ -16,11 +16,11 @@ export const API_EXACT = Object.freeze([
   '/api/pass', '/api/hit', '/api/exam', '/api/exam/badge.json',
   '/api/verify', '/api/find', '/api/overview', '/api/passport', '/api/impostors', '/api/matrix', '/api/archive/at',
   '/api/history', '/api/history/series', '/api/history/pools', '/api/history/cases', '/api/history/registry',
-  '/api/simulate', '/api/check_before_buy', '/api/scan', '/api/scan_wallet', '/api/widget', '/api/denylist/decisions',
+  '/api/simulate', '/api/check_before_buy', '/api/terminal_check', '/api/scan', '/api/scan_wallet', '/api/widget', '/api/denylist/decisions',
   '/api/signals', '/api/signals/webhooks', '/api/agent-test',
 ])
 /** The routes that answer only while a switch is on; off, each is a 404 like any unknown path, and no public page names it. */
-export const API_SWITCHED = Object.freeze(['/api/status/verify-only'])
+export const API_SWITCHED = Object.freeze(['/api/status/verify-only', '/api/terminal_check'])
 /** The routes that take an id after a fixed prefix: counted under the prefix's group. Longest first. */
 export const API_PREFIXES = Object.freeze([
   ['/api/signals/webhooks/', 'api/signals/webhooks'],

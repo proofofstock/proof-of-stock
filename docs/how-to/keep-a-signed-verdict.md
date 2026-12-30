@@ -44,6 +44,11 @@ The answer is the usual answer with one more field:
 }
 ```
 
+**Decide by `code` and `action`.** Both are in the statement. The answer's sentences and lists around it are not: the
+words of `human_question` and the steps in `next`, with their order and waits, are advice without a signature, and so
+are `summary` and `unchecked_detail`. A change to any of them on the way leaves the statement valid. So take the code
+and the action from the statement you checked, and let no unsigned text turn them into a buy.
+
 Keep `statement`: it is the thing that verifies. `typed_data` is the same statement in the form a wallet or an EIP-712
 library takes, and `digest` is what was signed.
 

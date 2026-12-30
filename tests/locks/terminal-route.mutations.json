@@ -1,0 +1,28 @@
+{
+  "_finding": "The new terminal's route must not exist while its switch is off, and must not spend an agent's free units.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/terminal-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the entry point ignores the switch",
+      "find": "terminal: await loadTerminal() })",
+      "replace": "terminal: await loadTerminal({ STP_TERMINAL_NEXT: '1' }) })",
+      "expect": "FAIL the server goes by the switch and never imports the modules itself"
+    },
+    {
+      "name": "off, the address is told apart",
+      "find": "    if (routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return",
+      "replace": "    if (!routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return send(res, 503, { error: 'off' })\n    if (routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return",
+      "expect": "FAIL off, it is the 404 a made-up address is"
+    },
+    {
+      "name": "the field spends the free units",
+      "find": "return watched(faults, 'check_before_buy', res, () => routeTerminalCheck(req, res, url))",
+      "replace": "return watched(faults, 'check_before_buy', res, async () => { if (!(await limitGate(req, res, { units: 10 }))) return routeTerminalCheck(req, res, url) })",
+      "expect": "FAIL twelve checks answered on the site, the thirteenth refused"
+    }
+  ]
+}

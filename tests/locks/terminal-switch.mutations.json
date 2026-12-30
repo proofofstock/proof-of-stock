@@ -1,0 +1,22 @@
+{
+  "_finding": "The new terminal must be off unless the host says exactly 1, and must never stop the site.",
+  "target": "apps/stocks-terminal-switch.mjs",
+  "runner": [
+    "node",
+    "apps/terminal-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any value turns it on",
+      "find": "env.STP_TERMINAL_NEXT === '1'",
+      "replace": "!!env.STP_TERMINAL_NEXT",
+      "expect": "FAIL only the character 1 turns it on"
+    },
+    {
+      "name": "loaded switch or not",
+      "find": "  if (!terminalOn(env)) return null\n  try { return await load() }",
+      "replace": "  try { const m = await load(); return terminalOn(env) ? m : null }",
+      "expect": "FAIL off, nothing is loaded"
+    }
+  ]
+}

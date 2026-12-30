@@ -260,7 +260,7 @@ export function openApiOf ({ origin, priceUsd, passMinutes, passRate, freeRate, 
       '/api/check_before_buy': freeGet({
         operationId: 'checkBeforeBuy',
         summary: "Allow, deny or unknown before buying a tokenized stock, under your policy, with each rule's evidence",
-        description: 'Free: 10 units of the rate limit. No evidence, no allow: a rule that could not be checked makes the answer unknown. Policy fields go in the query by name; with a wallet, POST a JSON body instead.',
+        description: 'Free: 10 units of the rate limit. No evidence, no allow: a rule that could not be checked makes the answer unknown, with unchecked_detail (each such rule, its reason and what clears it) and, when action is ask_human, human_question (the question to pass to your human word for word; null otherwise). One rule only a human clears is enough for buy_unverified and ask_human, even while other rules wait for time; next then gives ask_human first and the timed re-check after it. Decide by code and action. A signed_verdict, given only when asked for (signed=1) and only while this server signs, with a test-stage key, covers those two; human_question and next are advice without a signature. Policy fields go in the query by name; with a wallet, POST a JSON body instead.',
         parameters: [
           chainParam('check_before_buy'),
           { name: 'token', in: 'query', required: true, schema: ADDRESS, example: EXAMPLE_TOKEN },

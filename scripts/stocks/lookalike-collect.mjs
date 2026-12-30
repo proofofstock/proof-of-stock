@@ -31,8 +31,11 @@
 //   says it is partial. An entry has no "gone": `last_seen` says when the source last gave the token. It leaves the file
 //   when an issuer's list names it, a person cleared it, a full file has no room for it, or its own text, given afresh, no
 //   longer makes it a look-alike. That holds for a ticker alone too: such a token would not be taken in today. A creator can
-//   rewrite a name and rewrite it back, so what leaves is remembered in `left`: when it returns it has its first_seen again,
-//   and a person's status if it says what it said then.
+//   rewrite a name and rewrite it back, so what leaves is remembered in `left`: when it returns it has its first_seen again.
+// ⚠ A PERSON'S STATUS IS ABOUT A TEXT AND A STOCK. When either changes the entry is unreviewed again, and the status is kept
+//   beside it in `reviewed`, with the text and the stock it was about; when those return, so does the status. So a creator
+//   cannot clear it by a rename. The text is the whole one the source gave, by `text_hash`, not only what is shown of it: a
+//   link swapped for another is another text. A status that is none of STATUSES is dropped, and the log says how many were.
 // ⚠ A FILE THAT CANNOT BE READ IS NOT AN EMPTY ONE: the chain is left alone and the run fails.
 // ⚠ ONE RUN AT A TIME: a lock file in the directory. A second run says so and ends well; a lock older than LOCK_STALE_MS was
 //   left by a run that was killed and is broken. That holds for two runs, a timer's and a person's; three that start in the
@@ -61,15 +64,18 @@ import { CHAINS, COMPANY_WORD, addressOn, bookOf, judge, stockOf } from './looka
 /** @typedef {{ symbol: string, name: string, pool: Pool }} Found */
 /** What a person made of an entry; this job writes `unreviewed` and no other. @typedef {'unreviewed' | 'confirmed_copy' | 'unclear'} Status */
 /** Why an entry left the file. @typedef {Aside | 'no_match' | 'cleared' | 'over_cap'} Reason */
-/** An entry that left, for the day it returns. @typedef {{ address: string, first_seen: string, status: Status, symbol: string | null, name: string | null, listed_address: string, day: string, reason: Reason }} Left */
+/** What a person said of an entry when its text or its stock was another. @typedef {{ status: Status, symbol: string | null, name: string | null, text_hash?: string, listed_address: string }} Reviewed */
+/** An entry that left, for the day it returns. @typedef {{ address: string, first_seen: string, status: Status, symbol: string | null, name: string | null, text_hash?: string, listed_address: string, day: string, reason: Reason, reviewed?: Reviewed[] }} Left */
 /** How long an issuer's list was on a day it was taken. @typedef {{ day: string, n: number }} ListCount */
 /**
  * @typedef {object} Entry
  * @property {string} address            in the chain's own form
  * @property {Status} status             "unreviewed", or a person's word: kept while the token says the same of the same stock
+ * @property {Reviewed[]} [reviewed]     a person's words on what it said before, the latest last; left out when there are none
  * @property {string[]} lists_checked    the issuers whose lists it was on none of, at last_seen
  * @property {string | null} symbol      the token's own text, cleaned and cut
  * @property {string | null} name
+ * @property {string} [text_hash]        of the whole text before it was cut and a link taken out of it (textHash)
  * @property {'dexscreener'} text_from
  * @property {string} ticker             the listed stock it matched
  * @property {string} matched            how: a strong kind of evm/core/stocks/impostor.mjs, or company_word, which is weaker
@@ -119,6 +125,8 @@ export const MAX_ENTRIES = 5_000
 export const MAX_LISTED_EVER = 50_000
 /** Entries that left and are remembered, for each chain. */
 export const MAX_LEFT = 2_000
+/** A person's words on earlier texts that are kept, for each token. */
+export const MAX_REVIEWED = 10
 export const MAX_FILE_BYTES = 12 * 1024 * 1024
 const CLEARED_MAX_BYTES = 1024 * 1024
 const PAIRS_MAX = 200
@@ -233,10 +241,11 @@ export function readState (dir, chain) {
   let s
   try { s = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (_) { throw new Error('the file is not whole') }
   const okAddress = (/** @type {unknown} */ a) => addressOn(chain, a) === a, textOrNull = (/** @type {unknown} */ t) => t === null || typeof t === 'string'
+  const okReviewed = (/** @type {unknown} */ r) => r === undefined || (Array.isArray(r) && r.every((x) => isObject(x) && typeof x.listed_address === 'string' && [x.symbol, x.name].every(textOrNull)))
   if (!isObject(s) || s.schema !== 1 || s.chain !== chain || !Array.isArray(s.entries) || !Array.isArray(s.listed_ever) || !s.listed_ever.every(okAddress) || ![s.asked_up_to, s.last_whole_run].every(textOrNull) ||
     !(s.list_counts === undefined || (isObject(s.list_counts) && Object.values(s.list_counts).every((c) => Array.isArray(c) && c.every((x) => isObject(x) && typeof x.day === 'string' && Number.isInteger(x.n) && x.n > 0)))) ||
-    !(s.left === undefined || (Array.isArray(s.left) && s.left.every((x) => isObject(x) && okAddress(x.address) && [x.first_seen, x.day].every((t) => typeof t === 'string') && [x.symbol, x.name].every(textOrNull)))) ||
-    !s.entries.every((e) => isObject(e) && okAddress(e.address) && [e.ticker, e.first_seen, e.last_seen].every((x) => typeof x === 'string') && [e.symbol, e.name].every(textOrNull) &&
+    !(s.left === undefined || (Array.isArray(s.left) && s.left.every((x) => isObject(x) && okAddress(x.address) && [x.first_seen, x.day].every((t) => typeof t === 'string') && [x.symbol, x.name].every(textOrNull) && okReviewed(x.reviewed)))) ||
+    !s.entries.every((e) => isObject(e) && okAddress(e.address) && [e.ticker, e.first_seen, e.last_seen].every((x) => typeof x === 'string') && [e.symbol, e.name].every(textOrNull) && okReviewed(e.reviewed) &&
       [e.liquidity_usd, e.volume_24h_usd].every((n) => n === null || typeof n === 'number'))) throw new Error('the file is not of the form this job writes')
   return /** @type {State} */ (/** @type {unknown} */ ({ ...s, list_counts: s.list_counts || {}, left: s.left || [] }))
 }
@@ -345,18 +354,42 @@ export function walkFrom (queries, after) {
   return i <= 0 ? [...queries] : [...queries.slice(i), ...queries.slice(0, i)]
 }
 
-/** The tickers with the most look-alikes. @param {readonly Entry[]} entries @returns {Set<string>} */
+/** The tickers with the most look-alikes, by the strong matches: a company's word alone does not count. @param {readonly Entry[]} entries @returns {Set<string>} */
 export function hotTickers (entries) {
   /** @type {Map<string, number>} */
   const n = new Map()
-  for (const e of entries) n.set(e.ticker, (n.get(e.ticker) || 0) + 1)
+  for (const e of entries) if (e.matched !== COMPANY_WORD) n.set(e.ticker, (n.get(e.ticker) || 0) + 1)
   return new Set([...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, HOT_STOCKS).map(([t]) => t))
 }
 
 /** What a status can be. A token found genuine has none: its address goes into the cleared file. @type {readonly Status[]} */
 export const STATUSES = Object.freeze(/** @type {Status[]} */ (['unreviewed', 'confirmed_copy', 'unclear']))
-/** A status a person wrote, or the one this job gives. @param {unknown} s @returns {Status} */
-const statusOf = (s) => STATUSES.find((x) => x === s) || 'unreviewed'
+/**
+ * The entries of a file, those that left among them, with no status but STATUSES, and how many others were dropped.
+ * @param {State} state
+ * @returns {{ entries: Entry[], left: Left[], dropped: number }}
+ */
+export function knownStatuses (state) {
+  let dropped = 0
+  /** @param {unknown} s @returns {s is Status} */
+  const known = (s) => { const ok = STATUSES.some((x) => x === s); if (!ok) dropped++; return ok }
+  /** @template {Entry | Left} T @param {T} e @returns {T} */
+  const clean = (e) => {
+    const status = known(e.status) ? e.status : 'unreviewed', reviewed = (e.reviewed || []).filter((x) => known(x.status)), out = { ...e, status }
+    if (reviewed.length) out.reviewed = reviewed
+    else delete out.reviewed
+    return out
+  }
+  const entries = state.entries.map(clean), left = state.left.map(clean)
+  return { entries, left, dropped }
+}
+
+/** The whole text of a token as a short hash, in the form names are compared in. @param {{ symbol: string, name: string }} t */
+export const textHash = (t) => crypto.createHash('sha256').update(JSON.stringify([normalizeUntrusted(t.symbol), normalizeUntrusted(t.name)])).digest('hex').slice(0, 16)
+/** Every word a person gave on a token, the one on its present text last. @param {Entry | Left} e @returns {Reviewed[]} */
+const wordsOn = (e) => [...(e.reviewed || []), ...(e.status === 'unreviewed' ? [] : [{ status: e.status, symbol: e.symbol, name: e.name, text_hash: e.text_hash, listed_address: e.listed_address }])]
+/** Whether a person ever gave one. @param {Entry | Left} e */
+const looked = (e) => wordsOn(e).length > 0
 
 /**
  * Folds what a run found into a chain's entries. With no book they come back as they were, but for the cleared ones; with
@@ -377,9 +410,9 @@ export function fold (entries, found, book, at, cleared = new Set(), left = []) 
   /** @type {Map<string, Left>} */
   const gone = new Map(left.map((x) => [x.address, x]))
   /** @param {Entry} e @param {Reason} reason */
-  const leaves = (e, reason) => { gone.set(e.address, { address: e.address, first_seen: e.first_seen, status: statusOf(e.status), symbol: e.symbol, name: e.name, listed_address: e.listed_address, day: at.slice(0, 10), reason }) }
+  const leaves = (e, reason) => { gone.set(e.address, { address: e.address, first_seen: e.first_seen, status: e.status, symbol: e.symbol, name: e.name, text_hash: e.text_hash, listed_address: e.listed_address, day: at.slice(0, 10), reason, ...(e.reviewed?.length ? { reviewed: e.reviewed } : {}) }) }
   // A person's word outlives the rest where there is no room, then the latest to leave.
-  const remembered = () => [...gone.values()].filter((x) => !kept.has(x.address)).sort((a, b) => Number(b.status !== 'unreviewed') - Number(a.status !== 'unreviewed') || (a.day > b.day ? -1 : a.day < b.day ? 1 : 0)).slice(0, MAX_LEFT)
+  const remembered = () => [...gone.values()].filter((x) => !kept.has(x.address)).sort((a, b) => Number(looked(b)) - Number(looked(a)) || (a.day > b.day ? -1 : a.day < b.day ? 1 : 0)).slice(0, MAX_LEFT)
   for (const e of entries) {
     if (cleared.has(e.address)) { counts.taken_out++; leaves(e, 'cleared'); continue }
     const j = book ? judge(book, { address: e.address, symbol: e.symbol || '', name: e.name || '' }) : null
@@ -400,17 +433,19 @@ export function fold (entries, found, book, at, cleared = new Set(), left = []) 
     }
     if (!had && !hasMarket(t.pool)) { counts.no_market++; continue }
     if (had) counts.seen_again++; else counts.added++
-    const m = j.match, symbol = symbolLabel(t.symbol), name = nameLabel(t.name)
-    // A person's word is about what the token said then, and of which stock.
-    const before = had || gone.get(address), same = before && before.symbol === symbol && before.name === name && before.listed_address === m.listed_address
-    kept.set(address, { address, status: same ? statusOf(before.status) : 'unreviewed', lists_checked: issuersOf(book.chain), symbol, name, text_from: 'dexscreener', ticker: m.ticker, matched: m.kind,
+    const m = j.match, symbol = symbolLabel(t.symbol), name = nameLabel(t.name), text_hash = textHash(t)
+    // A person's word is about what the token said then, and of which stock: it stands for those, and waits while they are others.
+    const before = had || gone.get(address), words = before ? wordsOn(before) : []
+    const about = (/** @type {Reviewed} */ x) => x.symbol === symbol && x.name === name && (x.text_hash === undefined || x.text_hash === text_hash) && x.listed_address === m.listed_address
+    const word = words.filter(about).at(-1), reviewed = words.filter((x) => !about(x)).slice(-MAX_REVIEWED)
+    kept.set(address, { address, status: word ? word.status : 'unreviewed', ...(reviewed.length ? { reviewed } : {}), lists_checked: issuersOf(book.chain), symbol, name, text_hash, text_from: 'dexscreener', ticker: m.ticker, matched: m.kind,
       listed_symbol: m.listed_symbol, listed_address: m.listed_address, issuer: m.issuer, first_seen: before ? before.first_seen : at, last_seen: at, ...t.pool, source: 'dexscreener' })
   }
   // Where there is no room for all: first the ones a person looked at; then the ones the source still gives; then the
   // strong matches; then the deepest, so a crowd of empty copies does not push a deep one out; then the oldest.
-  const looked = (/** @type {Entry} */ e) => (statusOf(e.status) === 'unreviewed' ? 1 : 0), weak = (/** @type {Entry} */ e) => (e.matched === COMPANY_WORD ? 1 : 0)
+  const weak = (/** @type {Entry} */ e) => (e.matched === COMPANY_WORD ? 1 : 0)
   const stale = (/** @type {Entry} */ e) => (Date.parse(at) - Date.parse(e.last_seen) > STALE_ENTRY_MS ? 1 : 0)
-  const all = [...kept.values()].sort((a, b) => looked(a) - looked(b) || stale(a) - stale(b) || weak(a) - weak(b) || (b.liquidity_usd ?? -1) - (a.liquidity_usd ?? -1) || (a.first_seen < b.first_seen ? -1 : a.first_seen > b.first_seen ? 1 : 0) || (a.address < b.address ? -1 : 1))
+  const all = [...kept.values()].sort((a, b) => Number(looked(b)) - Number(looked(a)) || stale(a) - stale(b) || weak(a) - weak(b) || (b.liquidity_usd ?? -1) - (a.liquidity_usd ?? -1) || (a.first_seen < b.first_seen ? -1 : a.first_seen > b.first_seen ? 1 : 0) || (a.address < b.address ? -1 : 1))
   /** @type {Map<string, number>} */
   const per = new Map()
   const out = all.filter((e) => { const n = (per.get(e.ticker) || 0) + 1; per.set(e.ticker, n); return n <= MAX_PER_TICKER }).slice(0, MAX_ENTRIES)
@@ -481,6 +516,9 @@ async function collect ({ dir, fetchImpl = fetch, readers = LIST_READERS, sleep 
     }
   }
   for (const w of works) {
+    const { entries: known, left: gone, dropped } = knownStatuses(w.state)
+    Object.assign(w.state, { entries: known, left: gone })
+    if (dropped) log(`WARN ${w.chain}: ${dropped} status(es) dropped that are none of ${STATUSES.join(', ')}`)
     try { w.cleared = readCleared(dir, w.chain) } catch (e) { w.reasons.add('cleared_unread'); log(`WARN ${w.chain}: ${e instanceof Error ? e.message : 'the cleared addresses were not read'}`) }
     /** @type {ListRecord[]} */
     const records = []

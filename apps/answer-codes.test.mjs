@@ -107,6 +107,7 @@ console.log('pre-trade decisions')
 for (const [decision, code] of [['allow', 'buy_allowed'], ['deny', 'buy_denied'], ['unknown', 'buy_unknown'], [undefined, 'buy_unknown'], ['ALLOW', 'buy_unknown']]) check(`policy ${decision} is ${code}`, buyCodeOf(decision) === code)
 for (const outcome of ['quoted', 'checked']) check(`${outcome} is evidence, not permission`, simulationCodeOf(outcome) === 'simulation_only' && ACTION_OF[simulationCodeOf(outcome)] === 'check_before_buy')
 check('a refused simulation forbids buying', ACTION_OF[simulationCodeOf('refused')] === 'do_not_buy')
+check('the identity codes of a definite look-alike and a definite not_listed are do_not_buy, as before', decisionCodeOf({ coverage_verdict: 'definite', impostor: { imitates_symbol: 'NVDA' } }, false) === 'imitates' && decisionCodeOf({ coverage_verdict: 'definite' }, false) === 'not_listed' && ACTION_OF.imitates === 'do_not_buy' && ACTION_OF.not_listed === 'do_not_buy')
 check('an unknown simulation outcome permits nothing', simulationCodeOf(undefined) === 'buy_unknown')
 
 console.log('errors')

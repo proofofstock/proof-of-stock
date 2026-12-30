@@ -101,6 +101,12 @@
       "find": "(rel === '..' || rel.startsWith('..' + P.sep) || P.isAbsolute(rel))",
       "replace": "(rel.startsWith('..') || P.isAbsolute(rel))",
       "expect": "FAIL ...a folder whose name starts with two dots is inside"
+    },
+    {
+      "name": "the new terminal's route has no probe",
+      "find": "  '/api/terminal_check': [{ name:",
+      "replace": "  '/api/terminal_check_gone': [{ name:",
+      "expect": "FAIL every route in code has a probe"
     }
   ]
 }

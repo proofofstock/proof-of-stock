@@ -133,23 +133,10 @@ const SPY = `(() => {
   } catch (_) {}
 })()`
 
-// The landing's footer since 23.12 is one row of links (apps/stocks-landing-foot.mjs); the other pages keep the columns,
-// measured on their own pages. The row: no link wraps inside itself, and it takes at most two lines on a wide screen.
-const FOOT_ROW = `(() => {
-  const ls = [...document.querySelectorAll('.site-foot .sf-row > .sf-link')].filter((a) => a.getBoundingClientRect().height > 0)
-  const box = (a) => { const r = a.getBoundingClientRect(); return { t: Math.round(r.top), h: Math.round(r.height), rects: a.getClientRects().length } }
-  const b = ls.map(box)
-  return { n: ls.length, lines: [...new Set(b.map((x) => x.t))].length, wrapped: b.filter((x) => x.rects > 1).length, cols: document.querySelectorAll('.site-foot .sf-col').length }
-})()`
-const footCheck = (w, f) => {
-  // A phone gives the row up to five short lines (outside review of #746: tidy at 390 too); a wide screen two.
-  const most = w > 640 ? 2 : 5
-  check(`${w}: the footer is one row of about a dozen links, none wrapping inside itself, on at most ${most === 2 ? 'two' : 'five'} lines, and no columns`, f.n >= 12 && f.n <= 15 && f.wrapped === 0 && f.lines <= most && f.cols === 0, JSON.stringify(f))
-}
-
-// The other pages' footer (apps/stocks-nav.mjs, siteFootCols), measured on /now with the same style.css. Its long column on a wide screen (owner, 22.12: "the footer looks crooked"): it runs in two halves, filled down
-// the first and then down the second, each with the same step between links as a one-column neighbour, and every
-// column's head on one line. Filled row by row it zig-zagged, and a long name that wrapped left a hole beside it.
+// The footer's columns (apps/stocks-nav.mjs, siteFootCols), the same on the landing and on every other page. The long
+// column on a wide screen (owner, 22.12: "the footer looks crooked") runs in two halves, filled down the first and then
+// down the second, each with the same step between links as a one-column neighbour, and every column's head on one line.
+// Filled row by row it zig-zagged, and a long name that wrapped left a hole beside it.
 const FOOT_COLS = `(() => {
   const cols = [...document.querySelectorAll('.site-foot .sf-col')]
   const links = (c) => [...c.querySelectorAll(':scope > .sf-link')].filter((a) => !a.hidden && a.getBoundingClientRect().height > 0)
@@ -492,21 +479,21 @@ try {
     check(`${w}: nothing shifts the layout as the page is scrolled through (CLS 0)`, (await js('window.__cls')) === 0, String(await js('window.__cls')) + ' ' + JSON.stringify(await js('window.__shifts')))
     check(`${w}: as wide as the screen, nothing past its edges`, m.inner === w && m.scrollWidth <= w && m.past.length === 0, JSON.stringify({ inner: m.inner, sw: m.scrollWidth, past: m.past }))
     check(`${w}: the footer stays under ${rule.foot} px`, m.foot > 120 && m.foot <= rule.foot, String(m.foot))
-    footCheck(w, await js(FOOT_ROW))
+    if (w > 640) footColCheck(w, await js(FOOT_COLS))
   }
 
-  // The footer's row at 1024 and at 800 too, where it has less room.
+  // The footer's columns at 1024 and at 800 too, where they have less room.
   for (const w of [1024, 800]) {
     console.log(`${w} px`)
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 1, mobile: false })
     inFlight.clear()
     await send('Page.navigate', { url: LANDING })
     if (!(await until(`document.readyState === 'complete' && !!document.querySelector('#mcp')`))) { check(`${w}: the landing loads`, false); continue }
-    await js(FONTS); await js(SCROLL); await quiet(`${w}`); footCheck(w, await js(FOOT_ROW))
+    await js(FONTS); await js(SCROLL); await quiet(`${w}`); footColCheck(w, await js(FOOT_COLS))
   }
 
   // The column footer of every other page, on /now: under its cap at 1280 and on a phone, and its long column in two
-  // halves at 1280, 1024 and 800 (the landing's own footer is the row above).
+  // halves at 1280, 1024 and 800.
   const COLS_PAGE = LANDING.replace(/\/$/, '/now')
   for (const w of [1280, 1024, 800, 390]) {
     console.log(`${w} px, /now`)

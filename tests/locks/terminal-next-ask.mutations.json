@@ -1,0 +1,58 @@
+{
+  "_finding": "Someone types an amount over an amount. The new terminal asks once the typing stops, and an answer to an amount no longer on the screen is never drawn over the newer one.",
+  "target": "apps/stocks-web/terminal-next-ask.js",
+  "runner": [
+    "node",
+    "apps/terminal-next-model.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a late answer is drawn over the newer one",
+      "find": "      if (!mine) return\n      last = k",
+      "replace": "      last = k",
+      "expect": "FAIL a late answer to an old amount never replaces the newer one"
+    },
+    {
+      "name": "every key asks",
+      "find": "      if (wait > 0) timer = later(go, wait); else go()",
+      "replace": "      go()",
+      "expect": "FAIL while someone types, nothing is asked"
+    },
+    {
+      "name": "a newer amount does not take back the older one's timer",
+      "find": "      if (timer != null) { cancel(timer); timer = null }\n      const token",
+      "replace": "      const token",
+      "expect": "FAIL while someone types, nothing is asked"
+    },
+    {
+      "name": "an answer outlives its quote",
+      "find": "if (k && !fresh && left(k) > 0)",
+      "replace": "if (k && !fresh)",
+      "expect": "FAIL an answer is kept for as long as its quote holds, and no longer"
+    },
+    {
+      "name": "a limit takes the last answer away",
+      "find": "say('trouble', sameToken(last && last.q, q) ? last : null, {",
+      "replace": "say('trouble', null, {",
+      "expect": "FAIL on a limit the last answer stays, with its own amount, and when to try again"
+    },
+    {
+      "name": "another token's answer stays while a new one is asked",
+      "find": "      if (!token) last = null\n",
+      "replace": "",
+      "expect": "FAIL another token starts with nothing of the first one's on the screen"
+    },
+    {
+      "name": "the page's own clock alone, which may stand still in sleep",
+      "find": "Infinity : Math.max(a, b) }",
+      "replace": "Infinity : a }",
+      "expect": "FAIL an hour asleep ends it"
+    },
+    {
+      "name": "what is no amount leaves the one before it to be asked",
+      "find": "      cancel(timer); timer = null\n      if (last)",
+      "replace": "      if (last)",
+      "expect": "FAIL a question taken back is not sent"
+    }
+  ]
+}

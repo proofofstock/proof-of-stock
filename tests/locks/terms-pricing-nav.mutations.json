@@ -1,5 +1,5 @@
 {
-  "_finding": "18.12: the footer links Pricing and Terms. Since 23.12 the landing footer row (apps/stocks-landing-foot.mjs) refuses to build without a link it names, so a Pricing link taken out of the columns stops the server at start. Until 25.12 the footer check ran after a server and never printed: this lock caught only that refusal, never the check it is named for. The check now runs first, so every row here expects the footer line itself; the Pricing link is broken four ways (gone, pointing elsewhere, renamed, left out of the drawn footer).",
+  "_finding": "18.12: the footer links Pricing and Terms. Until 25.12 the footer check ran after a server and never printed: this lock caught only that refusal, never the check it is named for. The check now runs first, so every row here expects the footer line itself; the Pricing link is broken four ways (gone, pointing elsewhere, renamed, left out of the drawn footer).",
   "target": "apps/stocks-nav.mjs",
   "runner": [
     "node",

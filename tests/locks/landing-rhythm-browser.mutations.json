@@ -89,18 +89,6 @@
       "find": "@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); }",
       "replace": "@media (max-width: 900px) { .site-foot .sf-col:has(> :nth-child(11)) > a.sf-link:nth-of-type(6) { break-before: auto; } .site-foot .sf-col:has(> :nth-child(11)) > a.sf-link:nth-of-type(7) { break-before: column; } }\n@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); }",
       "expect": "FAIL 800: the long footer column splits five and five"
-    },
-    {
-      "name": "the landing's footer row spreads over more than two lines on a wide screen",
-      "find": ".site-foot .sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px;",
-      "replace": ".site-foot .sf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 120px;",
-      "expect": "FAIL 1280: the footer is one row of about a dozen links"
-    },
-    {
-      "name": "a phone's footer row lists every link on its own line",
-      "find": ".site-foot .sf-row { display: flex; flex-wrap: wrap;",
-      "replace": ".site-foot .sf-row { display: flex; flex-direction: column; flex-wrap: wrap;",
-      "expect": "FAIL 390: the footer is one row of about a dozen links"
     }
   ],
   "timeoutMs": 420000

@@ -104,7 +104,7 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
     Object.freeze({ id: 'impostors', label: 'Look-alikes', href: 'impostors' }),
     Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
-    // The wallet scan, the bar's button (SCAN), named here too so the landing's footer row can take it by id.
+    // The wallet scan, the bar's button (SCAN), named here too so the footer links it.
     Object.freeze({ id: 'scan', label: SCAN.label, href: SCAN.href }),
     // The check on the home page: the terminal where a person pastes an address or a ticker.
     Object.freeze({ id: 'check', label: 'Check a token', href: '#terminal' }),
@@ -177,17 +177,24 @@ const footHref = (root, href) => (/^(https:|mailto:)/.test(href) ? href : root +
  */
 export const withoutSecurityLink = (html) => String(html).replace(/<a class="sf-link" href="[^"]*security">Security<\/a>/g, '')
 
+/** Left out of the home page's columns: the icons under them give each already. */
+export const HOME_FOOT_OMIT = Object.freeze(['contact', 'x', 'telegram'])
+
 /**
- * The four columns, on every page but the landing (whose one row is apps/stocks-landing-foot.mjs).
- * @param {{ root?: string, security?: boolean, here?: string }} [p]  here: the id of a link that is this page, left out
+ * The four columns, the same on every page.
+ * @param {{ root?: string, security?: boolean, here?: string, home?: boolean }} [p]  here: the id of a link that is this
+ *   page, left out. home: the home page's columns, without HOME_FOOT_OMIT and with the live dot app.js colours on Status.
  */
-export function siteFootCols ({ root = './', security = SECURITY_PAGE_ON, here } = {}) {
+export function siteFootCols ({ root = './', security = SECURITY_PAGE_ON, here, home = false } = {}) {
   // /security only where SECURITY.md is there to serve it: a tree without the file answers 404 there. A page does not
   // link to itself where its link was added with the home cut (the scan, 24.12).
   const shown = (l) => (l.id !== 'security' || security) && l.id !== here
-  return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.filter(shown).map((l) => {
+  /** @param {{ id: string }} l */
+  const kept = (l) => !home || !HOME_FOOT_OMIT.includes(l.id)
+  return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.filter(shown).filter(kept).map((l) => {
     const out = OUTSIDE.test(l.href) ? ' target="_blank" rel="me noopener noreferrer"' : ''
-    return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${out}${l.title ? ` title="${esc(l.title)}"` : ''}>${esc(l.label)}</a>`
+    const live = home && l.id === 'status'
+    return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${live ? ' id="foot-status"' : ''}${out}${l.title ? ` title="${esc(l.title)}"` : ''}>${live ? '<span class="foot-dot" aria-hidden="true"></span>' : ''}${esc(l.label)}</a>`
   }).join('')}</nav>`).join('')}</div>`
 }
 

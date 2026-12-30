@@ -1,0 +1,54 @@
+{
+  "_finding": "The new terminal shows a way to buy only for the issuer's own token and only while the answer is not a deny; an allow whose quote has run out is no longer shown as one; and what a look-alike's creator wrote is text.",
+  "target": "apps/stocks-web/terminal-next.js",
+  "runner": [
+    "node",
+    "apps/terminal-next-browser.test.mjs",
+    "--required"
+  ],
+  "timeoutMs": 420000,
+  "mutations": [
+    {
+      "name": "a deny keeps its swap links",
+      "find": "if (!a.quote || a.decision === 'deny') return []",
+      "replace": "if (!a.quote) return []",
+      "expect": "FAIL a deny: not this amount, and no swap"
+    },
+    {
+      "name": "an allow stays one after its quote ran out",
+      "find": "asking = v.state === 'asking', of = forWhich(k), p = M.priceOf(a, W, id, Date.now(), over(k))",
+      "replace": "asking = v.state === 'asking', of = forWhich(k), p = M.priceOf(a, W, id, Date.now(), false)",
+      "expect": "FAIL once the quote has run out an allow is no longer shown as one"
+    },
+    {
+      "name": "an agent's allow stays green after it ran out",
+      "find": "(live(v, k) ? 'good' : 'wait')",
+      "replace": "'good'",
+      "expect": "FAIL nor for an agent: not green, and no leave to buy"
+    },
+    {
+      "name": "an answer does not run out while another amount is asked",
+      "find": "  if (k && !over(k)) watch(k)",
+      "replace": "  if (k && v.state !== 'asking' && !over(k)) watch(k)",
+      "expect": "FAIL an answer runs out for an agent while another amount is asked"
+    },
+    {
+      "name": "nor on waking up",
+      "find": "if (now && view?.answer && over(view.answer)) draw()",
+      "replace": "if (now && view?.answer && view.state !== 'asking' && over(view.answer)) draw()",
+      "expect": "FAIL and after an hour asleep, at once"
+    },
+    {
+      "name": "a refused amount keeps the last one's swap links",
+      "find": "if (v.state !== 'answered' || field.amount() !== k.q.usd) return []",
+      "replace": "if (v.state === 'asking') return []",
+      "expect": "FAIL a refused amount has no quote: no link to an exchange"
+    },
+    {
+      "name": "the field keeps its own commas while typed in",
+      "find": "input.value = all.replaceAll(',', ''); input.setSelectionRange(from, to)",
+      "replace": "input.setSelectionRange(from, to)",
+      "expect": "FAIL deleting from a tidied 1,600 leaves 160 and 16, never 1,6 read as $16"
+    }
+  ]
+}

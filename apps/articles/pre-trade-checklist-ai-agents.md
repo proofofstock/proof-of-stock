@@ -58,7 +58,7 @@ Branch on fields, not words: `decision`, `code`, `action` and, on an allow, `all
 
 **Why.** A corporate action such as a split can change how many shares one token stands for (its share multiplier). While one is pending, comparing prices can mislead.
 
-**How.** For `multiplier_not_pending` and `trading_not_halted` on Base, Coinbase's token list carries no pending-multiplier or halt field ([tools reference](/docs/reference/tools.md)), so both say `basis: "not_reported"`. A dividend or split on Coinbase's separate list of corporate actions is shown in the evidence of `multiplier_not_pending` (`corporate_actions`), without the new multiplier, which that list does not give, and it does not change the answer. `strict`, on by default on Base and off on Robinhood Chain, makes such a rule `unknown`; without it the rule passes unread. When nothing else is unknown, the answer is `unknown` / `buy_unverified`. A human may choose `policy: {strict: false}`, the weaker check. Its allow says `allow_basis: "partly_unverified"` and names those rules in `unverified_rules`, as does an allow without a wallet. Only `allow_basis: "checked"` means every rule the policy left on rested on a read.
+**How.** For `multiplier_not_pending` and `trading_not_halted` on Base, Coinbase's token list carries no pending-multiplier or halt field ([tools reference](/docs/reference/tools.md)), so both say `basis: "not_reported"`. A dividend or split on Coinbase's separate list of corporate actions is shown in the evidence of `multiplier_not_pending` (`corporate_actions`), without the new multiplier, which that list does not give, and it does not change the answer. `strict`, on by default on Base and off on Robinhood Chain, makes such a rule `unknown`; without it the rule passes unread. Once the issuer's list and record were read and no rule fails, the answer is `unknown` / `buy_unverified`, also while other rules are unknown for now; if they were not read, it is `buy_unknown`. A human may choose `policy: {strict: false}`, the weaker check. Its allow says `allow_basis: "partly_unverified"` and names those rules in `unverified_rules`, as does an allow without a wallet. Only `allow_basis: "checked"` means every rule the policy left on rested on a read.
 
 ### 7. Drained pools
 
@@ -90,10 +90,10 @@ PRE-TRADE POLICY (tokenized stocks)
     "require_dry_run": true, "pool_not_drained_24h": true}
 2. code buy_allowed (action buy_ok): buy when allow_basis is checked and rule 8 passes.
    If allow_basis is partly_unverified, show me unverified_rules and buy only on my yes.
-3. code buy_unverified (action ask_human): stop and ask me. Send strict: false only when I say so,
-   for that one trade.
+3. code buy_unverified (action ask_human): stop and ask me. Send strict: false only when I reply
+   "weaker check", for that one trade. If next also names ask_again_later, other rules need that wait as well.
 4. action ask_again_later: no buy on this answer. Wait at least the after_s named in next, then ask again,
-   three times at most, then tell me. If next also names ask_human, tell me at once: waiting alone will not clear it.
+   three times at most, then tell me.
 5. action do_not_buy: no buy on this answer. For a look-alike, never buy that address; use_instead is the only other address to consider.
 6. Errors, timeouts, rate limits, a missing field, or any answer not named here: no buy. Tell me what was not checked.
 7. issuer_listed or issuer_listed_off_hours from verify_stock_tokens is identity only: go on to check_before_buy.
@@ -128,6 +128,6 @@ curl -s 'https://proofofstock.com/api/check_before_buy?chain=base&token=0xb20000
   | jq '{decision, code, action, unchecked, valid_until}'
 ```
 
-In the regular session, with a fresh reference, expect `unknown` and `buy_unverified`, with the two rules of check 6 in `unchecked`. Outside the session, or after a failed read of the issuer's list, more rules join them and the answer is `buy_unknown`. The MCP server is `https://proofofstock.com/mcp`, no key needed.
+In the regular session, with a fresh reference, expect `unknown` and `buy_unverified`, with the two rules of check 6 in `unchecked`. Outside the session more rules join them: the code is still `buy_unverified`, and `next` adds `ask_again_later` with its wait. When the issuer's list cannot be read at all, it is `buy_unknown`: ask again. The MCP server is `https://proofofstock.com/mcp`, no key needed.
 
 The checklist answers one question: is this the right token, at this size, right now, under the limits you set? Not investment advice.

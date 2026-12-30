@@ -15,6 +15,8 @@
 //   starts (ALERT), reminded once per `everyMs` while it lasts (STILL, default every 6 hours), and sent once as RESOLVED
 //   when it clears. The key names the problem, never its age: "8 h old" and "9 h old" are the same alert. Each message
 //   starts with its level's emoji (scripts/lib/severity.mjs). The token is never logged.
+// ⚠ A PROBLEM THAT GROWS is said again (27.12): a caller may name its `parts`, and one not told before under the open alert is
+//   an ALERT at once, once. A part that is gone, or back again, says nothing, and the end is one RESOLVED for all of them.
 import fs from 'node:fs'
 import crypto from 'node:crypto'
 import path from 'node:path'
@@ -108,13 +110,15 @@ function breakStale (lock) {
  * @param {string} a.key       what the alert is about, stable across runs (e.g. "registry:base"); never holds an age
  * @param {string} a.text      one or two plain sentences for the owner
  * @param {boolean} [a.ok]     true: the condition has cleared (sent once if an alert for `key` was sent before)
+ * @param {readonly string[]} [a.parts]  what the problem consists of now, each by a name that stays the same; none: it never grows
  * @returns {Promise<'sent'|'suppressed'|'logged'|'failed'|'none'>}
  *
- * The state keeps, per key: `at` (the last message), `since` (when this problem started) and `resolved`. An entry not
+ * The state keeps, per key: `at` (the last message), `since` (when this problem started), `resolved` and the `parts` told. An entry not
  * reminded for more than two reminder periods (the unit that raised it went quiet, or nothing called) starts afresh.
  */
-export async function alert ({ key, text, ok = false }, { env = process.env, fetchImpl = globalThis.fetch, now = Date.now, everyMs = REMIND_MS, log = (m) => process.stderr.write(m + '\n') } = {}) {
+export async function alert ({ key, text, ok = false, parts: given = [] }, { env = process.env, fetchImpl = globalThis.fetch, now = Date.now, everyMs = REMIND_MS, log = (m) => process.stderr.write(m + '\n') } = {}) {
   const file = env.STP_ALERT_STATE || DEFAULT_STATE
+  const parts = Array.isArray(given) ? given : [] // never throws, whatever a caller hands over
   const state = readState(file)
   const last = state[key]
   const t = now()
@@ -124,12 +128,13 @@ export async function alert ({ key, text, ok = false }, { env = process.env, fet
   const alertAt = Number.isFinite(last?.alertAt) ? last.alertAt : Number.isFinite(last?.since) ? last.since : last?.at
   const quietFailure = unit && !ok && (last?.resolved || last?.silent) && Number.isFinite(alertAt) && t - alertAt < everyMs
   const quietRecovery = unit && ok && last?.silent === true
-  let kind = ok ? 'RESOLVED' : 'ALERT', since = t
+  let kind = ok ? 'RESOLVED' : 'ALERT', since = t, told = []
   if (ok) {
     if (!last || last.resolved) return 'none'
   } else if (last && !last.resolved && !last.silent && Number.isFinite(last.at)) {
-    if (t - last.at < everyMs) return 'suppressed'
-    if (t - last.at <= 2 * everyMs) { kind = 'STILL'; since = Number.isFinite(last.since) ? last.since : last.at }
+    const known = Array.isArray(last.parts) ? last.parts : [], grown = parts.some((p) => !known.includes(p))
+    if (!grown && t - last.at < everyMs) return 'suppressed'
+    if (t - last.at <= 2 * everyMs) { if (!grown) kind = 'STILL'; since = Number.isFinite(last.since) ? last.since : last.at; told = known }
   }
   if (!levelOf(key)) log(`[alert] WARN ${key} has no level in scripts/lib/severity.mjs: sent as medium`)
   // The throttle and the resolution are recorded only once the message is out (or, with no bot, once it is in the
@@ -138,7 +143,7 @@ export async function alert ({ key, text, ok = false }, { env = process.env, fet
   // never overwritten with a stale copy.
   const record = () => withStateLock(file, () => {
     const fresh = readState(file)
-    fresh[key] = { ...(ok ? { at: t, resolved: true } : { at: t, since, resolved: false }),
+    fresh[key] = { ...(ok ? { at: t, resolved: true } : { at: t, since, resolved: false, ...(parts.length ? { parts: [...new Set([...told, ...parts])] } : {}) }),
       ...(unit ? { alertAt: ok || quietFailure ? alertAt : t, silent: Boolean(quietFailure) } : {}) }
     writeState(file, fresh)
   }, { log })

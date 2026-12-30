@@ -19,9 +19,12 @@ export const NEXT_ACTIONS = Object.freeze([
   'pass_wallet', //                 add your public wallet to have the swap dry-run (no wallet: quote and way back only)
   'do_not_buy', //                  DENY, or a token that is not the issuer's
   'use_issuer_address', //          the issuer's own listed contract for the stock this one copies
-  'ask_again_later', //             UNKNOWN for a reason time can clear, or no verdict; ask again after `after_s`: a minute, or
-  //                                  until the US market opens when the issuer's price stands still until then
-  'ask_human', //                   UNKNOWN in part because policy.strict refused a rule whose source publishes nothing
+  'ask_again_later', //             UNKNOWN for a reason time can clear, or no verdict; ask again after `after_s` (waitOf,
+  //                                  unknown-clears.mjs): a minute; while the issuer's price stands still since the
+  //                                  close, until the US market opens; for a token its issuer priced after the close, and
+  //                                  in the first hour after any close, a quarter of an hour on a weekday, or the New York
+  //                                  midnight that starts the next trading day. Never more than a day
+  'ask_human', //                   UNKNOWN in part because policy.strict refused a rule on which the list does not say
   //                                  (reason no_source; strict is the default on Base), or because another issuer lists the
   //                                  token (other_issuer): asking again does not clear it,
   //                                  your human decides. Not callable: no tool, no args, only its fixed note. First when
@@ -36,7 +39,7 @@ export const NEXT_ACTIONS = Object.freeze([
 //   never get past strict without its human. The weaker check is named in ask_human's note, as the human's choice.
 /** The fixed note a step of that action carries: our words, the same for every answer. */
 export const NOTE_OF = Object.freeze({
-  ask_human: "Asking again does not clear a rule strict refused: its source publishes nothing. Your human decides: no buy, or, on their word only, the weaker check (check_before_buy with policy.strict false).",
+  ask_human: "Asking again does not clear a rule strict refused: the list this check reads does not say. Your human decides: no buy, or, only on their reply \"weaker check\", check_before_buy with policy.strict false.",
 })
 /** ask_human's note where another issuer lists the token: there strict is not what stopped it, and no policy field helps. */
 export const OTHER_ISSUER_NOTE = "Asking again does not clear this, and no policy field does: another issuer lists this token, and this check reads only the chain's own issuer's list, price and rules. Your human decides: no buy, or their own look at that issuer's token."

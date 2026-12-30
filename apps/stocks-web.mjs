@@ -95,9 +95,10 @@ import { pricingPage, scanCapOf } from './stocks-pricing-page.mjs'
 import { termsPage, TERMS_NAME } from './stocks-terms-page.mjs'
 import { securityPage, loadSecurityDoc, SECURITY_DOC, SECURITY_NAME } from './stocks-security-page.mjs'
 import { loadCompare } from './stocks-compare-switch.mjs'
+import { loadTerminal } from './stocks-terminal-switch.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, ADDRESSES_PER_UNIT, toolsFor, withSignedArgs, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
-import { siteBar, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
+import { siteBar, siteFootCols, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
 import { buildDenylist, denylistProblems, isDenylistEntry, PUBLISHED_KINDS, buildDecisionsLog, DENYLIST_PATH, DECISIONS_PATH } from './stocks-denylist.mjs'
@@ -173,7 +174,6 @@ import { createSimulator, passOfferOf } from './stocks-simulate.mjs'
 import { heartbeatAnswer } from './health-heartbeat.mjs'
 import { createExample, exampleHtml, cardPage, compareHtml, withCompare, EXAMPLE, EXAMPLE_CLIENT } from './stocks-dry-run.mjs'
 import { heroCardHtml, withHeroCard } from './stocks-hero-card.mjs'
-import { landingFootRow } from './stocks-landing-foot.mjs'
 import { createChecker, createCheckRoute, CHECK_PATH, unitsOf as checkUnits } from './stocks-check-before-buy.mjs'
 import { PROMPTS } from './mcp-prompts.mjs'
 import { withNextBody, bodyWithFix, setDecoratorLog } from './next-steps-web.mjs'
@@ -552,7 +552,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     docs.has('reference/http-api.md') ? `- [HTTP API](${origin}/docs/reference/http-api.md): read-only JSON routes, e.g. ${origin}/verify?chain=base&address=0x…` : null,
     docs.has('reference/passport.schema.json') ? `- [Passport JSON Schema](${origin}/docs/reference/passport.schema.json): the shape of one passport answer` : null,
     docs.has('how-to/check-before-listing.md') ? `- [Pre-trade guard for agents](${origin}/docs/how-to/check-before-listing.md): npm install @proofofstock/guard, beforeBuy() refuses a token the issuer did not list (fails closed, no dependencies)` : null,
-    docs.has('how-to/check-before-buy.md') ? `- [Allow or deny a purchase under your policy](${origin}/docs/how-to/check-before-buy.md): GET or POST ${origin}/api/check_before_buy, or the MCP tool check_before_buy; ALLOW, DENY or UNKNOWN with each rule's evidence, and no evidence means no ALLOW` : null,
+    docs.has('how-to/check-before-buy.md') ? `- [Allow or deny a purchase under your policy](${origin}/docs/how-to/check-before-buy.md): GET or POST ${origin}/api/check_before_buy, or the MCP tool check_before_buy; ALLOW, DENY or UNKNOWN with each rule's evidence, and no evidence means no ALLOW; on UNKNOWN, \`unchecked_detail\` says what clears each unread rule, and with action ask_human, \`human_question\` is the question to pass to your human word for word. One rule only a human clears is enough for \`buy_unverified\` and \`ask_human\`, even while other rules wait for time. Decide by \`code\` and \`action\`. A \`signed_verdict\`, given only when asked for (\`signed=1\`) and only while this server signs, with a test-stage key, covers those two; \`human_question\` and \`next\` are advice without a signature` : null,
     docs.has('reference/passport.md') ? `- [Issuer transfer rules (B20)](${origin}/docs/reference/passport.md#field-transfers): on Base, each listed token's transfer rules as the chain holds them, open, restricted or paused, on the passport and in simulate_buy` : null,
     `- [Token list](${origin}/tokenlist.json): the issuer-listed tokens that trade in a pool, as a Uniswap token list to import; never an impostor`,
     `- [Impostor token list](${origin}/tokenlist-impostors.json): the look-alikes first seen in the last ${PUBLIC_WINDOW_DAYS} days in the same token list format, every entry tagged \`impostor\` with the genuine contract it copies: a blocklist to import, never tokens to show; its version history is in /api/history. While it answers 404 (no look-alike can be listed with its decimals yet: its body says "filling", "stalled" or "empty"), ${origin}/denylist.json has the same look-alikes without decimals; every refusal's body names in \`instead\` what answers then, or null when nothing does (a 503: a flag list cannot be checked, and /denylist.json is 503 too)`,
@@ -731,6 +731,9 @@ export function createStocksWeb ({
   // STP_COMPARE_PAGE=1 (apps/stocks-compare-switch.mjs, read at the entry point below): the address is then a plain 404
   // and the modules are never loaded.
   compare = null,
+  // The new terminal's modules (apps/stocks-terminal-switch.mjs, STP_TERMINAL_NEXT=1), or null: its page at
+  // /terminal-next, that page's files and its amount field's route, GET /api/terminal_check. Null: each a 404 like any unknown address, and nothing of it is loaded.
+  terminal = null,
   // A share's link-preview picture (apps/stocks-token-card.mjs): { dir, assets }. dir keeps the pictures across restarts
   // (STP_TOKEN_CARDS_DIR; unset, memory only); assets: null is a server with no picture, which keeps the shared og.png.
   tokenCards: tokenCardsOpts = {},
@@ -1110,9 +1113,9 @@ export function createStocksWeb ({
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', dayWords(docsDay))
-    // The footer's one row of links (apps/stocks-landing-foot.mjs, owner 24.12: twelve, from the columns every other
-    // page has) and its line. The exam is named in the hero card's Proof since the home cut (heroCardFor below).
-    .replace('<!--site-foot-row-->', () => landingFootRow({ root: './' })).replace('<!--site-foot-line-->', () => siteFootLine())
+    // The footer's columns and line, the same as every other page's (apps/stocks-nav.mjs). The exam is named in the hero
+    // card's Proof since the home cut (heroCardFor below).
+    .replace('<!--site-foot-cols-->', () => siteFootCols({ root: './', home: true })).replace('<!--site-foot-line-->', () => siteFootLine())
     .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '')
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
     .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
@@ -1773,6 +1776,13 @@ export function createStocksWeb ({
   // The stylesheet of /compare, read once and only when that page is on: it is in no list of the site's files, so with
   // the switch off nothing the site serves or versions (the service worker's store among them) knows of it.
   let compareSheet = null
+  // The new terminal's files, read once and only when it is on; in no list of the site's files, as compare.css.
+  const terminalFiles = new Map()
+  const terminalFile = (name) => {
+    if (!terminal || !Object.hasOwn(terminal.TERMINAL_FILES, name)) return null
+    if (!terminalFiles.has(name)) { const [file, type] = terminal.TERMINAL_FILES[name]; terminalFiles.set(name, { body: fs.readFileSync(path.join(STATIC_DIR, '..', file)), type }) }
+    return terminalFiles.get(name)
+  }
   const compareCss = () => (compareSheet ??= ((body) => ({ body, v: crypto.createHash('sha256').update(body).digest('hex').slice(0, 12) }))(fs.readFileSync(path.join(STATIC_DIR, compare.COMPARE_CSS))))
 
   // An address with no page (SEO T3, 22.12, apps/stocks-404-page.mjs): a browser gets a page with the way on, a program
@@ -4438,6 +4448,8 @@ export function createStocksWeb ({
 
   const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null, giveBack, early: earlyAllowed, refusalGate })
 
+  const routeTerminalCheck = terminal ? terminal.createTerminalCheckRoute({ checker, send, clientIp, clientKey, now }) : null
+
   /** /api/list/<hash>, past the gate: the list by its hash, or why there is none. `lm`: the route's match. */
   function listAnswer (res, lm) {
     const hit = listByHash(lm[1])
@@ -4555,6 +4567,9 @@ export function createStocksWeb ({
     if (url.pathname === BASE_PATH + '/api/scan_wallet') { if (req.method === 'POST') countUse(req, res, 'scan_wallet'); return routeScanWallet(req, res, url) }
     if (url.pathname === BASE_PATH + '/api/simulate') { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'simulate'); return watched(faults, 'simulate', res, () => routeSimulate(req, res, url)) }
     if (url.pathname === BASE_PATH + CHECK_PATH) { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'check'); return watched(faults, 'check_before_buy', res, () => routeCheck(req, res, url)) }
+    // The new terminal's amount field: the same check under a count of its own, and no row in the usage counts, which are
+    // of the API's callers.
+    if (routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return watched(faults, 'check_before_buy', res, () => routeTerminalCheck(req, res, url))
     // The signal feed and its webhooks (apps/stocks-signals.mjs): before the GET-only rule, since webhooks take POST and DELETE.
     if (url.pathname === BASE_PATH + '/api/signals' || url.pathname.startsWith(BASE_PATH + '/api/signals/')) {
       return signals.route(req, res, url, url.pathname.slice(BASE_PATH.length), { send, limitGate, giveBack, passActive: (r) => x402.enabled && x402.passActive(clientKey(clientIp(r))) })
@@ -5049,6 +5064,14 @@ export function createStocksWeb ({
       { url: `${site}/compare/${encodeURIComponent(w.ticker)}`, ...seo }))
       // The page says how old its figures are: it is built again each minute (pageInputs), and kept by nobody for longer.
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60', 'x-robots-tag': 'noindex' })
+    }
+    // The new terminal at its preview address, only while its switch is on; off, both blocks are not there and the
+    // addresses fall to the ordinary 404. Its files are asked again each time: the page is still being changed.
+    const tf = terminalFile(sub)
+    if (tf) return send(res, 200, tf.body, tf.type, { 'cache-control': 'no-cache', 'x-robots-tag': 'noindex' })
+    if (terminal && sub === terminal.TERMINAL_PATH) {
+      const page = cachedPage(sub, () => terminal.terminalPage({ chains: CHAINS, assets: { css: `style.css?v=${version('/style.css')}`, screenCss: 'terminal-next.css', screenJs: 'terminal-next.js', links: 'terminal-next-links.js', beacon: `beacon.js?v=${version('/beacon.js')}` } }))
+      return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'no-cache', 'x-robots-tag': 'noindex' })
     }
     // The wallet scan (owner, 17.12): the page only; the scan itself is POST /api/scan, streamed (routeScan).
     if (sub === '/scan') {
@@ -5627,7 +5650,7 @@ if (isEntryPoint(import.meta.url)) {
     errorReport.flushSpool().catch(() => {})
   }
   // The landing's live example is asked only by the running service; STP_LANDING_EXAMPLE=0 turns it off.
-  const app = createStocksWeb({ errorReport, compare: await loadCompare() })
+  const app = createStocksWeb({ errorReport, compare: await loadCompare(), terminal: await loadTerminal() })
   app.example(process.env.STP_LANDING_EXAMPLE !== '0')
   // The code reader (code_fingerprint) runs in the service; STP_CODE_FINGERPRINT=off turns it off.
   app.code(process.env.STP_CODE_FINGERPRINT !== 'off')

@@ -1,0 +1,16 @@
+{
+  "_finding": "An agent learns of unchecked_detail and human_question from the tool's own description: without them there it reads only the action.",
+  "target": "apps/stocks-check-before-buy.mjs",
+  "runner": [
+    "node",
+    "apps/stocks-check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the tool no longer names the question",
+      "find": "and human_question, set when action is ask_human, is the question to pass to your human word for word; ",
+      "replace": "",
+      "expect": "FAIL the tool names both fields"
+    }
+  ]
+}

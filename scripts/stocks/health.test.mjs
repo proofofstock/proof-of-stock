@@ -34,6 +34,22 @@ console.log('alerts')
   check('...but after 6 hours it reminds, as STILL', (await alert({ key: 'a', text: 'x broke' }, o)) === 'sent' && sentTo.length === 2 && /^🟡 Proof of Stock: STILL \(since [^)]+ UTC\) x broke$/.test(sentTo[1].body.text))
   check('a cleared condition is said once', (await alert({ key: 'a', text: 'x works', ok: true }, o)) === 'sent' && /RESOLVED x works/.test(sentTo[2].body.text) && (await alert({ key: 'a', text: 'x works', ok: true }, o)) === 'none')
   check('...and a check that was never bad says nothing', (await alert({ key: 'b', text: 'fine', ok: true }, o)) === 'none' && sentTo.length === 3)
+  // A problem made of parts (27.12): a part not told before under the open alert is told at once.
+  {
+    const said = [], g = { ...o, fetchImpl: async (_u, init) => { said.push(JSON.parse(init.body).text); return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 1 } }) } } }
+    const tell = (parts, ok = false) => { t += 60e3; return alert({ key: 'g', text: parts.join('+') || 'none', ok, parts }, g) }
+    const kept = () => JSON.parse(fs.readFileSync(env.STP_ALERT_STATE, 'utf8')).g
+    await tell(['p'])
+    const start = kept().since
+    check('a problem that grows is said again at once, once for each part', (await tell(['q', 'p'])) === 'sent' && (await tell(['q', 'p'])) === 'suppressed' && said.length === 2 && /ALERT q\+p$/.test(said[1]), said.join(' | '))
+    check('...a part that is gone says nothing, nor one that is back', (await tell(['q'])) === 'suppressed' && (await tell(['q', 'p'])) === 'suppressed' && said.length === 2)
+    const lost = await alert({ key: 'g', text: 'r', parts: ['r'] }, { ...g, fetchImpl: async () => { throw new Error('down') } })
+    check('...a part whose message did not go out is told in the next run', lost === 'failed' && (await tell(['r'])) === 'sent' && said.length === 3)
+    t += REMIND_MS
+    check('...the reminder still says since when the first of them lasts', (await tell(['r'])) === 'sent' && /STILL/.test(said[3]) && kept().since === start && kept().parts.join() === 'p,q,r', JSON.stringify(kept()))
+    check('...and no list of parts, whatever was handed over, is none', (await alert({ key: 'g0', text: 'x', parts: null }, g).catch(() => 'threw')) === 'sent' && (await alert({ key: 'g0', text: 'x', parts: 7 }, g)) === 'suppressed' && said.splice(4).length === 1)
+    check('...and one RESOLVED ends it, after which a part is new again', (await tell([], true)) === 'sent' && (await tell([], true)) === 'none' && (await tell(['p'])) === 'sent' && said.length === 6 && /RESOLVED/.test(said[4]) && /ALERT p$/.test(said[5]), said.join(' | '))
+  }
   const down = await alert({ key: 'c', text: 'y broke' }, { ...o, fetchImpl: async () => { throw new Error('ECONNRESET TOKEN-123') } })
   check('Telegram unreachable: no throw, written to the log, and the token never is', down === 'failed' && logs.some((l) => /y broke/.test(l)) && !logs.some((l) => l.includes('TOKEN-123')))
   check('no token or chat configured: the alert goes to the log only', (await alert({ key: 'd', text: 'z broke' }, { ...o, env: { STP_ALERT_STATE: env.STP_ALERT_STATE } })) === 'logged')

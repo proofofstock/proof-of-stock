@@ -820,14 +820,15 @@ In the order the answer lists them. A **fixed** rule is always enforced; a polic
 | `transfers_allow_buyer` | fixed | Base: the token's B20 rules are open, or restricted and the buyer's own read allows the wallet. Robinhood Chain (no B20 rules): the token's own `paused()` read false for the answer (`context.token_pause`) and the dry run of this wallet's buy would succeed (`value: "not_paused_dry_run_succeeded"`). Not paused without a wallet's dry run is `unknown`, `buyer_unknown`; a pause not read is `unknown`, `transfers_unread` | transfers are paused on chain (Base: B20; Robinhood Chain: `paused()` true), or the receiver policy refuses the wallet, or the sender policy refuses it (`value: "wallet_send_refused"`: the tokens could never leave it) |
 | `multiplier_not_pending` | `multiplier_not_pending` (true) | no change of the share multiplier is pending, in the issuer's list as the server holds it now or in the last reading. Base: `not_reported` (Coinbase's token list carries no pending multiplier; a dividend or split it has announced is in the rule's evidence, `corporate_actions`, and does not decide it). A list with no multiplier at all: `unknown`, `no_source`. Robinhood Chain: a record that does not say "none pending" in Robinhood's own word (an empty `pendingMultiplier`; the field missing, null or not a number) answers `unknown`, `no_source`; no record of the list now: `unknown`, `issuer_record_unavailable` | one is, in either |
 | `pool_not_drained_24h` | `pool_not_drained_24h` (true, since 15.12) | every pool the quote's route goes through (`route.pool`, or an aggregator route's `route.pool_ids`) and the deepest pool had no `drop`, `drained` or `gone` event in the last 24 hours, the route goes through the deepest pool pool life tracks (else `unknown`, `pool_not_tracked`), and it is not drained or gone already (else `unknown`, `pool_down`). With `pool_lives` served (since 15.12), every pool of the route that trades the stock and that pool life tracks is judged by its own life (`evidence.judged_pools`), and hops between other tokens are named (`evidence.other_pools`), not judged. A stock pool pool life does not track leaves the rule held on the deepest pool alone, `basis` `deepest_pool_only` (in `evidence.unchecked_pools`), only when the deepest is in the route. Pool life must be current: its last refresh read (`pool_life_error` null, else `pool_life_unavailable`) and its last reading of each judged pool (`last_at`) at most 1,800 s old (else `pool_life_stale`) | one of them had |
-| (any rule) | `strict` (Base true, Robinhood Chain false) | `strict: true`: a rule that holds only because the issuer's token list has no field to check (`basis` `not_reported`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
+| (any rule) | `strict` (Base true, Robinhood Chain false) | `strict: true`: a rule that holds only because the token list this check reads does not say (`basis` `not_reported`, below) is `ok: null`, `reason: "no_source"` instead, so the decision is `unknown` | it never turns a failed rule into anything else |
 
 **What a rule rests on: `basis`.** Every rule carries `basis`, one of four values:
 
 - `checked`: a fact read, or to be read, from its source.
-- `not_reported`: the issuer publishes no field to check. Today `trading_not_halted` and `multiplier_not_pending` on Base: Coinbase's token list carries a NAV, no halt field and no pending multiplier.
-  Coinbase may change a Base token's multiplier with no notice, so `multiplier_not_pending` there means no change was
-  published, not that none is coming. Right before it signs, an agent reads the token's own `uiMultiplier()` on Base (the
+- `not_reported`: the issuer's token list has no field to check. Today `trading_not_halted` and `multiplier_not_pending` on Base: Coinbase's token list carries a NAV, no halt field and no pending multiplier.
+  Coinbase may change a Base token's multiplier with no notice, so `multiplier_not_pending` there means no new multiplier
+  was published, not that none is coming: a dividend or split Coinbase has announced is in the rule's evidence
+  (`corporate_actions`), without the new multiplier. Right before it signs, an agent reads the token's own `uiMultiplier()` on Base (the
   passport's `multiplier` is a recorded reading and can lag) and checks again if it moved since the answer.
 - `quote_only` (since 15.12): `simulated_buy` held on a fit quote alone, because no wallet was given and so no dry run
   of this buy was made. `strict` leaves it held, since the evidence exists: send a wallet and the dry run is read.
@@ -843,11 +844,11 @@ it held because the chain has no B20 rules. A token there can still refuse a buy
 a read (the token's `paused()` and the wallet's dry run, above).
 
 `strict` is on by default on Base (since 15.12): the `not_reported` ones are `ok: null` with `reason: "no_source"`,
-their `basis` kept, and the decision is `unknown`: no source, no allow. So a Base answer is never `allow` today. When
-those are the only rules unchecked, the code is `buy_unverified` with action `ask_human`: asking again changes nothing,
-and the sentence says the choice is the human's, no buy or `strict: false`. When other rules are unknown too, for a
-reason time can clear (`pool_not_tracked`, `reference_held`), the code is `buy_unknown` and `next` gives `ask_human`
-first, then `ask_again_later`: asking again can clear those, never the ones strict refused. A caller that sends `strict: false`
+their `basis` kept, and the decision is `unknown`: no source, no allow. So a Base answer is never `allow` today. On such
+an `unknown` the code is `buy_unverified` with action `ask_human`: asking again alone never clears those rules, and the
+choice is the human's, no buy or `strict: false`. One rule only a human clears is enough for `buy_unverified` and
+`ask_human`, even while other rules wait for time (`pool_not_tracked`, `reference_held`): `next` gives `ask_human`
+first, then `ask_again_later`. Asking again can clear those, never the ones strict refused. A caller that sends `strict: false`
 explicitly takes the weaker check: `not_reported` then holds (`ok: true`), and an `allow` that rests on it names it in
 its sentence ("trading_not_halted (not_reported) because there is nothing to read"). `strict` changes no other rule,
 and on Robinhood Chain, where every rule rests on a read, it changes nothing.
@@ -921,7 +922,7 @@ held reference sets it higher, or to `null` together with `max_premium` (a held 
     { "rule": "max_reference_age", "ok": false, "value": 7322, "limit": 3600, "evidence": { "reference_kind": "nav_total_return", "updated_at": "2026-12-01T12:58:02Z", "market_session": "closed" }, "reason": "over_limit", "basis": "checked", "enforced": true },
     { "rule": "pool_not_drained_24h", "ok": null, "value": null, "limit": null, "evidence": null, "reason": "turned_off", "basis": "checked", "enforced": false }
   ],
-  "failed": ["max_reference_age"], "unchecked": [], "allow_basis": null, "unverified_rules": [],
+  "failed": ["max_reference_age"], "unchecked": [], "unchecked_detail": [], "human_question": null, "allow_basis": null, "unverified_rules": [],
   "list_proof": { "...": "..." }, "use_instead": null,
   "quote": { "source": "aerodrome", "quoted_at": "2026-12-01T15:00:03.000Z", "block": { "number": 39120456, "hash": "0x…" }, "valid_for_s": 14, "tokens_out": 2.7, "effective_price_usd": 185.18, "min_received": 2.6865, "slippage_bps": 50 },
   "simulate_outcome": "quoted",
@@ -946,7 +947,37 @@ in `rules` says why. `allow_basis` and `unverified_rules` describe an `allow` on
 program reads `unchecked` there, not them. A token refused before any quote (a look-alike, not on the list) is `deny` with the
 quote's rules `not_reached`: a look-alike is never priced. When the issuer's list cannot be read, or the chain does not
 back a listing yet, the answer is still a 200 with `decision: "unknown"` (a listing the chain contradicts: `deny`); a
-quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`. Asking again never changes it: the code is `buy_unverified` (`ask_human`), unless another rule is unknown for a reason time can clear.
+quote source over its share is a 503 with `Retry-After`, as on `/api/simulate`. A contract another issuer lists on the same chain (Ondo on Robinhood Chain, Dinari on Base: `/verify` says `listed: true`, `issuer: "ondo"` or `"dinari"`) is `unknown`: `issuer_listed` and `not_lookalike` are `ok: null`, `reason: "other_issuer"`, with `evidence.listed_by`, and the answer's `issuer` is that issuer. The check reads the chain's own issuer's reference, multiplier and rules, so such a contract is neither denied as unlisted nor allowed; a rule that fails still makes it `deny`. Asking again never changes it: the code is `buy_unverified` (`ask_human`). While another rule is unknown for a reason time can clear, `next` adds `ask_again_later` after `ask_human`.
+
+<a id="unchecked-detail"></a>
+**What clears an unknown: `unchecked_detail`.** On an `unknown`, one entry `{ rule, reason, clears }` for each rule in
+`unchecked`, in the rules' order. `reason` is the rule's own, and `clears` is one of six values:
+
+| `clears` | Meaning |
+|---|---|
+| `human_only` | the token list this check reads does not say, and `strict` refused the rule (`no_source` on a rule whose `basis` is `not_reported`): asking again never clears it, only a human's word gets past it. `no_source` with `basis` `checked` is a field missing from a record that normally has it, and is `retry` |
+| `market_open` | the issuer's price has not moved since its last update and the US market is closed (`reference_held` or `reference_frozen` while `market.reference_frozen_since` is set): the next regular session at the latest. An issuer may price the token again before that, so `after_s` in `next` may be much shorter. While the market is open, the same `reference_held` is `retry` |
+| `retry` | time: a source not read, a reading too old, a pool's state that may pass |
+| `wallet_address` | the same call with `wallet`, which was not given (`buyer_unknown`, `no_wallet`, `mid_at_head_unbacked`) |
+| `other_issuer` | nothing sent here: another issuer lists the token, and this check reads only the chain's own issuer. The rules that are unread because of that say so too |
+| `other_rule` | nothing of its own: the check stopped before this rule (`not_reached`), at another one of the list |
+
+The list is always there: `[]` on an `allow` and on a `deny`. A `deny` may still name unread rules in `unchecked`, but
+nothing that clears them changes the `deny`.
+
+**The question for a human: `human_question`.** A string when `action` is `ask_human`, and `null` with every other
+action, so an answer never gives two pieces of advice. Plain English sentences an agent passes on word for word:
+what could not be checked and why, then the choice, no buy first, with a reply of its own for each way on. "stop" is no
+buy. Where `strict` refused a rule, "weaker check" is the reply on which `strict: false` may be sent, and no other
+reply is: a plain "yes" means neither, so put the choice again. For a token another issuer lists the weaker check is not
+offered, since no policy field changes that. The question is written from what this check read. It holds only our own words, the amount, the chain, the issuer's
+name, the time its price was last updated, the symbol from the chain's own issuer's list (letters, digits, dots, dashes and underscores) or else the
+contract's address. A name or symbol read from a contract, and the caller's own text, never enter it.
+
+A [signed verdict](../how-to/keep-a-signed-verdict.md) covers neither field, nor `next`: among other values it signs the
+`code`, the `action` and the policy's hash, and no sentence of the answer. An agent decides by `code` and `action`, and
+by the signed ones when it asked for a signature; the question's words and the order of the steps are advice without a
+signature.
 
 **Cost.** The same as `/api/simulate`: 10 units of the free minute, 15 with a wallet. The policy costs nothing. A refusal of the request's form (400, or 413 for a body over its cap: a wallet in the URL, `signed` or `nonce`, a POST with a query, a body that is not JSON, a malformed token, `usd` or policy field, an unknown argument) costs 1 unit, as on MCP: a key is charged it and a pass holder's minute counts it; without either it uses 1 unit of the free minute while room is left there, and past it the answer is still the refusal, never the pass's 402, and a payment sent with it is never taken. **Known limit:** a ticker is resolved against the issuer's list after the limit, so a ticker refused there (no exact match, `ticker_not_exact`; several, `ticker_ambiguous`; or tickers not taken on this server) costs the call's full units of the free minute; send the contract address to avoid it. A payment sent with it [is not taken](#paid-passes), and a key or a pass keeps 1 unit for it. An unknown chain is the exception: it is [never priced](#paid-passes), nothing is charged to a key or counted on a pass, and without either it uses its 1 unit of the free minute.
 

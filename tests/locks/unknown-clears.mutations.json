@@ -22,7 +22,7 @@
       "name": "other_issuer hides a reason time can clear",
       "find": "if (reason === 'other_issuer' || (otherIssuer && FOLLOWS_OTHER_ISSUER.includes(reason))) continue",
       "replace": "if (otherIssuer) continue",
-      "expect": "FAIL ...beside a reason time can clear: ask_human first, then ask_again_later"
+      "expect": "FAIL ...beside a reason time can clear: ask_human first, then ask_again_later, and the code asks the human"
     },
     {
       "name": "no wallet given is time's",

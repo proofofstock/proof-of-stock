@@ -5,6 +5,7 @@
     "node",
     "apps/never-paid-then-refused.test.mjs"
   ],
+  "timeoutMs": 300000,
   "mutations": [
     {
       "name": "check_before_buy takes the payment without a look",

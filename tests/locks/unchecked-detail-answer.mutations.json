@@ -1,0 +1,46 @@
+{
+  "_finding": "Both ways a check_before_buy answer is made (with a verdict, and with none) carry unchecked_detail and human_question, read from the finished answer.",
+  "target": "evm/core/stocks/check-before-buy.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/check-before-buy.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the question is written whatever the action",
+      "find": "human_question: humanQuestionOf(a, unchecked_detail,",
+      "replace": "human_question: humanQuestionOf({ ...a, action: 'ask_human' }, unchecked_detail,",
+      "expect": "FAIL ...the question for the human is there if and only if the action is ask_human"
+    },
+    {
+      "name": "the question names the wrong issuer",
+      "find": "issuer: ISSUER_OF_CHAIN[a.chain], sequencer }) }",
+      "replace": "issuer: a.issuer }) }",
+      "expect": "FAIL another issuer's token on Base, strict on: every entry says other_issuer"
+    },
+    {
+      "name": "the list is left empty",
+      "find": "  const unchecked_detail = uncheckedDetailOf(a)\n",
+      "replace": "  const unchecked_detail = []\n",
+      "expect": "FAIL the US market closed, strict: unknown, four entries"
+    },
+    {
+      "name": "an answer with a verdict goes out without the two fields",
+      "find": "bound, now }))\n  a.summary = leadOf(a)\n  return withDetail(a, sim.context?.sequencer?.state ?? null)\n",
+      "replace": "bound, now }))\n  a.summary = leadOf(a)\n  return { ...a, unchecked_detail: [], human_question: null }\n",
+      "expect": "FAIL the US market closed, strict: unknown, four entries"
+    },
+    {
+      "name": "the sequencer's state the check read does not reach the question",
+      "find": "withDetail(a, sim.context?.sequencer?.state ?? null)",
+      "replace": "withDetail(a)",
+      "expect": "FAIL ...and in its first hour back up, with the only rule left to it unread for another reason: still said"
+    },
+    {
+      "name": "an answer with no verdict goes out without them",
+      "find": "    market: marketOfAnswer(null, null, now),\n  }\n  a.summary = leadOf(a)\n  return withDetail(a)\n",
+      "replace": "    market: marketOfAnswer(null, null, now),\n  }\n  a.summary = leadOf(a)\n  return { ...a, unchecked_detail: [], human_question: null }\n",
+      "expect": "FAIL the issuer's list not read: retry for it"
+    }
+  ]
+}
