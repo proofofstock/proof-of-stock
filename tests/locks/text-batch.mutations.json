@@ -1,0 +1,112 @@
+{
+  "_finding": "28.12, outside review: a token whose symbol() burns all its gas failed the whole batched read of up to a hundred others, and such tokens can be made on purpose. Each call of a batch now has a gas limit and a limit on the bytes taken, so a token fails alone; one that failed under the limit is not taken for a token with no text.",
+  "target": "scripts/stocks/text-batch.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/text-batch.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a call takes all the gas there is",
+      "find": "${push(gas, 4)} STATICCALL",
+      "replace": "GAS STATICCALL",
+      "expect": "FAIL burns: each fails alone"
+    },
+    {
+      "name": "an answer of any length is taken",
+      "find": "POP RETURNDATASIZE ${push(max, 2)} LT @long JUMPI",
+      "replace": "POP",
+      "expect": "FAIL floods: each fails alone"
+    },
+    {
+      "name": "a revert under the gas limit is taken for an answer",
+      "find": "!(whole && e === 'reverted')",
+      "replace": "e !== 'reverted'",
+      "expect": "FAIL reverts: each fails alone"
+    },
+    {
+      "name": "a revert with all the gas is no answer",
+      "find": "!(whole && e === 'reverted')",
+      "replace": "true",
+      "expect": "FAIL a revert is the token's own answer"
+    },
+    {
+      "name": "gas burnt inside the call is taken for a revert",
+      "find": "  0xffff SUB 0x00 SWAP1 @put JUMP",
+      "replace": "  POP 0xffff 0x00 SWAP1 @put JUMP",
+      "expect": "FAIL one that burns all of it stays unread"
+    },
+    {
+      "name": "the program does not stop before the gas ends",
+      "find": "  GAS ${push(need, 4)} GT @done JUMPI\n",
+      "replace": "",
+      "expect": "FAIL burns: each fails alone"
+    },
+    {
+      "name": "the program does not stop before the answer is full",
+      "find": "  0x40 MLOAD ${push(from + ROOM - asks.length * (max + 2), 2)} LT @done JUMPI\n",
+      "replace": "",
+      "expect": "FAIL long texts take more calls"
+    },
+    {
+      "name": "what a call did not settle is never asked",
+      "find": "rest = rest.slice(ends.length)",
+      "replace": "rest = rest.slice(part.length)",
+      "expect": "FAIL burns: each fails alone"
+    },
+    {
+      "name": "no other way when the node refuses the program",
+      "find": "      if (!(await before(part))) return out\n",
+      "replace": "      return out\n",
+      "expect": "FAIL one that takes no call without a contract is read by Multicall3"
+    },
+    {
+      "name": "the block is asked for again by every read",
+      "find": "  if (!pin.block) {",
+      "replace": "  if (true) {",
+      "expect": "FAIL the caller's pin: the block is asked for once"
+    },
+    {
+      "name": "three of the longest answers do not fit",
+      "find": "export const MAX_TEXT_WHOLE = 7_900",
+      "replace": "export const MAX_TEXT_WHOLE = 8_192",
+      "expect": "FAIL ...and alone, with all the gas, by the program too"
+    },
+    {
+      "name": "no bytes are taken for no text",
+      "find": "unread = empty || ends",
+      "replace": "unread = ends",
+      "expect": "FAIL an address with no contract, which gives no bytes"
+    },
+    {
+      "name": "an old block answers",
+      "find": "if (block.number < atLeast)",
+      "replace": "if (false)",
+      "expect": "FAIL a node behind the block that named the tokens"
+    },
+    {
+      "name": "another chain answers",
+      "find": "if (id !== chainId) throw",
+      "replace": "if (false) throw",
+      "expect": "FAIL ...nor does one on another chain"
+    },
+    {
+      "name": "the reads by Multicall3 are not counted",
+      "find": "      stats.fallback++\n",
+      "replace": "",
+      "expect": "FAIL the reads are counted"
+    },
+    {
+      "name": "no bytes to one question alone are its answer",
+      "find": "(!none && bytesOf(e) === '0x' ? 'burnt' : e)",
+      "replace": "(e)",
+      "expect": "FAIL asked alone by plain calls, no bytes to one question"
+    },
+    {
+      "name": "a call's own limit does not say that it burnt its gas",
+      "find": "${own ? `POP ${push(gas >> 1, 4)}` : '0x01 SHR'}",
+      "replace": "0x01 SHR",
+      "expect": "FAIL a question with an argument"
+    }
+  ]
+}

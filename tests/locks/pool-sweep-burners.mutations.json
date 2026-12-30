@@ -1,0 +1,142 @@
+{
+  "_finding": "28.12, outside review: about twenty tokens an hour whose symbol() burns all its gas outran the pool sweep's cap on requests, so other look-alikes waited for hours. They now cost a list nothing, wait in a line of their own and are asked less often after a few tries, and none is dropped without a word. When one listed token cannot be read, a second one says whether the node is up.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep-burners.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "tokens are read with no gas limit of their own",
+      "find": "readEvidence = readTexts, budget",
+      "replace": "readEvidence = (q) => readTexts({ ...q, fetchImpl: async (u, i) => (/\"eth_call\",\"params\":.{2}\"data\"/.test(i.body) ? { ok: false, status: 400 } : q.fetchImpl(u, i)) }), budget",
+      "expect": "FAIL with all the gas once, and under the limit the other times"
+    },
+    {
+      "name": "a token that broke under the limit is never asked with all the gas",
+      "find": "ask([a], true)",
+      "replace": "ask([a], false)",
+      "expect": "FAIL one that costs too much for the batch"
+    },
+    {
+      "name": "a token that breaks is taken for one with no text",
+      "find": " else r.unreadable.push(a)\n    }\n",
+      "replace": "\n    }\n",
+      "expect": "FAIL a token that breaks is never dropped without a word"
+    },
+    {
+      "name": "a queued token is asked in every run",
+      "find": "q.gap = q.tries < RETRY_EVERY_RUN ? 1 : q.tries;",
+      "replace": "q.gap = 1;",
+      "expect": "FAIL it is asked every run at first, then after 3, 6 and 12 runs"
+    },
+    {
+      "name": "what a broken token did say is not looked at",
+      "find": "if (said.has(a)) r.evidence.set(a, x)\n      else if",
+      "replace": "if",
+      "expect": "FAIL one whose symbol breaks and whose name resembles"
+    },
+    {
+      "name": "one line for all queued tokens",
+      "find": "due.filter((a) => state.retry[a].failed !== 'limit' && !state.retry[a].daily).slice(0, RETRY_PER_RUN)",
+      "replace": "due.slice(0, RETRY_PER_RUN).filter((a) => state.retry[a].failed !== 'limit' && !state.retry[a].daily)",
+      "expect": "FAIL a token that waits for another reason does not wait for them"
+    },
+    {
+      "name": "the queue takes all the time of a run",
+      "find": ", deadlineMs == null ? null : deadlineMs * QUEUE_SHARE)",
+      "replace": ")",
+      "expect": "FAIL they take their part of the requests and of the time"
+    },
+    {
+      "name": "one listed token says whether the node is up",
+      "find": "for (const a of known) {",
+      "replace": "for (const a of known.slice(0, 1)) {",
+      "expect": "FAIL the first cannot be read: the second is asked"
+    },
+    {
+      "name": "the sweep names one listed token only",
+      "find": "[...new Set([[...regSet][0], [...regSet].at(-1)])]",
+      "replace": "[[...regSet][0]]",
+      "expect": "FAIL ...so the contract moves on and the token waits in the queue"
+    },
+    {
+      "name": "a look-alike read by half is kept on its ticker",
+      "find": "registry, chain, STRONG_KINDS)",
+      "replace": "registry, chain)",
+      "expect": "FAIL none is kept on a borrowed ticker"
+    },
+    {
+      "name": "a text read at an old block is an answer",
+      "find": "whole, atLeast: head, stats })",
+      "replace": "whole, stats })",
+      "expect": "FAIL a block behind the head the pools were read up to is no answer"
+    },
+    {
+      "name": "an address with no contract is taken for one short of gas",
+      "find": "(whole || !r.broken.get(a).empty) && ",
+      "replace": "",
+      "expect": "FAIL an address with no contract is asked again, with the others"
+    },
+    {
+      "name": "the node's chain is not asked",
+      "find": "if (id !== chainId) { noHead()",
+      "replace": "if (false) { noHead()",
+      "expect": "FAIL a node of another chain"
+    },
+    {
+      "name": "how the texts were read is not kept",
+      "find": "  noteTextReads(state, stats, nowIso)\n",
+      "replace": "",
+      "expect": "FAIL stp-health says it after one run"
+    },
+    {
+      "name": "an address with no contract ends in the alarm",
+      "find": "    if (noCode) {",
+      "replace": "    if (false) {",
+      "expect": "FAIL it leaves the queue after a day of runs"
+    },
+    {
+      "name": "an address with no contract is never looked at again",
+      "find": ".slice(0, Math.max(0, NO_CONTRACT_PER_RUN - again.length))",
+      "replace": ".slice(0, 0)",
+      "expect": "FAIL ...it is not asked before its day is over"
+    },
+    {
+      "name": "an address with no contract is looked at in every run",
+      "find": "!(startedAt - Date.parse(x.asked) < NO_CONTRACT_EVERY_MS)",
+      "replace": "true",
+      "expect": "FAIL ...it is not asked before its day is over"
+    },
+    {
+      "name": "a run looks at all of them",
+      "find": ".slice(0, Math.max(0, NO_CONTRACT_PER_RUN - again.length))",
+      "replace": "",
+      "expect": "FAIL a run looks at so many of them and no more"
+    },
+    {
+      "name": "not the longest unasked first",
+      "find": ".sort(([, x], [, y]) => (Date.parse(x.asked) || 0) - (Date.parse(y.asked) || 0))",
+      "replace": "",
+      "expect": "FAIL a run looks at so many of them and no more"
+    },
+    {
+      "name": "addresses with no contract are kept without end",
+      "find": "if (kept.length > NO_CONTRACT_MAX) {",
+      "replace": "if (false) {",
+      "expect": "FAIL past the most that are kept"
+    },
+    {
+      "name": "one that has a contract by then gets one try",
+      "find": "if (!x.empty && state.retry[a]?.daily)",
+      "replace": "if (false)",
+      "expect": "FAIL one that is there by then and cannot be read"
+    },
+    {
+      "name": "an address dropped from the daily look raises no alarm",
+      "find": "        out.given_up++ // an ALARM: nobody looks at it any more\n",
+      "replace": "",
+      "expect": "FAIL past the most that are kept"
+    }
+  ]
+}

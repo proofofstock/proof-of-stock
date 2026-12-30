@@ -26,27 +26,21 @@
     },
     {
       "name": "a mixed UNKNOWN asks the human alone (what time can clear is dropped)",
-      "find": "    const timeHeld = unread.some((x) => x.reason !== 'no_source' && !(wantsWallet && x.reason === 'buyer_unknown')) || (!strictHeld && !wantsWallet)\n",
-      "replace": "    const timeHeld = !strictHeld\n",
+      "find": "    if (c.time && !(none && b.code === 'buy_unverified')) out.push(",
+      "replace": "    if (c.time && !c.human && !(none && b.code === 'buy_unverified')) out.push(",
       "expect": "FAIL no_source with pool_not_tracked (code buy_unknown): ask_human, then ask_again_later, never ask_again_later alone"
     },
     {
       "name": "a mixed UNKNOWN only asks again later (the old answer: strict counted only when it was the sole cause)",
-      "find": "    if (strictHeld) out.push(step('ask_human'))\n",
-      "replace": "    if (strictHeld && !timeHeld) out.push(step('ask_human'))\n",
+      "find": "    if (c.human || (none && b.code === 'buy_unverified')) out.push(step('ask_human', { otherIssuer: c.otherIssuer }))\n",
+      "replace": "    if ((c.human && !c.time) || (none && b.code === 'buy_unverified')) out.push(step('ask_human', { otherIssuer: c.otherIssuer }))\n",
       "expect": "FAIL no_source with pool_not_tracked (code buy_unknown): ask_human, then ask_again_later, never ask_again_later alone"
     },
     {
       "name": "no_source calls the human even with strict off",
-      "find": "(b.policy && b.policy.strict === true && unread.some((x) => x.reason === 'no_source'))",
-      "replace": "unread.some((x) => x.reason === 'no_source')",
+      "find": "strict: Boolean(b.policy && b.policy.strict === true)",
+      "replace": "strict: true",
       "expect": "FAIL no_source is a strict reason: with strict off it does not call the human (ask again later)"
-    },
-    {
-      "name": "a rule the policy turned off counts as unknown",
-      "find": "b.rules.filter((x) => x && x.enforced && x.ok !== true && x.ok !== false)",
-      "replace": "b.rules.filter((x) => x && x.ok !== true && x.ok !== false)",
-      "expect": "FAIL a rule the policy turned off counts for neither: no_source beside it is still ask_human alone"
     },
     {
       "name": "a passport with no verdict says do_not_buy",
@@ -56,14 +50,14 @@
     },
     {
       "name": "buy_unverified is told to ask again later",
-      "find": "    const strictHeld = b.code === 'buy_unverified' || (",
-      "replace": "    const strictHeld = (",
+      "find": "(c.human || (none && b.code === 'buy_unverified'))",
+      "replace": "(c.human)",
       "expect": "FAIL ...and so for the answer code buy_unverified alone (strict by default on Base)"
     },
     {
       "name": "a ready-to-call retry without strict is put back after ask_human",
-      "find": "    if (strictHeld) out.push(step('ask_human'))\n",
-      "replace": "    if (strictHeld) out.push(step('ask_human'), step('decide_with_check_before_buy', { tool: 'check_before_buy', args: { chain, token, usd } }))\n",
+      "find": "    if (c.human || (none && b.code === 'buy_unverified')) out.push(step('ask_human', { otherIssuer: c.otherIssuer }))\n",
+      "replace": "    if (c.human || (none && b.code === 'buy_unverified')) out.push(step('ask_human', { otherIssuer: c.otherIssuer }), step('decide_with_check_before_buy', { tool: 'check_before_buy', args: { chain, token, usd } }))\n",
       "expect": "FAIL UNKNOWN only because strict refused a rule with no source: ask your human, and nothing in next is callable (no tool, no args)"
     },
     {
@@ -74,13 +68,13 @@
     },
     {
       "name": "a strict-only UNKNOWN asks again instead of asking the human",
-      "find": "    if (strictHeld) out.push(step('ask_human'))\n",
-      "replace": "    if (strictHeld) out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))\n",
+      "find": "    if (c.human || (none && b.code === 'buy_unverified')) out.push(step('ask_human', { otherIssuer: c.otherIssuer }))\n",
+      "replace": "    if (c.human || (none && b.code === 'buy_unverified')) out.push(step('ask_again_later', { tool: 'check_before_buy', after_s: ASK_AGAIN_S, args: { chain, token, usd } }))\n",
       "expect": "FAIL UNKNOWN only because strict refused a rule with no source: ask your human, and nothing in next is callable (no tool, no args)"
     },
     {
       "name": "ask_human loses its note",
-      "find": "  if (NOTE_OF[action]) s.note = NOTE_OF[action]\n",
+      "find": "  if (NOTE_OF[action]) s.note = action === 'ask_human' && o.otherIssuer === true ? OTHER_ISSUER_NOTE : NOTE_OF[action]\n",
       "replace": "",
       "expect": "FAIL UNKNOWN only because strict refused a rule with no source: ask your human, and nothing in next is callable (no tool, no args)"
     }

@@ -1,0 +1,268 @@
+{
+  "_finding": "The bulk test an outsider runs against us (28.12) is worth something only if it catches a service that lies: a false listed whatever excuse comes with it, a missed listing, a wrong issuer, a wrong digest. And it must never call an unread source agreement, or say exit 0 on too little. Outside review, 29.12: a second answer of ours cleared a false listed, a group we failed to supply or to answer passed unseen, and what others send reached the terminal.",
+  "target": "scripts/check-us.mjs",
+  "runner": [
+    "node",
+    "scripts/check-us.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a yes that must not be is no longer caught",
+      "find": "if (a?.listed === true && (e.state",
+      "replace": "if (a?.listed === null && (e.state",
+      "expect": "FAIL listed for a copy: false_listed, exit 1"
+    },
+    {
+      "name": "a stale answer excuses a false listed",
+      "find": "if (a?.listed === true && (e.state",
+      "replace": "if (a?.listed === true && a.definite && (e.state",
+      "expect": "FAIL a false listed that calls itself stale is still false_listed"
+    },
+    {
+      "name": "a missed listing passes",
+      "find": "if (!a.listed && e.state !== 'not_listed') return { outcome: 'disagrees', why: 'missed_listing' }",
+      "replace": "if (!a.listed && e.state !== 'not_listed') return { outcome: 'agrees', why: 'missed_listing' }",
+      "expect": "FAIL not listed for a real one: missed_listing, exit 1"
+    },
+    {
+      "name": "the issuer we name is not compared",
+      "find": "if (a.listed && a.issuer !== e.issuer)",
+      "replace": "if (a.listed && !a.issuer)",
+      "expect": "FAIL listed, but by another issuer: wrong_issuer, exit 1"
+    },
+    {
+      "name": "the digest is not compared",
+      "find": "|| l.sha256 !== a.digest)",
+      "replace": "|| !a.digest)",
+      "expect": "FAIL right verdicts under a wrong digest: wrong_digest"
+    },
+    {
+      "name": "an unread source counts as nothing found",
+      "find": "if (unread.length) return { state: 'unknown'",
+      "replace": "if (unread.length > 9) return { state: 'unknown'",
+      "expect": "FAIL Ondo's list unread: a not listed address on Robinhood Chain could not be checked"
+    },
+    {
+      "name": "an unknown right answer agrees",
+      "find": "if (e.state === 'unknown') return { outcome: 'could_not_check', why: e.why }",
+      "replace": "if (e.state === 'unknown') return { outcome: 'agrees', why: e.why }",
+      "expect": "FAIL the Base node down: nothing on Base agrees, exit 2"
+    },
+    {
+      "name": "a node on another chain is believed",
+      "find": "!== CHAINS[chain].id) throw",
+      "replace": "=== 0) throw",
+      "expect": "FAIL a node on another chain is not used"
+    },
+    {
+      "name": "a stale answer agrees",
+      "find": "if (!a.definite) return",
+      "replace": "if (!a.definite && a.listed === null) return",
+      "expect": "FAIL a stale answer is no verdict"
+    },
+    {
+      "name": "Retry-After is ignored",
+      "find": "await io.wait(Math.max(1, seconds) * 1000)",
+      "replace": "await io.wait(1000)",
+      "expect": "FAIL a 429 is waited out as long as Retry-After says"
+    },
+    {
+      "name": "the seed is left out of the draw",
+      "find": "const label = `${o.seed}|${chain}|${group}`",
+      "replace": "const label = `${chain}|${group}`",
+      "expect": "FAIL another seed draws another sample"
+    },
+    {
+      "name": "the draw is not repeatable",
+      "find": "k: sha256(`${label}|${a}`)",
+      "replace": "k: randomBytes(8).toString('hex')",
+      "expect": "FAIL the same seed draws the same sample, in the same order"
+    },
+    {
+      "name": "a disagreement exits 0",
+      "find": "? EXIT.DISAGREE : missingOf",
+      "replace": "? EXIT.AGREE : missingOf",
+      "expect": "FAIL one disagreement is exit 1 whatever else happened"
+    },
+    {
+      "name": "too few compared exits 0",
+      "find": "missingOf(rows).length ? EXIT.NOT_ENOUGH : EXIT.AGREE",
+      "replace": "EXIT.AGREE",
+      "expect": "FAIL a service that gives no verdict at all: exit 2"
+    },
+    {
+      "name": "a list cut at a full page is used",
+      "find": "if (!cursor && body.tokens.length < size) return out",
+      "replace": "if (!cursor) return out",
+      "expect": "FAIL a full page that names no next one may be a list cut short"
+    },
+    {
+      "name": "the record keeps the node's whole URL",
+      "find": "new URL(o.nodes[c]).host",
+      "replace": "o.nodes[c]",
+      "expect": "FAIL ...and only the host of a node, never its URL"
+    },
+    {
+      "name": "a second reading that failed clears a disagreement",
+      "find": "if (j.outcome !== 'agrees') continue\n",
+      "replace": "if (j.outcome === 'disagrees') continue\n",
+      "expect": "FAIL ...a source that could not be read again clears nothing"
+    },
+    {
+      "name": "our second answer clears our first",
+      "find": "j = judge(r, e, r.answer, again)",
+      "replace": "j = judge(r, e, await askUs(asking, r), again)",
+      "expect": "FAIL a false listed under a made-up digest stands, whatever we would answer later"
+    },
+    {
+      "name": "a changed list is never read again",
+      "find": "if (differ.length) {",
+      "replace": "if (differ.length > 1e9) {",
+      "expect": "FAIL a list that changed during the run"
+    },
+    {
+      "name": "a redirect is followed",
+      "find": "redirect: 'manual', ",
+      "replace": "",
+      "expect": "FAIL a redirect is not followed: no verdict"
+    },
+    {
+      "name": "the answer's chain is not compared",
+      "find": " || b.chain !== p.chain)",
+      "replace": ")",
+      "expect": "FAIL an answer about the other chain is no verdict"
+    },
+    {
+      "name": "the answer's address is not compared",
+      "find": " || addressOf(b.address) !== p.address",
+      "replace": "",
+      "expect": "FAIL an answer about another address is no verdict"
+    },
+    {
+      "name": "the list our digest names is not compared",
+      "find": "if (a.digest_of !== name || !a.digest)",
+      "replace": "if (!a.digest)",
+      "expect": "FAIL the right digest under another list's name is no verdict"
+    },
+    {
+      "name": "a CSV row of another width is used",
+      "find": "if (rest.some((r) => r.length !== head.length))",
+      "replace": "if (rest.some((r) => r.length > 99))",
+      "expect": "FAIL a CSV row of another width leaves Ondo's list unread"
+    },
+    {
+      "name": "an entry with no address is dropped",
+      "find": "if (addresses.includes(null)) throw new Said('an entry has no address')\n      const good = /** @type {string[]} */ (addresses)",
+      "replace": "const good = /** @type {string[]} */ (addresses.filter(Boolean))",
+      "expect": "FAIL an entry with no address leaves the list unread, never shorter"
+    },
+    {
+      "name": "an empty group passes",
+      "find": "if (!agree.some((r) => r.chain === g.chain",
+      "replace": "if (rows.some((r) => r.group === g.group && r.chain === g.chain) && !agree.some((r) => r.chain === g.chain",
+      "expect": "FAIL a look-alike file that is empty is not a full pass"
+    },
+    {
+      "name": "a look-alike the issuer lists counts as a refusal tested",
+      "find": " && r.expected.state === g.state",
+      "replace": "",
+      "expect": "FAIL a look-alike file filled with the issuer's own tokens tests no refusal"
+    },
+    {
+      "name": "a misshapen look-alike file is taken for an empty one without a word",
+      "find": "if (!Array.isArray(body.entries)) throw new Said('no entries in it')\n  return body.entries",
+      "replace": "return (Array.isArray(body.entries) ? body.entries : [{ chain: 'base', address: CHAINS.base.ordinary[4] }, { chain: 'robinhood', address: DINARI_FACTORY }])",
+      "expect": "FAIL a look-alike file that is misshapen is not a full pass"
+    },
+    {
+      "name": "the user's own unanswered addresses pass",
+      "find": "if (own) out.push",
+      "replace": "if (own > 1e9) out.push",
+      "expect": "FAIL an address of the user's own with no verdict is exit 2"
+    },
+    {
+      "name": "an own address the sample drew too loses its mark",
+      "find": "else if (p.own) had.own = true",
+      "replace": "",
+      "expect": "FAIL ...also when the sample drew the same address"
+    },
+    {
+      "name": "the last line leaves the groups out",
+      "find": "By group, in that order: ${tally.map(",
+      "replace": "By group, in that order: ${[].map(",
+      "expect": "FAIL the last line counts asked, compared, no verdict and not checked"
+    },
+    {
+      "name": "only C0 is cleaned",
+      "find": "/[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}]/gu",
+      "replace": "/[\\x00-\\x1f]/g",
+      "expect": "FAIL ...nor from an answer of ours that is printed whole"
+    },
+    {
+      "name": "lines are printed as they come",
+      "find": "print(clean(line))",
+      "replace": "print(line)",
+      "expect": "FAIL ...nor from an answer of ours that is printed whole"
+    },
+    {
+      "name": "the record keeps raw characters",
+      "find": "record.replace(/[^\\x20-\\x7e\\n]/g,",
+      "replace": "record.replace(/[^\\s\\S]/g,",
+      "expect": "FAIL ...nor from an answer of ours that is printed whole"
+    },
+    {
+      "name": "any error's own text is told",
+      "find": "if (e instanceof Said) return e.message",
+      "replace": "if (e instanceof Error) return e.message",
+      "expect": "FAIL a node that fails with its URL in the error"
+    },
+    {
+      "name": "a JSON error quotes the answer",
+      "find": "throw new Said('the answer is not JSON')",
+      "replace": "throw new Said(`not JSON: ${text.slice(0, 200)}`)",
+      "expect": "FAIL a node that fails with its URL in the error"
+    },
+    {
+      "name": "a usage error repeats the value",
+      "find": "one with no value: ${arg.split('=')[0].slice(0, 80)}",
+      "replace": "one with no value: ${arg.slice(0, 80)}",
+      "expect": "FAIL a node URL that cannot be used is exit 3 and is not repeated: --Base-RPC"
+    },
+    {
+      "name": "the record's path is not tried first",
+      "find": "if (o.json) try",
+      "replace": "if (o.json === '') try",
+      "expect": "FAIL bad usage is exit 3 before anything is read: --json"
+    },
+    {
+      "name": "a body has no limit",
+      "find": "if (size > MAX_BYTES) throw",
+      "replace": "if (size < 0) throw",
+      "expect": "FAIL a body past the limit is dropped while it arrives"
+    },
+    {
+      "name": "the node is asked its chain every time",
+      "find": "ids[chain] ??= call(",
+      "replace": "ids[chain] = call(",
+      "expect": "FAIL the nodes are called with a pause before each call"
+    },
+    {
+      "name": "the User-Agent goes to us alone",
+      "find": "headers: { ...init.headers, 'user-agent': o.userAgent }",
+      "replace": "headers: { ...init.headers, ...(url.startsWith(SITE) ? { 'user-agent': o.userAgent } : {}) }",
+      "expect": "FAIL the User-Agent names the script and nothing else"
+    },
+    {
+      "name": "the command to ask again is printed for a wrong digest alone",
+      "find": "    if (r.outcome === 'disagrees') {\n",
+      "replace": "    if (r.why === 'wrong_digest') {\n",
+      "expect": "FAIL under each disagreement, whatever its kind"
+    },
+    {
+      "name": "the command to ask again names no address",
+      "find": "check-us.mjs --address=${r.chain}:${r.address}`)",
+      "replace": "check-us.mjs`)",
+      "expect": "FAIL under each disagreement, whatever its kind"
+    }
+  ]
+}

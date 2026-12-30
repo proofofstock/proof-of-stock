@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "a batch split again at multicall's own chunk",
-      "find": "balanceCall(t, wallet)), block.number, { chunk: size }); break }",
-      "replace": "balanceCall(t, wallet)), block.number); break }",
-      "expect": "FAIL each batch of SCAN_BATCH reads is one node call"
+      "find": "block.number, { chunk: size })\n            if (smaller)",
+      "replace": "block.number)\n            if (smaller)",
+      "expect": "FAIL a node that takes no call without a contract is read by Multicall3"
     },
     {
       "name": "batches of 100 again",
@@ -68,8 +68,8 @@
     },
     {
       "name": "a refused batch fails the chain at once",
-      "find": "            if (next >= size || now() > deadline) throw e\n",
-      "replace": "            throw e\n",
+      "find": "            if (late() || next >= size) out = true\n",
+      "replace": "            out = true\n",
       "expect": "FAIL a batch the node refuses is asked again at half the size"
     },
     {
@@ -80,7 +80,7 @@
     },
     {
       "name": "the smaller size forgotten after the scan",
-      "find": "            stepped.set(chain, { size, until: now() + SCAN_BATCH_STEP_HOLD_MS })\n",
+      "find": "            if (smaller) holdStep(chain, size, deadline - budgetMs)\n",
       "replace": "",
       "expect": "FAIL ...the smaller size kept for the chain"
     },
@@ -101,6 +101,30 @@
       "find": "  const configured = batch == null ? scanBatchOf(env) : batch\n",
       "replace": "  const configured = batch == null ? SCAN_BATCH : batch\n",
       "expect": "FAIL STP_SCAN_BATCH: unset is 500"
+    },
+    {
+      "name": "the first smaller size held for an hour",
+      "find": "until: t + (again ? SCAN_BATCH_STEP_HOLD_MS : SCAN_BATCH_FIRST_HOLD_MS)",
+      "replace": "until: t + SCAN_BATCH_STEP_HOLD_MS",
+      "expect": "FAIL ...for two minutes the first time"
+    },
+    {
+      "name": "a size needed again held for two minutes only",
+      "find": "until: t + (again ? SCAN_BATCH_STEP_HOLD_MS : SCAN_BATCH_FIRST_HOLD_MS)",
+      "replace": "until: t + SCAN_BATCH_FIRST_HOLD_MS",
+      "expect": "FAIL ...and for an hour when a scan after that needs it again"
+    },
+    {
+      "name": "a token not reached remembered as one that did not answer",
+      "find": "unread.filter((a) => !notReached.has(a))",
+      "replace": "unread",
+      "expect": "FAIL ...and a token that was only not reached"
+    },
+    {
+      "name": "a scan that ran out on the way down remembers nothing",
+      "find": "        if (!res && smaller) holdStep(chain, size, deadline - budgetMs)\n",
+      "replace": "",
+      "expect": "FAIL a node that takes 100 reads a call and no program"
     }
   ]
 }

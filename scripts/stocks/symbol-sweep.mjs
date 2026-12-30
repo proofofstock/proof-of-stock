@@ -21,21 +21,25 @@
 //     called: the published rule (evm/core/stocks/impostor.mjs) decides later, in the impostor list, exactly as it does
 //     for the collector's tokens. The sweep only discovers addresses.
 //   - ⚠ THE TEXT COMES FROM THE CHAIN, NOT FROM THE PROVIDER. For each new candidate the sweep reads symbol() and name()
-//     on chain (text-evidence.mjs, one multicall). Only a token whose text the chain returned is offered to the list
-//     (text_from: 'chain'); one the chain could not answer is kept with the provider's text and text_from: 'provider',
-//     so it is retried next run, but it is never listed on a provider's word.
+//     on chain (text-read-all.mjs, all at one block; a token that breaks fails alone). Only a token whose text the chain
+//     returned is offered to the list (text_from: 'chain'); one the chain could not answer is kept with the provider's text
+//     and text_from: 'provider', so it is retried next run, but it is never listed on a provider's word. One whose symbol()
+//     or name() could not be read is not one without it: `text_unread` says so, and it is asked again (`alone_at`: when a
+//     token last had its turn alone).
 //
 // ⚠ A DEADLINE (12.12): the list step waits for this sweep, and on Base the 400 DexScreener queries and the GeckoTerminal
 // pages took the whole step, so the list checked nothing and was not written twice a day (the runs where GeckoTerminal
 // was due). runSweep takes `deadlineAt` (impostor-list.mjs sweepPlan): no query starts past it, DexScreener stops early
 // enough to leave GeckoTerminal its pages when it is due, and both cursors stay where the run stopped, so the next run
-// carries on. A due GeckoTerminal that asked nothing stays due.
+// carries on. A due GeckoTerminal that asked nothing stays due. The chain is read after the search, so that read has a limit
+// of its own (text-read-all.mjs READ_MS).
 //
 // State: <root>/stock-peg/swept-tokens.json (our data root, inside the backed-up stock-peg/), written whole.
 // Never on a request path: the impostor list's entry point calls it, on its hourly timer.
 import fs from 'node:fs'
 import path from 'node:path'
-import { readTextEvidence, decodeText } from './text-evidence.mjs'
+import { decodeText } from './text-evidence.mjs'
+import { readAllTexts } from './text-read-all.mjs'
 
 export const SWEEP_FILE = 'swept-tokens.json'
 export const DS_PACE_MS = 1_100
@@ -53,6 +57,8 @@ export const DS_SEARCH_CAP = 30
 export const GECKO_SEARCH_PAGE = 20
 export const GECKO_MAX_SWEEP_PAGES = 5
 export const SWEEP_MAX_TOKENS = 5_000
+/** Tokens whose text was not read, named in the run's summary; `not_read` counts them all. */
+const NAMED = 10
 const TIMEOUT_MS = 8_000
 const ADDR = /^0x[0-9a-f]{40}$/
 
@@ -190,9 +196,10 @@ export async function searchSymbols ({ queries, slug, network, registrySet, fetc
 }
 
 /**
- * Fold one run's finds into the state. `evidence`: Map address -> text evidence (text-evidence.mjs) for the tokens
+ * Fold one run's finds into the state. `evidence`: Map address -> its texts (text-read-all.mjs) for the tokens
  * asked on chain this run. A token's text is the chain's once the chain has answered; it never goes back to a
- * provider's. first_seen_at keeps the earliest run that found it.
+ * provider's. A text that was not read is never written as one the token does not have. first_seen_at keeps the earliest
+ * run that found it.
  */
 export function mergeSweep (state, found, evidence, nowIso) {
   const tokens = { ...(state.tokens || {}) }
@@ -206,13 +213,18 @@ export function mergeSweep (state, found, evidence, nowIso) {
     if (!prev && Object.keys(tokens).length >= SWEEP_MAX_TOKENS) continue
     if (!prev) added++
     const sources = [...new Set([...(prev ? prev.sources || [] : []), ...f.sources])].sort()
-    if (prev && prev.text_from === 'chain') { tokens[a] = { ...prev, last_seen_at: nowIso, sources }; continue }
+    const turn = ev && ev.alone ? { alone_at: nowIso } : prev && prev.alone_at ? { alone_at: prev.alone_at } : {}
+    if (prev && prev.text_from === 'chain' && !(prev.text_unread && fromChain)) { tokens[a] = { ...prev, last_seen_at: nowIso, sources, ...turn }; continue }
     if (fromChain) confirmed++
+    // A part of the text read before stays when this read gave only the other part.
+    const had = prev && prev.text_unread ? prev : {}
     tokens[a] = {
-      symbol: fromChain ? chainSymbol : f.symbol,
-      name: fromChain ? chainName : f.name,
+      symbol: fromChain ? chainSymbol ?? had.symbol ?? null : f.symbol,
+      name: fromChain ? chainName ?? had.name ?? null : f.name,
       text_from: fromChain ? 'chain' : 'provider',
       ...(fromChain ? { block_number: ev.block_number } : {}),
+      ...(fromChain && ev.unread ? { text_unread: true } : {}),
+      ...(fromChain && !ev.unread ? {} : turn),
       first_seen_at: prev && prev.first_seen_at ? prev.first_seen_at : nowIso,
       last_seen_at: nowIso,
       sources,
@@ -236,7 +248,7 @@ export function sweptForList (state, registrySet) {
  * One sweep for a chain: search, read the new finds on chain, fold, write. Returns a summary for the journal.
  * `chainCfg`: CHAINS[chain] (stock-peg.mjs). Skipped (never throws) when POS_SYMBOL_SWEEP=0.
  */
-export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env = process.env, now = () => Date.now(), sleep, readEvidence = readTextEvidence, registry = null, deadlineAt = Infinity, clock = Date.now }) {
+export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env = process.env, now = () => Date.now(), sleep, readEvidence = readAllTexts, registry = null, deadlineAt = Infinity, clock = Date.now }) {
   if (env.POS_SYMBOL_SWEEP === '0') return { chain, skipped: 'POS_SYMBOL_SWEEP=0' }
   const reg = registry || await chainCfg.read(fetchImpl, { chainId: chainCfg.chainId })
   const registrySet = new Set(reg.map((r) => String(r.address).toLowerCase()))
@@ -247,13 +259,17 @@ export async function runSweep ({ chain, chainCfg, dir, fetchImpl = fetch, env =
   const s = await searchSymbols({ queries, slug: chainCfg.slug, network: chainCfg.gecko, registrySet, fetchImpl, ...(sleep ? { sleep } : {}),
     geckoBudget: gecko ? GECKO_SWEEP_BUDGET[chain] || 0 : 0, geckoCursor: state.gecko_cursor, dsCursor: state.ds_cursor, crowdedCursor: state.gecko_crowded_cursor, deadlineAt, clock })
   // Ask the chain about every find whose text it has not answered yet (new ones and earlier provider-only ones).
-  const ask = [...s.found.keys()].filter((a) => !(state.tokens[a] && state.tokens[a].text_from === 'chain'))
-  const evidence = ask.length ? await readEvidence({ chain, chainId: chainCfg.chainId, addresses: ask, fetchImpl, env }) : new Map()
+  // All of them: a list longer than one read is read in several, and what a run did not get to is asked by the next.
+  const ask = [...s.found.keys()].filter((a) => !(state.tokens[a] && state.tokens[a].text_from === 'chain' && !state.tokens[a].text_unread))
+  const last = (a) => Date.parse(state.tokens[a]?.alone_at) || 0
+  const evidence = ask.length ? await readEvidence({ chain, chainId: chainCfg.chainId, addresses: ask, known: [...registrySet], last, fetchImpl, env, clock, ...(sleep ? { sleep } : {}) }) : new Map()
+  const notRead = ask.filter((a) => !evidence.has(a) || evidence.get(a).unread)
   const at = new Date(t).toISOString()
   const m = mergeSweep(state, s.found, evidence, at)
   // A run that asked GeckoTerminal at all (a 429 on the first page included) spent its turn: the next is 6 hours on.
   writeSweep(dir, { ...m.state, gecko_cursor: s.gecko_cursor, gecko_crowded_cursor: s.gecko_crowded_cursor, ds_cursor: s.ds_cursor, swept_at: at,
     gecko_swept_at: s.asked.geckoterminal ? at : state.gecko_swept_at ?? null })
-  return { chain, queries: queries.length, crowded: s.crowded, gecko: gecko ? 'due' : 'not due', asked: s.asked, failed: s.failed, found: s.found.size, new: m.added, read_on_chain: evidence.size, tokens: Object.keys(m.state.tokens).length,
+  return { chain, queries: queries.length, crowded: s.crowded, gecko: gecko ? 'due' : 'not due', asked: s.asked, failed: s.failed, found: s.found.size, new: m.added, read_on_chain: ask.length - notRead.length, tokens: Object.keys(m.state.tokens).length,
+    ...(notRead.length ? { not_read: notRead.length, not_read_tokens: notRead.slice(0, NAMED) } : {}),
     ...(s.cut.dexscreener || s.cut.geckoterminal ? { cut_by_deadline: Object.keys(s.cut).filter((k) => s.cut[k]) } : {}) }
 }

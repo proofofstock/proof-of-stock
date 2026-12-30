@@ -1,0 +1,16 @@
+{
+  "_finding": "11.12: a new source on Base starts START_LOOKBACK blocks back, not at its factory's first block. Moved here with the code on 28.12.",
+  "target": "scripts/stocks/pool-ranges.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a new source on Base starts at block 0",
+      "find": "(START_LOOKBACK[chain] ? Math.max(0, head - START_LOOKBACK[chain]) : 0)",
+      "replace": "0",
+      "expect": "FAIL ...every source starts START_LOOKBACK blocks"
+    }
+  ]
+}

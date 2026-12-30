@@ -181,6 +181,7 @@ import { refusalBeforeGate, CASE_EVENTS } from './input-first.mjs'
 import { TICKER, resolveTokenArg, tickerRefusalBody } from '../evm/core/stocks/ticker-arg.mjs'
 import { createFaultLog, watched } from './route-faults.mjs'
 import { createLimitLog, limitsFileOf } from './limit-refusals.mjs'
+import { secondsUntilRoom } from './free-minute-wait.mjs'
 import { parseInput as parseCheck, currentOf } from '../evm/core/stocks/check-before-buy.mjs'
 import { createB20Reader } from './b20-reader.mjs'
 import { precompileFact, disagrees, DISAGREE_REASON, eventSaltsOf, pinnedSalts } from '../evm/core/stocks/b20-derivation.mjs'
@@ -292,6 +293,7 @@ const STATIC = Object.freeze({
   '/impostors.js': ['impostors.js', 'text/javascript; charset=utf-8'],
   '/buy-key.js': ['buy-key.js', 'text/javascript; charset=utf-8'],
   '/key-qr.js': ['key-qr.js', 'text/javascript; charset=utf-8'],
+  '/integrators.js': ['integrators.js', 'text/javascript; charset=utf-8'],
   // /scan, the wallet scan (apps/stocks-scan-page.mjs): its script and its stylesheet.
   '/scan.js': ['scan.js', 'text/javascript; charset=utf-8'],
   '/scan.css': ['scan.css', 'text/css; charset=utf-8'],
@@ -954,7 +956,11 @@ export function createStocksWeb ({
   // Units charged to a caller with a live pass, counted for its record when the answer is over (by then an MCP request
   // knows its tool). Counted once per request, whatever number of gates charged it.
   const PAY_USE = Symbol('payUse')
+  // What the gates of one request have counted for it so far: an MCP call is counted once for itself and again for its
+  // further units, and a retry costs both (freeMinuteWait).
+  const TAKEN_UNITS = Symbol('takenUnits')
   function noteUse (req, res, key, units) {
+    req[TAKEN_UNITS] = (req[TAKEN_UNITS] || 0) + units
     try {
       if (!x402.enabled || !x402.passActive(key)) return
       if (req[PAY_USE]) { req[PAY_USE].units += units; return }
@@ -1946,6 +1952,12 @@ export function createStocksWeb ({
     charge.units -= back
     return back
   }
+  /** The shared window a client past the cap is counted in: a hash of its key. */
+  function spillShardOf (ip) {
+    let h = 2166136261
+    for (let i = 0; i < ip.length; i++) h = Math.imul(h ^ ip.charCodeAt(i), 16777619)
+    return (h >>> 0) % SPILL_SHARDS
+  }
   /**
    * What a call that was not answered costs a key or a pass: one unit when it was refused for what it asked (a 4xx), so
    * refusals are no free way to ask without end, and nothing when it failed on our side (a 5xx, or a fault). The rest of
@@ -1972,9 +1984,7 @@ export function createStocksWeb ({
       for (let t = from; t <= sec; t++) spill.fill(0, (t % RATE_WINDOW_S) * SPILL_SHARDS, (t % RATE_WINDOW_S + 1) * SPILL_SHARDS)
       spillSec = sec
     }
-    let h = 2166136261
-    for (let i = 0; i < ip.length; i++) h = Math.imul(h ^ ip.charCodeAt(i), 16777619)
-    const s = (h >>> 0) % SPILL_SHARDS
+    const s = spillShardOf(ip)
     let n = 0
     for (let r = 0; r < RATE_WINDOW_S; r++) n += spill[r * SPILL_SHARDS + s]
     if (n + units > cap) return true
@@ -3507,6 +3517,17 @@ export function createStocksWeb ({
   const receiptHeaders = (r, version) => (version === 2 ? (r.headerV2 ? { 'payment-response': r.headerV2 } : {}) : (r.header ? { 'x-payment-response': r.header } : {}))
 
   /**
+   * Retry-After of the free minute's 402: the seconds until this call fits the caller's free minute again, read from the
+   * window the limiter just refused it by (its own, or the shared one past BUCKETS_MAX). No header when no wait helps, a
+   * call that costs more than the whole minute. A browser may read it (exposed beside the payment headers).
+   */
+  function freeMinuteWait (req, key, units) {
+    const b = buckets.get(key), s = b ? 0 : spillShardOf(key)
+    const wait = secondsUntilRoom({ unitsAt: (t) => (b ? b.slots[t % RATE_WINDOW_S] : spill[(t % RATE_WINDOW_S) * SPILL_SHARDS + s]), sec: b ? b.sec : spillSec, nowMs: now(), units: units + (req[TAKEN_UNITS] || 0), cap: RATE.perMinute, windowS: RATE_WINDOW_S })
+    return wait == null ? {} : { 'retry-after': String(wait), 'access-control-expose-headers': PAY_EXPOSE['access-control-expose-headers'] + ', retry-after' }
+  }
+
+  /**
    * Where the free minute ends. Without paid passes this is the plain 429 of every day before. With them, a refused
    * client is shown the 402 that names the pass (x402), and a client that answers with `X-PAYMENT` buys the pass: the
    * purchase settles on chain, this request is then served under the pass's rate, and the settle receipt rides out in
@@ -3613,7 +3634,7 @@ export function createStocksWeb ({
     if (!pay) {
       limitLog.freeRefused(key, units, RATE.perMinute)
       const resource = resourceOf(req), error = 'the free minute is used up; ' + x402.description
-      send(res, 402, x402.accepts({ resource, error }), undefined, { ...headers, ...cors, ...noStore, ...offerHeaders({ resource, error }) })
+      send(res, 402, x402.accepts({ resource, error }), undefined, { ...headers, ...cors, ...noStore, ...offerHeaders({ resource, error }), ...freeMinuteWait(req, key, units) })
       return true
     }
     const capped = failCapped(key)
@@ -4782,7 +4803,7 @@ export function createStocksWeb ({
       if (!integratorsHtml || integratorsHtml.rate !== freeNow) integratorsHtml = { rate: freeNow, html: withPageHead(INTEGRATORS_PATH, integratorsPage({ version: appVersion, freePerMinute: freeNow,
         pass: x402.enabled ? { passRate: x402.passRate, priceUsd: x402.priceUsd, passMinutes: x402.passMinutes } : null,
         signing: Boolean(signedVerdicts.on), easNetwork: easSigner && easSigner.on ? easSigner.network : null,
-        assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })) }
+        assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, beacon: `beacon.js?v=${version('/beacon.js')}`, js: `integrators.js?v=${version('/integrators.js')}` } })) }
       return send(res, 200, integratorsHtml.html, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
     }
     // About (apps/stocks-about-page.mjs, owner 23.12): an AboutPage whose subject is the Organization.

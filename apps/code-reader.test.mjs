@@ -36,6 +36,8 @@ const fresh = () => ({
   failSlotOf: null,
   logsFail: false, // every eth_getLogs answers an error
   maxSpan: null, // a window wider than this is refused in dRPC's words
+  maxArea: null, // more addresses x blocks than this in one eth_getLogs is refused in dRPC's words...
+  areaHttp: false, // ...with HTTP 500 for the whole batch, not an error of the one call
   missingBlock: false, // eth_getBlockByNumber answers null: a node behind
   logsHeadLag: 0, // eth_blockNumber inside a logs batch answers this many blocks behind: a node that has not reached the window
   logsFailFrom: null, // eth_getLogs from this block on answers an error: a later window fails
@@ -62,6 +64,12 @@ const fetchImpl = async (url, init) => {
   // An operator that takes at most so many addresses in one eth_getLogs answers a longer list with HTTP 403, batch and all.
   if (w.maxAddresses != null && (Array.isArray(body) ? body : [body]).some((m) => m.method === 'eth_getLogs' && m.params[0].address.length > w.maxAddresses)) {
     return { ok: false, status: 403, json: async () => ({}), text: async () => 'A maximum of 10 addresses is allowed' }
+  }
+  const areaOf = (m) => m.params[0].address.length * (Number(BigInt(m.params[0].toBlock)) - Number(BigInt(m.params[0].fromBlock)) + 1)
+  const tooLarge = (m) => `eth_getLogs on robinhood is limited to ${w.maxArea} addresses x blocks and this request needs ${areaOf(m)}, narrow the fromBlock/toBlock range or filter on fewer addresses`
+  if (w.maxArea != null && w.areaHttp) {
+    const m = [body].flat().find((x) => x.method === 'eth_getLogs' && areaOf(x) > w.maxArea)
+    if (m) { w.refused = (w.refused || 0) + 1; return { ok: false, status: 500, json: async () => ({}), text: async () => JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: 22, message: tooLarge(m) } }) } }
   }
   const kindOf = (s) => Object.keys(PROXY_SLOTS).find((k) => PROXY_SLOTS[k] === s)
   const one = (m) => {
@@ -91,6 +99,7 @@ const fetchImpl = async (url, init) => {
       if (w.hideLogs) return ok([])
       const q = m.params[0], from = Number(BigInt(q.fromBlock)), to = Number(BigInt(q.toBlock))
       if (w.maxSpan != null && to - from + 1 > w.maxSpan) return err(`range over ${w.maxSpan} blocks is not supported`)
+      if (w.maxArea != null && areaOf(m) > w.maxArea) { w.refused = (w.refused || 0) + 1; return err(tooLarge(m)) }
       if (w.logsFailFrom != null && from >= w.logsFailFrom) return err('internal error')
       if (w.logsOkCalls != null && w.logsOkCalls-- <= 0) return err('internal error')
       if (w.logsDepth != null && from < w.head - w.logsDepth) return err('keyless requests are served for the most recent blocks only')
@@ -251,6 +260,25 @@ worlds[NODE].head = spanFrom + 49 + LOGS_GAP_MAX + 1; t += 300e3; log.length = 0
 await r.refresh('base', ALL)
 check('a gap wider than LOGS_GAP_MAX: a whole read, no logs', base('eth_getLogs').length === 0 && slotReadsOf(P) === 4 && r.status().chains.base.mode === 'full')
 const headNow = worlds[NODE].head
+
+console.log("the host's node on Robinhood Chain limits addresses times blocks (28.12)")
+{
+  // Every free node fails, so the host's node is asked; sixty proxies are watched, all in one eth_getLogs.
+  const many = Array.from({ length: 60 }, (_, i) => '0x' + (0xc0de0000 + i).toString(16).padStart(40, '0'))
+  for (const [name, url, areaHttp, known] of [['its known limit', 'https://lb.drpc.live/robinhood/not-a-real-key', true, true], ['a limit not known, HTTP 500', 'https://area.test/rh', true, false], ['a limit not known, an error of the one call', 'https://area2.test/rh', false, false]]) {
+    const w = worlds[url] = { ...fresh(), head: 9_000, maxArea: 200_000, areaHttp }
+    for (const a of many) { w.code[a] = proxyCode('0a'); w.slot[a] = { eip1967: I1 } }
+    let at = 1e12
+    const reader = createCodeReader({ fetchImpl, env: { STP_RPC_ROBINHOOD: url }, now: () => at, paceMs: 0, notYetPauseMs: 0, freeRpcs: { robinhood: [] } })
+    await reader.refresh('robinhood', many)
+    w.head += 4_500; at += 300e3; log.length = 0
+    w.slot[many[7]] = { eip1967: I2 }; w.events.push({ address: many[7], topic: UPGRADE_TOPICS.Upgraded, block: 9_001 })
+    await reader.refresh('robinhood', many)
+    const wide = log.filter((x) => x.node === url && x.method === 'eth_getLogs')
+    check(`${name}: the logs are read in windows that fit, and an upgrade among them is seen`, reader.status().chains.robinhood?.mode === 'events' && reader.get('robinhood', many[0])?.block === 13_500 && reader.get('robinhood', many[7])?.implementation === I2 && wide.length > 0, JSON.stringify({ s: reader.status().chains, n: wide.length, refused: w.refused }))
+    check(`...${known ? 'and no request is spent on a refusal' : 'after a refusal'}`, known ? !w.refused : w.refused > 0, String(w.refused))
+  }
+}
 
 console.log('per chain')
 await r.refresh('robinhood', [P])

@@ -44,13 +44,13 @@
     },
     {
       "name": "a later provider answer overwrites the chain's text",
-      "find": "    if (prev && prev.text_from === 'chain') { tokens[a] = { ...prev, last_seen_at: nowIso, sources }; continue }",
+      "find": "    if (prev && prev.text_from === 'chain' && !(prev.text_unread && fromChain)) { tokens[a] = { ...prev, last_seen_at: nowIso, sources, ...turn }; continue }",
       "replace": "",
       "expect": "FAIL a chain answer is never replaced by a provider's text later; first seen stays, sources grow"
     },
     {
       "name": "the chain is asked again about what it already answered",
-      "find": "  const ask = [...s.found.keys()].filter((a) => !(state.tokens[a] && state.tokens[a].text_from === 'chain'))",
+      "find": "  const ask = [...s.found.keys()].filter((a) => !(state.tokens[a] && state.tokens[a].text_from === 'chain' && !state.tokens[a].text_unread))",
       "replace": "  const ask = [...s.found.keys()]",
       "expect": "FAIL the next run does not ask the chain again about what it answered"
     },

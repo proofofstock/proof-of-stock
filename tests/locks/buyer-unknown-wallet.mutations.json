@@ -8,20 +8,20 @@
   "mutations": [
     {
       "name": "no pass_wallet for buyer_unknown",
-      "find": "    if (wantsWallet) out.push(step('pass_wallet',",
+      "find": "    if (c.wallet) out.push(step('pass_wallet',",
       "replace": "    if (false) out.push(step('pass_wallet',",
       "expect": "FAIL only the buyer unknown, no wallet given"
     },
     {
       "name": "asking again as it is beside the wallet",
-      "find": " && !(wantsWallet && x.reason === 'buyer_unknown')) || (!strictHeld && !wantsWallet)",
-      "replace": ") || !strictHeld",
+      "find": "    if (c.time && !(none && b.code === 'buy_unverified')) out.push(",
+      "replace": "    if ((c.time || c.wallet) && !(none && b.code === 'buy_unverified')) out.push(",
       "expect": "FAIL only the buyer unknown, no wallet given"
     },
     {
       "name": "the wallet asked though one was given",
-      "find": "const wantsWallet = b.wallet_checked === false && ",
-      "replace": "const wantsWallet = ",
+      "find": "walletGiven: b.wallet_checked !== false",
+      "replace": "walletGiven: false",
       "expect": "FAIL ...a wallet was given"
     }
   ]

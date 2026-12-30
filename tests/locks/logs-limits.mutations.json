@@ -1,0 +1,52 @@
+{
+  "_finding": "28.12: the host's keyed drpc.org node takes several contracts in one eth_getLogs on Robinhood Chain only up to 200,000 addresses x blocks (HTTP 500, code 22). Asked wider for a group, it refused, and the windows were found by halves again and again, every hour. What is known of a node, and what its refusal teaches.",
+  "target": "scripts/stocks/logs-limits.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/logs-limits.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the known limit is forgotten: a refused call every hour",
+      "find": "Object.freeze({ robinhood: 200_000 })",
+      "replace": "Object.freeze({})",
+      "expect": "FAIL no call is spent on a refusal"
+    },
+    {
+      "name": "a window for several contracts is as wide as for one",
+      "find": "Math.floor(area / Math.max(1, addresses))",
+      "replace": "area",
+      "expect": "FAIL a window for several contracts is that number over how many there are"
+    },
+    {
+      "name": "the refusal of addresses x blocks is not read",
+      "find": "if (area && Number(area[1]) >= LEAST_BLOCKS * addresses)",
+      "replace": "if (false)",
+      "expect": "FAIL the real words of a refusal are read: addresses x blocks"
+    },
+    {
+      "name": "the refusal of blocks is not read",
+      "find": "if (span && Number(span[1]) >= LEAST_BLOCKS)",
+      "replace": "if (false)",
+      "expect": "FAIL ...and blocks alone"
+    },
+    {
+      "name": "a later, larger number widens the limit",
+      "find": "limits.area = Math.min(limits.area, Number(area[1]))",
+      "replace": "limits.area = Number(area[1])",
+      "expect": "FAIL a larger number later never widens what is known"
+    },
+    {
+      "name": "an absurdly small limit is kept: every later window of the run is one block",
+      "find": "Number(area[1]) >= LEAST_BLOCKS * addresses",
+      "replace": "Number(area[1]) > 0",
+      "expect": "FAIL a refusal that names an absurdly small limit"
+    },
+    {
+      "name": "an absurdly small limit of blocks is kept",
+      "find": "Number(span[1]) >= LEAST_BLOCKS",
+      "replace": "Number(span[1]) > 0",
+      "expect": "FAIL a limit under LEAST_BLOCKS for each contract"
+    }
+  ]
+}

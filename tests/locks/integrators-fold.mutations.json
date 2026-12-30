@@ -1,0 +1,28 @@
+{
+  "_finding": "Owner, 30.12: the long sections of /integrators are closed; a link that points at one must open it, or the link leads to a closed line.",
+  "target": "apps/stocks-web/integrators.js",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the address is not read on arrival",
+      "find": "open(location.hash)\n    addEventListener",
+      "replace": "addEventListener",
+      "expect": "FAIL script: the section named in the address"
+    },
+    {
+      "name": "a hash change opens nothing",
+      "find": "addEventListener('hashchange', () => open(location.hash))",
+      "replace": "addEventListener('hashchange', () => {})",
+      "expect": "FAIL script: a change of the hash"
+    },
+    {
+      "name": "a repeated press opens nothing",
+      "find": "if (a) open(",
+      "replace": "if (!a) open(",
+      "expect": "FAIL script: a second press"
+    }
+  ]
+}

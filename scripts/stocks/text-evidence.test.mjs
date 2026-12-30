@@ -5,7 +5,8 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { readTextEvidence, decodeText, decodeDecimals } from './text-evidence.mjs'
+import { decodeText, decodeDecimals } from './text-evidence.mjs'
+import { readCaseEvidence } from './text-read-all.mjs'
 import { ONCHAIN } from './onchain-pools.mjs'
 import { fakeChain } from './test-fake-chain.mjs'
 import { recordCases, pendingCaseAddresses } from '../../evm/core/stocks/history.mjs'
@@ -30,16 +31,15 @@ console.log('reading the chain')
   chain.set(X, '0x313ce567', w(6))
   chain.set(Y, '0x95d89b41', abiString('TSLA'))
   chain.set(Y, '0x06fdde03', abiString('Totally Not Tesla'))
-  const ev = await readTextEvidence({ chain: 'base', chainId: 8453, addresses: [X, Y], collector: new Map([[X, { symbol: 'NVDAc', name: 'NVIDIA  Corporation' }], [Y, { symbol: 'TSLA', name: 'Tesla' }]]), fetchImpl: chain.fetch(async () => new Response('', { status: 404 })), env: {} })
+  const { evidence: ev } = await readCaseEvidence({ chain: 'base', chainId: 8453, addresses: [X, Y], collector: new Map([[X, { symbol: 'NVDAc', name: 'NVIDIA  Corporation' }], [Y, { symbol: 'TSLA', name: 'Tesla' }]]), fetchImpl: chain.fetch(async () => new Response('', { status: 404 })), env: {} })
   const x = ev.get(X), y = ev.get(Y)
   check('each address gets the raw bytes of symbol() and name(), the block and its hash', x && x.block_number === chain.block && x.block_hash === chain.hash && /^0x[0-9a-f]+$/.test(x.symbol_return) && decodeText(x.symbol_return) === 'NVDAc' && decodeText(x.name_return) === 'NVIDIA Corporation', JSON.stringify(x))
   check('...compared with the collector\'s text after normalising both (spaces), and a mismatch is said, not hidden', x.matches_collector === true && y.matches_collector === false)
   check('...with a command that asks the chain again, and on Base no archive node is needed', /^cast call --block \d+ 0x(e1){20} 'symbol\(\)\(string\)' --rpc-url https:\/\//.test(x.reproduce) && x.needs_archive_rpc === false && x.chain_id === 8453)
   check('...and decimals(), in the same call: the number where it answers, null where it does not (never a guess)', x.decimals === 6 && y.decimals === null, JSON.stringify([x.decimals, y.decimals]))
-  const ok = (data) => ({ success: true, data })
-  check('decimals: a uint8 only, from a call that succeeded; a word over 255, a short or missing return is null', decodeDecimals(ok('0x' + w(18))) === 18 && decodeDecimals(ok('0x' + w(256))) === null && decodeDecimals(ok('0x12')) === null && decodeDecimals(null) === null && decodeDecimals({ success: false, data: '0x' + w(18) }) === null && decodeDecimals(ok('0x' + w(0))) === 0)
-  const down = await readTextEvidence({ chain: 'base', addresses: [X], fetchImpl: async () => new Response('', { status: 503 }), env: {} })
-  check('the chain unreachable: no evidence at all, never a guess', down.size === 0)
+  check('decimals: a uint8 only, from a call that answered; a word over 255, a short or missing return is null', decodeDecimals('0x' + w(18)) === 18 && decodeDecimals('0x' + w(256)) === null && decodeDecimals('0x12') === null && decodeDecimals('0x') === null && decodeDecimals(null) === null && decodeDecimals('0x' + w(0)) === 0)
+  const down = await readCaseEvidence({ chain: 'base', addresses: [X], fetchImpl: async () => new Response('', { status: 503 }), env: {} })
+  check('the chain unreachable: no evidence at all, never a guess', down.evidence.size === 0 && down.not_read.join() === X)
   check('on Robinhood Chain replaying needs an archive node, and says so', ONCHAIN.robinhood.archive === false)
 }
 

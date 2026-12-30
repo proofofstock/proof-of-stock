@@ -1,0 +1,22 @@
+{
+  "_finding": "28.12: the site's code reader asks up to a hundred addresses over 5,000 blocks in one eth_getLogs, and the host's node on Robinhood Chain serves 200,000 addresses x blocks. The refusal comes with HTTP 500, whose words were not read, so its last fallback failed instead of narrowing.",
+  "target": "apps/code-reader.mjs",
+  "runner": [
+    "node",
+    "apps/code-reader.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the window is as wide for sixty addresses as for one",
+      "find": "Math.min(per, watched.length))",
+      "replace": "1)",
+      "expect": "FAIL ...and no request is spent on a refusal"
+    },
+    {
+      "name": "the words of an HTTP error are not read",
+      "find": "new Error(words ?? 'rpc_http')",
+      "replace": "new Error('rpc_http')",
+      "expect": "FAIL a limit not known, HTTP 500: the logs are read in windows that fit"
+    }
+  ]
+}

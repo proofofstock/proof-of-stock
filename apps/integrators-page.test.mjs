@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb, FREE_PER_MINUTE } from './stocks-web.mjs'
-import { integratorsPage, RESALE_FRESH_S, INTEGRATORS_PATH, POWERED_BY, RESALE_TERMS } from './stocks-integrators-page.mjs'
+import { integratorsPage, KIT_SAMPLES, RESALE_FRESH_S, INTEGRATORS_PATH, POWERED_BY, RESALE_TERMS } from './stocks-integrators-page.mjs'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { openApiOf, ON_BEHALF_NOT_ON, ON_BEHALF_REF } from './x402-discovery.mjs'
@@ -33,7 +33,7 @@ const check = (label, cond, detail) => { if (cond) { passed++; console.log('  ok
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-integrators-'))
 const text = (h) => h.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, ' ')
 /** A page's numbers outside <code>: a code span is a parameter or a status, not a figure. */
-const pageNumbers = (html) => numbersIn(text(html.replace(/<code>[\s\S]*?<\/code>/g, ' ')))
+const pageNumbers = (html) => numbersIn(text(html.replace(/<code[^>]*>[\s\S]*?<\/code>/g, ' ')))
 const numbersIn = (t) => [...t.matchAll(/(?<![\w.\-])\d+(?:\.\d+)?(?![\w\-]|\.\d)/g)].map((m) => Number(m[0]))
 const ASSETS = { css: 'a.css', docsCss: 'b.css', beacon: 'c.js' }
 /**
@@ -49,6 +49,70 @@ const redistributionWithoutBulk = (t) => {
 const PASS = { priceUsd: 0.037, passMinutes: 13, passRate: 777 }
 const ALLOWED = new Set([FREE_PER_MINUTE, DEFAULT_UNITS_PER_MINUTE, DEFAULT_WEBHOOKS_MAX, RESALE_FRESH_S, ANSWER_TTL_S, OBO_MIN_CHARS, OBO_MAX_CHARS, OBO_KEEP_DAYS, PASS.priceUsd, PASS.passMinutes, PASS.passRate])
 
+console.log('the two kits')
+{
+  const html = integratorsPage({ version: '0', assets: ASSETS, freePerMinute: FREE_PER_MINUTE, pass: PASS })
+  check('both kits are on the page and linked from the top', ['venue', 'agent'].every((id) => html.includes(`id="${id}"`) && html.includes(`href="integrators#${id}"`)))
+  const shown = [...html.matchAll(/<pre class="ap-code"><code>([\s\S]*?)<\/code><\/pre>/g)].map((m) => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'))
+  check('every sample is shown as it is written', shown.length === 6 && Object.values(KIT_SAMPLES).every((s) => shown.includes(s)))
+  /** @param {string} code @param {string} name */
+  const load = (code, name, fetch) => new Function('fetch', code + '; return ' + name)(fetch)
+  const answer = (body, ok = true) => async (url) => { asked.push(String(url)); return { ok, headers: { get: () => '7' }, json: async () => body } }
+  const asked = []
+  const venue = (body, ok) => load(KIT_SAMPLES.venue, 'checkToken', answer(body, ok))('base', '0xabc')
+  check('venue: a listed answer', (await venue({ listed: true, code: 'issuer_listed', symbol: 'X' })).state === 'issuer_listed')
+  check('venue: a look-alike names the listed contract', (await venue({ listed: false, code: 'imitates', impostor: { imitates_symbol: 'X', listed_address: '0xdef' } })).useInstead === '0xdef')
+  check('venue: neither is not in the registry', (await venue({ listed: false, code: 'not_listed', impostor: null })).state === 'not_in_registry')
+  check('venue: an old list is no answer, even for a listed address', (await venue({ listed: true, code: 'list_stale' })).state === 'no_answer')
+  check('venue: a list not read is no answer, never "not in the registry"', (await venue({ listed: false, code: 'cannot_tell' })).state === 'no_answer')
+  check('venue: a refused call is no answer, never "not listed"', (await venue({ code: 'issuer_listed' }, false)).state === 'no_answer')
+  check('venue: it asks /verify for that chain and address', asked[0] === 'https://proofofstock.com/verify?chain=base&address=0xabc')
+  const agent = async (body, ok) => (await load(KIT_SAMPLES.agent, 'mayBuy', answer(body, ok))('base', '0xabc', 5)).buy
+  check('agent: it buys on allow only', (await agent({ decision: 'allow' })) === true && (await agent({ decision: 'unknown' })) === false && (await agent({ decision: 'deny' })) === false)
+  check('a call that fails on the network is no answer and no buy', (await load(KIT_SAMPLES.venue, 'checkToken', async () => { throw new Error('down') })('base', '0xabc')).state === 'no_answer' && (await load(KIT_SAMPLES.agent, 'mayBuy', async () => { throw new Error('down') })('base', '0xabc', 5)).buy === false)
+  check('agent: a refused call never buys', (await agent({ decision: 'allow' }, false)) === false)
+}
+
+console.log('the quick start')
+{
+  const html = integratorsPage({ version: '0', assets: { ...ASSETS, js: 'integrators.js?v=x' }, freePerMinute: FREE_PER_MINUTE })
+  check('three ways in, each with its own panel, and the script that switches them', ['venue', 'agent', 'key'].every((r) => html.includes(`data-role="${r}"`) && html.includes(`data-panel="${r}"`)) && html.includes('<script src="integrators.js?v=x" defer>'))
+  check('every copy button names a block on the page', [...html.matchAll(/data-copy="([^"]+)"/g)].length === 3 && [...html.matchAll(/data-copy="([^"]+)"/g)].every((m) => html.includes(`id="${m[1]}"`)))
+  // The script against a page of stand-ins: what it shows and what it would copy.
+  /** @returns {any} */
+  const el = (attrs = {}) => ({ attrs, hidden: false, disabled: false, value: '', textContent: '', src: '', on: {}, getAttribute (k) { return this.attrs[k] ?? null }, setAttribute (k, v) { this.attrs[k] = v }, addEventListener (e, f) { this.on[e] = f } })
+  const tabs = ['venue', 'agent'].map((r) => el({ 'data-role': r })), panels = ['venue', 'agent'].map((r) => el({ 'data-panel': r })), chains = ['base', 'robinhood'].map((c) => el({ 'data-chain': c }))
+  const byId = { 'qs-address': el(), 'qs-badge': el(), 'qs-badge-code': el(), 'qs-note': el() }, copy = el({ 'data-copy': 'qs-badge-code' })
+  const root = { querySelectorAll: (s) => ({ '[data-role]': tabs, '[data-panel]': panels, '[data-chain]': chains, '[data-copy]': [copy] })[s] || [], querySelector: () => copy }
+  const address = '0x' + 'Ab'.repeat(20)
+  byId['qs-address'].value = address
+  new Function('document', 'navigator', fs.readFileSync(new URL('./stocks-web/integrators.js', import.meta.url), 'utf8'))({ getElementById: (id) => (id === 'quick' ? root : byId[id] || null) }, {})
+  const code = () => byId['qs-badge-code'].textContent
+  check('script: the panels wait for a choice, and a choice shows its own only', panels.every((p) => p.hidden) && (tabs[1].on.click(), panels[0].hidden && !panels[1].hidden))
+  check('script: the snippet is the badge of the address typed, lower case', code().includes(`badge.svg?chain=base&address=${address.toLowerCase()}`) && !copy.disabled)
+  chains[1].on.click()
+  check('script: the other chain redraws it', code().includes('chain=robinhood&') && byId['qs-badge'].src.includes('chain=robinhood&'))
+  byId['qs-address'].value = '0x12'; byId['qs-address'].on.input()
+  check('script: half an address leaves nothing to copy', code() === '' && copy.disabled && byId['qs-badge'].hidden)
+}
+
+console.log('the long sections are closed, and a link opens its own')
+{
+  const html = integratorsPage({ version: '0', assets: ASSETS, freePerMinute: FREE_PER_MINUTE })
+  const folds = [...html.matchAll(/<details class="ap-sec ap-fold" id="([^"]+)"( open)?>/g)]
+  check('every section under the quick start is a closed <details> with its heading in the summary', folds.map((m) => m[1]).join() === 'venue,agent,key,rules,on-behalf,breaking,powered-by' && folds.every((m) => !m[2]) && [...html.matchAll(/<summary><h2>/g)].length === folds.length)
+  class Element { constructor (hash) { this.hash = hash } closest () { return this } }
+  const venue = { tagName: 'DETAILS', open: false }, key = { tagName: 'DETAILS', open: false }, on = {}
+  const doc = { getElementById: (id) => ({ venue, key })[id] || null, addEventListener: (t, f) => { on[t] = f } }
+  const location = { hash: '#venue' }
+  new Function('document', 'navigator', 'location', 'addEventListener', 'Element', fs.readFileSync(new URL('./stocks-web/integrators.js', import.meta.url), 'utf8'))(doc, {}, location, (t, f) => { on[t] = f }, Element)
+  check('script: the section named in the address is open on arrival', venue.open && !key.open)
+  venue.open = false; location.hash = '#key'; on.hashchange()
+  check('script: a change of the hash opens that section', key.open && !venue.open)
+  on.click({ target: new Element('#venue') })
+  check('script: a second press on the same link opens it again', venue.open)
+}
+
 console.log('the page, pure')
 {
   const html = integratorsPage({ version: '0', assets: ASSETS, freePerMinute: FREE_PER_MINUTE, pass: PASS, signing: true, easNetwork: 'base-sepolia' })
@@ -56,7 +120,7 @@ console.log('the page, pure')
   check('it says plainly that reselling is welcome, at any price', words.includes('Reselling is welcome. Charge your users whatever you like.'))
   check('who it is for: wallets, agent frameworks, MCP hubs, bots, API resellers', ['wallets', 'agent frameworks', 'MCP hubs', 'bots', 'API resellers'].every((w) => words.includes(w)))
   check('the key: its rate is the partner keys\' default, its own bucket', words.includes(`${DEFAULT_UNITS_PER_MINUTE} units a minute`) && /counted for the key alone/.test(words) && words.includes(`${DEFAULT_WEBHOOKS_MAX} signed webhooks`))
-  check('...asked for by mail with name, URL and calls a minute; no sign-up form', html.includes('href="mailto:hello@proofofstock.com') && /your name, a URL, and the calls a minute you expect/.test(words) && !/<form\b|<input\b/.test(html))
+  check('...asked for by mail with name, URL and calls a minute; no sign-up form', html.includes('href="mailto:hello@proofofstock.com') && /your name, a URL, and the calls a minute you expect/.test(words) && !/<form\b|type="email"/.test(html))
   check('the pass it replaces is the x402 configuration\'s', words.includes(`${PASS.priceUsd} USDC for ${PASS.passMinutes} minutes at ${PASS.passRate} units a minute`))
   check('rule 1: attribution, the verdict\'s time (checked_at) and a link', /Attribution\./.test(words) && words.includes('checked_at') && html.includes('href="https://proofofstock.com"'))
   check('rule 2: freshness is RESALE_FRESH_S, and never past valid_until (ANSWER_TTL_S)', words.includes(`older than ${RESALE_FRESH_S} seconds`) && words.includes(`at most ${ANSWER_TTL_S} seconds`) && words.includes('valid_until'))
@@ -66,7 +130,7 @@ console.log('the page, pure')
   check('...and about what proves what: only signed_verdict (or EAS) proves origin, against a trusted key; a plain receipt only the list hash', /Only signed_verdict \(and, on a receipt, its EAS attestation\) proves the answer came from us, and only against a signing key the agent at the end already trusts/.test(words) && /A plain receipt proves less: which issuer list the verdict was decided against, by that list's hash/.test(words))
   check('rule 2: an answer marked no-store is never cached; follow our Cache-Control', /An answer we mark no-store \([^)]*\) is never cached at all: follow our Cache-Control/.test(words))
   check('the header row is honest about what a form can catch, and that such a value is dropped, not refused; never a username', words.includes(`${OBO_NOT_COUNTED}: the call is served as usual, and the answer carries X-POS-On-Behalf-Of-Status: ${OBO_IGNORED}`) && /ignored_personal_looking \. We cannot detect a username, so never send one/.test(words) && OBO_NOT_COUNTED === 'Obvious wallets (EVM, Bitcoin, Solana), hashes and phones are not counted, nor UUIDs and digits-only ids')
-  check('the heading: your own product and price, never your own name (Rule 1 is attribution)', /<h1>Serve our answers in your own product, <em>at your own price<\/em><\/h1>/.test(html) && !/under your own name/i.test(words))
+  check('the heading asks the question in plain words; never your own name (Rule 1 is attribution)', /<h1>Is this token the real stock\? <em>Ask before you list it or buy it<\/em><\/h1>/.test(html) && !/under your own name/i.test(words))
   // The Terms and the page, in the same words (owner, 22.12: "Anyone, under the rules").
   {
     const flat = (s) => s.replace(/\s+/g, ' ')

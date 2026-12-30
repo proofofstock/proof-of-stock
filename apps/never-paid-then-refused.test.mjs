@@ -462,7 +462,8 @@ try {
       const r = await ask({ ...h, ...PAY })
       settling = async () => {}; clock = was; passes.clear()
       const { generated_at: _g, valid_until: _v, ...body } = r.j ?? {}
-      return { body: JSON.stringify(body), r }
+      // next's after_s counts from generated_at, so it moves with the clock like the two times above.
+      return { body: JSON.stringify(body, (k, v) => (k === 'after_s' ? undefined : v)), r }
     }
     const still = await paidWhile(async () => {})
     check('the fixture: a check paid for, with its list proof', still.r.status === 200 && taken.n === 1 && /addresses_sha256/.test(still.body), said(still.r))

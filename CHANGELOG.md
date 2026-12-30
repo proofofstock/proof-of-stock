@@ -25,6 +25,11 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   for it: it has no page, no index entry and no sitemap line until the code it describes is in the build.
   - `scripts/articles-import.mjs` turns an editor's draft into the article file and drops the parts meant only for
     editors (source markers, editor notes, the internal sources list); it refuses a result that still carries one.
+- **A script to test us in bulk without trusting us** (`scripts/check-us.mjs`, `docs/how-to/check-us.md`).
+  One file with no dependencies: it reads the issuers' own lists and the chain, works out the right answer for a random
+  sample of listed addresses and of addresses that must not be listed, and only then asks our public `/api/verify`. It
+  keeps apart what agrees, what disagrees, where we gave no verdict and what it could not check; an unread source is
+  never counted as agreement. The seed repeats a sample, `--json` keeps the record, and the exit codes are closed.
 - **The dividends and splits Coinbase has announced, on every Coinbase token's passport.** The service reads Coinbase's
   public list of corporate actions every five minutes and shows what is announced for a contract and not yet applied:
   the kind, the dates and the rate or ratio as Coinbase gives them, a link to Coinbase's own entry and when it was read.
@@ -38,6 +43,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `/api/status/heartbeat`, `/api/status/limits` and `/api/status/sitemap` are described beside the other monitoring
   routes under `GET /api/status`, and `/api/exam/badge.json` has its own entry under `GET /api/exam`: what each answers,
   its parameters, its cost and its caching. The live audit no longer warns that they are undocumented.
+- **/integrators says what to paste.** It opens with a quick start: pick what you build, then copy (a live badge for a token, the MCP command, or the email for a key). Two kits on the page: for venues, launchpads and wallets (check a contract
+  address before showing it) and for AI agents (check a purchase before signing it), each with its code and what to do
+  with every answer. The page now opens with that question; the resale rules are unchanged.
+- **The long sections of /integrators are closed** (30.12): the quick start stays open and each kit is one line that opens on a press or a link to it.
 - **Alerts for the chains served for verify alone**, while one of them is on: a list that is not read or lost more than
   half, most listings held, readings that are old, nodes that do not agree. The site writes how each chain stands to a
   file on its own host; no answer changes, and with both switches off nothing is written or checked.
@@ -231,6 +240,18 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   "Look-alike · copies …", "Stop. That is a look-alike.", "N wallets bought this look-alike".
 
 ### Fixed
+- **`check_before_buy` no longer says "ask again later" where waiting never helps.** A token another issuer lists
+  (Ondo's on Robinhood Chain, Dinari's on Base) is now `buy_unverified` with the action `ask_human`, and an answer that
+  only lacks your wallet's address is too, with `pass_wallet` in `next`. When another rule is unknown for a reason time
+  can clear, `ask_again_later` still follows. No decision and no rule changed.
+- **`after_s` is the real wait where we know it.** While the issuer's price stands still since the close, it counts to
+  the next opening of the US market (weekends and holidays included), between a minute and a day. Otherwise it stays 60.
+  For a token its issuer priced after the close it is a quarter of an hour on a weekday, or the midnight before the next
+  trading day.
+- **The 402 for a used-up free minute carries `Retry-After`:** the seconds until the same call fits again without paying.
+- **The sentence for a look-alike reads well when the copy has the same symbol:** "It copies X's symbol or name, but it is
+  not the issuer's X."
+- **The sample agent in the how-to has a timeout,** and a 200 that is not JSON is an unknown, not a crash.
 - **The buy skill's command lines no longer crash on Windows as they exit** (flaky `spend.test.mjs`, 25-26.12).
   `agent-wallet.mjs`, `spend.mjs`, `buy.mjs`, `grant.mjs`, `sandbox.mjs` and `dashboard.mjs` ended with `process.exit()`,
   often right after their node calls. On Windows that can race a background thread of Node that is still posting to
@@ -390,6 +411,63 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     and the answer says why.
   - A pass is not sold where the caller's last minute leaves it no room for the call: it gets a 429 with the wait instead.
   - The 402 offer, the prices and what an answered call costs are unchanged.
+- **Every reader of logs knows the host's node limit of addresses times blocks** (28.12). The site's code reader and the
+  buyers' count ask up to a hundred contracts in one log query. On Robinhood Chain the host's node, which they ask last,
+  serves such a query over far fewer blocks, and refuses a wider one in words they did not all know, so the code reader's
+  last fallback failed instead of narrowing. Both now start from a window that fits as many contracts as they name
+  (`scripts/stocks/logs-limits.mjs`), and `RANGE_REFUSED` (`scripts/stocks/rpc-operators.mjs`) reads that refusal too, also
+  when it comes with an HTTP error.
+- **One run of the pool sweep has a cap on all its requests** (28.12). A list with one token in it that cannot be read is
+  asked again in halves, so many such tokens could make one hourly run send thousands of requests. `RUN_BUDGET.requests`
+  counts every request, the text reads and their splitting among them. What the cap cuts is asked by the next run: each
+  contract moves up to its first token that was not read, and nothing is held against a token or a contract. Queued tokens
+  use at most a part of it, so new pools are still read. The run's summary gives `requests`, and `request_cap` when it was
+  reached.
+  - One token that cannot be read, first in a window, was taken for a node that is down, run after run, and its contract
+    did not move. The sweep now asks for a listed token, and for a second one when the first cannot be read: when the node
+    reads one of them, the token that broke goes to the retry queue.
+- **A token that burns its gas no longer holds other look-alikes back** (28.12). The pool sweep read the texts of many
+  tokens in one Multicall3 call, where each call may take all the gas that is left, so one token whose `symbol()` burns it
+  failed the whole list. Such tokens can be made on purpose, and a stream of them outran the cap on requests. The texts are
+  now read by a small program that runs inside the `eth_call` itself (`scripts/stocks/text-batch.mjs`; nothing is
+  deployed): each token has a gas limit and a limit on the length of its answer, so it fails alone, in the same request. A
+  failure under the limit is not taken for "no text": the token is asked once more alone, with all the gas, from a line of
+  its own in the retry queue.
+  - A queued token is asked less often after a few tries: after 3, 6 and 12 runs. It is still given up, by name, after the
+    same day of runs, never dropped without a word.
+  - A token whose symbol was read and whose name was not is kept at once only when what was read puts it on the list. On a
+    borrowed ticker alone it waits for the read with all the gas, so a long or costly `name()` does not hide a look-alike.
+  - The block is asked for once for a list, not once for each read of a part of it.
+  - The queue takes at most a third of a run's time as well as of its requests.
+- **A text read from a node that lags is not an answer** (28.12). A node address can have several nodes behind it. When the
+  one asked for texts was behind the one that gave the head, a new token had no contract there yet, and the sweep took that
+  for "no text" and never read it again. A block older than the head the pools were read up to now reads nothing, and an
+  address that gives no bytes is asked again. The node's chain id is asked in every run and for every list.
+- **`stp-health` says when the node refuses the gas-limited read** (`pool-sweep-reads:<chain>`, 28.12): after one run whose
+  every text read fell back to Multicall3 in the daily message, and as an alert after a second.
+- **A new look-alike is found from its first pool on every pool contract of Robinhood Chain, not only on Uniswap v4**
+  (28.12). The pool sweep read each contract from the chain's first block with one cursor, one contract after another.
+  A long history of old Uniswap v3 pools used up every hourly run, so the contracts after it (Aero, Ramses, SushiSwap,
+  Up, Uniswap v2) had no turn, and a look-alike whose first pool was on one of them could only be found by the symbol
+  search. Every run now reads the newest pools of every contract first. A contract far behind starts that range 16 days
+  under the head and catches up. A new pool is seen by the next hourly run while its contract's newest pools are read up
+  to the head; a contract with more new pools than a run can read falls behind alone and does not hold the others back.
+  - The older pools are read with a guaranteed part of each run and whatever the new ones leave, on every contract. When
+    the two ranges meet they are one again. The budget and the deadline of a run are the same, and contracts that stand
+    at the same block share one log query, so an hour asks the node about as much as before.
+  - The host's node serves a log query only up to so many addresses times blocks: a query for several contracts spans that
+    many fewer blocks, and a refusal for size narrows the window instead of counting against a contract
+    (`scripts/stocks/logs-limits.mjs`).
+  - A copy first met in a newer pool takes the block and the time of an older pool once that one is read; until then the
+    time that is known stays.
+  - A token the sweep gave up reading is kept by name (`given_up` in the state file), so nobody has to take it for a token
+    with no pool.
+  - The run's summary says in words how far behind each contract is, for new and for old pools; `stp-health` puts it in
+    the daily message, and alerts (`pool-sweep:<chain>`) only when new pools fall behind over hours of runs, or the
+    sweep does not run at all while it is switched on.
+  - The state file keeps its `cursors` with their old meaning and gains `fresh`, `starts`, `progress` and `given_up`
+    (`scripts/stocks/pool-ranges.mjs`); the release before this one reads the new file and goes on from `cursors`.
+  - `docs/explanation/methodology.md` says what is read, and when a new pool is seen by the next run.
 - **PosGuard testnet anchors check: the clearAnchor simulations are capped per pass** (final review of the PosGuard
   audit fixes, before mainnet). The `posguard:anchors` pass of stp-health simulated `clearAnchor` for every watched
   token at once, so a long watch list could run past the pass's time and call budget. It now simulates at most a fixed
@@ -420,6 +498,28 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   `multiplier_not_pending` holds only when the issuer's record says "none pending" in Robinhood's own word (an empty
   `pendingMultiplier`). A record where the field is missing, null or not a number now answers `unknown` (`no_source`)
   instead of reading as nothing pending. Robinhood's list carries the empty field today, so no answer changes now.
+- **One look-alike can no longer stop the wallet scan of a whole chain** (28.12). A look-alike whose `balanceOf` burns all
+  the gas it is given failed the batch it was read in, and `/scan`, `/api/scan_wallet` and `scan_wallet` answered
+  `node_unavailable` for that chain to everybody. Each balance is now read with its own gas limit. Such a token is counted
+  and named as not read, the verdict is then `incomplete`, never `clean`, and everything else in the wallet is judged as
+  before.
+  - A held token whose `decimals` does not answer leaves its own `amount` null; it failed the scan of that wallet.
+  - A scan makes at most four node calls on a chain past those it reserved, whatever they are for, each taken from the
+    scans' budget. What they do not reach is named as not read.
+  - No call is begun past the scan's time, and none is waited for past it. What was read stands, the rest is named as not
+    read.
+  - One slip of a node no longer has the chain read in small batches for an hour: the same read is asked again first, and
+    a smaller size is kept for two minutes, for an hour only when it is needed again.
+- **One hostile contract can no longer stop the count of a chain's look-alike buyers** (28.12). A forged `Transfer` from a
+  contract that burns its gas failed the same window in every run. Such a sender is now left out, counted in
+  `senders_unchecked`, and the count goes on with everything that was read.
+- **What a token did not say is asked again, in fairer turns** (28.12, outside review).
+  - A new case whose token broke and had no turn alone in this run waits for the next one. It went into the archive with
+    `text_evidence: null` for good.
+  - Look-alikes whose `decimals` broke no longer keep the ones never asked out of a run's budget.
+  - Asked by plain calls, no bytes to one question while another answered is not taken for "it has none".
+  - An address that pools name and that has no contract after a day of runs is no longer in the "given up" alarm. It is
+    kept and looked at once a day, so a look-alike made there after its pool is still found; the run says how many wait.
 - **A person who opens /verify with nothing to check is sent to the check box on the home page** (site review, 27.12),
   not shown a JSON error. Redirected: only a browser that opens the bare address (no parameter, HTML preferred to
   JSON, no payment, claim, login or key header). `/api/verify` is never redirected.
@@ -445,6 +545,16 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The terminal's card shows every value.** On a wide screen a long note made the card's rows wider than the card, so
   the issuer, the prices and the rest of the values were cut off at its right edge. Rows now keep to the card and a long
   value wraps. Phones already wrapped.
+- **One token that burns its gas no longer voids what the others in a list said of themselves** (28.12). After the pool
+  sweep, the other readers of strangers' tokens use the same gas-limited read (`scripts/stocks/text-read-all.mjs`): the
+  symbol sweep, the `text_evidence` of new cases, and the look-alikes' decimals for `/tokenlist-impostors.json`. Each asked
+  its whole list in one Multicall3 call, where one such token failed every other.
+  - A token that breaks among the others is asked once more alone, with all the gas. One that still breaks is "not read": it
+    is counted and named in the journal, never written as a token with no text. The symbol sweep and the decimals ask it
+    again in later runs, those that waited longest first.
+  - The symbol sweep reads every find; it read the first three hundred and left the rest without a word.
+  - A new case whose token's `symbol()` or `name()` could not be read goes in with `text_evidence: null`. A `null` inside the
+    evidence now means that the contract refused the call with all the gas a node gives.
 
 ### Security
 - **An unknown chain is refused before the limit on every route that checks one** (audit of the chain checks, 25.12).

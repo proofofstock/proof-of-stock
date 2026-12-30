@@ -35,8 +35,8 @@
 //   then the host's own node (rpcUrlOf: STP_RPC_<CHAIN>, the keyed node simulate_buy asks), only when every free one
 //   failed. The host's node is any node that is not one of the free ones. A cycle tells a node only the listed tokens'
 //   addresses, never a buyer's. Each node's log span is honoured
-//   (logsSpanFor: at most LOGS_SPAN, and at most what its operator serves); a refusal of the width halves the window
-//   (logsFitting). The site reads no host log-range setting (deployment/layout.test.mjs): LOGS_SPAN is narrow enough
+//   (logs-limits.mjs: at most LOGS_SPAN, and at most what its operator serves for as many addresses as one read names);
+//   a refusal of the width halves the window (logsFitting). The site reads no host log-range setting (deployment/layout.test.mjs): LOGS_SPAN is narrow enough
 //   for every node asked.
 // ⚠ A FREE NODE'S ANSWER IS CONFIRMED (outside review, 14.12). A free node is no one's promise: every slot and code
 //   read a free node answers is read again, at the same block, from a second node of another operator (the next free
@@ -78,7 +78,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { rpcUrlOf, ONCHAIN, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from '../scripts/stocks/onchain-pools.mjs'
-import { logsSpanFor, logsAddressesFor, logsFitting } from '../scripts/stocks/rpc-operators.mjs'
+import { logsAddressesFor, logsFitting, isRangeRefusal } from '../scripts/stocks/rpc-operators.mjs'
+import { logsLimitsFor, windowOf } from '../scripts/stocks/logs-limits.mjs'
 import { DINARI_RPCS } from '../evm/core/stocks/registries.mjs'
 import { keccak256 } from '../evm/core/stocks/evm-tx.mjs'
 import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FULL_READ_EVERY_S, FINGERPRINT_SCHEME, codeKeccak, hasDelegatecall, implementationOf, resolveProxy, fingerprintOf, carriedFingerprint } from '../evm/core/stocks/code-fingerprint.mjs'
@@ -86,6 +87,8 @@ import { PROXY_SLOTS, PROXY_KINDS, BEACON_IMPLEMENTATION_CALL, FULL_READ_EVERY_S
 /** Calls per JSON-RPC batch. */
 export const CHUNK = 200
 export const RPC_TIMEOUT_MS = 10_000
+/** How much of an HTTP error's body is read for a node's refusal of a log window. */
+const ERROR_BODY_CHARS = 64 * 1024
 /** The most bytes one batch answer may be (code answers are the large ones). */
 export const MAX_ANSWER_BYTES = 16 * 1024 * 1024
 /** The code hashes held, at most (tokens and implementations of every chain together). */
@@ -98,7 +101,7 @@ export const CODE_CACHE_MAX = 20_000
  * made without the event stays unseen at most this long, which docs/how-to/re-check-before-signing.md says.
  */
 export const FULL_READ_EVERY_MS = FULL_READ_EVERY_S * 1000
-/** The widest block window one eth_getLogs asks, before a node's own limit (logsSpanFor). */
+/** The widest block window one eth_getLogs asks, before a node's own limit (logs-limits.mjs). */
 export const LOGS_SPAN = 5_000
 /** A gap since the last reading wider than this many blocks is read whole, not through the logs. */
 export const LOGS_GAP_MAX = 20_000
@@ -220,7 +223,13 @@ async function batchCall (fetchImpl, url, calls) {
     r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
       body: JSON.stringify(calls.map(([method, params], id) => ({ jsonrpc: '2.0', id, method, params }))) })
   } catch (_) { throw new Error('rpc_unreachable') }
-  if (!r || !r.ok) throw Object.assign(new Error('rpc_http'), { status: r ? r.status : null })
+  if (!r || !r.ok) {
+    // ⚠ A refusal of a log window's width can come with an HTTP error (dRPC, 500 and code 22): its words are kept, so
+    //   logsFitting narrows the window. Any other HTTP error is one, whatever it says.
+    let words = null
+    try { words = [JSON.parse((await r.text()).slice(0, ERROR_BODY_CHARS))].flat().map((x) => String(x?.error?.message ?? '')).find(isRangeRefusal) } catch (_) {}
+    throw Object.assign(new Error(words ?? 'rpc_http'), { status: r ? r.status : null })
+  }
   const text = await r.text()
   if (text.length > MAX_ANSWER_BYTES) throw new Error('answer_too_large')
   let j
@@ -449,10 +458,11 @@ export function createCodeReader ({ fetchImpl, env = process.env, now = Date.now
   async function upgradeEvents (chain, node, watched, from, to) {
     const changed = new Set()
     if (from > to || !watched.length) return changed
-    const span = logsSpanFor(chain, node.url, LOGS_SPAN)
     // ⚠ Groups as wide as the node's operator takes (logsAddressesFor: publicnode.com ten, 16.12), and batches no larger
     //   than the node's own (its head and the window's block in each, so every part is checked against the window).
     const per = logsAddressesFor(node.url, LOGS_ADDRESSES)
+    // The host's node on Robinhood Chain limits addresses times blocks (28.12): the more addresses, the narrower the window.
+    const span = windowOf(logsLimitsFor(chain, node.url, LOGS_SPAN), Math.min(per, watched.length))
     const groups = []
     for (let i = 0; i < watched.length; i += per) groups.push(watched.slice(i, i + per))
     const room = Math.max(1, (node.batch ?? CHUNK) - 2)

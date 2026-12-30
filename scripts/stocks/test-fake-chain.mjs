@@ -19,7 +19,7 @@ export function sqrtX96For (price1per0, dec0, dec1) {
 // next by-number block requests and eth_calls are answered the way a node behind the head answers them (a block by
 // number is null, a call says `notYetSays`), as a public RPC's lagging node does. `wrongNumber`: a block asked for by
 // number comes back as the one under it.
-export function fakeChain ({ rpc, block = 4242, hash = '0x' + 'b1'.repeat(32) } = {}) {
+export function fakeChain ({ rpc, chainId = 8453, block = 4242, hash = '0x' + 'b1'.repeat(32) } = {}) {
   const table = new Map()
   const log = { blocks: 0, calls: 0, atBlocks: new Set(), heads: 0, notYet: 0 }
   const set = (to, data, ret) => table.set(to.toLowerCase() + ':' + data.toLowerCase(), '0x' + ret)
@@ -50,6 +50,7 @@ export function fakeChain ({ rpc, block = 4242, hash = '0x' + 'b1'.repeat(32) } 
         const req = JSON.parse(init.body)
         const reply = (result) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: req.id, result }) })
         const lagging = () => { if (chain.notYet > 0) { chain.notYet--; log.notYet++; return true } return false }
+        if (req.method === 'eth_chainId') return reply('0x' + chainId.toString(16))
         if (req.method === 'eth_getBlockByNumber') {
           log.blocks++
           const tag = req.params[0]
@@ -63,7 +64,12 @@ export function fakeChain ({ rpc, block = 4242, hash = '0x' + 'b1'.repeat(32) } 
           const [{ to, data }, tag] = req.params
           log.calls++; log.atBlocks.add(tag)
           if (lagging()) return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: req.id, error: { code: -32000, message: chain.notYetSays + ': ' + tag } }) }
-          if (to.toLowerCase() !== MULTICALL3) return reply('0x')
+          // Asked itself: a contract in the table answers or reverts; an address that is not in it has no code, which is no bytes.
+          if (to?.toLowerCase() !== MULTICALL3) {
+            const own = to && table.get(to.toLowerCase() + ':' + data.toLowerCase())
+            if (own || !to || ![...table.keys()].some((k) => k.startsWith(to.toLowerCase() + ':'))) return reply(own || '0x')
+            return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: req.id, error: { code: 3, message: 'execution reverted' } }) }
+          }
           const calls = decodeAggregate3Calldata(data)
           return reply(encodeAggregate3Result(calls.map((c) => {
             const r = table.get(c.to.toLowerCase() + ':' + c.data.toLowerCase())

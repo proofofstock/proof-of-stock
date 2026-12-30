@@ -386,17 +386,29 @@ same rule above. The site reads the result and makes no outbound call for a name
 - The token names in our own dataset.
 - The symbol sweep (`scripts/stocks/symbol-sweep.mjs`): a search of DexScreener and GeckoTerminal for every listed
   symbol, with the text then read on the chain.
-- The pool sweep (`scripts/stocks/pool-sweep.mjs`, since 2026-12-08): every pool-creation event of the chain's pool
+- The pool sweep (`scripts/stocks/pool-sweep.mjs`, since 2026-12-08): the pool-creation events of the chain's pool
   contracts (Uniswap v4's PoolManager `Initialize`, and each v3, concentrated-liquidity or v2 factory's `PoolCreated` or
   `PairCreated`), read from the chain with `eth_getLogs`. A token anyone can buy has a pool, so this sees a copy no
   provider ranks: a launchpad token with one small pool sat beyond every search page. The text is read on the chain,
   and a token is kept only when it resembles a listed one. It runs on Robinhood Chain; on Base the public node refuses
-  `eth_getLogs`, so it runs there only with a node that serves logs. A run stops at a deadline so the hourly list is
-  still built, and the next run carries on from its cursor. A token one read did not answer waits in a retry queue that
-  every run reads first, and is named in an alarm if it is never answered. A token's first-seen time is the time of the
-  block whose pool first named it, so a backfill does not show an old copy as new; when the node does not give that
-  time, the token is kept without one until a later run reads it. The ceiling on kept tokens stops the cursor and
-  raises an alarm; nothing over it is dropped quietly. (Post-deploy audit, 2026-12-09.)
+  `eth_getLogs`, so it runs there only with a node that serves logs.
+  - **What is read.** Every run reads the newest pools of every contract first. A new pool is seen by the next hourly run
+    as long as its contract's newest pools are read up to the head: a contract with a long unread history starts 16 days
+    back and is behind until that is caught up, and so is one that makes more new pools in an hour than a run can read;
+    neither holds the others back. Older pools are read with the rest of each run. While a contract still has unread
+    older pools, a look-alike whose only pools are among them is found by the symbol search and our own dataset, not from
+    the chain. On Robinhood Chain the sweep goes back to the chain's first block; on Base it reads the pools made since a
+    week before it first ran there, not earlier ones. Before 2026-12-28 the contracts were read one after another, so on
+    Robinhood Chain new pools on some of them were not read at all.
+  - **How it stays honest.** A run stops at a deadline so the hourly list is still built, and the next run carries on
+    from where it stopped. A token one read did not answer waits in a retry queue that every run reads first, is asked
+    less often after a few tries, and is named in an alarm if it is never answered. Each token's call has a gas limit, so
+    one that burns its gas, on purpose or not, does not hold up the others; it is asked once more alone, with all the gas
+    the node gives. A token's first-seen time is the time of the block whose pool first named
+    it, so a backfill does not show an old copy as new; a copy first met in a newer pool takes the older pool's time once
+    that pool and its time are read. When the node gives no time for a copy's first pool, the copy is kept without one
+    until a later run reads it. The ceiling on kept tokens stops the cursor and raises an alarm; nothing over it is
+    dropped quietly. (Post-deploy audit, 2026-12-09.)
 
 **The Impostor Report page** (`/impostors`) keeps its notes to one line each (owner, 2026-12-18). The rules they
 stand for, in full:
@@ -845,12 +857,13 @@ ships; earlier changes are listed as the page itself dated them.
 
 | Version | What changed |
 |---|---|
+| 2026-12-28 | The pool sweep reads the newest pools of every pool contract first, then the older ones with the rest of each run (see above, What is read) |
 | 2026-12-24 | Rule v5: a name and symbol that are one ordinary word equal to the ticker (`Root`/`ROOT`) are a borrowed ticker, not a look-alike, except on an address that starts like the issuer's own; `echo` joins the word list. Cases it no longer holds close as `rule_narrowed` |
 | 2026-12-07 | The daily anchor also covers the pool life events and a snapshot of the look-alike list, and says what it does not cover. `check_before_buy` names an allow that rests on rules with nothing to read (`allow_basis`, `unverified_rules`), and a fall pool life is still holding is `unknown` (`pool_fall_pending`), not silence. The pool signals say the hold as it is. New: Assumptions, Glossary, How to reproduce an answer, and what `list_proof` lets you recompute |
 | 2026-12-06 | Metric pools on Robinhood Chain are read from the chain, so the cross-check against an aggregator applies to them too |
 | 2026-12-02 | A pool's rise must hold for 2 hours before `born` or `revived` (`pool-life-v4`) |
 | 2026-12-01 | A pool's fall must hold for 2 hours (6 for a pool that blinks) before `drop` or `drained` |
-| 2026-12-08 | `name_and_symbol`: a token whose name and symbol are both the listed stock's ticker or company name is an impostor; the pool sweep reads every pool-creation event on Robinhood Chain |
+| 2026-12-08 | `name_and_symbol`: a token whose name and symbol are both the listed stock's ticker or company name is an impostor; the pool sweep reads pool-creation events on Robinhood Chain, from the chain's first block, one pool contract after another |
 | 2026-11-26 | A one-word `registry_name` counts only when the symbol backs it |
 | 2026-11-12 | The chain wins over aggregators for a pool both see; `price_evidence`; `registry_name` added |
 | 2026-11-09 | Pools count only against a stablecoin or WETH matched by address; that day's memecoin-priced rows quarantined |

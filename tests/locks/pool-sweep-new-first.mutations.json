@@ -1,0 +1,130 @@
+{
+  "_finding": "28.12: each pool contract of Robinhood Chain was read from block 0 with one cursor, one contract after another, so a long history of old pools on one used up every hourly run and a new look-alike on the contracts after it was not seen from the chain. The run: new pools first, a part kept for the old ones, contracts read together, and none holding another.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-ranges.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "old pools are read before new ones",
+      "find": "  if (groups('old').length) {\n",
+      "replace": "  if (groups('old').length) {\n    await read('old')\n",
+      "expect": "FAIL new pools are asked for before any old one"
+    },
+    {
+      "name": "no part is kept for old pools",
+      "find": "reads: Math.floor(all.reads * OLD_SHARE), ms:",
+      "replace": "reads: 0, ms:",
+      "expect": "FAIL new pools that could use up every hour leave the old ones their part"
+    },
+    {
+      "name": "old pools take every call of the hour",
+      "find": "oldCalls = budget.old ?? Infinity",
+      "replace": "oldCalls = Infinity",
+      "expect": "FAIL an hour asks for old pools at most RUN_BUDGET.old times"
+    },
+    {
+      "name": "what fails for several contracts ends them all",
+      "find": "for (const m of members) m.alone = true; return }",
+      "replace": "for (const m of members) m.ended = true; return }",
+      "expect": "FAIL a node that refuses a query for several contracts"
+    },
+    {
+      "name": "a log of no contract asked for is passed over",
+      "find": "          if (!w.logs.every(contractOf)) throw new RpcError('a log of no contract that was asked for', null, 200)\n",
+      "replace": "",
+      "expect": "FAIL a log that names no contract of the query"
+    },
+    {
+      "name": "a look-alike over the ceiling is counted for the group and again alone",
+      "find": "out.capped -= g.capped || 0; ",
+      "replace": "",
+      "expect": "FAIL a look-alike over the ceiling stops its own contract only"
+    },
+    {
+      "name": "a failure on old pools is hidden by the new ones moving on",
+      "find": "const rangeOf = (m) => (kind === 'fresh' ? m.s : m.s.old)",
+      "replace": "const rangeOf = (m) => m.s",
+      "expect": "FAIL the contract is named stuck for its old pools"
+    },
+    {
+      "name": "a slow node: the asking takes all the time, and nothing is passed",
+      "find": "askTo = askedAt + (timeTo - askedAt) / 2",
+      "replace": "askTo = Infinity",
+      "expect": "FAIL the asking stops in time to read what it named"
+    },
+    {
+      "name": "a copy keeps the time of its newer pool",
+      "find": "      await olderPool(named)\n",
+      "replace": "",
+      "expect": "FAIL ...then the older pool on another contract gives its block"
+    },
+    {
+      "name": "a waiting token keeps its newer pool",
+      "find": "      if (q && q.block != null && block < q.block) { q.block = block; q.source = id }\n",
+      "replace": "",
+      "expect": "FAIL ...and a token that waits in the retry queue keeps its oldest pool"
+    },
+    {
+      "name": "a token most pools share is read in every window",
+      "find": "if (!state.tokens[a] && !over.has(a)) plain.add(a)",
+      "replace": "if (false) plain.add(a)",
+      "expect": "FAIL a token most pools share is read once in a run"
+    },
+    {
+      "name": "every window with a pool costs a read of its own",
+      "find": "names.size < Math.min(MAX_PER_RUN, readsTo - out.reads)",
+      "replace": "names.size < 1",
+      "expect": "FAIL windows with few pools share one read"
+    },
+    {
+      "name": "blocks are passed before their tokens are read",
+      "find": "      let complete = true\n",
+      "replace": "      for (const x of fits) if (x.to >= from) passed(state, placeOf(x.m), kind, from, x.to + 1)\n      save(g)\n      let complete = true\n",
+      "expect": "FAIL killed at each call in turn"
+    },
+    {
+      "name": "a cut holds the whole group: the quiet contracts wait for the busy one",
+      "find": "      const toRead = [...reading]\n",
+      "replace": "      const toRead = [...reading], least = Math.min(...fits.map((x) => x.to))\n      for (const x of fits) x.to = least\n",
+      "expect": "FAIL every copy on a quiet contract is kept by the next run"
+    },
+    {
+      "name": "the busy contract of a group takes every read that is left",
+      "find": "Math.floor(room / members.length)",
+      "replace": "room",
+      "expect": "FAIL every copy on a quiet contract is kept by the next run"
+    },
+    {
+      "name": "a known time is lost while the older one is not read",
+      "find": "else if (t.first_seen_at != null) t.time_due = true",
+      "replace": "else t.first_seen_at = null",
+      "expect": "FAIL the older pool is known, its time is not: the time that was known stays"
+    },
+    {
+      "name": "a time still to be read is not asked again",
+      "find": "t.first_seen_at == null || t.time_due === true",
+      "replace": "t.first_seen_at == null",
+      "expect": "FAIL ...and the next run asks again and has it"
+    },
+    {
+      "name": "a token given up on is forgotten",
+      "find": "    state.given_up[a] = { block, source, at: nowIso }\n",
+      "replace": "",
+      "expect": "FAIL a token given up on keeps its address, contract and block"
+    },
+    {
+      "name": "a token given up on takes its newer pool",
+      "find": "(b == null || g.block < b) ? g : null",
+      "replace": "false ? g : null",
+      "expect": "FAIL ...a newer pool names it and it is read"
+    },
+    {
+      "name": "a token given up on stays named after it was kept or listed",
+      "find": "if (state.tokens[a] || regSet.has(a)) delete state.given_up[a]",
+      "replace": "if (false) delete state.given_up[a]",
+      "expect": "FAIL a token given up on that is kept or listed by now"
+    }
+  ]
+}

@@ -70,7 +70,7 @@ try {
     ['Prompt injection', 'apps/mcp-injection.test.mjs', ['the hostile string never appears raw', 'no string carries a line break, direction control or invisible character', 'every string is bounded', 'the lead holds none of the stranger', 'the error holds none of the stranger', 'summary never stands in for ours', 'code never stands in for ours', 'a label cannot be a link or an image']],
     ['Prompt injection', 'apps/untrusted-text.test.mjs', ['the answer says whose text that is']],
     ['Wallet addresses', 'apps/privacy-page.test.mjs', ['a wallet is never read from a link: every route that takes one refuses it in the URL']],
-    ['Wallet addresses', 'apps/wallet-scan.test.mjs', ['the node is asked through Multicall3 at one pinned block', 'never with a wallet']],
+    ['Wallet addresses', 'apps/wallet-scan.test.mjs', ['the node is asked at one pinned block', 'never with a wallet']],
     ['Wallet addresses', 'apps/stocks-simulate.test.mjs', ['a passed wallet goes only to KyberSwap', 'without a wallet no address of a buyer leaves the server']],
   ]
   for (const [h, file, labels] of TIES) {

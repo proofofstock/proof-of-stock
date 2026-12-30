@@ -38,7 +38,7 @@ import { CHAINS } from './stock-peg.mjs'
 import { recordCases, pendingCaseAddresses, ownRecorded } from '../../evm/core/stocks/history.mjs'
 import { readMirror } from './issuer-mirror.mjs'
 import { ownGuard, factoryCompleteTo, sightingOf } from './issuers-own.mjs'
-import { readTextEvidence } from './text-evidence.mjs'
+import { readCaseEvidence } from './text-read-all.mjs'
 import { fillDecimals } from './impostor-decimals.mjs'
 import { validateV2 } from '../../schemas/v2/validate.mjs'
 import { dataRoot, tokenDataset as tokenDatasetOf } from './data-roots.mjs'
@@ -94,6 +94,10 @@ export function publishOutcome ({ checked, deferred, tokens_scanned: scanned }, 
   if (deferred > 0) return { write: true, level: deferredBefore > 0 ? 'alarm' : 'warn' }
   return { write: true, level: 'ok' }
 }
+
+/** What a run writes to DEFERRED_FILE. `pool_sweep`: whether the pool sweep was on in this run, so that stp-health tells a
+ * list built with the sweep switched off from one before which the sweep did not run (health-check.mjs poolSweepChecks). */
+export const deferredRecord = (chain, generatedAt, addresses, env = process.env) => ({ generated_at: generatedAt, chain, addresses, pool_sweep: Boolean(POOL_SWEEP_ON[chain]?.(env)) })
 
 /** The addresses the last run deferred, from <pegDir>/DEFERRED_FILE; empty when there is none or it cannot be read. */
 export function readDeferred (pegDir, chain) {
@@ -159,8 +163,8 @@ export async function buildImpostorList ({ chain, tokenDataset, fetchImpl = fetc
   }
   // The symbol sweep (symbol-sweep.mjs): tokens the market lists under an issuer symbol that the dataset never saw, with
   // the text their contract returned on chain. They go through exactly the same rule below; nothing else changes.
-  // The pool sweep (pool-sweep.mjs, 08.12): every token that ever got a pool on the chain, read from the pool contracts'
-  // own events, kept when its chain text resembles a listed token. The same shape, the same rule.
+  // The pool sweep (pool-sweep.mjs, 08.12): the tokens of the pools it has read so far from the pool contracts' own
+  // events (new pools first, 28.12), kept when the chain text resembles a listed token. The same shape, the same rule.
   const sweptOnly = new Set(), pooledOnly = new Set()
   for (const [st, only] of [[sweepState, sweptOnly], [poolState, pooledOnly]]) {
     for (const [a, t] of sweptForList(st, regSet)) {
@@ -300,6 +304,20 @@ export function historyNotMigrated (root, dataset) {
   return has(dataset) !== 'no' && has(root) !== 'yes'
 }
 
+/**
+ * What the chain says of the tokens whose case opens or changes kind this run, and the journal's lines about it. A token that
+ * was not read is named there, all of them: its case goes in with `text_evidence: null`, and none is added later. `later`: the
+ * tokens past what one run asks alone; their cases go in with the next run that asks them, not with a null for good.
+ */
+export async function caseTexts ({ chain, chainId, pending, items, registry, ...io }) {
+  if (!pending.length) return { evidence: new Map(), later: new Set(), lines: [] }
+  const { evidence, not_read: notRead, later } = await readCaseEvidence({ chain, chainId, addresses: pending, known: [...registry], collector: new Map(items.map((it) => [it.address, { symbol: it.symbol, name: it.name }])), ...io })
+  const lines = [{ level: 'log', text: '[stock-impostors] text evidence ' + JSON.stringify({ chain, asked: pending.length, read: evidence.size }) }]
+  if (notRead.length) lines.push({ level: 'error', text: `[stock-impostors] WARN ${chain} text evidence: ${notRead.length} new case(s) go in with none, the token's own text was not read: ${notRead.join(', ')}` })
+  if (later.length) lines.push({ level: 'error', text: `[stock-impostors] WARN ${chain} text evidence: ${later.length} new case(s) wait for the next run, their tokens broke and had no turn alone: ${later.join(', ')}` })
+  return { evidence, later: new Set(later), lines }
+}
+
 export function writeAtomically (file, obj) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp-${process.pid}`
@@ -330,6 +348,7 @@ if (isEntryPoint(import.meta.url)) {
     const backfill = process.argv.includes('--pool-backfill')
     const r = await runPoolSweep({ chain, dir: pegDir, registry, chainId: CHAINS[chain].chainId, budget: backfill ? BACKFILL_BUDGET : RUN_BUDGET, deadlineMs: backfill ? BACKFILL_DEADLINE_MS : Math.max(0, Math.min(runDeadlineMs(process.env), plan.sweeps - Date.now())) })
     console.log('[stock-impostors] pool sweep ' + JSON.stringify(r))
+    for (const l of r.progress ?? []) console.log(`[stock-impostors] pool sweep ${chain}: ${l}`)
     // A sweep that could not start, or a pool contract that failed without moving its cursor, stops seeing new copies
     // until someone looks: say it as an alarm, not only in the summary.
     // A token no read answered in RETRY_TRIES runs is out of the queue for good: say that too.
@@ -372,7 +391,7 @@ if (isEntryPoint(import.meta.url)) {
   writeAtomically(path.join(root, 'stock-peg', 'stock-names.json'), namesFile({ ...list, names }))
   writeAtomically(path.join(root, 'stock-peg', INTERNAL_FILE), internal)
   // Written every run, empty when nothing waits, so a carried-over token is never checked first twice.
-  writeAtomically(path.join(root, 'stock-peg', DEFERRED_FILE), { generated_at: list.generated_at, chain, addresses: deferredAddresses })
+  writeAtomically(path.join(root, 'stock-peg', DEFERRED_FILE), deferredRecord(chain, list.generated_at, deferredAddresses))
   // The decimals of the window's look-alikes, for /tokenlist-impostors.json (scripts/stocks/impostor-decimals.mjs): a
   // bounded read each run. A failure here costs the token list only, never this run: a warning, not an alarm.
   try {
@@ -401,9 +420,10 @@ if (isEntryPoint(import.meta.url)) {
     // The history holds open only the deferred tokens' cases, so it is given their addresses (not published).
     const caseList = { ...list, deferred_addresses: deferredAddresses, undecided_addresses: undecidedAddresses }
     const pending = pendingCaseAddresses({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, coListed, coFailed: coFailed.length > 0, own })
-    const textEvidence = pending.length ? await readTextEvidence({ chain, chainId: CHAINS[chain].chainId, addresses: pending, collector: new Map(list.items.map((it) => [it.address, { symbol: it.symbol, name: it.name }])) }) : new Map()
-    const h = recordCases({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence, coListed, coFailed: coFailed.length > 0, own })
-    if (pending.length) console.log('[stock-impostors] text evidence ' + JSON.stringify({ chain, asked: pending.length, read: textEvidence.size }))
+    const texts = await caseTexts({ chain, chainId: CHAINS[chain].chainId, pending, items: list.items, registry: registryAddresses })
+    const textEvidence = texts.evidence
+    const h = recordCases({ root, list: caseList, registry: registryAddresses, chainId: CHAINS[chain].chainId, at, validate: validateV2, log: console.error, textEvidence, later: texts.later, coListed, coFailed: coFailed.length > 0, own })
+    for (const l of texts.lines) console[l.level](l.text)
     console.log('[stock-impostors] history ' + JSON.stringify({ chain, ...h }))
     if (h.invalid) process.exitCode = 1
   } catch (e) { console.error('[stock-impostors] ALARM case archive not written: ' + (e && e.message || e)); process.exitCode = 1 }

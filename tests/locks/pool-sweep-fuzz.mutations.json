@@ -1,0 +1,28 @@
+{
+  "_finding": "28.12, outside review: the guarantee of the pool sweep (no look-alike lost, no block said to be read that was not) is held on random made-up chains with a fixed seed, not only on the cases somebody thought of.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep-fuzz.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a contract that is cut moves past its unread tokens",
+      "find": "        x.to = fit.to\n",
+      "replace": "        x.to = to\n",
+      "expect": "FAIL no look-alike is lost"
+    },
+    {
+      "name": "a token no read answered is not queued",
+      "find": "      toRetry(a, blockOf(a), sourceOf(a), answeredHere)\n",
+      "replace": "      if (!state.retry[a]) continue\n",
+      "expect": "FAIL no look-alike is lost"
+    },
+    {
+      "name": "one block more than was asked is passed",
+      "find": "passed(state, placeOf(x.m), kind, from, x.to + 1)",
+      "replace": "passed(state, placeOf(x.m), kind, from, x.to + 2)",
+      "expect": "FAIL the file never says that a block was read"
+    }
+  ]
+}

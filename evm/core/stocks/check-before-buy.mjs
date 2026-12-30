@@ -23,6 +23,7 @@ import { marketBlock, REFERENCE_FROZEN } from './market-block.mjs'
 
 /** The three decisions. */
 import { codeFields, buyCodeOf } from './answer-codes.mjs'
+import { clearsOf } from './unknown-clears.mjs'
 import { TICKER, TICKER_REFUSALS } from './ticker-arg.mjs'
 import { sentenceSymbol } from './untrusted-text.mjs'
 import { chainsFor, hasSequencer } from './chains.mjs'
@@ -1003,13 +1004,13 @@ export function allowBasisOf (decision, rules) {
 }
 
 /**
- * The answer's code (answer-codes.mjs): buy_unverified when the decision is unknown only because of rules that hold on
- * nothing to read (every unchecked enforced rule is `no_source`): asking again changes nothing, so the action is
- * ask_human, whose to choose between no buy and the weaker `strict: false`. Any other unknown is buy_unknown.
+ * The answer's code (answer-codes.mjs): buy_unverified when the decision is unknown only for reasons asking again never
+ * changes (unknown-clears.mjs): rules that hold on nothing to read, a token another issuer lists, a rule that needs the
+ * buyer's address while none was given. The action is then ask_human: buy nothing and do not retry the call as it is.
+ * An unknown with any reason time can clear is buy_unknown, ask_again_later. `walletGiven`: the answer's wallet_checked.
  */
-export function answerCodeOf (decision, rules) {
-  const unk = decision === 'unknown' ? rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false) : []
-  return unk.length && unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis)) ? 'buy_unverified' : buyCodeOf(decision)
+export function answerCodeOf (decision, rules, { walletGiven = true } = {}) {
+  return decision === 'unknown' && !clearsOf(rules, { walletGiven }).time ? 'buy_unverified' : buyCodeOf(decision)
 }
 
 /** deny when an enforced rule failed; unknown when none failed and one could not be checked; allow only when all held. */
@@ -1046,7 +1047,10 @@ export function leadOf (a) {
  */
 export const BUYER_UNKNOWN_HINT = 'Repeat with wallet, your public address, to check transfers_allow_buyer for that buyer.'
 export function buyerUnknownOf (a) {
-  return Boolean(a && a.decision === 'unknown' && a.wallet_checked === false && Array.isArray(a.rules) && a.rules.some((x) => x && x.enforced && x.rule === 'transfers_allow_buyer' && x.ok == null && x.reason === 'buyer_unknown'))
+  if (!(a && a.decision === 'unknown' && a.wallet_checked === false && Array.isArray(a.rules))) return false
+  // On a token another issuer lists a wallet changes nothing: only the human can go on.
+  if (a.rules.some((x) => x && x.reason === 'other_issuer')) return false
+  return a.rules.some((x) => x && x.enforced && x.rule === 'transfers_allow_buyer' && x.ok == null && x.reason === 'buyer_unknown')
 }
 function leadWords (a) {
   const chain = CHAINS[a.chain]
@@ -1075,7 +1079,7 @@ function leadWords (a) {
   if (a.decision === 'deny') return `DENY for ${what}: ${on.filter((x) => x.ok === false).map(ruleWords).join('; ')}. ${cover ? cover + ' ' : ''}${tail}`
   const unk = on.filter((x) => x.ok !== true)
   const co = on.find((x) => x.rule === 'issuer_listed' && x.reason === 'other_issuer')
-  if (co) return `UNKNOWN for ${what}: the contract is on ${co.evidence.listed_by}'s own list, not ${ISSUER_OF_CHAIN[a.chain]}'s; this check reads only ${ISSUER_OF_CHAIN[a.chain]}'s list, quote and rules on this chain, so ${unk.length} enforced rules could not be checked. No evidence, no allow. ${tail}`
+  if (co) return `UNKNOWN for ${what}: the contract is on ${co.evidence.listed_by}'s own list, not ${ISSUER_OF_CHAIN[a.chain]}'s; this check reads only ${ISSUER_OF_CHAIN[a.chain]}'s list, quote and rules on this chain, so ${unk.length} enforced rules could not be checked.${clearsOf(on, { walletGiven: a.wallet_checked === true }).time ? '' : ' Asking again will not change it: it is your human\'s choice.'} No evidence, no allow. ${tail}`
   // Only rules with nothing to read stop it (strict, on by default on Base): asking again changes nothing, so say whose
   // choice it is and what each choice means (code buy_unverified, action ask_human).
   if (unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis))) return `UNKNOWN for ${what}: no rule failed, but ${unk.map((x) => x.rule).join(' and ')} ${unk.length === 1 ? 'rests' : 'rest'} on nothing to read (${own}'s token list carries no halt and no pending multiplier), and strict is on${a.policy_source && a.policy_source.strict === 'default' ? ` by default on ${chain}` : ''}. Asking again will not change it: it is your human's choice, no buy, or policy.strict: false, the weaker check under which ${unk.length === 1 ? 'it holds' : 'they hold'} as not_reported. No evidence, no allow. ${tail}`
@@ -1124,7 +1128,7 @@ export function assemble ({ input, sim, passport, current = null, now, links = {
   const v = sim.verdict || {}
   const co = coListingOf(input, sim)
   const a = {
-    summary: '', decision, ...codeFields(answerCodeOf(decision, rules)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd,
+    summary: '', decision, ...codeFields(answerCodeOf(decision, rules, { walletGiven: Boolean(input.wallet) })), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd,
     symbol: bound && v.listed === true ? v.symbol ?? null : null, issuer: co ? co.label : ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
@@ -1156,7 +1160,7 @@ export function assembleNoVerdict ({ input, body, now, links = {} }) {
   const rules = [listed, ...RULE_NAMES.slice(1).map((n) => (enforcedOf(n, input.policy) ? notReached(n) : r(n, null, { reason: 'turned_off' })))].map((x) => ({ ...x, enforced: enforcedOf(x.rule, input.policy) }))
   const decision = decisionOf(rules)
   const a = {
-    summary: '', decision, ...codeFields(answerCodeOf(decision, rules)), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd, symbol: null, issuer: ISSUER_OF_CHAIN[input.chain],
+    summary: '', decision, ...codeFields(answerCodeOf(decision, rules, { walletGiven: Boolean(input.wallet) })), generated_at: new Date(now).toISOString(), chain: input.chain, token: input.token, usd: input.usd, symbol: null, issuer: ISSUER_OF_CHAIN[input.chain],
     wallet_checked: Boolean(input.wallet), policy: { ...input.policy }, policy_source: { ...input.policySource },
     rules, failed: rules.filter((x) => x.enforced && x.ok === false).map((x) => x.rule), unchecked: rules.filter((x) => x.enforced && x.ok !== true && x.ok !== false).map((x) => x.rule),
     ...allowBasisOf(decision, rules),

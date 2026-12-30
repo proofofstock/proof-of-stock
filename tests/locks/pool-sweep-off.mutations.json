@@ -1,0 +1,22 @@
+{
+  "_finding": "28.12, outside review: the pool sweep switched off for a day and on again raised \"has not run\" before its first run. The list says whether the sweep was on when it was built.",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-ranges.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the list always says the sweep was on",
+      "find": "Boolean(POOL_SWEEP_ON[chain]?.(env))",
+      "replace": "true",
+      "expect": "FAIL ...switched off for a day, then on"
+    },
+    {
+      "name": "the list never says the sweep was on",
+      "find": "Boolean(POOL_SWEEP_ON[chain]?.(env))",
+      "replace": "false",
+      "expect": "FAIL ...a list built hours after the last sweep: red"
+    }
+  ]
+}

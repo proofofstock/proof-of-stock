@@ -32,9 +32,9 @@
     },
     {
       "name": "the heading back to your own name",
-      "find": "<h1>Serve our answers in your own product, <em>at your own price</em></h1>",
-      "replace": "<h1>Serve our answers, <em>under your own name</em></h1>",
-      "expect": "FAIL the heading: your own product and price"
+      "find": "<h1>Is this token the real stock? <em>Ask before you list it or buy it</em></h1>",
+      "replace": "<h1>Sell these answers <em>under your own name</em></h1>",
+      "expect": "FAIL the heading asks the question in plain words"
     },
     {
       "name": "the page silent on the look-alike list",

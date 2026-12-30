@@ -3,20 +3,23 @@
 // needs its decimals; coordinator, 19.12: the list was empty in production because the pool book holds decimals only for
 // tokens with a pool).
 //
-// New cases carry their decimals in the case row already (text-evidence.mjs). This file fills the rest: the hourly
+// New cases carry their decimals in the case row already (text-read-all.mjs). This file fills the rest: the hourly
 // look-alike run calls fillDecimals() after its public files, within DECIMALS_PER_RUN addresses, and the same function
 // run by hand backfills the current window once:
 //
 //   node scripts/stocks/impostor-decimals.mjs --chain=base [--budget=300]
 //
-// Bounded: at most `budget` addresses a call (never more than DECIMALS_MAX_BUDGET), in Multicall3 chunks through the
-// chain's RPC (the public one unless the host names its own), one pinned block. An address that gave no uint8 is tried
-// again only after RETRY_AFTER_MS, at most RETRY_TRIES times. The file keeps only addresses on the current list.
+// Bounded: at most `budget` addresses a call (never more than DECIMALS_MAX_BUDGET), through the chain's public RPC, one
+// pinned block (text-read-all.mjs: a token that breaks fails alone). An address that gave no uint8 is tried again only
+// after RETRY_AFTER_MS, at most RETRY_TRIES times; one this run could not ask is not a try, it waits for the next. The file
+// keeps only addresses on the current list.
 import fs from 'node:fs'
 import path from 'node:path'
 import { isEntryPoint } from '../lib/invoked-directly.mjs'
-import { multicall, pinBlock, rpcUrlOf, call, ONCHAIN } from './onchain-pools.mjs'
+import { rpcUrlOf, ONCHAIN } from './onchain-pools.mjs'
 import { decodeDecimals } from './text-evidence.mjs'
+import { readAll } from './text-read-all.mjs'
+import { bytesOf } from './text-batch.mjs'
 import { inPublicWindow } from '../../apps/stocks-impostors-public.mjs'
 import { dataRoot } from './data-roots.mjs'
 
@@ -28,7 +31,6 @@ export const DECIMALS_MAX_BUDGET = 2000
 export const RETRY_AFTER_MS = 6 * 3600e3
 export const RETRY_TRIES = 3
 const ADDRESS_RE = /^0x[0-9a-f]{40}$/
-const DECIMALS = '313ce567'
 
 /** The file as { decimals: { address: n }, failed: { address: { tries, at } } }; empty when absent or not ours. */
 export function readDecimalsFile (root) {
@@ -60,25 +62,30 @@ export function decimalsGap ({ items, known, failed = {} }) {
   return { waiting, given_up: givenUp }
 }
 
-/** The addresses to ask this time: on the list, in the public window, not known, not given up on or waiting a retry. */
+/**
+ * The addresses to ask this time: on the list, in the public window, not known, not given up on or waiting a retry. Those that
+ * broke among the others and had no turn alone yet (a `failed` entry with no try) come last: a crowd of them does not keep the
+ * ones never asked out of the budget.
+ */
 export function toAsk ({ items, file, now, budget }) {
-  const out = []
+  const out = [], again = []
   for (const it of items || []) {
     const a = String(it && it.address || '').toLowerCase()
     if (!ADDRESS_RE.test(a) || Object.hasOwn(file.decimals, a) || !inPublicWindow(it, now)) continue
     const f = file.failed[a]
+    if (f && f.tries === 0) { again.push(a); continue }
     if (f && (f.tries >= RETRY_TRIES || now - f.at < RETRY_AFTER_MS)) continue
     out.push(a)
     if (out.length >= budget) break
   }
-  return out
+  return [...out, ...again].slice(0, budget)
 }
 
 /**
  * Read decimals() for up to `budget` look-alikes of `items` that lack it, and write the file. Never throws: a chain it
- * cannot reach leaves the file as it was and says so. Returns { asked, read, failed, known, error? }.
+ * cannot reach leaves the file as it was and says so. Returns { asked, read, failed, not_read, known, error? }.
  */
-export async function fillDecimals ({ root, chain, items, now = Date.now(), budget = DECIMALS_PER_RUN, fetchImpl = fetch }) {
+export async function fillDecimals ({ root, chain, items, now = Date.now(), budget = DECIMALS_PER_RUN, fetchImpl = fetch, sleep }) {
   const file = readDecimalsFile(root)
   const onList = new Set((items || []).map((i) => String(i && i.address || '').toLowerCase()))
   // The file keeps only what is on the list now, so it never grows past the list.
@@ -87,13 +94,18 @@ export async function fillDecimals ({ root, chain, items, now = Date.now(), budg
   const ask = toAsk({ items, file, now, budget: Math.max(0, Math.min(DECIMALS_MAX_BUDGET, Math.floor(budget))) })
   // The chain's public node only, never the host's keyed one (STP_RPC_<CHAIN>): this job must not spend its budget.
   const { url } = rpcUrlOf(chain, {})
-  let read = 0, failed = 0, error = null
+  let read = 0, failed = 0, notRead = 0, error = null
   if (ask.length && Object.hasOwn(ONCHAIN, chain) && url) {
     try {
-      const block = await pinBlock(fetchImpl, url)
-      const res = await multicall(fetchImpl, url, ask.map((a) => call(a, DECIMALS)), block.number)
-      ask.forEach((a, i) => {
-        const d = decodeDecimals(res[i])
+      const known = [...new Set((items || []).map((i) => String(i && i.registry_address || '').toLowerCase()).filter((a) => ADDRESS_RE.test(a)))]
+      const got = await readAll({ chain, asks: ['decimals'], addresses: ask, known, last: (a) => file.failed[a]?.at ?? now, fetchImpl, env: {}, sleep })
+      if (!got.size) throw new Error('the node gave no decimals')
+      ask.forEach((a) => {
+        const x = got.get(a)
+        // Not asked, or failed among the others and not asked alone yet: nothing is known of it, and no try is counted. The
+        // second is noted: asked after the new ones, and first in the line of those asked alone.
+        if (!x || (x.unread && !x.alone)) { notRead++; if (x && !file.failed[a]) file.failed[a] = { tries: 0, at: now }; return }
+        const d = decodeDecimals(bytesOf(x.ends[0]))
         if (d == null) { failed++; file.failed[a] = { tries: ((file.failed[a] && file.failed[a].tries) || 0) + 1, at: now } } else { read++; file.decimals[a] = d; delete file.failed[a] }
       })
     } catch (e) { error = String(e && e.message || e).slice(0, 200) }
@@ -114,7 +126,7 @@ export async function fillDecimals ({ root, chain, items, now = Date.now(), budg
   const tmp = `${out}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
   fs.writeFileSync(tmp, JSON.stringify({ generated_at: new Date(now).toISOString(), chain, ok_at: error ? file.ok_at : new Date(now).toISOString(), error, waiting, decimals: file.decimals, failed: file.failed }))
   fs.renameSync(tmp, out)
-  return { asked: ask.length, read, failed, known: Object.keys(file.decimals).length, waiting, ...(error ? { error } : {}) }
+  return { asked: ask.length, read, failed, not_read: error ? ask.length : notRead, known: Object.keys(file.decimals).length, waiting, ...(error ? { error } : {}) }
 }
 
 if (isEntryPoint(import.meta.url)) {

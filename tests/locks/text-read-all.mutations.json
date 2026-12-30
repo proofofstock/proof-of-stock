@@ -1,0 +1,82 @@
+{
+  "_finding": "28.12: one token that burns its gas voided a whole list's texts in every reader but the pool sweep. The shared read asks each token under its own limit, a broken one once more alone, in turns and under a cap, and says what was not read.",
+  "target": "scripts/stocks/text-read-all.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/text-reads-burners.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a token that broke is never asked alone",
+      "find": ".slice(0, READ_ALONE)",
+      "replace": ".slice(0, 0)",
+      "expect": "FAIL ...a token that broke is asked alone"
+    },
+    {
+      "name": "no limit on the tokens asked alone",
+      "find": ".slice(0, READ_ALONE)",
+      "replace": "",
+      "expect": "FAIL ...a token that broke is asked alone"
+    },
+    {
+      "name": "no turns",
+      "find": ".sort((a, b) => last(a) - last(b))",
+      "replace": "",
+      "expect": "FAIL ...and the next read asks those that had no turn"
+    },
+    {
+      "name": "the list is read up to the first three hundred",
+      "find": "i < list.length && !over()",
+      "replace": "i < 1 && !over()",
+      "expect": "FAIL every other token is read, in all three lists"
+    },
+    {
+      "name": "no cap on requests",
+      "find": "if (sent >= READ_REQUESTS) {",
+      "replace": "if (false) {",
+      "expect": "FAIL ...even a crowd of them"
+    },
+    {
+      "name": "no end to the time",
+      "find": " || clock() >= until",
+      "replace": "",
+      "expect": "FAIL a slow node"
+    },
+    {
+      "name": "a text that was not read goes into a case as none",
+      "find": "if (!said || !block || !answered(0) || !answered(1))",
+      "replace": "if (!said || !block)",
+      "expect": "FAIL a token whose symbol or name was not read has no evidence"
+    },
+    {
+      "name": "decimals that were not read go into a case as null",
+      "find": "...(answered(2) ? { decimals: decodeDecimals(bytesOf(said.ends[2])) } : {}),",
+      "replace": "decimals: decodeDecimals(bytesOf(said.ends[2])),",
+      "expect": "FAIL ...decimals not read: left out"
+    },
+    {
+      "name": "decimals not kept with the case",
+      "find": "{ decimals: decodeDecimals(bytesOf(said.ends[2])) }",
+      "replace": "{ decimals: null }",
+      "expect": "FAIL the others carry what their contract said"
+    },
+    {
+      "name": "what was read among the others is lost",
+      "find": "(typeof e === 'string' && typeof x.ends[i] === 'object' ? x.ends[i] : e)",
+      "replace": "e",
+      "expect": "FAIL what a token said among the others stays"
+    },
+    {
+      "name": "an address with no contract is said to have no text",
+      "find": "said && !said.empty && (",
+      "replace": "said && (",
+      "expect": "FAIL ...nor has an address with no contract behind it"
+    },
+    {
+      "name": "the node's chain is not asked",
+      "find": "readCalls({ chain, chainId, asks,",
+      "replace": "readCalls({ chain, asks,",
+      "expect": "FAIL a node of another chain has read nothing"
+    }
+  ]
+}

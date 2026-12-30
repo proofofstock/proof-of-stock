@@ -198,7 +198,7 @@ channel it came through. **A signature proves we said it, not that it is true.**
 
 - Nothing here is investment advice, and "listed" is never "safe to buy": it says which contract is the issuer's, at a
   named time, by a named list.
-- "Not listed" is never "scam" and never "fake". It means the address is not on the issuer lists we read for that chain (Coinbase and Dinari on Base; Robinhood and Ondo on Robinhood Chain). A token from another issuer is not covered. Every not-listed answer says so in `coverage_note` and names the lists it read in `checked_issuers`, taken from the lists that answer was decided against; a token that copies a listed one is the separate "looks like X, not X" case.
+- "Not listed" is never "scam" and never "fake". It means the address is not on the issuer lists we read for that chain (Coinbase and Dinari on Base; Robinhood and Ondo on Robinhood Chain). A token from another issuer is not covered. Every not-listed answer says so in `coverage_note` and names the lists it read in `checked_issuers`, taken from the lists that answer was decided against; a token that copies a listed one is the separate case, "It copies X's symbol or name, but it is not the issuer's X."
 - A reading has an age, and past 30 minutes it is marked stale rather than quietly shown.
 - The site is independent: no issuer has reviewed or endorsed it.
 

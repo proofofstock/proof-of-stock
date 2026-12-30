@@ -42,15 +42,9 @@
       "expect": "FAIL ...its code is buy_unverified, action ask_human: asking again changes nothing"
     },
     {
-      "name": "buy_unverified given whatever the basis",
-      "find": "unk.every((x) => x.reason === 'no_source' && NO_SOURCE_BASES.includes(x.basis)) ? 'buy_unverified'",
-      "replace": "unk.every((x) => x.reason === 'no_source') ? 'buy_unverified'",
-      "expect": "FAIL answerCodeOf: no_source only counts on a not_reported basis"
-    },
-    {
       "name": "buy_unverified given beside another unknown",
-      "find": "return unk.length && unk.every(",
-      "replace": "return unk.length && unk.some(",
+      "find": "!clearsOf(rules, { walletGiven }).time ?",
+      "replace": "(clearsOf(rules, { walletGiven }).human || !clearsOf(rules, { walletGiven }).time) ?",
       "expect": "FAIL ...a held reference beside the two no_source rules is buy_unknown, ask_again_later: that one may change"
     },
     {

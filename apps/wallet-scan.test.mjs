@@ -14,13 +14,14 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseScan, scanTargets, holdingOf, amountText, createWalletScan, SCAN_HEALTH_CAP, HEALTH_MS, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS, SCAN_BATCH, SCAN_PAID_RESERVE_PCT, SCAN_BATCH_MIN, scanBatchOf } from './stocks-wallet-scan.mjs'
+import { SCAN_EXTRA_CALLS, SCAN_BATCH_FIRST_HOLD_MS, SCAN_BATCH_STEP_HOLD_MS, SCAN_BUDGET_MS, parseScan, scanTargets, holdingOf, amountText, createWalletScan, SCAN_HEALTH_CAP, HEALTH_MS, createScanBudget, chainCalls, SCAN_NODE_CALLS_PER_MIN, chainTargetsOf, walletVerdictOf, scanIsWhole, chainReadInFull, scanAnswer, scanLead, WALLET_VERDICTS, SCAN_UNITS, SCAN_BATCH, SCAN_PAID_RESERVE_PCT, SCAN_BATCH_MIN, scanBatchOf } from './stocks-wallet-scan.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
 import { siteBar, SCAN } from './stocks-nav.mjs'
 import { createStocksWeb, SECURITY_HEADERS, batchUnits } from './stocks-web.mjs'
 import { ACTIONS } from './stocks-analytics.mjs'
 import { COINBASE_URL, ROBINHOOD_ASSETS_URL, ROBINHOOD_PRICES_URL } from '../evm/core/stocks/registries.mjs'
 import { sanitiseLogo, encodePng, SIZE as LOGO_SIZE } from './stocks-logos.mjs'
+import { runProgram } from '../scripts/stocks/test-fake-evm.mjs'
 import { decodeAggregate3Calldata, encodeAggregate3Result, MULTICALL3 } from '../scripts/stocks/onchain-pools.mjs'
 
 let passed = 0, failed = 0
@@ -71,22 +72,34 @@ const nodeCalls = []
 let nodeDown = false // true, or a function of the node's URL
 // Tokens whose balanceOf reverts, and tokens that answer it with more than one word: hostile or broken contracts.
 const REVERTS = new Set(), LONG = new Set()
+// Tokens whose balanceOf, or decimals, burns all the gas it is given.
+const BURNS = new Set(), BURNS_DECIMALS = new Set()
+const answerOf = (to, data) => {
+  const sel = data.slice(2, 10)
+  if (sel === '70a08231' && REVERTS.has(to)) return { success: false, data: '0x' }
+  if (sel === '70a08231' && LONG.has(to)) return { success: true, data: '0x' + '0'.repeat(63) + '1' + '0'.repeat(64) }
+  if (sel === '70a08231') { const who = '0x' + data.slice(-40); const v = (BAL[who] || {})[to] || 0n; return { success: true, data: '0x' + v.toString(16).padStart(64, '0') } }
+  if (sel === '313ce567') return { success: true, data: '0x' + (18).toString(16).padStart(64, '0') }
+  return { success: false, data: '0x' }
+}
+const burnsOn = (to, data) => (data.startsWith('0x70a08231') ? BURNS : BURNS_DECIMALS).has(to)
+let programs = true // false: a node that takes no call without a contract
 const node = async (url, init) => {
   const body = JSON.parse(init.body)
   nodeCalls.push({ url: String(url), body: init.body })
   if (nodeDown === true || (typeof nodeDown === 'function' && nodeDown(String(url)))) return { ok: false, status: 502, json: async () => ({}) }
   const ok = (result) => ({ ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: body.id, result }), text: async () => JSON.stringify({ jsonrpc: '2.0', id: body.id, result }) })
   if (body.method === 'eth_getBlockByNumber') return ok({ number: body.params[0] === 'latest' ? '0x1000' : body.params[0], hash: '0x' + 'ab'.repeat(32), timestamp: '0x6760' })
+  // The gas-limited read runs as a program, in a small EVM. A token's own call costs a few thousand gas.
+  if (body.method === 'eth_call' && !body.params[0].to) {
+    if (!programs) return { ok: false, status: 400, json: async () => ({}) }
+    const tokens = { get: (to) => (gas, data) => { const r = answerOf(to, data); return burnsOn(to, data) ? { ok: false, data: '0x', used: gas } : { ok: r.success, data: r.data, used: 5_000 } } }
+    try { return ok(runProgram(body.params[0].data, 50_000_000, tokens)) } catch (e) { return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: e.message } }) } }
+  }
   if (body.method === 'eth_call' && String(body.params[0].to).toLowerCase() === MULTICALL3) {
     const calls = decodeAggregate3Calldata(body.params[0].data)
-    return ok(encodeAggregate3Result(calls.map((c) => {
-      const sel = c.data.slice(2, 10)
-      if (sel === '70a08231' && REVERTS.has(c.to.toLowerCase())) return { success: false, data: '0x' }
-      if (sel === '70a08231' && LONG.has(c.to.toLowerCase())) return { success: true, data: '0x' + '0'.repeat(63) + '1' + '0'.repeat(64) }
-      if (sel === '70a08231') { const who = '0x' + c.data.slice(-40); const v = (BAL[who] || {})[c.to.toLowerCase()] || 0n; return { success: true, data: '0x' + v.toString(16).padStart(64, '0') } }
-      if (sel === '313ce567') return { success: true, data: '0x' + (18).toString(16).padStart(64, '0') }
-      return { success: false, data: '0x' }
-    })))
+    if (calls.some((c) => burnsOn(c.to.toLowerCase(), c.data))) return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: 'out of gas' } }) }
+    return ok(encodeAggregate3Result(calls.map((c) => answerOf(c.to.toLowerCase(), c.data))))
   }
   return { ok: false, status: 400, json: async () => ({}) }
 }
@@ -118,7 +131,7 @@ console.log('the scan itself, on a fake node')
   check('a chain whose lists are not read is not scanned and says so: never clean', emitted.some((o) => o.t === 'chain_error' && o.chain === 'robinhood' && o.error === 'list_unavailable') && sum.chains.robinhood.error === 'list_unavailable')
   check('the summary counts each state', sum.original === 1 && sum.lookalike === 1 && sum.unlisted === 1 && sum.read === 4 && emitted.at(-1).t === 'done')
   check('...and each chain read says what it set out to read, so it can be told read in full', sum.chains.base.targets === 4 && emitted.find((o) => o.t === 'chain' && o.chain === 'base').targets === 4 && sum.chains.base.read + sum.chains.base.unread === sum.chains.base.targets)
-  check('the node is asked through Multicall3 at one pinned block', nodeCalls.every((c) => c.url === env.STP_RPC_BASE) && nodeCalls.filter((c) => /eth_call/.test(c.body)).length === 3)
+  check('the node is asked at one pinned block', nodeCalls.every((c) => c.url === env.STP_RPC_BASE) && nodeCalls.filter((c) => /eth_call/.test(c.body)).length === 3 && new Set(nodeCalls.filter((c) => /eth_call/.test(c.body)).map((c) => JSON.parse(c.body).params[1])).size === 1)
   check('no line it emits carries the wallet', !JSON.stringify(emitted).toLowerCase().includes(W.mixed.slice(2)))
   const logs = []
   nodeDown = true
@@ -378,23 +391,102 @@ console.log('the scan itself, on a fake node')
       if (b.method === 'eth_call') { const n = decodeAggregate3Calldata(b.params[0].data).length; sizes.push(n); if (n > tooBig) return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: b.id, error: { code: -32000, message: 'request too large' } }) } }
       return node(url, init)
     }
-    let ct = NOW
+    let ct = NOW, asked = 0
     const slog = []
-    const ss = createWalletScan({ data: longData, fetchImpl: capped, env: { ...env, STP_SCAN_BATCH: '500' }, now: () => ct, log: (m) => slog.push(m) })
+    const ss = createWalletScan({ data: longData, fetchImpl: (u, i) => { asked++; return capped(u, i) }, env: { ...env, STP_SCAN_BATCH: '500' }, now: () => ct, log: (m) => slog.push(m) })
     const ls = []
     const sumS = await ss.run({ wallet: W.mixed, chains: ['base'] }, (o) => ls.push(o))
-    check('a batch the node refuses is asked again at half the size, and the scan reads the whole list', sumS.read === 3501 && sumS.lookalike === 1 && !ls.some((o) => o.t === 'chain_error') && sizes[0] === 500 && sizes[1] === 250 && sizes[2] === 125, JSON.stringify(sizes.slice(0, 4)))
+    check('a batch the node refuses is asked again at half the size, inside the calls the scan may make; what they do not reach is not read', sumS.read > 0 && sumS.read + sumS.unread === 3501 && sumS.unread > 0 && !ls.some((o) => o.t === 'chain_error') && asked === chainCalls(3501) - 1 + SCAN_EXTRA_CALLS && sizes[0] === 500 && sizes[1] === 250 && sizes[2] === 125, JSON.stringify([asked, sumS, sizes.slice(0, 4)]))
     check('...the step said once in the log, in fixed words, without the wallet', slog.filter((m) => /stepping down/.test(m)).length === 2 && slog.includes('[scan] base: a batch of 500 not answered; stepping down to 250') && !slog.join().includes(W.mixed.slice(2)), JSON.stringify(slog))
     check('...the smaller size kept for the chain: /api/status and the next scan\'s reserve use it', ss.chainStatus('base').batch === 125 && ss.chainStatus('base').calls_per_scan === chainCalls(3501, 125))
     sizes.length = 0
+    asked = 0
+    const sumT = await ss.run({ wallet: W.mixed, chains: ['base'] }, () => {})
+    check('...so the next scan asks at that size from the first batch, and reads the whole list', sizes[0] === 125 && sizes.every((n) => n <= 125) && sumT.read === 3501 && sumT.lookalike === 1 && asked <= chainCalls(3501, 125) + SCAN_EXTRA_CALLS, JSON.stringify([asked, sizes.slice(0, 3)]))
+    ct += SCAN_BATCH_FIRST_HOLD_MS
+    check('...for two minutes the first time, then the host\'s size again', ss.chainStatus('base').batch === 500)
     await ss.run({ wallet: W.mixed, chains: ['base'] }, () => {})
-    check('...so the next scan asks at that size from the first batch', sizes[0] === 125 && sizes.every((n) => n <= 125), JSON.stringify(sizes.slice(0, 3)))
-    ct += 60 * 60_000
-    check('...for an hour, then the host\'s size again', ss.chainStatus('base').batch === 500)
+    ct += SCAN_BATCH_STEP_HOLD_MS - 1
+    const kept = ss.chainStatus('base').batch
+    ct += 1
+    check('...and for an hour when a scan after that needs it again', kept === 125 && ss.chainStatus('base').batch === 500, String(kept))
+    check('...and a token that was only not reached is not remembered as one that did not answer', ss.chainStatus('base').unread_tokens.length === 0, String(ss.chainStatus('base').unread_tokens.length))
+    tooBig = 100
+    const four = Array.from({ length: 399 }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0')), tried = []
+    const sf = createWalletScan({ data: { ...data, targetsOf: () => ({ listed: four, lookalikes: [FAKE] }) }, fetchImpl: (u, i) => { asked++; return capped(u, i) }, env, now: () => NOW })
+    for (let i = 0; i < 3; i++) { asked = 0; const most = sf.chainStatus('base').calls_per_scan + SCAN_EXTRA_CALLS, r = await sf.run({ wallet: W.mixed, chains: ['base'] }, () => {}); tried.push([r.read === 400 && r.unread === 0 && r.lookalike === 1, asked <= most]) }
+    check('a node that takes 100 reads a call and no program, a short list: the first scan runs out of calls on the way down, the next goes on from there and is complete', !tried[0][0] && tried[1][0] && tried[2][0] && tried.every((x) => x[1]), JSON.stringify(tried))
     tooBig = 10
     const dl = []
     const sumD = await createWalletScan({ data: longData, fetchImpl: capped, env, now: () => NOW, log: (m) => dl.push(m) }).run({ wallet: W.mixed, chains: ['base'] }, (o) => dl.push(o))
     check('a node that refuses even 50 reads: the chain is node_unavailable as before, never clean', sumD.chains.base?.error === 'node_unavailable' && dl.some((o) => o.t === 'chain_error' && o.error === 'node_unavailable') && dl.filter((m) => typeof m === 'string' && /stepping down/.test(m)).length === 4, JSON.stringify(dl.filter((m) => typeof m === 'string')))
+  }
+  // One look-alike whose balanceOf burns its gas, and what the others in the wallet are.
+  {
+    const many2 = Array.from({ length: 3_000 }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0'))
+    const N = many2.length + 4, listed = () => ({ status: 'ok', body: { listed: true, symbol: 'NVDAc', name: 'x', issuer: 'coinbase' } })
+    const burnData = { ...data, verify: (c, a) => (a === REAL.TSLA ? listed() : data.verify(c, a)), targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [...many2.slice(0, 300), WEAK, ...many2.slice(300), FAKE] }) }
+    const scan = async (wallet, o = {}) => { const lines = [], reserves = []; const at = nodeCalls.length; const sum = await createWalletScan({ data: o.data ?? burnData, fetchImpl: node, env, now: () => NOW, permit: (n) => { reserves.push(n); return !(o.broke && reserves.length > 1) } }).run({ wallet, chains: ['base'] }, (x) => lines.push(x)); return { lines, sum, answer: scanAnswer(lines, sum, { checkedAt: 'x' }), reserves, calls: nodeCalls.length - at } }
+    BURNS.add(WEAK)
+    const one = await scan(W.mixed), clean = await scan(W.clean), sick = one.lines.find((o) => o.t === 'unread')
+    check('one look-alike that burns its gas: the chain is scanned, the others stand, and it is named as not read', !one.sum.chains.base.error && one.sum.original === 1 && one.sum.lookalike === 1 && one.sum.unread === 1 && sick?.tokens.join() === WEAK && sick.lookalikes.join() === WEAK && one.sum.read === N - 1, JSON.stringify(one.sum))
+    check('...and a wallet that holds only originals is not clean while it was not read', clean.answer.wallet_verdict === 'incomplete' && clean.answer.complete === false && clean.answer.counts.original === 2 && clean.answer.chains.base.scanned === true && /may be in this wallet/.test(scanLead(clean.answer)), JSON.stringify(clean.answer.counts))
+    check('...for no more calls than were reserved', one.calls === chainCalls(N) && one.reserves.join() === String(chainCalls(N)), JSON.stringify([one.calls, one.reserves]))
+    // More of them than a batch has gas for.
+    for (const a of many2) BURNS.add(a)
+    const flood = await scan(W.clean), reads = flood.lines.filter((o) => o.t === 'read')
+    check('a list full of them: the originals are read, the added calls stop at their cap, and the rest is named as not read', flood.sum.original === 2 && flood.calls <= chainCalls(N) + SCAN_EXTRA_CALLS && flood.answer.wallet_verdict === 'incomplete' && flood.sum.read === 2 && flood.sum.unread === N - 2 && reads.at(-1).done === N, JSON.stringify([flood.calls, flood.sum]))
+    check('...each added call is taken from the budget, one at a time', flood.reserves.slice(1).every((n) => n === 1) && flood.reserves.length === 1 + SCAN_EXTRA_CALLS && flood.calls === chainCalls(N) + SCAN_EXTRA_CALLS, JSON.stringify([flood.reserves, flood.calls]))
+    const broke = await scan(W.clean, { broke: true })
+    check('...and with no budget left none is made: what was read stands', broke.calls <= chainCalls(N) && broke.sum.original === 2 && broke.answer.wallet_verdict === 'incomplete', JSON.stringify([broke.calls, broke.sum]))
+    BURNS.clear()
+    BURNS_DECIMALS.add(FAKE)
+    const dec = await scan(W.mixed)
+    check('a held token whose decimals burns its gas: only its own amount is unknown', dec.sum.lookalike === 1 && dec.answer.holdings.find((h) => h.token_address === FAKE)?.amount === null && dec.answer.holdings.find((h) => h.token_address === REAL.NVDA)?.amount === '1', JSON.stringify(dec.answer.holdings.map((h) => [h.state, h.amount])))
+    programs = false
+    const old = await scan(W.clean), oldDec = await scan(W.mixed)
+    programs = true
+    check('a node that takes no call without a contract is read by Multicall3, for two calls more', old.answer.wallet_verdict === 'clean' && old.calls === chainCalls(N) + 2 && old.reserves.join() === chainCalls(N) + ',1,1', JSON.stringify([old.calls, old.reserves]))
+    check('...where such a decimals leaves the amounts out, and the verdict stands', oldDec.answer.wallet_verdict === 'lookalike' && oldDec.answer.holdings.length === 3 && oldDec.answer.holdings.every((h) => h.amount === null), JSON.stringify(oldDec.answer.holdings.map((h) => [h.state, h.amount])))
+    BURNS_DECIMALS.clear()
+    // One slip of the node while such a look-alike is listed; and a node that never has the block.
+    BURNS.add(WEAK)
+    /** A scan over a node whose eth_call number `n` goes as `turn(n)` says: 'slip' (an error), 'behind' (no such block yet), else answered; each takes `ms`. */
+    const over = async (turn, { wallet = W.mixed, ms = 0, o = {} } = {}) => {
+      let n = 0, clock = NOW, calls = 0
+      const extra = [], lines = []
+      const via = async (url, init) => {
+        const b = JSON.parse(init.body), how = b.method === 'eth_call' ? turn(++n) : null
+        calls++; clock += b.method === 'eth_call' ? ms : 0
+        if (how) return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id: b.id, error: { code: -32000, message: how === 'behind' ? 'block not found' : 'try later' } }) }
+        return node(url, init)
+      }
+      const s = createWalletScan({ data: o.data ?? burnData, fetchImpl: via, env, now: () => clock, permit: (k) => { extra.push(k); return true } })
+      const sum = await s.run({ wallet, chains: ['base'] }, (x) => lines.push(x))
+      return { sum, lines, calls, took: clock - NOW, extra, batch: s.chainStatus('base').batch, answer: scanAnswer(lines, sum, { checkedAt: 'x' }) }
+    }
+    const slip = await over((n) => n === 1 && 'slip')
+    check('one slip of the node with such a look-alike on the list: asked again the same way, the batches stay whole, one call more', slip.sum.lookalike === 1 && slip.sum.unread === 1 && slip.batch === 500 && slip.calls === chainCalls(N) + 1 && slip.extra.length === 2, JSON.stringify([slip.sum, slip.batch, slip.calls]))
+    const two = await over((n) => n <= 2 && 'slip')
+    check('two in a row: by Multicall3, where every step down counts, and the scan still keeps to its calls', two.calls <= chainCalls(N) + SCAN_EXTRA_CALLS && two.sum.read + two.sum.unread === N && two.sum.unread > 0, JSON.stringify([two.calls, two.sum]))
+    BURNS.clear()
+    const lags = await over((n) => n > 2 && 'behind')
+    check('a node that stops having the block: its asks again are counted too', lags.calls === chainCalls(N) + SCAN_EXTRA_CALLS && lags.sum.read === 1_000 && lags.sum.original === 1 && lags.answer.wallet_verdict === 'incomplete', JSON.stringify([lags.calls, lags.sum]))
+    // Hundreds of tokens held whose decimals burn their gas, and a node that takes nine seconds a call.
+    const hostile = many2.slice(0, 900), RICH = '0x' + '7c'.repeat(20)
+    for (const a of hostile) BURNS_DECIMALS.add(a)
+    BAL[RICH] = Object.fromEntries([[FAKE, 1n], ...hostile.map((a) => [a, 1n])])
+    const richData = { ...burnData, targetsOf: () => ({ listed: [REAL.NVDA, REAL.TSLA], lookalikes: [...hostile, FAKE] }) }
+    const slow = await over(() => null, { wallet: RICH, ms: 9_000, o: { data: richData } })
+    check('hundreds of held tokens whose decimals burn their gas, on a slow node: no call is begun past the scan\'s time', slow.took < SCAN_BUDGET_MS + 9_000 && slow.sum.lookalike === 1 && slow.answer.holdings.length === hostile.length + 1, JSON.stringify([slow.took, slow.calls, slow.sum]))
+    check('...the balances stand, and an amount that was not reached is not given', slow.answer.wallet_verdict === 'lookalike' && slow.answer.holdings.every((h) => h.amount === null), JSON.stringify(slow.answer.holdings.at(-1)))
+    BURNS_DECIMALS.clear()
+    const late = await over(() => null, { wallet: W.clean, ms: 9_000 })
+    check('a list the time does not reach the end of: what was read stands, the rest is named as not read, never clean', !late.sum.chains.base.error && late.sum.original === 2 && late.sum.unread > 0 && late.sum.read + late.sum.unread === N && late.answer.wallet_verdict === 'incomplete' && late.lines.find((o) => o.t === 'unread')?.tokens.length === late.sum.unread, JSON.stringify([late.took, late.sum]))
+    let waited = null
+    const hang = (url, init) => (JSON.parse(init.body).method !== 'eth_call' ? node(url, init) : new Promise((resolve, reject) => { const t0 = Date.now(), hold = setTimeout(resolve, 5_000); init.signal.addEventListener('abort', () => { clearTimeout(hold); waited = Date.now() - t0; reject(new Error('aborted')) }) }))
+    const cutSum = await createWalletScan({ data: burnData, fetchImpl: hang, env, budgetMs: 300 }).run({ wallet: W.clean, chains: ['base'] }, () => {})
+    check('a call that does not come back is waited for only as long as the scan has', waited != null && waited < 3_000 && cutSum.chains.base.error === 'node_unavailable', JSON.stringify([waited, cutSum.chains]))
   }
   // Every call to the node is reserved from the scans' budget before the first: none is made beyond it.
   let reserved = 0

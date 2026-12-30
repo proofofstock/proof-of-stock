@@ -314,6 +314,14 @@ body.dx a { text-decoration: none; }
 .ap-jump a:hover { color: var(--text); border-color: var(--accent-hi); }
 .ap-sec { margin: 56px 0 0; scroll-margin-top: 80px; }
 .ap-sec-head { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+.ap-sec.ap-fold { margin: 0; border-top: 1px solid var(--line); }
+.ap-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 0; cursor: pointer; list-style: none; }
+.ap-fold > summary::-webkit-details-marker { display: none; }
+.ap-fold > summary::after { content: "+"; content: "+" / ""; color: var(--accent-hi); font: 600 var(--fs-h2)/1 var(--mono); }
+.ap-fold[open] > summary::after { content: "\2212"; content: "\2212" / ""; }
+.ap-fold > summary h2 { margin: 0; font: 650 var(--fs-lg)/1.3 var(--sans); }
+.ap-fold > :last-child { margin-bottom: 24px; }
+#quick + .ap-sec.ap-fold { margin-top: 40px; }
 .ap-sec-head h2 { margin: 0; font: 650 var(--fs-h2)/1.2 var(--sans); letter-spacing: -.015em; }
 .ap-badge { padding: 5px 10px; border-radius: 999px; font: 600 var(--fs-2xs)/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
 .ap-badge.free { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); }
@@ -321,6 +329,26 @@ body.dx a { text-decoration: none; }
 .ap-badge.off { color: var(--faint); border: 1px solid var(--hair); }
 .ap-sec-lede { max-width: 76ch; margin: 0 0 18px; color: var(--soft); font: var(--fs-body)/1.65 var(--sans); }
 .ap-sec-lede a, .ap-params a { color: var(--accent-hi); }
+/* /integrators: code samples scroll inside their own box, and the three ways in are cards */
+.ap-code { max-width: 100%; margin: 0 0 18px; padding: 14px 16px; overflow-x: auto; background: var(--glass-2); border: 1px solid var(--line); border-radius: var(--radius); font: var(--fs-xs)/1.65 var(--mono); }
+.ap-doors { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.ap-badges { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
+.ap-doors button { text-align: left; cursor: pointer; padding: 18px; background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: inherit; }
+.ap-doors button:hover, .ap-doors button:focus-visible, .ap-doors button[aria-pressed=true] { border-color: var(--accent-hi); }
+.ap-quick { margin: 20px 0 0; }
+.ap-badges img { max-width: 100%; height: auto; }
+.ap-quick[hidden], .ap-badges img[hidden] { display: none; }
+.ap-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 14px; color: var(--soft); font: var(--fs-sm)/1.5 var(--sans); }
+.ap-row input { flex: 1 1 260px; min-width: 0; padding: 10px 12px; background: var(--glass-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: var(--fs-xs) var(--mono); }
+.ap-row a { color: var(--accent-hi); }
+.ap-btn { cursor: pointer; padding: 10px 16px; background: var(--glass-2); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: 600 var(--fs-sm) var(--sans); text-decoration: none; }
+.ap-btn[aria-pressed=true] { border-color: var(--accent-hi); }
+.ap-btn-main, .ap-row a.ap-btn-main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ap-btn:disabled { opacity: .5; cursor: default; }
+.ap-doors a { display: block; padding: 18px; background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.ap-doors a:hover, .ap-doors a:focus-visible { border-color: var(--accent-hi); }
+.ap-doors b { display: block; margin: 0 0 6px; font: 650 var(--fs-body)/1.35 var(--sans); }
+.ap-doors span { display: block; color: var(--dim); font: var(--fs-sm)/1.55 var(--sans); }
 /* A link inside running text is told apart by more than its colour (WCAG 1.4.1); body.dx a would take the line away. */
 body.dx .ap-sec-lede a, body.dx .ap-params a { text-decoration: underline; text-underline-offset: 3px; }
 .ap-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }

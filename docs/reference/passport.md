@@ -127,7 +127,7 @@ with `listed_since` and `hold_until`): a new real listing becomes buyable after 
 | `series_points` | list, possibly empty | `[]` |
 | `notes` | any codes except `not_in_registry` | `not_in_registry`, and `calendar_unknown` past 2027 |
 
-"Not in the registry" means not on the issuer lists read for that answer. It does not mean fake: the token may be another issuer's, which is not covered. `coverage_note` says so in a sentence that names the lists (`checked_issuers`); a token that copies a listed one says "looks like X, not X" instead.
+"Not in the registry" means not on the issuer lists read for that answer. It does not mean fake: the token may be another issuer's, which is not covered. `coverage_note` says so in a sentence that names the lists (`checked_issuers`); a token that copies a listed one says "It copies X's symbol or name, but it is not the issuer's X." instead.
 
 | Field | Type | Null means |
 |---|---|---|

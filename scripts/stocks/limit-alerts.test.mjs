@@ -119,7 +119,7 @@ console.log('stp-health runs them')
 {
   const src = fs.readFileSync(new URL('./health-check.mjs', import.meta.url), 'utf8')
   check('health-check pushes the limit checks into its alerts', /checks\.push\(\.\.\.limitChecks\(\{ \.\.\.limits, now, alertState: /.test(src))
-  check('...and puts the day\'s lines under the daily heartbeat', /heartbeatText\(instant, notChecked, limitDigestLines\(limits\.state, now\)\)/.test(src))
+  check('...and puts the day\'s lines under the daily heartbeat', /heartbeatText\(instant, notChecked, \[\.\.\.limitDigestLines\(limits\.state, now\), /.test(src))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

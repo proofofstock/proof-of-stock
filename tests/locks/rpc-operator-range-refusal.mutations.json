@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "dRPC's refusal is not recognised",
-      "find": "export const RANGE_REFUSED = /range over \\d+ blocks is not supported/i",
+      "find": "export const RANGE_REFUSED = new RegExp(`${SPAN_REFUSED.source}|${AREA_REFUSED.source}`, 'i')",
       "replace": "export const RANGE_REFUSED = /never matches anything here/",
       "expect": "FAIL a forward scan the node refuses as too wide"
     },

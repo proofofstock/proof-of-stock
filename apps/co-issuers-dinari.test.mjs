@@ -458,6 +458,7 @@ console.log('threat 1: a real Dinari token is never called an impostor')
   const k = await get(`/api/check_before_buy?chain=base&token=${NVDA_D}&usd=25`)
   const rule = (n) => (k.body.rules || []).find((x) => x.rule === n) || {}
   check('check_before_buy: unknown, other_issuer, and it names Dinari, never Coinbase as the lister', k.status === 200 && k.body.decision === 'unknown' && rule('issuer_listed').reason === 'other_issuer' && k.body.issuer === 'Dinari' && /on Dinari's own list, not Coinbase's/.test(k.body.summary), JSON.stringify([k.status, k.body.summary]).slice(0, 300))
+  check('...buy_unverified, ask_human, and next is ask_human alone', k.body.code === 'buy_unverified' && k.body.action === 'ask_human' && JSON.stringify((k.body.next || []).map((x) => x.action)) === '["ask_human"]', JSON.stringify([k.body.code, k.body.next, (k.body.rules || []).filter((x) => x.enforced && x.ok == null).map((x) => x.reason)]))
 }
 
 console.log('threat 2: a copy of a ticker on neither list is still caught')

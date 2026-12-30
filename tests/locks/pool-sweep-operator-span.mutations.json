@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the window ignores the node's span",
-      "find": "      const want = Math.min(head, from + span - 1)",
-      "replace": "      const want = Math.min(head, from + (MAX_SPAN[chain] || 10_000) - 1)",
+      "find": "const want = Math.min(end, to + windowOf(limits, members.length))",
+      "replace": "const want = Math.min(end, to + (MAX_SPAN[chain] || 10_000))",
       "expect": "FAIL a whole run on the keyed node: no window wider than it serves"
     },
     {
@@ -20,8 +20,8 @@
     },
     {
       "name": "dRPC's refusal is not read as too large",
-      "find": "|limit exceeded|range over \\d+ blocks is not supported/i",
-      "replace": "|limit exceeded/i",
+      "find": "const named = learnLimits(limits, e && e.message, addresses)",
+      "replace": "const named = false",
       "expect": "FAIL ...dRPC's words alone"
     },
     {
@@ -38,8 +38,8 @@
     },
     {
       "name": "any 500 halves the window",
-      "find": "  if (e && TOO_MANY.test(e.message) && end > from)",
-      "replace": "  if (e && (TOO_MANY.test(e.message) || e.status === 500) && end > from)",
+      "find": "(named || TOO_MANY.test(e.message))",
+      "replace": "(named || TOO_MANY.test(e.message) || e.status === 500)",
       "expect": "FAIL ...a 500 with no such words still ends the source at once"
     },
     {

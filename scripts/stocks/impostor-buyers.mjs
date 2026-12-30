@@ -94,9 +94,11 @@ import { isEntryPoint } from '../lib/invoked-directly.mjs'
 import { installRpcUsage } from '../lib/rpc-usage.mjs'
 import { dataRoot } from './data-roots.mjs'
 import { ONCHAIN, V2_FACTORIES, SEL, call, args, encodeAggregate3, decodeAggregate3Result, priceFromSqrt, MULTICALL3, NOT_YET, NOT_YET_TRIES, NOT_YET_PAUSE_MS } from './onchain-pools.mjs'
+import { encodeCalls, decodeBatch, bytesOf } from './text-batch.mjs'
 import { ensureHonest, noteTrade, honestOf, salesIn, kinFrom, addKin, ROUND_TRIP_S, BOT_TRADES } from './impostor-honest.mjs'
 import { MIRRORS } from './issuer-mirror.mjs'
-import { logsRangeOf, logsSpanFor, RANGE_REFUSED } from './rpc-operators.mjs'
+import { logsRangeOf, RANGE_REFUSED } from './rpc-operators.mjs'
+import { logsLimitsFor, windowOf } from './logs-limits.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { buyDays } from '../../apps/stocks-impostor-buyers.mjs'
 import { CHAINS } from './stock-peg.mjs'
@@ -220,11 +222,12 @@ export const buysLogsRange = (chain, env = process.env) => logsRangeOf(chain, BU
  * host set; every other node, the chain's default. A wide window is never sent to a keyless node, which would refuse it
  * and spend the run's calls on halvings (outside review, 09.12). Either way no wider than the node's operator serves
  * (OPERATOR_LOGS_SPAN, 10.12): the keyed dRPC node takes Robinhood logs 100,000 blocks a call, while the chain's own
- * public node keeps 10,000,000, so a look-alike read from genesis still costs a few calls there, not a thousand.
+ * public node keeps 10,000,000, so a look-alike read from genesis still costs a few calls there, not a thousand. That
+ * node also limits addresses times blocks (28.12), so for `addresses` contracts in one call the window is narrower.
  */
 export function logsSpanOf (chain, wide, env = process.env) {
   const narrow = BUYS_CHAINS[chain]?.logsRange, w = buysLogsRange(chain, env), own = new Set(wide || [])
-  return (url) => logsSpanFor(chain, url, own.has(url) ? w : narrow)
+  return (url, addresses = 1) => windowOf(logsLimitsFor(chain, url, own.has(url) ? w : narrow), addresses)
 }
 
 /**
@@ -267,8 +270,8 @@ export class BudgetOut extends Error {}
  *   still are: outside review, 09.12), and its 403 is never the reason a call failed while another node gave a real one.
  * ⚠ A NODE THAT KEEPS SAYING 429 RESTS (outside review, 09.12): after its last wait it is not asked for
  *   RATE_LIMIT_REST_MS, while another node can be; with every node resting or refused, the resting ones are asked.
- * ⚠ A WIDE LOG WINDOW GOES TO THE HOST'S OWN NODE ONLY (outside review, 09.12): `spanOf(url)` is the widest eth_getLogs
- *   span a node is sent. A node narrower than the window is skipped without a call; when no node took the window, the
+ * ⚠ A WIDE LOG WINDOW GOES TO THE HOST'S OWN NODE ONLY (outside review, 09.12): `spanOf(url, n)` is the widest eth_getLogs
+ *   span a node is sent for n contracts. A node narrower than the window is skipped without a call; when no node took the window, the
  *   error is "too many" with `fitSpan`, the widest span a skipped node takes, and the caller narrows to it.
  */
 export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, waits = RATE_LIMIT_WAITS_MS, restMs = RATE_LIMIT_REST_MS, now = () => Date.now(), spanOf = null }) {
@@ -303,7 +306,7 @@ export function rpcClient ({ fetchImpl, urls, budget, sleep, paceMs = PACE_MS, w
     const awake = open.filter((u) => !resting(u))
     for (const url of (awake.length ? awake : open)) {
       if (span != null) {
-        const cap = spanOf(url)
+        const cap = spanOf(url, [params[0].address].flat().length)
         if (Number.isInteger(cap) && cap > 0 && span > cap) { fitSpan = Math.max(fitSpan || 0, cap); continue }
       }
       for (let attempt = 0; ; attempt++) {
@@ -342,6 +345,32 @@ const uintOf = (h) => { try { return BigInt(/^0x[0-9a-fA-F]*$/.test(String(h)) &
 const asAddr = (r) => (r && r.success && String(r.data).length >= 66 ? '0x' + String(r.data).slice(-40).toLowerCase() : null)
 const asUint = (r) => (r && r.success && String(r.data).length >= 66 ? BigInt('0x' + String(r.data).slice(2, 66)) : null)
 const round2 = (x) => Math.round(x * 100) / 100
+
+/** Senders in one gas-limited read: the most whose six answers fit in what a node returns. */
+const SENDERS_PER_READ = 100
+const SENDER_ASKS = [SEL.token0, SEL.token1, POOL_SEL.factory, POOL_SEL.fee, POOL_SEL.tickSpacing, POOL_SEL.stable]
+/**
+ * What each sender says to SENDER_ASKS, in their order: [{ success, data }], or null for one that was not read: a call to it
+ * burnt its gas, or gave more bytes than a number has. ⚠ Anyone can send a forged Transfer from a contract like that; in one
+ * Multicall3 call it failed the others, run after run, and the chain's counts stood still (28.12). A node that takes no call
+ * without a contract is read by Multicall3, as before.
+ */
+async function readSenders (ask, senders, block) {
+  const out = []
+  let limited = true
+  while (out.length < senders.length) {
+    const part = senders.slice(out.length, out.length + SENDERS_PER_READ)
+    let ends = null
+    if (limited) {
+      try { ends = decodeBatch(await ask('eth_call', [{ data: encodeCalls(part, SENDER_ASKS) }, hex(block)], { force: true }), SENDER_ASKS.length) } catch (e) { if (e instanceof BudgetOut) throw e }
+      if (!ends || !ends.length || ends.length > part.length) { ends = null; limited = false }
+    }
+    if (ends) { out.push(...ends.map((said) => (said.some((e) => e === 'burnt' || e === 'long') ? null : said.map((e) => ({ success: typeof e === 'object', data: bytesOf(e) ?? '0x' }))))); continue }
+    const res = await multicallAt(ask, part.flatMap((a) => SENDER_ASKS.map((s) => call(a, s))), block, { force: true })
+    out.push(...part.map((_, i) => res.slice(SENDER_ASKS.length * i, SENDER_ASKS.length * (i + 1))))
+  }
+  return out
+}
 
 async function multicallAt (ask, calls, block, { force = false } = {}) {
   const out = []
@@ -763,7 +792,7 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       }
       // As many senders as the budget left has room for (half of it: the rest is for the receipts), SENDERS_MIN at least.
       // Senders left unasked, per look-alike: counted when the window is committed, so a window read again counts them once.
-      const unchecked = new Map()
+      const unchecked = new Map(), notRead = []
       const fit = Math.max(SENDERS_MIN, (() => { const r = Math.floor(Math.max(0, budget.calls - budget.spent - 2) / 2); let k = 0; while (k < unknown.length && senderCalls(k + 1) <= r) k++; return k })())
       if (unknown.length > fit) {
         unknown.sort((a, b) => a.block - b.block)
@@ -785,20 +814,22 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
       }
       if (unknown.length) {
         // What each sender says it is, then whether the factory it names agrees: the factory's own getPool must return it.
-        const K = SENDER_READS
-        const res = await multicallAt(ask, unknown.flatMap((m) => [call(m.from, SEL.token0), call(m.from, SEL.token1), call(m.from, POOL_SEL.factory), call(m.from, POOL_SEL.fee), call(m.from, POOL_SEL.tickSpacing), call(m.from, POOL_SEL.stable)]), target, { force: true })
+        const said = await readSenders(ask, unknown.map((m) => m.from), target)
         const claims = unknown.map((m, i) => {
-          const t0 = asAddr(res[K * i]), t1 = asAddr(res[K * i + 1]), fac = asAddr(res[K * i + 2])
+          const r = said[i]
+          // Not read: not a pool as far as this window goes, not remembered as none, and counted (senders_unchecked).
+          if (!r) { notRead.push(m); return { m, ok: false, unread: true } }
+          const t0 = asAddr(r[0]), t1 = asAddr(r[1]), fac = asAddr(r[2])
           const f = fac ? known.get(fac) : null
           if (!(t0 && t1 && t0 !== t1 && (t0 === m.token || t1 === m.token) && f)) return { m, ok: false }
           // A v2 pair: getPair(token0, token1); Aerodrome's v2: getPool(token0, token1, the pool's own stable()).
           if (f.by === 'pair') return { m, ok: true, t0, t1, f, c: call(f.address, SEL.getPair, args.addr(t0), args.addr(t1)) }
           if (f.by === 'stable') {
-            const st = asUint(res[K * i + 5])
+            const st = asUint(r[5])
             if (st == null || st > 1n) return { m, ok: false }
             return { m, ok: true, t0, t1, f, c: call(f.address, SEL.getPoolByStable, args.addr(t0), args.addr(t1), args.uint(st)) }
           }
-          const raw = asUint(res[K * i + (f.by === 'fee' ? 3 : 4)])
+          const raw = asUint(r[f.by === 'fee' ? 3 : 4])
           if (raw == null) return { m, ok: false }
           const param = f.by === 'fee' ? args.uint(raw) : args.int(BigInt.asIntN(24, raw))
           return { m, ok: true, t0, t1, f, c: call(f.address, f.by === 'fee' ? SEL.getPoolByFee : SEL.getPoolBySpacing, args.addr(t0), args.addr(t1), param) }
@@ -809,7 +840,7 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
         for (const x of claims) {
           const t = state.tokens[x.m.token]
           if (x.ok) t.pools[x.m.from] = { kind: 'pair', other: x.t0 === x.m.token ? x.t1 : x.t0, dex: x.f.dexId, ...(x.f.by === 'pair' || x.f.by === 'stable' ? { v2: true } : {}) }
-          else if (t.non_pools.length < NON_POOLS_MAX) { const h = keyed(state.salt, x.m.from); t.non_pools.push(h); nonPools.get(x.m.token).add(h) }
+          else if (!x.unread && t.non_pools.length < NON_POOLS_MAX) { const h = keyed(state.salt, x.m.from); t.non_pools.push(h); nonPools.get(x.m.token).add(h) }
         }
       }
       // The transactions where a pool sent a look-alike out, fitted to the budget left: whole blocks, the first always.
@@ -906,6 +937,7 @@ export async function runBuyers ({ chain, dir, list, listed = new Set(), state, 
         return { chain, token, block, at: Number.isFinite(ts) && ts > 0 && ts < 1e11 ? new Date(ts * 1000).toISOString() : null, tx, buyer: b.buyer, sender: b.sender, deployer: Boolean(dep && (b.buyer === dep || b.sender === dep)), got: String(b.got ?? ''), paid: b.paid.map((p) => ({ asset: p.asset, raw: String(p.raw) })), native: String(b.native), usd: usd == null ? null : round2(usd) }
       }), state.ledger_bytes ?? null, rereadKeys())
       // Commit the window.
+      for (const m of notRead) if (m.block <= to) unchecked.set(m.token, (unchecked.get(m.token) || 0) + 1)
       for (const [token, n] of unchecked) { const t = state.tokens[token]; if (t.rescan_to != null && to <= t.rescan_to) continue; t.senders_unchecked = (t.senders_unchecked || 0) + n; sum.senders_unchecked += n }
       state.ledger_bytes = ledgerSize
       for (const [token, kin] of kinNext) state.tokens[token].kin = kin

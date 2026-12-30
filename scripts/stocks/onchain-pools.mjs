@@ -47,7 +47,7 @@ export const MULTICALL3 = '0xca11bde05977b3631167028862be2a173976ca11'
 // per token (one per batch of tokens since 15.12, BATCH_TOKENS), each cut at 5 s so a hung one cannot eat the run. A large multicall (the factories' discovery, up to CHUNK
 // calls, every 6 h) keeps the longer limit.
 const RPC_TIMEOUT_MS = 5_000
-const RPC_LARGE_TIMEOUT_MS = 15_000
+export const RPC_LARGE_TIMEOUT_MS = 15_000
 const LARGE_CALL = 50
 const CHUNK = 200
 export const BOOK_FILE = 'pool-book.json'
@@ -194,7 +194,7 @@ export const NOT_YET_PAUSE_MS = 1_000
 /** What a node says for a block it has not reached yet; the other readers that pin a block ask again on it too. */
 export const NOT_YET = /block not found|header not found|unknown block/i
 /** `nullIsNotYet`: a block asked for by number that the node answers with null has not reached that node yet. */
-async function rpcAtBlock (fetchImpl, url, method, params, timeoutMs, { nullIsNotYet = false } = {}) {
+export async function rpcAtBlock (fetchImpl, url, method, params, timeoutMs, { nullIsNotYet = false } = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
       return await rpc(fetchImpl, url, method, params, timeoutMs)

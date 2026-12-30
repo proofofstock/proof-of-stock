@@ -5,7 +5,7 @@
 // only that the token is not on the issuer lists read for that answer. A token from an issuer whose list we do not read is
 // not covered at all. The sentence names the lists that answer actually read, taken from the same registries_checked the
 // answer carries, never a fixed text: a co-issuer list not read lately is left out of it and said so.
-// An address that copies a listed token stays a different case: "looks like X, not X".
+// An address that copies a listed token stays a different case: "it copies X's symbol or name, but it is not the issuer's X".
 import { ISSUER_LABEL } from './verify.mjs'
 import { UNREAD_ISSUERS } from './issuers.mjs'
 
@@ -45,7 +45,7 @@ export function coverageNote ({ chain, issuers, unread = [], stale = false, imit
   if (un.length) return `No verdict: the ${un.map(label).join(' and ')} list on ${where} was not read lately and may name this address.`
   if (stale) return `No verdict: the latest read of the issuer list for ${where} failed, so this answer comes from its last good copy and does not confirm the token is absent from it.`
   const head = `Not on the issuer lists we check for ${where} (${issuers.map(label).join(', ')}).`
-  if (imitates) return `${head} It looks like ${imitates.symbol || 'an issuer token'}, not ${imitates.symbol || 'one'}: it copies a listed token's symbol or name.`
+  if (imitates) return `${head} ${imitates.symbol ? `It copies ${imitates.symbol}'s symbol or name, but it is not the issuer's ${imitates.symbol}.` : 'It copies the way an issuer names its tokens, but it is not an issuer\'s token.'}`
   // scripts/stocks/issuers-own.mjs: the issuer's own contract is no look-alike, and off the list it is not listed either.
   if (own) return `${head} ${OWN_NOTES[own]}`
   const missing = UNREAD_ISSUERS[chain] ? ` (${UNREAD_ISSUERS[chain].map(label).join(', ')} among them)` : ''

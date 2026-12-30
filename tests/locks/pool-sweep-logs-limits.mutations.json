@@ -1,0 +1,40 @@
+{
+  "_finding": "28.12: the host's keyed drpc.org node takes several contracts in one eth_getLogs on Robinhood Chain only up to 200,000 addresses x blocks (HTTP 500, code 22). Asked wider for a group, it refused, and the windows were found by halves again and again, every hour. The sweep: a refusal for size narrows the window, and is held against no contract.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/logs-limits.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a refusal for size ends the group: every contract is asked alone",
+      "find": "(named || TOO_MANY.test(e.message))",
+      "replace": "TOO_MANY.test(e.message)",
+      "expect": "FAIL the limit alone, with no word of a range, is a refusal for size too"
+    },
+    {
+      "name": "the limit the node named is not used: halves instead",
+      "find": "end = named && fits < end ? fits : from",
+      "replace": "end = false ? fits : from",
+      "expect": "FAIL ...and its next window is the widest the node serves"
+    },
+    {
+      "name": "the limit is not kept for the next window",
+      "find": "sleep, paceMs, limits })",
+      "replace": "sleep, paceMs, limits: { ...limits } })",
+      "expect": "FAIL one refusal teaches it: no second one in the run"
+    },
+    {
+      "name": "the window does not count how many contracts are in it",
+      "find": "to + windowOf(limits, members.length)",
+      "replace": "to + windowOf(limits, 1)",
+      "expect": "FAIL no call is spent on a refusal"
+    },
+    {
+      "name": "what a refused window cost is not said",
+      "find": "      if (e && typeof e === 'object') e.calls = calls\n",
+      "replace": "",
+      "expect": "FAIL it ends at one block, with the node's words and what it cost"
+    }
+  ]
+}

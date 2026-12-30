@@ -26,7 +26,7 @@ const SESSION_HEAD = Object.freeze({ closed: 'US market closed', post: 'US marke
 const DAY = Object.freeze({ Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' })
 
 /** The instant `hh:mm` New York time falls on, on the New York date of `ms` (daylight saving included). */
-function nyInstant (ms, minutes) {
+export function nyInstant (ms, minutes) {
   const c = newYorkClock(ms)
   const [y, m, d] = c.date.split('-').map(Number)
   for (const off of [4, 5]) {

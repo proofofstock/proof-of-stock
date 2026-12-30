@@ -252,7 +252,7 @@ const COVERAGE_NOTES = [
   'No verdict: no issuer list was read for this answer, so it says nothing about whether the token is listed\\.',
   `No verdict: the ${NOTE_ISSUERS.replace(/, /g, ' and ')} list on ${NOTE_PLACE} was not read lately and may name this address\\.`,
   `No verdict: the latest read of the issuer list for ${NOTE_PLACE} failed, so this answer comes from its last good copy and does not confirm the token is absent from it\\.`,
-  `Not on the issuer lists we check for ${NOTE_PLACE} \\(${NOTE_ISSUERS}\\)\\. (It looks like [A-Za-z0-9._-]{1,24}, not [A-Za-z0-9._-]{1,24}: it copies a listed token's symbol or name\\.|It looks like an issuer token, not one: it copies a listed token's symbol or name\\.|A token from another issuer( \\(${NOTE_ISSUERS} among them\\))? is not covered; this alone does not mean it is fake\\.|${Object.values(OWN_NOTES).map((s) => s.replace(/\./g, '\\.')).join('|')})`,
+  `Not on the issuer lists we check for ${NOTE_PLACE} \\(${NOTE_ISSUERS}\\)\\. (It copies (?<copied>[A-Za-z0-9._-]{1,24})'s symbol or name, but it is not the issuer's \\k<copied>\\.|It copies the way an issuer names its tokens, but it is not an issuer's token\\.|A token from another issuer( \\(${NOTE_ISSUERS} among them\\))? is not covered; this alone does not mean it is fake\\.|${Object.values(OWN_NOTES).map((s) => s.replace(/\./g, '\\.')).join('|')})`,
 ].map((p) => new RegExp('^(?:' + p + ')$'))
 // No verdict, decided by the field coverage.mjs sets; the note's first words only widen it (fail closed), never narrow it.
 // ⚠ FAIL CLOSED (outside review of #511): only coverage_verdict 'definite' is a verdict. A missing or unknown field, a

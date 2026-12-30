@@ -32,8 +32,8 @@
     },
     {
       "name": "the host's keyed node used",
-      "find": "rpcUrlOf(chain, {})",
-      "replace": "rpcUrlOf(chain, process.env)",
+      "find": "fetchImpl, env: {}, sleep",
+      "replace": "fetchImpl, sleep",
       "expect": "FAIL the public node only"
     }
   ]

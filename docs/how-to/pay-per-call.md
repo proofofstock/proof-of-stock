@@ -148,7 +148,7 @@ unit of the pass.
 
 | Answer | Meaning |
 |---|---|
-| 402, `the free minute is used up` | the normal offer; pay it or wait `Retry-After` |
+| 402, `the free minute is used up` | the normal offer; pay it, or wait the seconds in `Retry-After` and send the same call again (no header: the call costs more than the whole free minute, so waiting does not help). Over MCP the first refusal may know only one unit of the call, so the wait can be named a second time |
 | 402, `the payment window is too short to settle; sign it for at least 60 seconds` | refused when the payment was read, before the chain was asked: `validBefore` leaves too little time. Nothing moved; sign a new one with a longer window |
 | 402, `it has not been taken` | checked against the chain before anything was sent, and refused: the window closing before it could settle by the chain's own clock, no USDC, a contract wallet, the node down; nothing moved, the authorization is still yours |
 | 402, `pending: true`, `the payment was broadcast and is not confirmed yet (tx 0x…)` | the transaction is on its way; `X-PAYMENT-RESPONSE` carries `settlement_pending` and the hash. Send the same request with the **same** `X-PAYMENT` again every 10 to 15 seconds: once it lands you get the pass, and you are never charged twice. The pass is granted when it lands even if you never ask again |

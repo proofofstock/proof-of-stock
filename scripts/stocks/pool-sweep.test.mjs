@@ -9,6 +9,7 @@ import { buildImpostorList } from './impostor-list.mjs'
 import { DS_SWEEP_BUDGET, DS_PACE_MS, GECKO_SWEEP_BUDGET, GECKO_PACE_MS } from './symbol-sweep.mjs'
 import { RUN_BUDGET as BUYERS_BUDGET } from './impostor-buyers.mjs'
 import { logsSpanFor, OPERATOR_LOGS_SPAN } from './rpc-operators.mjs'
+import { freshLookback } from './pool-ranges.mjs'
 
 let pass = 0, fail = 0
 const check = (label, ok, detail) => { if (ok) pass++; else { fail++; console.log(`  FAIL ${label}${detail ? ': ' + detail : ''}`) } }
@@ -55,7 +56,7 @@ function fakeNode ({ head, logs, maxLogs = Infinity, busy = 0, broken = false, n
     if (method === 'eth_getLogs') {
       if (broken) return err('internal error')
       const q = params[0], from = parseInt(q.fromBlock, 16), to = parseInt(q.toBlock, 16)
-      const hit = logs.filter((l) => l.address === q.address && l.block >= from && l.block <= to && q.topics[0].includes(l.topics[0]))
+      const hit = logs.filter((l) => [q.address].flat().includes(l.address) && l.block >= from && l.block <= to && q.topics[0].includes(l.topics[0]))
       if (hit.length > maxLogs) return err(`logs matched by query exceeds limit of ${maxLogs}`)
       return ans(hit.map((l) => ({ address: l.address, topics: l.topics, blockNumber: '0x' + l.block.toString(16) })))
     }
@@ -148,7 +149,8 @@ console.log('a window whose text the chain did not give is read again next run')
 {
   const d = path.join(tmp, 'retry', 'stock-peg')
   const node = fakeNode({ head: 1000 + CONFIRMATIONS, logs: [v4(100, COPY1, WETH)] })
-  const r1 = await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: {}, sleep: noSleep, readEvidence: fakeText(TEXTS, { fails: new Set([COPY1]) }).readEvidence })
+  // The node gives no text at all, not even of a listed token: it is the node, not COPY1.
+  const r1 = await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: {}, sleep: noSleep, readEvidence: fakeText(TEXTS, { fails: new Set([COPY1, LISTED]) }).readEvidence })
   const s1 = readPoolState(d)
   check('the run says it is not done, the token is not kept, the cursor did not pass it', r1.done === false && !s1.tokens[COPY1] && !(s1.cursors[PM] > 100), JSON.stringify(s1.cursors))
   await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: {}, sleep: noSleep, readEvidence: fakeText(TEXTS).readEvidence })
@@ -183,9 +185,10 @@ console.log('a budget stops a run where it is, and the next one carries on')
   const node = fakeNode({ head: 30_000_000 + CONFIRMATIONS, logs: [v4(100, COPY1, WETH), v4(25_000_000, COPY2, WETH)] })
   const r1 = await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: {}, sleep: noSleep, readEvidence: fakeText(TEXTS).readEvidence, budget: { calls: 1, reads: 100 } })
   const s1 = readPoolState(d)
-  check('one call: the first window only', r1.done === false && s1.cursors[PM] === MAX_SPAN.robinhood && Boolean(s1.tokens[COPY1]) && !s1.tokens[COPY2], JSON.stringify(s1.cursors))
+  const start = 30_000_000 - freshLookback('robinhood')
+  check('one call: the first window of the new pools only', r1.done === false && s1.fresh?.[PM]?.from === start && s1.fresh[PM].to === start + MAX_SPAN.robinhood && !(PM in s1.cursors) && !s1.tokens[COPY1] && !s1.tokens[COPY2], JSON.stringify({ f: s1.fresh, c: s1.cursors }))
   await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: {}, sleep: noSleep, readEvidence: fakeText(TEXTS).readEvidence, budget: { calls: 1000, reads: 100 } })
-  check('...the next run reaches the second', Boolean(readPoolState(d).tokens[COPY2]))
+  check('...the next run reaches the rest, new and old', Boolean(readPoolState(d).tokens[COPY2]) && Boolean(readPoolState(d).tokens[COPY1]))
 }
 
 console.log('a window with more new tokens than a run may read is cut at a block, never passed unread (outside review, 08.12)')
@@ -203,7 +206,7 @@ console.log('a failure is contained, said, and never moves a cursor')
 {
   const d = path.join(tmp, 'contain', 'stock-peg')
   const node = fakeNode({ head: 1000 + CONFIRMATIONS, logs: [v4(100, COPY1, WETH), v3(100, COPY2, WETH)] })
-  const throwing = async ({ addresses }) => { if (addresses.includes(COPY1)) throw new Error('socket hang up'); return fakeText(TEXTS).readEvidence({ addresses }) }
+  const throwing = async ({ addresses }) => { if (addresses.includes(COPY1) || addresses.includes(LISTED)) throw new Error('socket hang up'); return fakeText(TEXTS).readEvidence({ addresses }) }
   let r = { sources: {}, stuck: [] }
   try { r = await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: {}, sleep: noSleep, readEvidence: throwing }) } catch (e) { r = { done: 'threw: ' + e.message, sources: {}, stuck: [] } }
   const s = readPoolState(d)
@@ -357,9 +360,10 @@ console.log('one deadline per run: past it the run stops, keeps its cursor, and 
   const d = path.join(tmp, 'deadline', 'stock-peg')
   const head = 3 * MAX_SPAN.robinhood + CONFIRMATIONS
   const node = fakeNode({ head, logs: [v4(100, COPY1, WETH), v4(MAX_SPAN.robinhood + 100, COPY2, WETH)] })
+  // Every answer of the node takes a minute.
   let clock = Date.parse('2026-12-09T12:00:00Z')
-  const tick = () => { clock += 60_000; return clock }
-  const r1 = await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: node.fetchImpl, env: {}, sleep: noSleep, readEvidence: fakeText(TEXTS).readEvidence, now: tick, deadlineMs: 5 * 60_000 })
+  const slowly = async (u, init) => { clock += 60_000; return node.fetchImpl(u, init) }
+  const r1 = await runPoolSweep({ chain: 'robinhood', dir: d, registry: REG, fetchImpl: slowly, env: {}, sleep: noSleep, readEvidence: fakeText(TEXTS).readEvidence, now: () => clock, deadlineMs: 5 * 60_000 })
   const s1 = readPoolState(d)
   check('the run stops at its deadline, says so, and is not done', r1.deadline === true && r1.done === false && !(s1.cursors[PM] > head - CONFIRMATIONS), JSON.stringify({ d: r1.deadline, c: s1.cursors }))
   check('...the cursor keeps what it read: it is past the start', s1.cursors[PM] > 0 || s1.cursors[FACT] > 0)

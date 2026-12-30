@@ -1,0 +1,124 @@
+{
+  "_finding": "28.12: each pool contract of Robinhood Chain was read from block 0 with one cursor, one contract after another, so a long history of old pools on one used up every hourly run and a new look-alike on the contracts after it was not seen from the chain. The two ranges of a contract, what joins them, and whose turn it is.",
+  "target": "scripts/stocks/pool-ranges.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-ranges.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the new range starts too near the head for /after-the-flag",
+      "find": "export const FRESH_DAYS = 16",
+      "replace": "export const FRESH_DAYS = 14",
+      "expect": "FAIL /after-the-flag looks back 15 days"
+    },
+    {
+      "name": "ranges that meet stay two",
+      "find": "if (!f || c === null || c < f.from) return",
+      "replace": "if (!f || c === null || c <= f.from) return",
+      "expect": "FAIL the ranges met: one cursor at the head"
+    },
+    {
+      "name": "ranges join before they meet: the blocks between are never read",
+      "find": "if (!f || c === null || c < f.from) return",
+      "replace": "if (!f || c === null) return",
+      "expect": "FAIL one block short of the new range they are still two"
+    },
+    {
+      "name": "a cursor past the new range is put back",
+      "find": "state.cursors[address] = Math.max(c, f.to)",
+      "replace": "state.cursors[address] = f.to",
+      "expect": "FAIL ...and past its end: its own cursor stands"
+    },
+    {
+      "name": "a range that makes no sense is believed",
+      "find": "return f && isBlock(f.from) && isBlock(f.to) && f.from < f.to ? f : null",
+      "replace": "return f ?? null",
+      "expect": "FAIL a range that makes no sense (text) is not believed"
+    },
+    {
+      "name": "the old range starts at the new one: what lies between the cursor and it is passed unread",
+      "find": "old: { next, end: start - 1 }",
+      "replace": "old: { next: start - 1, end: start - 1 }",
+      "expect": "FAIL the file of the release before: old pools go on from its cursor"
+    },
+    {
+      "name": "a range with a gap before it is told as read from the start",
+      "find": "if (f && (c === null || c < f.from)) return",
+      "replace": "if (false) return",
+      "expect": "FAIL two ranges: the one nearest the head"
+    },
+    {
+      "name": "where Base began is not kept",
+      "find": "if (START_LOOKBACK[chain] && cursorOf(state, address) === null) state.starts",
+      "replace": "if (false) state.starts",
+      "expect": "FAIL ...the block its first run began at"
+    },
+    {
+      "name": "a group reads past where another one waits",
+      "find": "g.end = Math.min(g.end, together[i + 1].next - 1)",
+      "replace": "g.end = Math.min(g.end, Infinity)",
+      "expect": "FAIL a group ends where another one waits"
+    },
+    {
+      "name": "the contract furthest behind goes before the ones that keep up",
+      "find": "  if (kind === 'fresh') groups.reverse()\n",
+      "replace": "",
+      "expect": "FAIL a group ends where another one waits"
+    },
+    {
+      "name": "contracts with few pools use up the calls the others need",
+      "find": "return short.length ? short : groups",
+      "replace": "return groups",
+      "expect": "FAIL the token reads of the hour are used"
+    },
+    {
+      "name": "the first in a round takes all",
+      "find": "Math.min(now, Math.ceil(then / n))",
+      "replace": "now",
+      "expect": "FAIL those that need little get all of it"
+    },
+    {
+      "name": "a range that comes no nearer counts as nearer",
+      "find": "const closer = behind === 0 || !was || anew || !(behind >= was.closest)",
+      "replace": "const closer = true",
+      "expect": "FAIL hourly runs brought it no nearer for longer than the limit"
+    },
+    {
+      "name": "old pools left to read raise the alert",
+      "find": "const closer = behind === 0 || !was || anew || !(behind >= was.closest)",
+      "replace": "const closer = !r.old || !was",
+      "expect": "FAIL at the head: green, though old pools are left"
+    },
+    {
+      "name": "a time that cannot be read is fine",
+      "find": "!(now - Date.parse(s.closer_at) <= FRESH_STALE_MS)",
+      "replace": "now - Date.parse(s.closer_at) > FRESH_STALE_MS",
+      "expect": "FAIL a time that cannot be read is behind, never fine"
+    },
+    {
+      "name": "hours without a run count as falling behind",
+      "find": "|| anew ||",
+      "replace": "||",
+      "expect": "FAIL ...nor after the first run, which is behind and has to catch up"
+    },
+    {
+      "name": "a run that cannot start is not counted",
+      "find": "  p.at = at\n  return true",
+      "replace": "  return true",
+      "expect": "FAIL runs that cannot start (no head from the node) come no nearer either"
+    },
+    {
+      "name": "a sweep that never runs is fine",
+      "find": "if (listAt != null && listAt - ran > FRESH_STALE_MS)",
+      "replace": "if (false)",
+      "expect": "FAIL the list is built, hour after hour, with no sweep before it"
+    },
+    {
+      "name": "a sweep by the release before this one is not counted",
+      "find": "Math.max(Date.parse(p.at) || 0, Date.parse(state.swept_at ?? '') || 0)",
+      "replace": "Date.parse(p.at) || 0",
+      "expect": "FAIL ...the release before this one swept: no alert"
+    }
+  ]
+}

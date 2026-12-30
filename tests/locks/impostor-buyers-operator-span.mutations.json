@@ -8,7 +8,7 @@
   "mutations": [
     {
       "name": "a node's operator span is ignored",
-      "find": "return (url) => logsSpanFor(chain, url, own.has(url) ? w : narrow)",
+      "find": "return (url, addresses = 1) => windowOf(logsLimitsFor(chain, url, own.has(url) ? w : narrow), addresses)",
       "replace": "return (url) => (own.has(url) ? w : narrow)",
       "expect": "FAIL the keyed dRPC node is asked 100,000 blocks a call"
     },
@@ -29,6 +29,18 @@
       "find": "|| Boolean(said && tooManyIn(said)), status",
       "replace": "|| Boolean(r && r.status === 500), status",
       "expect": "FAIL ...a bare 500, or one with other words, is not"
+    },
+    {
+      "name": "a window for a hundred look-alikes is as wide as for one",
+      "find": "return (url, addresses = 1) => windowOf(logsLimitsFor(chain, url, own.has(url) ? w : narrow), addresses)",
+      "replace": "return (url, addresses = 1) => windowOf(logsLimitsFor(chain, url, own.has(url) ? w : narrow), 1)",
+      "expect": "FAIL ...and for several look-alikes in one call"
+    },
+    {
+      "name": "the client does not say how many addresses a call names",
+      "find": "spanOf(url, [params[0].address].flat().length)",
+      "replace": "spanOf(url)",
+      "expect": "FAIL a call for a hundred look-alikes over 100,000 blocks is not sent"
     }
   ]
 }

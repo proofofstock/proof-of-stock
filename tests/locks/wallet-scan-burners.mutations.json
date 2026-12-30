@@ -1,0 +1,64 @@
+{
+  "_finding": "28.12, outside review: one flagged look-alike whose balanceOf burns all its gas failed the whole Multicall3 batch, so nobody could scan that chain; a held token's decimals did the same to one wallet. Each call has its own gas limit, a token that was not read is named, and the answer is then incomplete.",
+  "target": "apps/stocks-wallet-scan.mjs",
+  "runner": [
+    "node",
+    "apps/wallet-scan.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "balances are read with no gas limit of their own",
+      "find": "let size = batchFor(chain), limited = true,",
+      "replace": "let size = batchFor(chain), limited = false,",
+      "expect": "FAIL one look-alike that burns its gas"
+    },
+    {
+      "name": "what the added calls did not reach is not said to be unread",
+      "find": "          unread.push(...rest)\n",
+      "replace": "",
+      "expect": "FAIL a list full of them"
+    },
+    {
+      "name": "no cap on the added calls",
+      "find": "extras < SCAN_EXTRA_CALLS && more()",
+      "replace": "more()",
+      "expect": "FAIL a list full of them"
+    },
+    {
+      "name": "the added calls are not taken from the budget",
+      "find": "extras < SCAN_EXTRA_CALLS && more()",
+      "replace": "extras < SCAN_EXTRA_CALLS",
+      "expect": "FAIL ...each added call is taken from the budget"
+    },
+    {
+      "name": "decimals that did not answer end the scan",
+      "find": "catch (_) {\n            if (plain || out) break",
+      "replace": "catch (e) {\n            if (plain || out) throw e",
+      "expect": "FAIL ...where such a decimals leaves the amounts out"
+    },
+    {
+      "name": "a call is begun past the time of the scan",
+      "find": "      if (left <= 0) throw new Error('budget')\n",
+      "replace": "      if (left <= 0) return fetchImpl(to, init)\n",
+      "expect": "FAIL hundreds of held tokens whose decimals burn their gas"
+    },
+    {
+      "name": "a call that hangs is waited for past the time of the scan",
+      "find": "return fetchImpl(to, { ...init, signal: AbortSignal.any([init.signal, AbortSignal.timeout(Math.ceil(left))]) })",
+      "replace": "return fetchImpl(to, init)",
+      "expect": "FAIL a call that does not come back is waited for only as long as the scan has"
+    },
+    {
+      "name": "one slip of the node gives up the limit",
+      "find": "else if (++missed > 1) limited = false",
+      "replace": "else limited = false",
+      "expect": "FAIL one slip of the node with such a look-alike on the list"
+    },
+    {
+      "name": "the steps down are not counted",
+      "find": "res = await multicall(ask, url, part.map((t) => balanceCall",
+      "replace": "res = await multicall(fetchImpl, url, part.map((t) => balanceCall",
+      "expect": "FAIL a batch the node refuses is asked again at half the size"
+    }
+  ]
+}

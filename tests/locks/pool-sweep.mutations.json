@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the cursor passes a window whose text the chain did not give",
-      "find": "      if (!complete) { save(s); break }",
-      "replace": "      if (!complete) save(s)",
+      "find": "      if (!complete) { save(g); return fail() }",
+      "replace": "      if (!complete) save(g)",
       "expect": "FAIL the run says it is not done, the token is not kept, the cursor did not pass it"
     },
     {
@@ -26,8 +26,8 @@
     },
     {
       "name": "a too-large window is not halved",
-      "find": "if (e && TOO_MANY.test(e.message) && end > from) {",
-      "replace": "if (false) {",
+      "find": "(named || TOO_MANY.test(e.message)) && end > from",
+      "replace": "false",
       "expect": "FAIL the halved window covers less and says how far"
     },
     {
@@ -38,7 +38,7 @@
     },
     {
       "name": "a window is read whole whatever the read budget (a run overruns it, or wedges)",
-      "find": "Math.max(1, budget.reads - out.reads))",
+      "find": "several ? Math.max(i ? 0 : 1, Math.floor(room / members.length)) : Math.max(1, room), i === 0)",
       "replace": "Infinity)",
       "expect": "FAIL two reads: the window stops before the block whose token does not fit"
     },
@@ -62,7 +62,7 @@
     },
     {
       "name": "a token whose text breaks the read wedges its window (no halving)",
-      "find": "    if (list.length === 1) { unreadable.push(list[0]); return }",
+      "find": "    if (list.length === 1) { if (list === part && !(await nodeUp()) && cut()) skipped.push(list[0]); else unreadable.push(list[0]); return }",
       "replace": "    unreadable.push(...list); return",
       "expect": "FAIL both copies beside it are kept, the cursor moves on, and the run counts the one it could not read"
     },
@@ -92,13 +92,13 @@
     },
     {
       "name": "a token one read did not answer is passed, never queued (post-deploy audit, 09.12)",
-      "find": "    for (const a of r.unreadable) toRetry(a, blockOf(a), sourceOf(a), answeredHere)\n",
-      "replace": "",
+      "find": "      toRetry(a, blockOf(a), sourceOf(a), answeredHere)\n",
+      "replace": "      if (!state.retry[a]) continue\n",
       "expect": "FAIL the cursor passes the window, and the token it could not read waits in the retry queue"
     },
     {
       "name": "the retry queue is never read",
-      "find": "const queued = Object.keys(state.retry).slice(0, RETRY_PER_RUN)",
+      "find": "const queued = [...together, ...alone]",
       "replace": "const queued = []",
       "expect": "FAIL the next run reads it from the queue, keeps it, and empties the queue"
     },
@@ -122,7 +122,7 @@
     },
     {
       "name": "the ceiling drops tokens quietly and the cursor passes them",
-      "find": "      if (s.capped) { complete = false;",
+      "find": "      if (g.capped) { complete = false;",
       "replace": "      if (false) { complete = false;",
       "expect": "FAIL the copy over the ceiling is not kept, the cursor stays before it, the source is stuck"
     },
@@ -146,9 +146,9 @@
     },
     {
       "name": "the queue never counts a token alone that the live node does not answer",
-      "find": "  if (out.answered) for (const a of [...wholeFailed, ...undecided]) if (state.retry[a]) state.retry[a].tries++",
+      "find": "  if (out.answered) for (const a of [...wholeFailed, ...undecided]) if (state.retry[a]) countTry(state.retry[a])",
       "replace": "",
-      "expect": "FAIL a token never answered is named given up after RETRY_TRIES runs"
+      "expect": "FAIL the node answered another read in the run: the token it did not answer spends a try"
     },
     {
       "name": "a block time is asked for every token read (pre-merge audit of #426)",
@@ -170,13 +170,13 @@
     },
     {
       "name": "an untimed copy is never timed later",
-      "find": "if (iso) { t.first_seen_at = iso; delete t.time_tries; out.timed = (out.timed || 0) + 1 }",
+      "find": "if (iso) { t.first_seen_at = iso; delete t.time_tries; delete t.time_due; out.timed = (out.timed || 0) + 1 }",
       "replace": "if (false) {}",
       "expect": "FAIL ...and a later run fills its block time once the node answers"
     },
     {
       "name": "the queue does not turn",
-      "find": "    for (const a of queued) if (state.retry[a]) { const q = state.retry[a]; delete state.retry[a]; state.retry[a] = q }",
+      "find": "    for (const a of queued) if (state.retry[a] && turned.has(a)) { const q = state.retry[a]; delete state.retry[a]; state.retry[a] = q }",
       "replace": "",
       "expect": "FAIL what a run read and left queued goes to the back"
     },
@@ -225,20 +225,20 @@
     },
     {
       "name": "untimed copies are never counted for the ALARM",
-      "find": "out.untimed_stuck = untimed.filter(([, t]) => t.first_seen_at == null && (t.time_tries || 0) >= RETRY_TRIES).length",
+      "find": "out.untimed_stuck = untimed.filter(([, t]) => isUntimed(t) && (t.time_tries || 0) >= RETRY_TRIES).length",
       "replace": "out.untimed_stuck = 0",
       "expect": "FAIL copies the node never times are counted after RETRY_TRIES asks"
     },
     {
       "name": "a full queue gives up its first key, not its oldest entry",
-      "find": "        for (const k of keys) if (String(state.retry[k].since) < String(state.retry[oldest].since)) oldest = k\n",
-      "replace": "",
+      "find": "String(state.retry[k].since) < String(state.retry[oldest].since)) oldest = k\n",
+      "replace": "false) oldest = k\n",
       "expect": "FAIL the queue at RETRY_MAX gives up the entry queued first, not its first key"
     },
     {
       "name": "a cut queue read with no answer spends a try anyway (audit of #431, 09.12)",
-      "find": "    for (const a of r.unreadable) toRetry(a, blockOf(a), sourceOf(a), answeredHere)\n",
-      "replace": "    for (const a of r.unreadable) toRetry(a, blockOf(a), sourceOf(a), true)\n",
+      "find": "      toRetry(a, blockOf(a), sourceOf(a), answeredHere)\n",
+      "replace": "      toRetry(a, blockOf(a), sourceOf(a), true)\n",
       "expect": "FAIL the node answered no read in the run: the cut read spends no try"
     },
     {

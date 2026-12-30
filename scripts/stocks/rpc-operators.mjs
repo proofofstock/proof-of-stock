@@ -98,10 +98,14 @@ export function logsSpanFor (chain, url, widest, { own = false, env = process.en
 }
 
 /**
- * A node's refusal of a log range as too wide, in its own words: dRPC's "range over N blocks is not supported" (code 22,
- * with HTTP 500 on Robinhood Chain, 10.12). A caller that reads it halves the window instead of failing the run.
+ * A node's refusal of a log range as too wide, in its own words, both dRPC's (code 22, with HTTP 500 on Robinhood Chain):
+ * "range over N blocks is not supported" (10.12), and, for a list of addresses, "is limited to N addresses x blocks"
+ * (28.12). The number is the first group of each (logs-limits.mjs keeps it for a run). A caller that reads either halves
+ * the window instead of failing the run.
  */
-export const RANGE_REFUSED = /range over \d+ blocks is not supported/i
+export const SPAN_REFUSED = /range over (\d+) blocks is not supported/i
+export const AREA_REFUSED = /limited to (\d+) address(?:es)? ?[x×*] ?blocks/i
+export const RANGE_REFUSED = new RegExp(`${SPAN_REFUSED.source}|${AREA_REFUSED.source}`, 'i')
 export const isRangeRefusal = (e) => Boolean(e) && RANGE_REFUSED.test(String(e.message ?? e))
 
 /**

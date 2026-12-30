@@ -63,6 +63,74 @@ cast call --block <block_number> 0xca11bde05977b3631167028862be2a173976ca11 <cal
 
 The output is the reading's `return_data`, byte for byte. Details: [the methodology](../explanation/methodology.md).
 
+## Test us in bulk
+
+The three checks above redo one answer. This script does the first for a random sample, on both chains, and never uses
+our answer as evidence for our answer: it reads the issuers' own lists and the chain, works out every right answer
+first, and only then asks us.
+
+```sh
+git clone https://github.com/proofofstock/proof-of-stock && cd proof-of-stock
+node scripts/check-us.mjs --json=record.json
+```
+
+It is [one file](https://github.com/proofofstock/proof-of-stock/blob/main/scripts/check-us.mjs) with no dependencies,
+for Node 20 or newer. We wrote it, so read it before you run it, and take it from GitHub rather than from anything this
+site hands you. A default run takes a minute or two, asks one address at a time and stays inside the free limit.
+
+The sample holds tokens the issuers list (Coinbase on Base, Robinhood and Ondo on Robinhood Chain), and addresses that
+must not be listed: a listed address with one character changed, an address listed on the other chain, ordinary tokens
+such as USDC, and look-alikes from our public [`/denylist.json`](https://proofofstock.com/denylist.json). Only the last
+group comes from us, and a run that could not draw it is not a full pass. Add your own, which we cannot foresee:
+
+```sh
+node scripts/check-us.mjs --address=base:0x... --file=my-addresses.txt --base-rpc=https://your.node
+```
+
+The output and the record name your node by its host only, so a key in its URL stays with you. The seed is printed. `--seed=` with the same seed and the same lists repeats the sample. `--help` lists every option.
+
+| Result | What it means |
+|---|---|
+| `agrees` | our verdict is the one the script worked out, and it names the same list by the same SHA-256 |
+| `disagrees` | `false_listed` (we said listed for an address no issuer lists: the worst one), `missed_listing`, `wrong_issuer` or `wrong_digest`. It is printed with the address, the chain, the time and both answers. Please send it to hello@proofofstock.com |
+| no verdict | we answered `503`, hold the listing, or called our own list stale. A new listing is held for its first 6 hours, so this is not an error |
+| could not check | an issuer or a node did not answer the script. That is never counted as `agrees` |
+
+The last line gives, for every group and for your own addresses, how many were asked, compared, left without a verdict
+by us, and not checked. Read it before you quote a run: "everything compared agrees" speaks only of what was compared.
+
+A list can change during a run. When something differs, the script reads the issuers and the chain again, and drops the
+difference only if they now show that our answer was right; both readings are printed. It does not ask us again: a second
+answer of ours clears nothing. If an issuer changed its list shortly before the run, we may still have answered from the
+older one, and that stands as a disagreement too, be it `false_listed`, `missed_listing` or `wrong_digest`. To tell, ask
+the same address again half an hour later; the script prints this command under each disagreement:
+
+```sh
+node scripts/check-us.mjs --address=base:0x...
+```
+
+A plain new run draws other addresses, so it shows nothing about this one. If the answer is still wrong, it is our
+mistake: please report it to hello@proofofstock.com. If it now agrees, that does not prove the first answer was only
+timing, so the first record is still worth sending.
+
+| Exit code | |
+|---|---|
+| 0 | everything compared agrees, and enough was compared: at least 80% of the sample, some of every group, and every address of your own |
+| 1 | at least one disagreement |
+| 2 | nothing compared disagrees, but not enough was compared: a group is missing, or too much went unanswered. The output says which |
+| 3 | bad usage, or the `--json` file cannot be written |
+
+**What it does not show.**
+
+- It tests identity only: is this address on the issuer's list. Not price, liquidity, halts, or what backs a token.
+- It tests the answers you were given, when you asked. A service could answer a tester differently from everybody else,
+  and this script cannot rule that out. What helps: your own network, addresses of your own, another `--user-agent`, and
+  comparing your record with other people's.
+- For a listed token it asks the chain only whether a contract is there. Who created it is a [separate
+  check](https://proofofstock.com/articles/check-proof-of-stock-answers-yourself).
+- Dinari publishes no list, so none of its tokens are drawn. An address you add yourself is asked of Dinari's own
+  factory on Base; its wrapped tokens cannot be told that way and come out as could not check.
+
 ## What else runs against us, every day
 
 - **A public exam.** Every token on the issuers' lists, the week's look-alikes and strangers are asked of the live

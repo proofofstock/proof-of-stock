@@ -127,6 +127,8 @@ console.log('check_before_buy')
   check('...Ondo\'s list carries no multiplier: multiplier_not_pending is unknown, never held', rule('multiplier_not_pending').ok !== true)
   // simulate_buy under it: Ondo's list publishes no pause state, so the buy is refused as paused_unknown, no quote (owner, 15.12).
   check('...simulate_buy under it is refused as paused_unknown (no pause state published), never quoted as "not paused"', rule('simulated_buy').ok === null && rule('simulated_buy').reason === 'paused_unknown' && rule('simulated_buy').evidence?.outcome === 'refused', JSON.stringify(rule('simulated_buy')))
+  // Waiting never clears it: an agent told to ask again in a minute asked for ever (27.12).
+  check('...its code is buy_unverified, ask_human, and next is ask_human alone: no wait to loop on, no wallet to add', k.body.code === 'buy_unverified' && k.body.action === 'ask_human' && JSON.stringify((k.body.next || []).map((s) => s.action)) === '["ask_human"]' && !JSON.stringify(k.body.next).includes('after_s') && /Asking again will not change it/.test(k.body.summary), JSON.stringify([k.body.code, k.body.next, (k.body.rules || []).filter((x) => x.enforced && x.ok == null).map((x) => x.reason)]))
   const strict = await get(`/api/check_before_buy?chain=robinhood&token=${ONDO}&usd=25&strict=true`)
   check('...strict keeps it unknown', strict.status === 200 && strict.body.decision === 'unknown' && strict.body.rules.find((x) => x.rule === 'issuer_listed').reason === 'other_issuer')
   const own = await get(`/api/check_before_buy?chain=robinhood&token=${RH}&usd=25`)

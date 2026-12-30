@@ -1,0 +1,22 @@
+{
+  "_finding": "28.12: one token that burns its gas voided a whole list's evidence, and the cases of that run kept none for good. A token that was not read is named in the journal.",
+  "target": "scripts/stocks/impostor-list.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/text-reads-burners.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "what was not read is not said",
+      "find": "  if (notRead.length) lines.push(",
+      "replace": "  if (false) lines.push(",
+      "expect": "FAIL the journal names every one"
+    },
+    {
+      "name": "a case with no turn goes in with none",
+      "find": "later: new Set(later), lines }",
+      "replace": "later: new Set(), lines }",
+      "expect": "FAIL past what one run asks alone"
+    }
+  ]
+}

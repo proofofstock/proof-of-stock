@@ -1,0 +1,34 @@
+{
+  "_finding": "28.12: one token that burns its gas voided a whole list's texts in the symbol sweep; and a find past the first three hundred was not read, with no word of it.",
+  "target": "scripts/stocks/symbol-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/text-reads-burners.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "only the first three hundred are read",
+      "find": "readEvidence = readAllTexts, registry",
+      "replace": "readEvidence = (q) => readAllTexts({ ...q, addresses: q.addresses.slice(0, 300) }), registry",
+      "expect": "FAIL every look-alike is offered to the list"
+    },
+    {
+      "name": "a symbol that was not read is taken for none",
+      "find": "...(fromChain && ev.unread ? { text_unread: true } : {}),",
+      "replace": "",
+      "expect": "FAIL ...and one whose symbol breaks and whose name was read"
+    },
+    {
+      "name": "what was not read is not said",
+      "find": "...(notRead.length ? { not_read: notRead.length, not_read_tokens: notRead.slice(0, NAMED) } : {}),",
+      "replace": "",
+      "expect": "FAIL one that broke is not listed"
+    },
+    {
+      "name": "a part that was not read is never asked again",
+      "find": " && !state.tokens[a].text_unread))",
+      "replace": "))",
+      "expect": "FAIL what was not read is asked again"
+    }
+  ]
+}

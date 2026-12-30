@@ -18,6 +18,7 @@ off, and one more when it clears.
 | the chains served for verify alone (`verify-*`) | only while `STP_CHAIN_BSC` or `STP_CHAIN_SOLANA` is on: a list not read, a list that lost more than half, most listings held, old readings, nodes that do not agree. [Their own section](#the-chains-served-for-verify-alone) | a file `stp-web` writes on the host, `stp-health` |
 | price readings are stale | the newest is older than 30 min | `/api/status` |
 | the look-alike list is old | older than 3 h (rebuilt every hour) | `/api/status` |
+| the pool sweep falls behind on new pools (`pool-sweep:<chain>`) | the newest pools of one of the chain's pool contracts have come no nearer to being read over 6 h of runs, or the list is rebuilt with no sweep before it, or the sweep's file cannot be read: a new look-alike with its first pool there is not found from the chain. Old pools still being caught up are never an alert: the daily message says how much is left. Not checked where the sweep is off (`POS_POOL_SWEEP=0`, or `POS_POOL_SWEEP_BASE=0`): set it in `/etc/pos/rpc.env`, which `stp-health` reads too, not in a drop-in of `stp-impostors` alone | `pool-tokens.json`, `scripts/stocks/pool-ranges.mjs` |
 | the recorder stopped | no run for 30 min, a list read error, or a run that stopped early | the last run row |
 | DexScreener is failing | more than 20% of a run's tokens got an error or a 429 | the last run row |
 | the chain is unreadable | the RPC failed, or more than 20% of tokens could not be read | the last run row |

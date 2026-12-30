@@ -1,0 +1,22 @@
+{
+  "_finding": "28.12: one token that burns its gas voided a whole list's decimals, and the same list failed in every run. A token this run did not ask alone has had no try.",
+  "target": "scripts/stocks/impostor-decimals.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/text-reads-burners.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "one not asked alone yet is counted as tried",
+      "find": "if (!x || (x.unread && !x.alone))",
+      "replace": "if (!x)",
+      "expect": "FAIL ...one that broke alone too has had a try"
+    },
+    {
+      "name": "those that had no turn alone stay in front",
+      "find": "if (x && !file.failed[a]) file.failed[a] = { tries: 0, at: now }; ",
+      "replace": "",
+      "expect": "FAIL ...and they do not keep the ones never asked out"
+    }
+  ]
+}

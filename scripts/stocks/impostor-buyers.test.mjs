@@ -22,6 +22,7 @@ import {
 import { ensureHonest, noteTrade, honestOf, excludedWhy, salesIn, kinFrom, addKin, ROUND_TRIP_S, BOT_TRADES } from './impostor-honest.mjs'
 import { MULTICALL3, SEL, V2_FACTORIES, decodeAggregate3Calldata, encodeAggregate3Result } from './onchain-pools.mjs'
 import { sqrtX96For } from './test-fake-chain.mjs'
+import { runProgram } from './test-fake-evm.mjs'
 import { V4_POOL_MANAGERS } from '../../apps/simulate/quote-kyberswap.mjs'
 import { CHAINS } from './stock-peg.mjs'
 import { CO_ISSUERS, coListFreshS } from '../../evm/core/stocks/issuers.mjs'
@@ -53,7 +54,7 @@ const txh = (n) => '0x' + n.toString(16).padStart(64, '0')
 
 /** A fake Base node. `txs` hold the transfers of each transaction; logs, receipts and blocks are derived from them. */
 function fakeNode ({ head = 2000, created = { [FAKE]: 1000, [FAKE2]: 1000 }, maxSpan = Infinity, withTimestamps = true } = {}) {
-  const node = { head, txs: [], down: new Set(), calls: [], getLogsRanges: [], logAddrs: new Set(), maxSpan, created, withTimestamps }
+  const node = { burns: new Set(), head, txs: [], down: new Set(), calls: [], getLogsRanges: [], logAddrs: new Set(), maxSpan, created, withTimestamps }
   const table = new Map()
   const set = (to, data, ret) => table.set(to.toLowerCase() + ':' + data.toLowerCase(), '0x' + ret)
   const pair = (pool, t0, t1) => { set(pool, '0x' + SEL.token0, a32(t0)); set(pool, '0x' + SEL.token1, a32(t1)) }
@@ -101,7 +102,14 @@ function fakeNode ({ head = 2000, created = { [FAKE]: 1000, [FAKE2]: 1000 }, max
       }
       case 'eth_call': {
         const [{ to, data }] = p
+        // The gas-limited read of the senders (text-batch.mjs) runs in a small EVM.
+        if (!to) {
+          if (node.programs === false) return error('contract creation is not supported')
+          const said = (a) => (gas, d) => { const r = table.get(a + ':' + d.toLowerCase()); return node.burns.has(a) ? { ok: false, data: '0x', used: gas } : { ok: Boolean(r), data: r ?? '0x', used: 3_000 } }
+          try { return reply(runProgram(data, 50_000_000, { get: said })) } catch (e) { return error(e.message) }
+        }
         if (to.toLowerCase() !== MULTICALL3) return reply('0x')
+        if (decodeAggregate3Calldata(data).some((c) => node.burns.has(c.to.toLowerCase()))) return error('out of gas')
         return reply(encodeAggregate3Result(decodeAggregate3Calldata(data).map((c) => { const r = table.get(c.to.toLowerCase() + ':' + c.data.toLowerCase()); return r ? { success: true, data: r } : { success: false, data: '0x' } })))
       }
       case 'eth_getTransactionReceipt': {
@@ -424,13 +432,13 @@ console.log('a window with thousands of senders: every run moves on, and a run t
   {
     // Spread over blocks: the window is cut at a block, nothing is left unasked.
     const node = fakeNode({ head: 2000 + CONFIRMATIONS })
-    for (let b = 0; b < 10; b++) for (const a of forged(150, b)) node.tx(1100 + b, a, [[FAKE, a, W, TOK(1)]])
+    for (let b = 0; b < 40; b++) for (const a of forged(150, b)) node.tx(1100 + b, a, [[FAKE, a, W, TOK(1)]])
     node.tx(1105, B1, [[USDC, B1, POOL, USDC_(10)], [FAKE, POOL, B1, TOK(10)]])
     node.tx(1700, B2, [[USDC, B2, POOL, USDC_(20)], [FAKE, POOL, B2, TOK(20)]])
     const dir = tmpdir()
     let last, runs = 0
     const cursors = [], calls = []
-    for (; runs < 20; runs++) { last = await runOne(node, dir); cursors.push(last.state.tokens[FAKE].cursor); calls.push(last.s.calls); if (last.state.tokens[FAKE].cursor >= 2000) break }
+    for (; runs < 60; runs++) { last = await runOne(node, dir); cursors.push(last.state.tokens[FAKE].cursor); calls.push(last.s.calls); if (last.state.tokens[FAKE].cursor >= 2000) break }
     const t = last.state.tokens[FAKE]
     check('senders spread over blocks: the window cut at a block, every run moving the cursor on', t.cursor >= 2000 && cursors.every((c, i) => i === 0 || c > cursors[i - 1]), cursors.join(','))
     check('...each run within the budget plus the senders\' floor', calls.every((n) => n <= budget.calls + senderCalls(SENDERS_MIN) + 4), calls.join(','))
@@ -648,6 +656,16 @@ console.log("Robinhood log windows by the node's operator (10.12: the keyed dRPC
   const spanOf = logsSpanOf('robinhood', u.wide, env)
   check("the keyed dRPC node is asked 100,000 blocks a call; the chain's public node keeps its 10,000,000", u.logs.includes(KEYED_RH) && u.logs.includes(PUBLIC) && spanOf(KEYED_RH) === 100_000 && spanOf(PUBLIC) === BUYS_CHAINS.robinhood.logsRange && BUYS_CHAINS.robinhood.logsRange === 10_000_000)
   check('...and STP_LOGS_RANGE_ROBINHOOD never widens the keyed node past what dRPC serves', logsSpanOf('robinhood', u.wide, { ...env, STP_LOGS_RANGE_ROBINHOOD: '5000000' })(KEYED_RH) === 100_000)
+  check('...and for several look-alikes in one call, as many fewer blocks as it limits addresses times blocks (28.12); the public node as before', spanOf(KEYED_RH, 100) === 2_000 && spanOf(KEYED_RH, 2) === 100_000 && spanOf(PUBLIC, 100) === BUYS_CHAINS.robinhood.logsRange)
+  {
+    // The client counts the addresses of a call: a window too wide for them is not sent, and the caller is told what fits.
+    const asked = [], c = rpcClient({ fetchImpl: async (x) => { asked.push(x); return { ok: true, status: 200, json: async () => ({ result: [] }) } }, urls: [KEYED_RH], budget: { calls: 10, spent: 0 }, sleep: noSleep, paceMs: 0, spanOf })
+    const q = (n, w) => [{ address: Array.from({ length: n }, (_, i) => '0x' + String(i).padStart(40, '0')), fromBlock: '0x0', toBlock: '0x' + (w - 1).toString(16) }]
+    let e = null; try { await c('eth_getLogs', q(100, 100_000)) } catch (x) { e = x }
+    check('a call for a hundred look-alikes over 100,000 blocks is not sent to it: 2,000 fit', asked.length === 0 && e?.tooMany === true && e.fitSpan === 2_000, JSON.stringify([asked.length, e?.fitSpan]))
+    await c('eth_getLogs', q(100, 2_000))
+    check('...and 2,000 are', asked.length === 1)
+  }
   // Whole runs from genesis against a stand-in that refuses as dRPC does: the public node takes the wide window, and with
   // it down the keyed node is asked 100,000 blocks at a time, never wider.
   const HEAD = 300_000
@@ -686,6 +704,8 @@ console.log("Robinhood log windows by the node's operator (10.12: the keyed dRPC
   // dRPC's own words alone, without the "toBlock range" tail an older pattern already reads, are enough.
   let et = null; try { await ask500(JSON.stringify({ error: { code: 22, message: 'eth_getLogs range over 100000 blocks is not supported on robinhood' } }))('eth_getLogs', [{}]) } catch (e) { et = e }
   check("...dRPC's words alone ('range over N blocks is not supported') are read as too large", Boolean(et) && et.tooMany === true, et && et.message)
+  let ea = null; try { await ask500(JSON.stringify({ error: { code: 22, message: 'eth_getLogs on robinhood is limited to 200000 addresses x blocks' } }))('eth_getLogs', [{}]) } catch (e) { ea = e }
+  check('...and so is its limit of addresses times blocks', Boolean(ea) && ea.tooMany === true, ea && ea.message)
   let e2 = null; try { await ask500('<html>bad gateway</html>')('eth_getLogs', [{}]) } catch (e) { e2 = e }
   let e3 = null; try { await ask500(JSON.stringify({ error: { code: -32000, message: 'upstream ' + KEYED_RH + ' failed' } }))('eth_getLogs', [{}]) } catch (e) { e3 = e }
   check('...a bare 500, or one with other words, is not', Boolean(e2) && e2.tooMany === false && Boolean(e3) && e3.tooMany === false, JSON.stringify([e2 && e2.message, e3 && e3.message]))
@@ -792,6 +812,23 @@ console.log('the private ledger: every purchase with its buyer, beside the state
   check('a window that failed after its senders were sorted counts none of them', Boolean(first.s.error) && !first.state.tokens[FAKE].senders_unchecked, JSON.stringify({ e: first.s.error, u: first.state.tokens[FAKE].senders_unchecked }))
   check('...and the retry counts each unasked sender of the block at most once', second.state.tokens[FAKE].senders_unchecked > 0 && second.state.tokens[FAKE].senders_unchecked <= forged.length - SENDERS_MIN && c.state.tokens[FAKE].senders_unchecked <= forged.length - SENDERS_MIN, `${second.state.tokens[FAKE].senders_unchecked} vs ${c.state.tokens[FAKE].senders_unchecked}`)
   fs.rmSync(d1, { recursive: true, force: true }); fs.rmSync(d2, { recursive: true, force: true })
+}
+{
+  // Contracts that burn all their gas, each the sender of a forged Transfer: they are left out and counted, the pool beside
+  // them is found, and the cursor goes on (28.12: one of them failed the same window in every run).
+  const node = fakeNode({ head: 1200 + CONFIRMATIONS }), dir = tmpdir(), one = [{ address: FAKE, deployer: DEP }]
+  const forged = Array.from({ length: 130 }, (_, i) => '0x' + (0x800000 + i).toString(16).padStart(40, '0'))
+  for (const [i, a] of forged.entries()) { if (i % 2) node.burns.add(a); node.tx(1100, a, [[FAKE, a, W, TOK(1)]]) }
+  node.tx(1101, B1, [[USDC, B1, POOL, USDC_(10)], [FAKE, POOL, B1, TOK(10)]])
+  const r = await run(node, dir, { list: one }), t = r.state.tokens[FAKE]
+  check('senders that burn their gas do not hold the window: the buy beside them is counted and the cursor goes on', !r.s.error && t.buys === 1 && t.cursor === 1200, JSON.stringify([r.s.error, t.buys, t.cursor]))
+  check('...they are counted as left out, in the summary and the published file, and are not remembered as no pool', t.senders_unchecked === 65 && r.s.senders_unchecked === 65 && publicFile({ chain: 'base', state: r.state, list: one }).items[FAKE].senders_unchecked === 65 && t.non_pools.length === 65, JSON.stringify([t.senders_unchecked, t.non_pools.length]))
+  const old = fakeNode({ head: 1200 + CONFIRMATIONS }), d2 = tmpdir()
+  old.programs = false
+  old.tx(1101, B1, [[USDC, B1, POOL, USDC_(10)], [FAKE, POOL, B1, TOK(10)]])
+  const r2 = await run(old, d2, { list: one })
+  check('...and a node that takes no call without a contract is read by Multicall3', !r2.s.error && r2.state.tokens[FAKE].buys === 1, r2.s.error)
+  fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(d2, { recursive: true, force: true })
 }
 {
   // A ledger that cannot be written: the window is not committed, so no purchase is counted without its line.

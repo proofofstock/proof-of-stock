@@ -65,7 +65,7 @@ On `/verify` and the MCP tool `verify_stock_tokens`, a listed token gets `issuer
 | held listing over MCP; no definite verdict, as when Ondo's or Dinari's list is outdated | `cannot_tell` | `ask_again_later` |
 | `check_before_buy`: allow | `buy_allowed` | `buy_ok` |
 | `check_before_buy`: deny; unknown | `buy_denied`; `buy_unknown` | `do_not_buy`; `ask_again_later` |
-| `check_before_buy`: unknown, nothing to read | `buy_unverified` | `ask_human` |
+| `check_before_buy`: unknown, and asking again changes nothing | `buy_unverified` | `ask_human` |
 
 `imitates` is a token on no list we read that copies a listed token's symbol or name, or the issuer's way of naming tokens. "Not listed" covers only four issuers on two chains; it never calls a token fake.
 
@@ -73,7 +73,7 @@ On `/verify` and the MCP tool `verify_stock_tokens`, a listed token gets `issuer
 
 - **On Base, the default answer is `unknown` at best as of December 2026.** Coinbase's token list carries no halt field and no pending split. Coinbase's separate [list of announced dividends and splits](https://api.coinbase.com/v1/tokenized-stocks/corporate-actions) does not give the new number of shares per token; our service shows what it announces and does not decide on it. So two rules have nothing to rest on, and Base's default policy (`strict`) does not let them pass: `buy_unverified`, `ask_human`, when nothing else is unread. A person, not the agent, may choose the weaker check by setting `strict: false` in the policy sent with the call: it lets those two rules, and no others, pass unchecked. Robinhood Chain's default is not strict. No policy can turn off the identity rules.
 - **A held listing still gets an answer about a buy.** `/verify` keeps answering `unavailable`, but `check_before_buy` denies a listing the chain contradicts; while the listing waits in its hold or the chain has not caught up, it is `unknown` (`buy_unknown`).
-- **`check_before_buy` decides only Coinbase's and Robinhood's tokens.** An Ondo or Dinari token is `unknown` (`buy_unknown`) with `reason: "other_issuer"`.
+- **`check_before_buy` decides only Coinbase's and Robinhood's tokens.** An Ondo or Dinari token is `unknown` (`buy_unverified`, `ask_human`: asking again changes nothing) with `reason: "other_issuer"`.
 
 ## Signed verdicts (not live yet)
 

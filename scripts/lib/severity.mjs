@@ -72,6 +72,8 @@ export const ALERT_LEVELS = Object.freeze([
   ['mirror-revoked:*', 'medium'],
   ['mirror-unwalked:*', 'medium'],
   ['impostors:*', 'medium'],
+  ['pool-sweep:*', 'medium'], // new pools of a contract unread for hours: a new look-alike may be found late
+  ['pool-sweep-reads:*', 'medium'], // the node refuses the gas-limited read of token texts: one bad token fails a whole list again
   ['impostor-buyers:*', 'medium'],
   ['impostor-buyers-ledger:*', 'medium'],
   ['impostor-decimals:*', 'medium'], // the impostor token list stops growing; /denylist.json still names them

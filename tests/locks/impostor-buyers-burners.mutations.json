@@ -1,0 +1,28 @@
+{
+  "_finding": "28.12, outside review: a forged Transfer from a contract that burns its gas failed the read of a window's senders in every run, so the chain's buyer counts stood still. Such a sender is left out and counted, and the cursor goes on.",
+  "target": "scripts/stocks/impostor-buyers.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/impostor-buyers.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the senders are read with no gas limit of their own",
+      "find": "  let limited = true\n  while (out.length",
+      "replace": "  let limited = false\n  while (out.length",
+      "expect": "FAIL senders that burn their gas do not hold the window"
+    },
+    {
+      "name": "a sender that was not read is not counted",
+      "find": "if (!r) { notRead.push(m); return",
+      "replace": "if (!r) { return",
+      "expect": "FAIL ...they are counted as left out"
+    },
+    {
+      "name": "a sender that was not read is remembered as no pool",
+      "find": "else if (!x.unread && t.non_pools",
+      "replace": "else if (t.non_pools",
+      "expect": "FAIL ...they are counted as left out"
+    }
+  ]
+}

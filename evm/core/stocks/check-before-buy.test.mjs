@@ -1296,5 +1296,66 @@ console.log('what Coinbase has announced (evm/core/stocks/corporate-actions.mjs)
   check('on Robinhood Chain the evidence never carries it', !('corporate_actions' in (rule(decide({ ...rh, passport: { ...rh.passport, corporate_actions: blocks.split } }), 'multiplier_not_pending').evidence || {})))
 }
 
+console.log('what clears an unknown is advice: no rule and no decision moves with it (27.12)')
+{
+  // Each world's whole rules and decision, hashed on the code as it was before unknown-clears.mjs: the advice (code,
+  // action, next) may change, these may not. A later change of a rule on purpose replaces its hash here, and says so.
+  // Replaced on 28.12: the Base worlds, for the reworded note of multiplier_not_pending (corporate-actions.mjs) alone; with
+  // the old note put back, every one of them is its earlier hash.
+  const OLP = { issuer: 'ondo', addresses_sha256: 'cd'.repeat(32), read_at: '2026-12-01T14:00:00Z', stale: false }
+  const ondoV = { ...listed, chain: 'robinhood', address: X, issuer: 'ondo', symbol: 'TSLAon', registries_checked: ['robinhood:robinhood', 'ondo:robinhood'], list_proof: OLP }
+  const ondoPass = { ...passport({ address: X, list_proof: OLP, reference: null, latest: null }), issuer: { name: 'ondo', symbol: 'TSLAon', minted: true, paused: null, multiplier: null, multiplier_pending: null, multiplier_pending_at: null } }
+  const rh = { chain: 'robinhood', pp: { reference: { kind: 'token_bid_ask_mid' } } }
+  const SAT = Date.parse('2026-12-05T15:00:00Z')
+  const cases = {
+    'all held': [{}, 'allow buy_allowed buy_ok'],
+    'Base, strict by default': [{ baseDefault: true }, 'unknown buy_unverified ask_human'],
+    'a look-alike': [{ verify: impostor }, 'deny buy_denied do_not_buy'],
+    'another issuer\'s token, refused before any quote': [{ chain: 'robinhood', verify: ondoV, passportOverride: ondoPass, refusal: 'paused_unknown', noQuote: true }, 'unknown buy_unverified ask_human'],
+    'another issuer\'s token, a wallet given': [{ chain: 'robinhood', verify: ondoV, passportOverride: ondoPass, refusal: 'paused_unknown', noQuote: true, args: { wallet: W } }, 'unknown buy_unverified ask_human'],
+    'Robinhood Chain, no wallet': [{ ...rh, rhMid: MID }, 'unknown buy_unverified ask_human'],
+    'Robinhood Chain, a wallet whose dry run was not read': [{ ...rh, rhMid: MID, args: { wallet: W }, simulation: { ...DRY_OK, result: 'unknown', sell_leg: null } }, 'unknown buy_unknown ask_again_later'],
+    'a dry run required and no wallet': [{ args: { policy: { require_dry_run: true } } }, 'unknown buy_unverified ask_human'],
+    'an old reading': [{ pp: { latest: { age_s: 7200 } } }, 'unknown buy_unknown ask_again_later'],
+    'a held reference under strict': [{ baseDefault: true, pp: { reference: { age_s: 7200 } } }, 'unknown buy_unknown ask_again_later'],
+    'no route': [{ quote: { result: 'no_route' } }, 'deny buy_denied do_not_buy'],
+    'the sequencer down': [{ sequencer: { ...SEQ_UP, state: 'down' } }, 'unknown buy_unknown ask_again_later'],
+    'a weekend': [{ pp: { reference: { updated_at: '2026-12-04T21:00:00Z', age_s: 64800 }, market: { session: 'closed' } } }, 'unknown buy_unknown ask_again_later', SAT],
+  }
+  const before = {
+    'all held': '40abfd3f13aadd0d',
+    'Base, strict by default': 'ca3a35bfbd0558cb',
+    'a look-alike': '976db94a6d0f6751',
+    'another issuer\'s token, refused before any quote': '727aa1d8304112d1',
+    'another issuer\'s token, a wallet given': '727aa1d8304112d1',
+    'Robinhood Chain, no wallet': '580637f55afb655c',
+    'Robinhood Chain, a wallet whose dry run was not read': '13ef8a03178635dc',
+    'a dry run required and no wallet': 'ee9e3c3982cd7a0c',
+    'an old reading': 'fdc0b229c51ad549',
+    'a held reference under strict': '3042379e310dee41',
+    'no route': '99c1d94f9939691d',
+    'the sequencer down': '44d00230e023c6ef',
+    'a weekend': 'a701b6cbef334301',
+  }
+  const { createHash } = await import('node:crypto')
+  const { nextOfCheck } = await import('./next-steps.mjs')
+  const answers = {}
+  for (const [what, [w, says, at = NOW]] of Object.entries(cases)) {
+    const wd = world(w)
+    const a = answers[what] = assemble({ ...wd, now: at })
+    const hash = createHash('sha256').update(JSON.stringify([a.decision, a.rules, a.failed, a.unchecked, a.allow_basis, a.unverified_rules])).digest('hex').slice(0, 16)
+    check(`${what}: the decision and every rule as before`, hash === before[what] && a.decision === says.split(' ')[0], `${hash} ${a.decision}`)
+    check(`...its code and action: ${says}`, `${a.decision} ${a.code} ${a.action}` === says, `${a.decision} ${a.code} ${a.action}: ${a.rules.filter((x) => x.enforced && x.ok !== true).map((x) => `${x.rule}=${x.reason}`).join(' ')}`)
+    const n = nextOfCheck(a).map((s) => s.action)
+    check('...and next says ask_again_later only when the action does', n.includes('ask_again_later') === (a.action === 'ask_again_later'), n.join())
+  }
+  const other = answers['another issuer\'s token, refused before any quote']
+  check('another issuer\'s token: next is ask_human alone, and the sentence says asking again will not change it, with no word of a wallet', JSON.stringify(nextOfCheck(other).map((s) => s.action)) === '["ask_human"]' && /Asking again will not change it: it is your human's choice\./.test(other.summary) && !/Repeat with wallet/.test(other.summary), other.summary)
+  // The site's passport carries the market block; the answer repeats it, and the wait is read from there.
+  const frozen = assemble({ ...world({ pp: { reference: { updated_at: '2026-12-04T21:00:00Z', age_s: 64800 }, market: { session: 'closed' }, block: { session: 'closed', reference_frozen_since: '2026-12-04T21:00:00.000Z', note: null } } }), now: SAT })
+  check('a weekend: ask again in a day, the price being frozen until Monday\'s opening', frozen.decision === 'unknown' && nextOfCheck(frozen).find((s) => s.action === 'ask_again_later')?.after_s === 86400, JSON.stringify([frozen.market, nextOfCheck(frozen)]))
+  check('a held reference in the session: a minute', nextOfCheck(answers['a held reference under strict']).find((s) => s.action === 'ask_again_later')?.after_s === 60)
+}
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

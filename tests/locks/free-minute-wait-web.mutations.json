@@ -1,0 +1,9 @@
+{
+  "_finding": "The 402 for a used-up free minute said nothing of how long to wait (27.12). It now carries Retry-After; an MCP call's wait covers its own unit and its further ones, since a retry costs both.",
+  "target": "apps/stocks-web.mjs",
+  "runner": ["node", "apps/free-minute-wait.test.mjs"],
+  "mutations": [
+    { "name": "no Retry-After on the 402", "find": ", ...freeMinuteWait(req, key, units) })", "replace": " })", "expect": "FAIL past the free minute: 402 with Retry-After" },
+    { "name": "an MCP wait for the refused part only", "find": "units: units + (req[TAKEN_UNITS] || 0), cap", "replace": "units, cap", "expect": "FAIL over MCP the wait is the whole call's" }
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "_finding": "28.12, outside review: a hundred tokens that cannot be read among three thousand made one run of the pool sweep send thousands of requests, as every list with one in it is asked again in halves. One cap holds for every request of a run; what it cuts is asked by the next run, never passed unread and never held against a token, a contract or the node.",
+  "target": "scripts/stocks/pool-sweep.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep-requests.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "requests over the cap are sent",
+      "find": "if (full()) { refusedOwn = true; throw new Error(\"the run's requests are used up\") } ",
+      "replace": "",
+      "expect": "FAIL it is no failure of a contract or a token"
+    },
+    {
+      "name": "the splitting of unread lists goes on past the cap",
+      "find": "const full = () => { const f = out.requests >= requestsTo;",
+      "replace": "const full = () => { const f = false;",
+      "expect": "FAIL no run sends more than its cap"
+    },
+    {
+      "name": "a token the cap left unasked is taken for one that cannot be read",
+      "find": "cut: () => refusedOwn,",
+      "replace": "cut: () => false,",
+      "expect": "FAIL it is no failure of a contract or a token"
+    },
+    {
+      "name": "a run cut by the cap passes nothing of what it read",
+      "find": "if (!complete && full() && !late() && !g.error && !g.capped) {",
+      "replace": "if (false) {",
+      "expect": "FAIL every run moves on"
+    },
+    {
+      "name": "a run cut by the cap passes a token it did not read",
+      "find": "if (tokensOfLog(l).some(isNew)) { const b",
+      "replace": "if (false) { const b",
+      "expect": "FAIL nothing is passed unread"
+    },
+    {
+      "name": "the queue may use up every request",
+      "find": "allow(less(1 - QUEUE_SHARE), ",
+      "replace": "allow(cap, ",
+      "expect": "FAIL the queue takes its part of the requests only"
+    },
+    {
+      "name": "what was not asked goes to the back of the queue",
+      "find": "if (state.retry[a] && turned.has(a))",
+      "replace": "if (state.retry[a])",
+      "expect": "FAIL what the cap left unasked is first in the queue next time"
+    },
+    {
+      "name": "an unreadable token at the head of a window is taken for an outage",
+      "find": "cut: () => refusedOwn, known })",
+      "replace": "cut: () => refusedOwn })",
+      "expect": "FAIL a listed token is read, so the node is up"
+    },
+    {
+      "name": "an outage is taken for unreadable tokens",
+      "find": "up = (await read([a])).size > 0",
+      "replace": "up = true",
+      "expect": "FAIL ...a node that does not read a listed token either is down"
+    }
+  ]
+}

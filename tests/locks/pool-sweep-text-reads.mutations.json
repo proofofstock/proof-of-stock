@@ -1,0 +1,22 @@
+{
+  "_finding": "28.12, outside review: a node that always refuses the gas-limited read of token texts brings back the read where one token that burns its gas fails its whole list, and nothing showed it. stp-health says it after one run that only fell back and is red after a second.",
+  "target": "scripts/stocks/pool-ranges.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-sweep-burners.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "red at the first such run",
+      "find": "bad: r.runs >= FALLBACK_RUNS",
+      "replace": "bad: true",
+      "expect": "FAIL stp-health says it after one run"
+    },
+    {
+      "name": "the runs are not counted",
+      "find": "(state.text_reads?.runs ?? 0) + 1",
+      "replace": "1",
+      "expect": "FAIL stp-health says it after one run"
+    }
+  ]
+}

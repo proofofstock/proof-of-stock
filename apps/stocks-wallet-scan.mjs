@@ -17,6 +17,10 @@
 // ⚠ A LIST WE CANNOT READ IS NO ANSWER. A chain whose issuer list is not fresh, or whose look-alike list is not
 //   published, is not scanned: it answers `list_unavailable`, never "clean". A node that fails answers
 //   `node_unavailable`. The page says so for that chain, and calls nothing clean that was not read.
+// ⚠ ONE TOKEN NEVER ENDS THE SCAN FOR THE OTHERS (28.12). Anyone can make a look-alike whose balanceOf burns all the gas it
+//   is given; in one Multicall3 call it failed the whole batch, so the chain could not be scanned for anybody. Each call has
+//   a gas limit of its own (scripts/stocks/text-batch.mjs encodeCalls): such a token is not read, is named, and makes the
+//   answer incomplete, and the others stand. What this adds to a scan's node calls is held to SCAN_EXTRA_CALLS a chain.
 // ⚠ IT COSTS THE VISITOR NOTHING. A scan takes SCAN_UNITS of the free minute, and its node calls come from the scans'
 //   own budget (createScanBudget), reserved per chain before the first call. Past the free minute it is a 429 to wait, never a 402 to pay.
 // ⚠ NEVER A LOOK-ALIKE'S OWN TEXT. A look-alike row names what it imitates (the issuer's symbol, from the issuer's list)
@@ -24,7 +28,8 @@
 // ⚠ REAL PROGRESS. The answer is a stream of JSON lines, written as the work happens: the chain and how many tokens it
 //   will read, each batch of balances as it comes back, each holding with its verdict, then the end. The page animates
 //   from these lines, not from a timer.
-import { MULTICALL3, SEL, call, args, multicall, pinBlock, rpcUrlOf } from '../scripts/stocks/onchain-pools.mjs'
+import { MULTICALL3, SEL, call, args, multicall, pinBlock, rpcAtBlock, rpcUrlOf, RPC_LARGE_TIMEOUT_MS } from '../scripts/stocks/onchain-pools.mjs'
+import { encodeCalls, decodeBatch, bytesOf } from '../scripts/stocks/text-batch.mjs'
 import { holdingHealth } from './scan-health.mjs'
 import { chainsFor } from '../evm/core/stocks/chains.mjs'
 import { decide, MODES } from './rule-modes.mjs'
@@ -48,12 +53,14 @@ export const SCAN_BATCH = 500
  * SCAN_BATCH; anything else stops the start). And a batch the node does not answer (an error, a refusal of its size or
  * gas, a revert of the whole call) is not the end of the chain's scan: it is asked again at half the size, down to
  * SCAN_BATCH_MIN, before the chain is node_unavailable as before (coordinator's audit of #720: the keyed node has no
- * failover, so one size it refuses would fail every scan of that chain at once). The smaller size is kept for that
- * chain for SCAN_BATCH_STEP_HOLD_MS, so the scans after it reserve the calls they make, and the log says each step once,
- * in fixed words.
+ * failover, so one size it refuses would fail every scan of that chain at once). A smaller size that was answered,
+ * or that a scan with no call left came down to, is kept for that chain, so the scans after it reserve the calls they make: for SCAN_BATCH_FIRST_HOLD_MS, and for
+ * SCAN_BATCH_STEP_HOLD_MS when a scan needs it again after that, so one slip of a node does not hold it for an hour. The
+ * log says each step once, in fixed words.
  */
 export const SCAN_BATCH_MIN = 50
 export const SCAN_BATCH_MAX = 1000
+export const SCAN_BATCH_FIRST_HOLD_MS = 2 * 60_000
 export const SCAN_BATCH_STEP_HOLD_MS = 60 * 60_000
 /** The batch from the host's environment: SCAN_BATCH unless STP_SCAN_BATCH says otherwise; a value out of range throws. */
 export function scanBatchOf (env = process.env) {
@@ -65,7 +72,16 @@ export function scanBatchOf (env = process.env) {
   return n
 }
 /** The calls one chain's scan makes to the node: two to pin a block, one per batch, one for the decimals. */
-export const chainCalls = (targets, batch = SCAN_BATCH) => 2 + Math.ceil(targets / batch) + 1
+export const chainCalls = (targets, batch = SCAN_BATCH) => 2 + Math.ceil(targets / Math.min(batch, SCAN_READ_MAX)) + 1
+/** The most tokens in one gas-limited read, whatever the batch: the answers of more would not fit in what a node returns. */
+export const SCAN_READ_MAX = 700
+/**
+ * The most calls one chain's scan makes past those reserved, whatever they are for: tokens that burn their gas leave no
+ * room for the rest of a batch, a read is asked again, a batch goes by Multicall3 or at a smaller size, a node does not have
+ * the block yet. Each is taken from the budget as it is made. Past the cap, or with no budget left, the tokens not reached
+ * are not read, and the scan says so.
+ */
+export const SCAN_EXTRA_CALLS = 4
 /**
  * The share of the scans' budget kept for paid callers (a live pass, or a partner key the site verified), as simulate_buy
  * keeps one of its node answers (red-team review and its economics, 22.12): unpaid scans stop at the budget less this
@@ -156,7 +172,10 @@ export const HEALTH_MS = 2000
  * distinct originals than this is rare; each one over it still gets its verdict, only not its health.
  */
 export const SCAN_HEALTH_CAP = 20
-/** The whole scan's time, every chain: past it, the chains not finished answer node_unavailable. */
+/**
+ * The whole scan's time, every chain. Past it no call is made: a chain not begun answers node_unavailable, and one begun
+ * keeps the balances it read and names the rest as not read.
+ */
 export const SCAN_BUDGET_MS = 25_000
 // wallet_scan: a chain whose holdings can be read for a wallet, which is more than having a list.
 export const SCAN_CHAINS = chainsFor('wallet_scan')
@@ -294,8 +313,14 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
   // `batch`: the tests size it directly; the site leaves it to the host's STP_SCAN_BATCH.
   const configured = batch == null ? scanBatchOf(env) : batch
   if (!Number.isInteger(configured) || configured < 1) throw new Error('the scan batch must be a whole number of at least 1')
-  // A chain whose node did not answer a batch: the smaller size it answered, until when (SCAN_BATCH_STEP_HOLD_MS).
+  // A chain whose node did not answer a batch: the smaller size it answered, until when.
   const stepped = new Map()
+  /** A smaller size was answered, or is the next to try, in a scan that began at `began`: kept for longer when the first, short hold did not do. */
+  const holdStep = (chain, size, began) => {
+    const t = now(), last = stepped.get(chain)
+    const again = last && began >= last.until && t - last.until < SCAN_BATCH_STEP_HOLD_MS
+    stepped.set(chain, { size, until: t + (again ? SCAN_BATCH_STEP_HOLD_MS : SCAN_BATCH_FIRST_HOLD_MS) })
+  }
   const batchFor = (chain) => { const s = stepped.get(chain); return s && now() < s.until ? s.size : configured }
   /**
    * Scans each chain in turn, calling `emit` with one plain object per line of progress. Never throws: a chain that
@@ -383,7 +408,7 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     const rowsOf = new Map() // chain → its holdings, said only once the final list check is done
     for (const plan of plans) {
       const chain = plan.chain
-      const r = await scanChain(plan, wallet, emit, deadline, granted, built)
+      const r = await scanChain(plan, wallet, emit, deadline, granted, built, () => permit(1, client, paid === true))
       // `targets`: what the chain set out to read, so a reader can tell a chain read in full (chainReadInFull).
       summary.chains[chain] = r.error ? { error: r.error } : { targets: r.targets, read: r.read, held: r.rows.length, unread: r.unread.length, unread_lookalikes: r.unreadLookalikes.length }
       if (r.error) continue
@@ -501,31 +526,78 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     } finally { if (timer) clearTimeout(timer) }
   }
 
-  async function scanChain (plan, wallet, emit, deadline, granted, built) {
+  async function scanChain (plan, wallet, emit, deadline, granted, built, more) {
     const { chain } = plan
     const fail = (error) => { emit({ t: 'chain_error', chain, error }); return { error } }
     if (plan.error) return fail(plan.error)
     if (!granted) return fail('busy')
     if (now() > deadline) return fail('node_unavailable')
     const { tg, targets, url } = plan
-    const held = [], unread = []
+    const held = [], unread = [], notReached = new Set()
+    // ⚠ EVERY REQUEST OF THIS CHAIN GOES THROUGH HERE, whoever makes it (a step down, a read asked again inside
+    //   rpcAtBlock): one of those reserved, else one of the added ones, taken from the budget, and none past the deadline,
+    //   which also cuts the wait for one that was sent. The last reserved call is the decimals', until the balances are read.
+    let reserved = plan.cost - 1, made = 0, extras = 0, out = false
+    const late = () => now() >= deadline
+    const ask = async (to, init) => {
+      const left = deadline - now()
+      if (left <= 0) throw new Error('budget')
+      if (made < reserved) made++
+      else if (extras < SCAN_EXTRA_CALLS && more()) extras++
+      else { out = true; throw new Error('no call left') }
+      return fetchImpl(to, { ...init, signal: AbortSignal.any([init.signal, AbortSignal.timeout(Math.ceil(left))]) })
+    }
     try {
-      const block = await pinBlock(fetchImpl, url)
+      const block = await pinBlock(ask, url)
       emit({ t: 'chain', chain, targets: targets.length, listed: tg.listed.length, lookalikes: tg.lookalikes.length })
-      let size = batchFor(chain)
-      for (let i = 0; i < targets.length; i += size) {
-        if (now() > deadline) throw new Error('budget')
-        let part = targets.slice(i, i + size), res
-        // A batch not answered is asked again at half the size, down to SCAN_BATCH_MIN; past that the chain fails as before.
-        for (;;) {
-          try { res = await multicall(fetchImpl, url, part.map((t) => balanceCall(t, wallet)), block.number, { chunk: size }); break } catch (e) {
+      let size = batchFor(chain), limited = true, missed = 0
+      // One question to each of `list`, each call with its own gas limit: the answers of as many as were settled, in order,
+      // null for one that did not answer. Throws when the node does not take the read.
+      const readLimited = async (list, selector, arg) => {
+        const ends = decodeBatch(await rpcAtBlock(ask, url, 'eth_call', [{ data: encodeCalls(list, [selector], { arg }) }, '0x' + block.number.toString(16)], RPC_LARGE_TIMEOUT_MS), 1)
+        if (!ends.length || ends.length > list.length) throw new Error('not every token settled')
+        return ends.map(([e]) => { const data = bytesOf(e); return data == null ? null : { success: true, data } })
+      }
+      for (let i = 0; i < targets.length;) {
+        let part = [], res = null
+        // Asked twice before the way without a limit is taken: one slip of the node does not give up what the limit is for.
+        while (limited && !res && !out) {
+          part = targets.slice(i, i + Math.min(configured, SCAN_READ_MAX))
+          try { res = await readLimited(part, SEL.balanceOf, args.addr(wallet)); part = part.slice(0, res.length); missed = 0 } catch (_) {
+            if (late()) out = true
+            else if (++missed > 1) limited = false
+          }
+        }
+        // The way without a limit. A batch not answered is asked again at half the size, down to SCAN_BATCH_MIN; past that
+        // nothing more is asked.
+        let smaller = false
+        while (!res && !out) {
+          part = targets.slice(i, i + size)
+          try {
+            res = await multicall(ask, url, part.map((t) => balanceCall(t, wallet)), block.number, { chunk: size })
+            if (smaller) holdStep(chain, size, deadline - budgetMs)
+          } catch (_) {
             const next = Math.max(SCAN_BATCH_MIN, Math.floor(size / 2))
-            if (next >= size || now() > deadline) throw e
+            if (late() || next >= size) out = true
+            if (next >= size) smaller = false
+            if (out) break
             log(`[scan] ${chain}: a batch of ${size} not answered; stepping down to ${next}`)
             size = next
-            stepped.set(chain, { size, until: now() + SCAN_BATCH_STEP_HOLD_MS })
-            part = targets.slice(i, i + size)
+            smaller = true
           }
+        }
+        // Stopped on the way down, before a size was answered: the next scan goes on from here and does not begin again.
+        if (!res && smaller) holdStep(chain, size, deadline - budgetMs)
+        if (!res) {
+          // No call or no time left for the rest, or no answer: not read, each named, never taken for a zero balance. With nothing read
+          // at all the chain was not scanned.
+          if (!i) throw new Error('nothing read')
+          const rest = targets.slice(i)
+          rest.forEach((t) => notReached.add(t))
+          unread.push(...rest)
+          log(`[scan] ${chain}: ${rest.length} of ${targets.length} tokens not reached (${late() ? 'out of time' : 'no node call left, or no answer'})`)
+          emit({ t: 'read', chain, done: targets.length, of: targets.length, hits: [], unread: rest.map((_, k) => i + k) })
+          break
         }
         // `hits`: where in the chain's list each holding of this batch sits, so the page lights that contract.
         const hits = [], miss = []
@@ -535,11 +607,24 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
           // chain is not called clean (a hostile contract could hide itself this way: audit of #595).
           if (v == null) { unread.push(t); miss.push(i + k) } else if (v > 0n) { held.push({ address: t, raw: v }); hits.push(i + k) }
         })
-        emit({ t: 'read', chain, done: Math.min(i + size, targets.length), of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })
+        emit({ t: 'read', chain, done: i + part.length, of: targets.length, hits, ...(miss.length ? { unread: miss } : {}) })
+        i += part.length
       }
       if (held.length) {
-        if (now() > deadline) throw new Error('budget')
-        const dec = await multicall(fetchImpl, url, held.map((h) => decimalsCall(h.address)), block.number)
+        // decimals() of what is held, the same way. One that does not answer leaves its own amount unknown; those the time or
+        // the calls do not reach too, and the balances that were read stand.
+        const dec = []
+        reserved = plan.cost
+        out = false
+        missed = 0
+        for (let plain = !limited; dec.length < held.length;) {
+          const part = held.slice(dec.length, dec.length + (plain ? size : SCAN_READ_MAX)).map((h) => h.address)
+          try { dec.push(...(plain ? await multicall(ask, url, part.map(decimalsCall), block.number, { chunk: size }) : await readLimited(part, SEL.decimals))) } catch (_) {
+            if (plain || out) break
+            if (++missed > 1) plain = true
+          }
+        }
+        if (dec.length < held.length) log(`[scan] ${chain}: decimals not read; those amounts are left out`)
         held.forEach((h, k) => { const d = uintOf(dec[k]); h.decimals = d != null && d <= 36n ? Number(d) : null })
       }
     } catch (_) {
@@ -553,7 +638,8 @@ export function createWalletScan ({ data, fetchImpl, env = process.env, permit =
     const unreadLookalikes = unread.filter((a) => flagged.has(a))
     noteAnswered(chain, targets.filter((a) => !unread.includes(a)), now())
     if (unread.length) {
-      noteUnread(chain, unread, unreadLookalikes, now())
+      // One that was never asked did not fail to answer: only the others are remembered as such.
+      noteUnread(chain, unread.filter((a) => !notReached.has(a)), unreadLookalikes, now())
       emit({ t: 'unread', chain, tokens: unread, ...(unreadLookalikes.length ? { lookalikes: unreadLookalikes } : {}) })
     }
     const rows = []

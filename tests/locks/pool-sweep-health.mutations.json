@@ -1,0 +1,46 @@
+{
+  "_finding": "28.12: each pool contract of Robinhood Chain was read from block 0 with one cursor, one contract after another, so a long history of old pools on one used up every hourly run and a new look-alike on the contracts after it was not seen from the chain. stp-health says how far behind each contract is, and alerts only when new pools fall behind for hours.",
+  "target": "scripts/stocks/health-check.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/pool-ranges.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the check is never run",
+      "find": "  checks.push(...sweep.checks)\n",
+      "replace": "",
+      "expect": "FAIL stp-health runs it"
+    },
+    {
+      "name": "the daily message does not say how much is left",
+      "find": "[...limitDigestLines(limits.state, now), ...sweep.lines]",
+      "replace": "limitDigestLines(limits.state, now)",
+      "expect": "FAIL stp-health runs it"
+    },
+    {
+      "name": "a chain with the sweep off is checked",
+      "find": "if (!POOL_SWEEP_ON[c] || !POOL_SWEEP_ON[c](env)) continue",
+      "replace": "if (!POOL_SWEEP_ON[c]) continue",
+      "expect": "FAIL ...where the sweep is off: no check"
+    },
+    {
+      "name": "a chain with old pools left says nothing",
+      "find": ".some((x) => x.behind || x.old_left)",
+      "replace": ".some((x) => x.behind)",
+      "expect": "FAIL ...after a run: green, with the line"
+    },
+    {
+      "name": "when the list was built is not read",
+      "find": "state, listAt })",
+      "replace": "state, listAt: null })",
+      "expect": "FAIL ...a list built hours after the last sweep: red"
+    },
+    {
+      "name": "a list built with the sweep off counts as one it did not run for",
+      "find": "if (l.pool_sweep === true) listAt",
+      "replace": "listAt",
+      "expect": "FAIL ...switched off for a day, then on"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 {
-  "_finding": "Not listed is not fake (owner, 12.12): every not-listed answer names the lists it actually read and says a token from another issuer is not covered, built from registries_checked and never a fixed text; a look-alike keeps its own 'looks like X, not X'.",
+  "_finding": "Not listed is not fake (owner, 12.12): every not-listed answer names the lists it actually read and says a token from another issuer is not covered, built from registries_checked and never a fixed text; a look-alike keeps its own 'it copies X, but it is not the issuer's X'.",
   "target": "evm/core/stocks/coverage.mjs",
   "runner": [
     "node",

@@ -11,12 +11,6 @@
       "find": "return v <= 255n ? Number(v) : null",
       "replace": "return Number(v)",
       "expect": "FAIL decimals: a uint8 only"
-    },
-    {
-      "name": "decimals not kept with the case",
-      "find": "decimals: decodeDecimals(d)",
-      "replace": "decimals: null",
-      "expect": "FAIL ...and decimals(), in the same call"
     }
   ]
 }

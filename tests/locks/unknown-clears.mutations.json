@@ -1,0 +1,118 @@
+{
+  "_finding": "check_before_buy told an agent to ask again in a minute for a token another issuer lists, for ever: waiting never clears other_issuer (27.12). What clears each unknown is one table, read by the code, the action and next; the wait reaches the next opening of the US market while the issuer's price stands still.",
+  "target": "evm/core/stocks/unknown-clears.mjs",
+  "runner": [
+    "node",
+    "evm/core/stocks/unknown-clears.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "another issuer's token is time's again",
+      "find": "  let human = otherIssuer, wallet = false\n",
+      "replace": "  let human = false, wallet = false\n",
+      "expect": "FAIL other_issuer alone: ask_human"
+    },
+    {
+      "name": "what follows from other_issuer counts as time's (the live answer still loops)",
+      "find": "(otherIssuer && FOLLOWS_OTHER_ISSUER.includes(reason))",
+      "replace": "false",
+      "expect": "FAIL ...with what follows from it"
+    },
+    {
+      "name": "other_issuer hides a reason time can clear",
+      "find": "if (reason === 'other_issuer' || (otherIssuer && FOLLOWS_OTHER_ISSUER.includes(reason))) continue",
+      "replace": "if (otherIssuer) continue",
+      "expect": "FAIL ...beside a reason time can clear: ask_human first, then ask_again_later"
+    },
+    {
+      "name": "no wallet given is time's",
+      "find": "else if (by === 'wallet' && !walletGiven) wallet = true",
+      "replace": "else if (false) wallet = true",
+      "expect": "FAIL buyer_unknown, no wallet given: pass_wallet"
+    },
+    {
+      "name": "a missing field of a record is the human's",
+      "find": "(x.basis === 'not_reported' || (x.basis === undefined && strict))",
+      "replace": "true",
+      "expect": "FAIL no_source of a record with a field missing"
+    },
+    {
+      "name": "a rule the policy turned off counts as unknown",
+      "find": "x && x.enforced && x.ok !== true",
+      "replace": "x && x.ok !== true",
+      "expect": "FAIL a rule turned off, failed or held counts for nothing"
+    },
+    {
+      "name": "the wait is always a minute",
+      "find": "  if (open == null) return WAIT_MIN_S\n",
+      "replace": "  if (open == null || open > 0) return WAIT_MIN_S\n",
+      "expect": "FAIL a price frozen since the close, overnight: the seconds to the next opening"
+    },
+    {
+      "name": "the wait passes a day",
+      "find": "Math.min(WAIT_MAX_S, Math.max(",
+      "replace": "Math.min(Infinity, Math.max(",
+      "expect": "FAIL ...over a weekend: no more than a day"
+    },
+    {
+      "name": "the wait is sooner than a minute",
+      "find": "Math.max(WAIT_MIN_S, Math.ceil(",
+      "replace": "Math.max(0, Math.ceil(",
+      "expect": "FAIL ...seconds before the opening: never sooner than a minute"
+    },
+    {
+      "name": "a second early",
+      "find": "Math.ceil((until - now) / 1000)",
+      "replace": "Math.floor((until - now) / 1000)",
+      "expect": "FAIL ...a part of a second is rounded up"
+    },
+    {
+      "name": "past the calendar a weekday is guessed open",
+      "find": "    if (!calendar.years.includes(newYorkClock(day).year)) return null\n",
+      "replace": "    if (!calendar.years.includes(newYorkClock(day).year)) return nyInstant(day, OPEN_MINUTES)\n",
+      "expect": "FAIL past the holiday calendar"
+    },
+    {
+      "name": "any unread rule waits for the opening",
+      "find": " || !timeReasons.some((x) => UNTIL_OPEN_REASONS.includes(x))",
+      "replace": "",
+      "expect": "FAIL a frozen price while only something else is unread: a minute"
+    },
+    {
+      "name": "a call that straddles the opening waits a day",
+      "find": "session === 'regular' ? null : nextRegularOpen(now)",
+      "replace": "nextRegularOpen(now)",
+      "expect": "FAIL the market block read before the opening"
+    },
+    {
+      "name": "an issuer that prices after the close waits for the opening too",
+      "find": "const pricedLate = close != null &&",
+      "replace": "const pricedLate = false &&",
+      "expect": "FAIL an issuer that priced the token after the close, on a weekday night"
+    },
+    {
+      "name": "a quarter of an hour all weekend",
+      "find": "dayOff ? open - OPEN_MINUTES * 60e3 : ",
+      "replace": "",
+      "expect": "FAIL ...on a Sunday: the New York midnight"
+    },
+    {
+      "name": "the night's wait passes the opening",
+      "find": "Math.min(open, now + WAIT_NIGHT_S * 1000)",
+      "replace": "now + WAIT_NIGHT_S * 1000",
+      "expect": "FAIL ...near the opening: the opening"
+    },
+    {
+      "name": "the hour after the close waits for the opening",
+      "find": "!pricedLate && !tooEarlyToTell ? open",
+      "replace": "!pricedLate ? open",
+      "expect": "FAIL half an hour after a close"
+    },
+    {
+      "name": "a holiday is a weekday night",
+      "find": "reason === 'weekend' || reason === 'holiday'",
+      "replace": "reason === 'weekend'",
+      "expect": "FAIL ...on a holiday in the week"
+    }
+  ]
+}

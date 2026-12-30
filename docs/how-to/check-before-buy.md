@@ -68,10 +68,18 @@ const POLICY = { max_premium: 0.02, min_liquidity_usd: 100000, require_dry_run: 
 
 async function checkBeforeBuy (chain, token, usd) {
   const body = { chain, token, usd, policy: POLICY, ...(WALLET ? { wallet: WALLET } : {}) }
-  const r = await fetch(`${SITE}/api/check_before_buy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  if (r.status === 503) return { decision: 'unknown', summary: `busy, retry after ${r.headers.get('retry-after') || 2} s` }
-  if (!r.ok) return { decision: 'unknown', summary: `HTTP ${r.status}: ${(await r.json().catch(() => ({}))).error || 'no answer'}` }
-  return r.json()
+  try {
+    // The signal covers the body too: a connection that stalls halfway ends as well.
+    const r = await fetch(`${SITE}/api/check_before_buy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) })
+    const a = await r.json().catch((e) => { if (e.name === 'SyntaxError') return null; throw e }) // null: not JSON, a proxy's page for one
+    if (r.status === 503) return { decision: 'unknown', summary: `busy, retry after ${r.headers.get('retry-after') || 2} s` }
+    if (r.status === 402) return { decision: 'unknown', summary: `the free minute is used up, retry after ${r.headers.get('retry-after') || 60} s` }
+    if (!r.ok) return { decision: 'unknown', summary: `HTTP ${r.status}: ${a?.error || 'no answer'}` }
+    if (!['allow', 'deny', 'unknown'].includes(a?.decision)) return { decision: 'unknown', summary: 'HTTP 200 without a decision: not an answer' }
+    return a
+  } catch (e) { // no connection, or no answer within the 20 s
+    return { decision: 'unknown', summary: `no answer: ${e.name === 'TimeoutError' ? 'timed out after 20 s' : e.message}` }
+  }
 }
 
 const PLAN = [
@@ -85,8 +93,11 @@ for (const p of PLAN) {
   if (a.decision !== 'allow') {
     for (const r of (a.rules || []).filter((x) => x.enforced && x.ok !== true)) console.log(`        ${r.rule}: ${r.reason} (value ${JSON.stringify(r.value)}, limit ${JSON.stringify(r.limit)}, basis ${r.basis})`)
     if (a.use_instead) console.log(`        the issuer-listed contract is ${a.use_instead}`)
-    // buy_unverified (action ask_human): only rules with nothing to read stopped it; asking again changes nothing.
-    if (a.action === 'ask_human') console.log('        nothing to read for these rules: ask your human, do not retry')
+    // buy_unverified (action ask_human): asking the same again changes nothing. next says what can: your human, or your
+    // wallet's address in the call. ask_again_later names its wait: after_s, up to a day while a price stands still.
+    if (a.action === 'ask_human') console.log('        asking again does not change this: ask your human, do not retry')
+    const wait = (a.next || []).find((s) => s.action === 'ask_again_later')?.after_s
+    if (wait) console.log(`        ask again in ${wait} s, not sooner`)
     continue
   }
   // Right before signing: still in time, and still the code that was checked (how-to/re-check-before-signing.md).
@@ -96,7 +107,7 @@ for (const p of PLAN) {
 ```
 
 The second address is a look-alike: it is denied on `issuer_listed` and `not_lookalike`, with the listed contract in
-`use_instead`, and no quote is made for it. A contract on another issuer's list for the chain (Ondo on Robinhood Chain, Dinari on Base) comes back `unknown` with `reason: "other_issuer"`: the agent above does not buy it. While such a list is not fresh (`co_registries_unavailable` on `/verify`), a token on no list that was read is `unknown` with `reason: "registry_unavailable"`, not `not_listed`: it may be on the list that was not read.
+`use_instead`, and no quote is made for it. A contract on another issuer's list for the chain (Ondo on Robinhood Chain, Dinari on Base) comes back `unknown` with `reason: "other_issuer"` and the action `ask_human`: the agent above does not buy it, and asking again would not change it. While such a list is not fresh (`co_registries_unavailable` on `/verify`), a token on no list that was read is `unknown` with `reason: "registry_unavailable"`, not `not_listed`: it may be on the list that was not read.
 
 ## Things to know
 

@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { operatorOf as dinariOperatorOf } from '../../evm/core/stocks/registries.mjs'
-import { operatorOf, sameOperator, oneByOperator, logsRangeOf, redactUrls, LOGS_RANGE_MIN, LOGS_RANGE_MAX } from './rpc-operators.mjs'
+import { operatorOf, sameOperator, oneByOperator, logsRangeOf, redactUrls, LOGS_RANGE_MIN, LOGS_RANGE_MAX, isRangeRefusal, logsFitting } from './rpc-operators.mjs'
 import { pinTag } from '../../apps/b20-reader.mjs'
 import { witnessMirror } from './anchor-mirror.mjs'
 import { MIRRORS, updateMirror, mirrorRangeOf } from './issuer-mirror.mjs'
@@ -93,6 +93,15 @@ console.log('no keyless Tenderly gateway anywhere (owner, 09.12)')
   }
   for (const d of ['apps', 'scripts', 'evm', 'packages', 'deployment']) if (fs.existsSync(path.join(ROOT, d))) walk(path.join(ROOT, d))
   check('no source file, unit or script names the Tenderly gateway', hits.length === 0, hits.join(', '))
+}
+
+console.log("a node's refusal of a log window, in both of dRPC's wordings (10.12, 28.12)")
+{
+  const SPAN = 'eth_getLogs range over 100000 blocks is not supported on robinhood', AREA = 'eth_getLogs on robinhood is limited to 200000 addresses x blocks and this request needs 399604, narrow the fromBlock/toBlock range or filter on fewer addresses'
+  check('both are a refusal of the width; another error is not', [SPAN, 'answered 500: ' + AREA].every((m) => isRangeRefusal(new Error(m))) && !isRangeRefusal(new Error('internal error')) && !isRangeRefusal(new Error('limited to 100 requests a second')))
+  const asked = []
+  const got = await logsFitting(async (a, b) => { asked.push(b - a + 1); if (b - a + 1 > 2_000) throw new Error(AREA); return ['x'] }, 1, 5_000)
+  check('a window refused for its addresses times blocks is halved until it is served', got.to === 1_250 && got.logs.length === 1 && asked.join() === '5000,2500,1250', JSON.stringify([asked, got]))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

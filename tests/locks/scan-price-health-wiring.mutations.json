@@ -92,8 +92,8 @@
     },
     {
       "name": "the cap reset per chain",
-      "find": "      const r = await scanChain(plan, wallet, emit, deadline, granted, built)",
-      "replace": "      const r = await scanChain(plan, wallet, emit, deadline, granted, { n: 0 })",
+      "find": "      const r = await scanChain(plan, wallet, emit, deadline, granted, built, ",
+      "replace": "      const r = await scanChain(plan, wallet, emit, deadline, granted, { n: 0 }, ",
       "expect": "FAIL the cap across two chains, passports answering"
     },
     {

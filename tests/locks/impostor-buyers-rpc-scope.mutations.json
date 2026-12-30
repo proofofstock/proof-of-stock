@@ -38,8 +38,8 @@
     },
     {
       "name": "the host's range for every node",
-      "find": "return (url) => logsSpanFor(chain, url, own.has(url) ? w : narrow)",
-      "replace": "return (url) => logsSpanFor(chain, url, w)",
+      "find": "return (url, addresses = 1) => windowOf(logsLimitsFor(chain, url, own.has(url) ? w : narrow), addresses)",
+      "replace": "return (url, addresses = 1) => windowOf(logsLimitsFor(chain, url, w), addresses)",
       "expect": "FAIL the host's range is the keyed node's"
     },
     {

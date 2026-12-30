@@ -5,6 +5,7 @@
 // It reads, all local and read-only:
 //   - the site's own numbers, GET http://127.0.0.1:3005/stocks/api/status (registry and reading ages, errors);
 //   - each chain's last recorder run row, <root>/stock-peg/stock-peg-runs-<day>.jsonl (errors, refusals, format changes);
+//   - how far behind each pool contract the pool sweep is, <root>/stock-peg/pool-tokens.json (poolSweepChecks below);
 //   - the age of the newest token-static day file in each chain's token dataset, the input the look-alike list is built
 //     from, which another project produces (tokenStreamChecks below; scripts/stocks/data-roots.mjs);
 //   - the status file the backup of /var/lib/pos writes, when POS_BACKUP_STATUS names it (backupChecks below);
@@ -51,6 +52,8 @@ import { redactUrls } from './rpc-operators.mjs'
 import { limitChecks, limitDigestLines, readLimits } from './limit-alerts.mjs'
 import { readVerifyOnlyChecks } from './verify-only-alerts.mjs'
 import { readTimers, timerChecks } from './timer-checks.mjs'
+import { readPoolState, POOL_SWEEP_ON } from './pool-sweep.mjs'
+import { poolSweepHealth, textReadsHealth } from './pool-ranges.mjs'
 import { guardHealthChecks } from '../../evm/guard/ops/beat-health.mjs'
 import { EXAM_RAW_URL, EXAM_MAX_AGE_MS, EXAM_MAX_BYTES } from '../../apps/stocks-exam.mjs'
 
@@ -799,6 +802,33 @@ export function lastRun (root, now) {
   return null
 }
 
+/**
+ * How far behind the pool sweep is on each chain where it is on (28.12, pool-ranges.mjs poolSweepHealth). Red only when
+ * new pools of a contract have been falling behind for hours of runs, or the list is built with no sweep. `lines`: how
+ * far behind every contract is, for the journal and the daily message, while a chain still has old pools to read or is behind on new ones; none when all is read.
+ * `pool-sweep-reads:<chain>`: whether the node takes the gas-limited read of the tokens' texts; a line says it after one run
+ * that only fell back, and it is red after a second.
+ */
+export function poolSweepChecks ({ roots, env = process.env }) {
+  const checks = [], lines = []
+  for (const [c, root] of Object.entries(roots)) {
+    if (!POOL_SWEEP_ON[c] || !POOL_SWEEP_ON[c](env)) continue
+    const state = readPoolState(path.join(root, 'stock-peg'))
+    // When the look-alike list was last built with the sweep on: the sweep runs in the same unit, just before it. A list
+    // built while it was switched off says nothing, so after it is switched on the first sweep comes before any alert.
+    let listAt = null
+    try { const l = JSON.parse(fs.readFileSync(path.join(root, 'stock-peg', 'impostor-deferred.json'), 'utf8')); if (l.pool_sweep === true) listAt = Date.parse(l.generated_at) || null } catch (_) {}
+    const h = poolSweepHealth({ chain: c, name: CHAIN_NAME[c], state, listAt })
+    if (!h) continue
+    checks.push({ key: `pool-sweep:${c}`, bad: h.bad, text: h.text })
+    const t = textReadsHealth({ name: CHAIN_NAME[c], state })
+    checks.push({ key: `pool-sweep-reads:${c}`, bad: Boolean(t?.bad), text: t?.text ?? `${CHAIN_NAME[c]}: the pool sweep reads token texts with a gas limit for each token.` })
+    if (t) lines.push(t.text)
+    if (Object.values(state?.progress?.sources ?? {}).some((x) => x.behind || x.old_left)) lines.push(`Pool sweep, ${CHAIN_NAME[c]}: ${h.words.join('. ')}.`)
+  }
+  return { checks, lines }
+}
+
 /** The checks that keep POS standing on its own (deployment/CUTOVER.md): its input from another project, its backup. */
 export function standaloneChecks (now, { env = process.env } = {}) {
   const newest = {}
@@ -1271,6 +1301,9 @@ if (isEntryPoint(import.meta.url)) {
   const mirrors = Object.fromEntries(Object.entries(roots).map(([c, root]) => [c, readMirror(path.join(root, 'stock-peg'), c)]))
   const checks = evaluate({ status, siteError, runs, prevRuns, mirrors, now })
   checks.push(...standaloneChecks(now))
+  const sweep = poolSweepChecks({ roots })
+  checks.push(...sweep.checks)
+  for (const l of sweep.lines) console.log('[stp-health] ' + l)
   checks.push(...await outsideChecks({ now }))
   let payments = null
   try { const r = await fetch(site + '/api/status/payments', { signal: AbortSignal.timeout(10_000) }); if (r.ok) payments = await r.json() } catch (_) { /* the site check above already says the site is down */ }
@@ -1421,7 +1454,7 @@ if (isEntryPoint(import.meta.url)) {
     tell: (ch) => alert({ key: ch.key, text: ch.text, ok: !ch.bad }, ch.everyMs ? { everyMs: ch.everyMs } : undefined),
     tellPools: (send) => sendPoolEvents({ roots, send }),
     due: () => heartbeatDue({ lastDay: smallState(hbFile).day, now }) && writeSmall(hbFile, { day: new Date(now).toISOString().slice(0, 10) }),
-    heartbeat: (instant) => heartbeatText(instant, notChecked, limitDigestLines(limits.state, now)),
+    heartbeat: (instant) => heartbeatText(instant, notChecked, [...limitDigestLines(limits.state, now), ...sweep.lines]),
     send: (text) => sendTelegram(text, { env: process.env }),
     alertState: smallState(process.env.STP_ALERT_STATE || '/var/lib/stp-alerts/state.json'),
     log: (m) => console.log(m),

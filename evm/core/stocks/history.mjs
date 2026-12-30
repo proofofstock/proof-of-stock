@@ -180,7 +180,7 @@ export function caseEvents (open, list, { registry, at, chainId, firstArchive, c
 
 /**
  * The addresses that would get a new observed event (opened, kind_changed) in this run: the ones whose text the chain is
- * asked for (scripts/stocks/text-evidence.mjs). None on the archive's first run, which is a backfill.
+ * asked for (scripts/stocks/text-read-all.mjs). None on the archive's first run, which is a backfill.
  */
 export function pendingCaseAddresses ({ root, list, registry = new Set(), chainId = null, at = Date.now(), coListed = null, coFailed = false, own = null }) {
   const rows = readRows(histDir(root), 'cases-')
@@ -191,12 +191,14 @@ export function pendingCaseAddresses ({ root, list, registry = new Set(), chainI
 /**
  * H1 for one chain: read the archive, append what changed, return a summary for the journal. `textEvidence` (a Map,
  * optional): what the chain returned for symbol() and name(); a new observed opened or kind_changed event carries its
- * entry, or null when the chain was not read. Older events are never given evidence after the fact.
+ * entry, or null when the chain was not read. Older events are never given evidence after the fact. `later` (a Set, optional):
+ * addresses whose text is still to be asked; their new events are not written now, so the next run finds them new again.
  */
-export function recordCases ({ root, list, registry, chainId, at, validate = null, log = () => {}, textEvidence = undefined, coListed = null, coFailed = false, own = null }) {
+export function recordCases ({ root, list, registry, chainId, at, validate = null, log = () => {}, textEvidence = undefined, later = new Set(), coListed = null, coFailed = false, own = null }) {
   const dir = histDir(root)
   const rows = readRows(dir, 'cases-')
   const events = caseEvents(replayCases(rows), list, { registry, at, chainId, firstArchive: rows.length === 0, coListed, coHeld: coFailed ? coClosedOf(rows) : null, coFailed, own })
+    .filter((e) => !(later.has(e.address) && e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')))
   if (textEvidence !== undefined) for (const e of events) if (e.source === 'observed' && (e.event === 'opened' || e.event === 'kind_changed')) e.text_evidence = textEvidence.get(e.address) ?? null
   const ok = []
   let invalid = 0

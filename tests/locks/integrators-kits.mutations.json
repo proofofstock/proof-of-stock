@@ -1,0 +1,46 @@
+{
+  "_finding": "Owner, 29.12: the two integration kits are a block on /integrators; their samples are copied into other people's code, so they must do what the page says.",
+  "target": "apps/stocks-integrators-page.mjs",
+  "runner": [
+    "node",
+    "apps/integrators-page.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the agent sample buys on anything but deny",
+      "find": "return { buy: d.decision === 'allow', answer: d }",
+      "replace": "return { buy: d.decision !== 'deny', answer: d }",
+      "expect": "FAIL agent: it buys on allow only"
+    },
+    {
+      "name": "a sample is not shown",
+      "find": "sample(KIT_SAMPLES.badge),",
+      "replace": "'',",
+      "expect": "FAIL every sample is shown as it is written"
+    },
+    {
+      "name": "the venue sample reads a refused call as an answer",
+      "find": "if (!r.ok) return noAnswer()",
+      "replace": "if (false) return noAnswer()",
+      "expect": "FAIL venue: a refused call is no answer"
+    },
+    {
+      "name": "the venue sample takes anything listed as issuer-listed",
+      "find": "if (v.code === 'issuer_listed' || v.code === 'issuer_listed_off_hours')",
+      "replace": "if (v.listed)",
+      "expect": "FAIL venue: an old list is no answer"
+    },
+    {
+      "name": "the venue sample takes anything unlisted as not in the registry",
+      "find": "if (v.code === 'not_listed')",
+      "replace": "if (!v.listed)",
+      "expect": "FAIL venue: a list not read is no answer"
+    },
+    {
+      "name": "a section starts open",
+      "find": "<details class=\"ap-sec ap-fold\" id=\"${id}\">",
+      "replace": "<details class=\"ap-sec ap-fold\" id=\"${id}\" open>",
+      "expect": "FAIL every section under the quick start is a closed"
+    }
+  ]
+}

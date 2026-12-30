@@ -1,0 +1,22 @@
+{
+  "_finding": "28.12: the host's keyed node refuses a log query for several contracts over 200,000 addresses x blocks in words of its own, which RANGE_REFUSED did not know: a caller that narrows by it failed instead.",
+  "target": "scripts/stocks/rpc-operators.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/rpc-operators.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the limit of addresses x blocks is not recognised",
+      "find": "`${SPAN_REFUSED.source}|${AREA_REFUSED.source}`",
+      "replace": "`${SPAN_REFUSED.source}`",
+      "expect": "FAIL both are a refusal of the width"
+    },
+    {
+      "name": "the limit of blocks is not recognised",
+      "find": "`${SPAN_REFUSED.source}|${AREA_REFUSED.source}`",
+      "replace": "`${AREA_REFUSED.source}`",
+      "expect": "FAIL both are a refusal of the width"
+    }
+  ]
+}

@@ -54,7 +54,8 @@ Recipes for one task each.
   transfer rules) as facts with evidence: the free feed, the live feed with a partner key, signed webhooks.
 - [Compare one stock across Base and Robinhood Chain](how-to/compare-venues.md): `/api/matrix` and `compare_venues`.
 - [Check us, not just our answers](how-to/check-us.md): what we could and could not fake, the three checks of an
-  answer you can run without us, and what an agent should say when asked whether the service is audited.
+  answer you can run without us, `scripts/check-us.mjs` to test us in bulk, and what an agent should say when asked
+  whether the service is audited.
 - [Re-check before you sign](how-to/re-check-before-signing.md): every verdict's `valid_until` and `code_fingerprint`,
   and the one JSON-RPC batch that tells whether the token still runs the code that was checked.
 - [Keep a receipt of a check](how-to/keep-a-receipt.md): `/verify?...&receipt=1` and `scripts/receipt-check.mjs`, to

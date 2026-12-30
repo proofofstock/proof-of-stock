@@ -15,8 +15,9 @@ import { STRONG_RESEMBLANCE_KINDS } from './impostor.mjs'
 export const IDENTITY_CODES = Object.freeze(['issuer_listed', 'issuer_listed_off_hours', 'list_stale', 'imitates', 'not_listed', 'cannot_tell'])
 /** name_match: a search with matches by brand, company name or ticker prefix and no exact ticker or ISIN: which token
  *  is meant is the agent's to check, never a "not listed". */
-/** buy_unverified: check_before_buy's unknown that rests only on rules with nothing to read (strict, on by default on
- *  Base, owner 15.12): asking again changes nothing, the human chooses between no buy and the weaker strict: false. */
+/** buy_unverified: check_before_buy's unknown that asking again never changes (unknown-clears.mjs): rules with nothing to
+ *  read (strict, on by default on Base, owner 15.12), where the human chooses between no buy and the weaker strict: false;
+ *  a token another issuer lists; a rule that needs the buyer's address while none was given. */
 export const DECISION_CODES = Object.freeze([...IDENTITY_CODES, 'name_match', 'buy_allowed', 'buy_denied', 'buy_unknown', 'buy_unverified', 'simulation_only'])
 /** Errors. simulation_timeout: simulate_buy or check_before_buy could not finish in time, and nothing was decided: ask
  *  again in a few seconds. payment_unknown: a payment was sent and its outcome is not known: do not pay again.
