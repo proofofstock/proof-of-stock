@@ -65,6 +65,9 @@ rm -rf "$DEST/apps/stocks-web/logos"
 # workflow written below has no closing run, so the lock's lines are not there to find (22.12: they turned the public
 # lock shards red). run-locks.test checks the closing run only where the workflow is self-hosted.
 rm -f "$DEST/tests/locks/ci-closing-run.mutations.json"
+# This lock guards the cutting of that table, which only the private tree can show: in the public copy there is nothing
+# left to cut, so its mutation stays green and the public CI is red (30.12).
+rm -f "$DEST/tests/locks/export-lock-weights.mutations.json"
 # The weight table names every lock of the private tree. A row for a lock that is not exported turns run-locks.test, and
 # with it three lock shards, red in the public CI (27.12), so the table keeps only the locks that are there.
 if [ -f "$DEST/scripts/lock-weights.json" ]; then
