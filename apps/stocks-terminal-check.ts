@@ -12,10 +12,11 @@
 // ⚠ A REFUSED CALL TAKES NO PLACE, and says when a place comes free.
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { bodyWithFix, withNextBody } from './next-steps-web.mjs'
+import { withNextBody } from './next-steps-web.mjs'
 import { carry5xx } from './server-5xx-reasons.mjs'
 import { codeFields } from '../evm/core/stocks/answer-codes.mjs'
 import { parseInput } from '../evm/core/stocks/check-before-buy.mjs'
+import { chainWords } from '../evm/core/stocks/chains.mjs'
 
 /** Checks a minute for one client, and for all of them together. */
 export const PER_CLIENT = 12
@@ -58,6 +59,8 @@ export const limitedBody = (r: { scope: 'address' | 'site', retryAfterS: number 
 
 const FIELDS = ['chain', 'token', 'usd'] as const
 const ONLY = 'send chain, token (a 0x contract address) and usd, each once and nothing else; a ticker, a wallet, a policy or a signature is taken by /api/check_before_buy'
+/** This route's own `fix`: check_before_buy's promises a ticker, which this field does not take. */
+export const FIELD_FIX = `To fix: send chain (${chainWords('check_before_buy')}), token as the 0x contract address and usd as a number; for the address behind a ticker or a name ask /api/find?q= first.`
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/
 
 export interface CheckResult { status: number, body: unknown, headers?: Record<string, string> }
@@ -76,7 +79,7 @@ export function createTerminalCheckRoute ({ checker, send, clientIp, clientKey, 
   return async function routeTerminalCheck (req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const startedAt = now()
     if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' }, undefined, { ...noStore, allow: 'GET' })
-    const refuse = (error: string): unknown => send(res, 400, bodyWithFix('check_before_buy', 400, { error, ...codeFields('bad_arguments') }), undefined, noStore)
+    const refuse = (error: string): unknown => send(res, 400, { error, ...codeFields('bad_arguments'), fix: FIELD_FIX }, undefined, noStore)
     const names = [...url.searchParams.keys()]
     if (names.length !== FIELDS.length || !FIELDS.every((f) => names.includes(f))) return refuse(ONLY)
     const raw = Object.fromEntries(url.searchParams)

@@ -1013,7 +1013,7 @@
       out.append(sections(['token', 'difference', 'reference age', 'pool'], Object.entries(o.chains).filter(([c]) => chain === 'all' || c === chain).map(([c, b]) => ({
         caption: [mark(c), h('span', { class: 'faint' }, boardOutOf(b) + `${b.priced} priced · ${b.unpriced} without a deep pool or a price` + (b.stale ? ` · ${b.stale} not read in the last 30 min (newest ${String(b.newest_reading_at || '').slice(0, 16).replace('T', ' ')}Z)` : ''))],
         rows: b.rows.slice(0, 8).map((r) => h('tr', { class: 'click', onclick: () => passport(c, r.address, r.symbol) },
-          h('td', null, r.symbol), h('td', { class: sign(r.premium) }, pct(r.premium), r.premium != null ? gapBadge(r.market) : null), h('td', null, age(r.reference_age_s)), h('td', null, big(r.liquidity_usd)))),
+          h('td', null, r.symbol), h('td', { class: sign(r.premium) }, pct(r.premium), r.premium != null ? gapBadge(r.market) : null), h('td', null, age(r.reference_age_s), r.reference_held ? h('span', { class: 'faint' }, ', too old to rely on') : null), h('td', null, big(r.liquidity_usd)))),
       }))))
     } catch (e) { out.append(line(e.message, 'err')) }
   }

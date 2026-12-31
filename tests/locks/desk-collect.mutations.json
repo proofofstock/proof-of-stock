@@ -1,0 +1,29 @@
+{
+  "_finding": "Review of the 01.01 batch: a failed desk run must not end well over an open alert, and a board without an age is old.",
+  "target": "scripts/stocks/desk-collect.mjs",
+  "runner": [
+    "node",
+    "scripts/stocks/desk-collect.test.mjs"
+  ],
+  "timeoutMs": 120000,
+  "mutations": [
+    {
+      "name": "an open alert is forgotten",
+      "find": "const open = killed || before?.alerting === true",
+      "replace": "const open = killed",
+      "expect": "FAIL an open alert is not closed by a failed run, fresh board or not"
+    },
+    {
+      "name": "a killed run is not noticed",
+      "find": "const killed = before?.running === true",
+      "replace": "const killed = false",
+      "expect": "FAIL a failed run after a killed one does not end well"
+    },
+    {
+      "name": "a board without an age is not old",
+      "find": "!(age >= 0 && age <= ALERT_AGE_MS)",
+      "replace": "age > ALERT_AGE_MS",
+      "expect": "FAIL no board counts as old: the first failure alerts"
+    }
+  ]
+}

@@ -1,0 +1,143 @@
+{
+  "_finding": "B244: the candidate push must reach only the public repository and carry nothing private; each guard below is broken once and the suite must notice.",
+  "target": "scripts/public-candidate.mjs",
+  "runner": [
+    "node",
+    "scripts/public-candidate.test.mjs"
+  ],
+  "timeoutMs": 400000,
+  "mutations": [
+    {
+      "name": "a rewritten address goes through",
+      "find": "if (real !== target) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL a insteadOf rule that points the public address at it"
+    },
+    {
+      "name": "new files need no approval",
+      "find": "if (unapproved.length) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL a new file and folder with no --new"
+    },
+    {
+      "name": "any branch name",
+      "find": "if (!BRANCH.test(o.branch) || ",
+      "replace": "if (",
+      "expect": "FAIL the branch main"
+    },
+    {
+      "name": "the target is not confirmed",
+      "find": "if (!isPublic(dest)) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL a target that is not confirmed public"
+    },
+    {
+      "name": "a billed runner goes out",
+      "find": "if (billed.length) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL a workflow of the copy on a larger runner"
+    },
+    {
+      "name": "private lines pass",
+      "find": "shared.size >= SHARED_LINES) hits.push",
+      "replace": "shared.size >= 99999) hits.push",
+      "expect": "FAIL a few private lines pasted into a public file"
+    },
+    {
+      "name": "a forced push",
+      "find": "sha + ':refs/heads/' + o.branch)",
+      "replace": "'+' + sha + ':refs/heads/' + o.branch)",
+      "expect": "FAIL a second push that would need force is refused"
+    },
+    {
+      "name": "whole files are not compared",
+      "find": "privateBlobs.has(blob) || ",
+      "replace": "",
+      "expect": "FAIL a removed file with no long line, byte for byte"
+    },
+    {
+      "name": "stubbed docs are not sources",
+      "find": "return [...removed, ...stubbed]",
+      "replace": "return removed",
+      "expect": "FAIL a stubbed doc"
+    },
+    {
+      "name": "an empty private folder list passes",
+      "find": "refuse('the export removed nothing from the private folders')",
+      "replace": "void 0",
+      "expect": "FAIL an export that keeps the private folder"
+    },
+    {
+      "name": "links go out",
+      "find": "if (odd.length) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL a link in the copy"
+    },
+    {
+      "name": "a folder approves its files",
+      "find": "const unapproved = fresh.filter((f) => !o.fresh.includes(f))",
+      "replace": "const unapproved = fresh.filter((f) => !o.fresh.some((n) => n === f || (n.endsWith('/') && f.startsWith(n))))",
+      "expect": "FAIL a new folder approved does not approve its files"
+    },
+    {
+      "name": "the working file is read",
+      "find": "git(dest, 'show', sha + ':' + file)",
+      "replace": "fs.readFileSync(path.join(dest, file), 'utf8')",
+      "expect": "FAIL a private rule in the index while the working file is clean"
+    },
+    {
+      "name": "the message is split into arguments",
+      "find": "said + '\\n' + o.branch))",
+      "replace": "o.branch))",
+      "expect": "FAIL a denied word on a later line"
+    },
+    {
+      "name": "the branch is not checked",
+      "find": "said + '\\n' + o.branch))",
+      "replace": "said))",
+      "expect": "FAIL a denied word in the branch name"
+    },
+    {
+      "name": "the message may carry private lines",
+      "find": "if (longLines(said).some(",
+      "replace": "if ([].some(",
+      "expect": "FAIL a private line in the message"
+    },
+    {
+      "name": "an empty deny list passes",
+      "find": "if (!deny) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL an empty deny list"
+    },
+    {
+      "name": "the identity comes from the settings",
+      "find": "const commitEnv = () => ({ ...cleanEnv(),",
+      "replace": "const commitEnv = () => ({ ...cleanEnv() }) || ({",
+      "expect": "FAIL a dry run passes and sends nothing"
+    },
+    {
+      "name": "hooks run",
+      "find": "'-c', 'core.hooksPath=/dev/null', ",
+      "replace": "",
+      "expect": "FAIL ...with the public identity on both sides and no hook"
+    },
+    {
+      "name": "GIT_DIR is followed",
+      "find": "delete env[k]",
+      "replace": "void k",
+      "expect": "FAIL a personal identity, hooks and GIT_DIR around it"
+    },
+    {
+      "name": "a tag is taken for main",
+      "find": "'--no-tags', 'public', 'refs/heads/main'",
+      "replace": "'--no-tags', 'public', 'main'",
+      "expect": "FAIL a tag named main is not taken for the public main"
+    },
+    {
+      "name": "any visibility passes",
+      "find": "=== REPOSITORY + ' public'",
+      "replace": ".startsWith(REPOSITORY)",
+      "expect": "FAIL ...not: private"
+    }
+  ]
+}

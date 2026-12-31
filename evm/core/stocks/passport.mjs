@@ -56,6 +56,13 @@ export const REFERENCE_HELD_S = 3600
 // While the exchange is open the issuer's reference should move; one older than this, against an on-chain price read
 // minutes ago, compares two different moments and is named.
 export const REFERENCE_LAG_OPEN_S = 1800
+/**
+ * Whether the issuer's price is too old to rely on: the one line the passport's notes and the largest-gaps board share.
+ * An unknown age is not "held" here: it has a reason of its own (reference_age_unknown). The board, which has one boolean,
+ * counts it as too old (cross-chain.mjs overview).
+ * @param {number|null|undefined} ageS @param {string|null|undefined} session usEquitySession's own
+ */
+export const referenceHeld = (ageS, session) => ageS != null && ageS > (session === 'regular' ? REFERENCE_LAG_OPEN_S : REFERENCE_HELD_S)
 // How often the recorder reads (deployment/systemd/stp-peg.timer): "latest" is at most this old when it runs.
 export const RECORDER_CADENCE_S = 900
 // The recorder runs every 15 minutes; a latest reading older than two runs means it has stopped, and what the passport
@@ -205,8 +212,7 @@ export function buildPassport ({ address, chainId, registry, readings = [], iden
   const current = currentReference(latest, rec, now)
   const ref = current.ref, refAge = current.age_s
   if (!ref || !(ref.price_usd > 0)) notes.push('no_reference')
-  else if (refAge != null && session.session === 'regular' && refAge > REFERENCE_LAG_OPEN_S) notes.push('reference_held_market_open')
-  else if (refAge != null && session.session !== 'regular' && refAge > REFERENCE_HELD_S) notes.push('reference_held_market_closed')
+  else if (referenceHeld(refAge, session.session)) notes.push(session.session === 'regular' ? 'reference_held_market_open' : 'reference_held_market_closed')
   if (ref && ref.halted === true) notes.push('trading_halted')
   // The issuer's list now, by the one rule every reader uses (registries.mjs pausedOf): an issuer that publishes no pause,
   // or a pause that could not be read, is null, whatever a reading stored before (outside review, 15.12: a reading's

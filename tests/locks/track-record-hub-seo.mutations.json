@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the sitemap drops /record",
-      "find": "export const LIVE_PAGES = Object.freeze(['/record'])",
-      "replace": "export const LIVE_PAGES = Object.freeze([])",
+      "find": "export const LIVE_PAGES = Object.freeze(['/record', '/desk'])",
+      "replace": "export const LIVE_PAGES = Object.freeze(['/desk'])",
       "expect": "FAIL the sitemap lists /record"
     }
   ]

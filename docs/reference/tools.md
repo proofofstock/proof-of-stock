@@ -1108,7 +1108,7 @@ builder and to the node for this one answer, and is kept by us nowhere.
 
 ## `list_largest_gaps`
 
-**When to call it:** Call to scan a whole issuer list: which listed stock tokens trade furthest from the issuer's own price right now? Returns up to 12 per chain, largest premium first, each with both prices and their times.
+**When to call it:** Call to scan a whole issuer list: which listed stock tokens trade furthest from the issuer's own price right now? Returns up to 12 per chain, largest premium first with those against a too old issuer price (reference_held) after the rest, each with both prices and their times.
 
 **Example arguments:** `{"chain":"base"}`
 
@@ -1134,7 +1134,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
       "summary": "On Base (Coinbase list), …",
       "generated_at": "2026-11-08T14:00:00.000Z",
       "market_now": { "session": "regular", "reason": "regular", "ny_date": "2026-11-08", "holiday": null, "early_close": false },
-      "stale_after_s": 1800, "ranked_by": "absolute premium", "limit_per_chain": 12, "missing": [],
+      "stale_after_s": 1800, "ranked_by": "reference_held false first, then absolute premium", "limit_per_chain": 12, "missing": [],
       "chains": {
         "base": {
           "issuer": "coinbase", "listed": 1, "minted": 1, "priced": 1, "unpriced": 0, "stale": 0,
@@ -1164,7 +1164,7 @@ curl -s https://proofofstock.com/mcp -H 'content-type: application/json' \
 | `generated_at` | string | ISO time of the answer |
 | `market_now` | object | the US equity session now, as in `/api/overview` |
 | `stale_after_s` | integer | `1800`. A reading older than this is counted in `stale` and never ranked |
-| `ranked_by` | string | `absolute premium` |
+| `ranked_by` | string | `reference_held false first, then absolute premium` |
 | `limit_per_chain` | integer | `12` |
 | `missing` | string[] | chains whose issuer list is not loaded yet (only when no chain is asked for) |
 | `chains.<chain>` | object | `issuer`, `listed`, `minted` (null where the issuer reports no supply), `priced`, `unpriced` (read, no premium), `stale`, `as_of`, `newest_reading_at`, `rows[]`, `sources` |

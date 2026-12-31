@@ -70,7 +70,7 @@ const EVIL = '<img src=x onerror=globalThis.__evil=1>'
 /** What the site's other routes answer, by the start of their path. */
 const READS = {
   'api/overview': { market_now: { session: 'regular' }, chains: {
-    base: { issuer: 'coinbase', listed: 9, minted: 5, priced: 2, newest_reading_at: '2026-11-10T14:50:00Z', rows: [{ symbol: 'EXAc', name: 'Example Corp', address: TOKEN, premium: 0.012, liquidity_usd: 500000 }, { symbol: 'TWOc', name: 'Two', address: REAL, premium: -0.004, liquidity_usd: null }, { symbol: 'NOPc', name: 'None', address: DINARI, premium: null, liquidity_usd: null }] },
+    base: { issuer: 'coinbase', listed: 9, minted: 5, priced: 2, newest_reading_at: '2026-11-10T14:50:00Z', rows: [{ symbol: 'EXAc', name: 'Example Corp', address: TOKEN, premium: 0.012, liquidity_usd: 500000, reference_held: true, reference_updated_at: '2026-11-10T14:00:00.000Z' }, { symbol: 'TWOc', name: 'Two', address: REAL, premium: -0.004, liquidity_usd: null, reference_held: false, reference_updated_at: '2026-11-10T14:58:00.000Z' }, { symbol: 'NOPc', name: 'None', address: DINARI, premium: null, liquidity_usd: null }] },
     robinhood: { issuer: 'robinhood', listed: 3, priced: 1, newest_reading_at: '2026-11-10T14:51:00Z', rows: [{ symbol: 'EXA', name: 'Example • Robinhood Token', address: RH, premium: 0.001, liquidity_usd: 90000 }] } } },
   'api/find': { match: 'exact', matches: [{ chain: 'base', issuer: 'coinbase', symbol: 'EXAc', name: 'Example Corp', address: TOKEN, minted: true }], co_issuer_matches: [{ chain: 'base', issuer: 'dinari', symbol: 'EXA', name: null, address: DINARI }], impostor_matches: [{ chain: 'base', address: COPY, imitates_symbol: 'EXAc' }] },
   'api/impostors': { chains: { base: { items: [{ address: COPY, symbol: EVIL, name: EVIL, kind: 'registry_symbol', registry_symbol: 'EXAc', first_seen_at: '2026-11-08T10:00:00Z' }] }, robinhood: { items: [] } } },
@@ -381,7 +381,13 @@ try {
   await js(`document.querySelector('#tn-q').value = ''`)
   await type('#tn-q', 'now'); await press('Enter', '\r')
   check('now: the largest gaps', /Furthest from Coinbase's price/.test(await text()) && /2 of the 9 tokens on Coinbase's list have a price, 5 are minted so far/.test(await text()), await text())
+  const gapRows = await js(`[...document.querySelectorAll('.tn-gap')].map((x) => x.innerText.replace(/\\s+/g, ' ') + (x.classList.contains('tn-old') ? ' [old]' : ''))`)
+  check('now: each gap says the time of the issuer\'s price, and one against an old price is marked', /EXAc.*Coinbase's price of 14:00:00 UTC, too old to rely on \[old\]/.test(gapRows[0]) && /TWOc.*Coinbase's price of 14:58:00 UTC$/.test(gapRows[1]), gapRows.join(' | '))
+  const credit = () => js(`(() => { const p = document.querySelector('#tn-credit'), a = p.querySelector('a'), r = p.getBoundingClientRect(); return { shown: r.height > 0 && getComputedStyle(p).visibility === 'visible', size: parseFloat(getComputedStyle(p).fontSize), text: p.innerText, href: a.href } })()`)
+  const under = await credit()
+  check('now: GeckoTerminal is credited under the gaps, visibly, with a link', under.shown && under.size >= 11 && under.text === 'On-chain data provided by GeckoTerminal' && under.href === 'https://www.geckoterminal.com/', JSON.stringify(under))
   await type('#tn-q', 'impostors'); await press('Enter', '\r')
+  check('the look-alike list shows no pool number, and no credit', !(await credit()).shown)
   check('impostors: the list, its names as text', /Newest look-alikes on Base/.test(await text()) && (await text()).includes('<img src=x') && await js('window.__evil === undefined'))
   await type('#tn-q', 'help'); await press('Enter', '\r')
   check('help: what the line takes', /What the line takes/.test(await text()) && /impostors/.test(await text()))

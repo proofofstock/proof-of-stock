@@ -105,6 +105,7 @@ import { buildDenylist, denylistProblems, isDenylistEntry, PUBLISHED_KINDS, buil
 import { decisionsOf, isRemoved, DECISIONS_FILE } from '../evm/core/stocks/denylist-decisions.mjs'
 import { apiPage } from './stocks-api-page.mjs'
 import { nowPage } from './stocks-now-page.mjs'
+import { deskPage, readBoard, DESK_PATH } from './stocks-desk-page.mjs'
 import { scanPage } from './stocks-scan-page.mjs'
 import { loadLogos, logoOf, LOGO_DIR } from './stocks-logos.mjs'
 import { createScanDailyCap, dailyCapText } from './scan-daily-cap.mjs'
@@ -128,10 +129,11 @@ import { isIsoTime } from '../scripts/lib/mcp-args.mjs'
 import { canonicalTool } from '../scripts/lib/mcp-tool-aliases.mjs'
 import { AGENT_REGISTRATION_PATH, AGENT_REGISTRATION_TEXT } from './erc8004.mjs'
 import { serverCard, servedCard, SERVER_CARD_PATHS, SERVER_CARD_HEADERS, SERVER_CARD_TYPE } from './mcp-server-card.mjs'
+import { aiCatalog, AI_CATALOG_TYPE } from './ai-catalog.mjs'
 import { createOldNameCounter } from './stocks-old-tool-names.mjs'
 import { statusPage, usageOf } from './stocks-status.mjs'
 import { trustStripOf, trustStripHtml, withTrustStrip, lookOpenOf, WINDOW_DAYS as STRIP_DAYS } from './stocks-trust-strip.mjs'
-import { tapeItemsOf, tapeHtml, lookRowsOf, lookHtml, paidHtml, newInWeek, withSlot, TAPE_SLOT, LOOK_SLOT } from './stocks-home-blocks.mjs'
+import { tapeItemsOf, tapeHtml, lookRowsOf, lookHtml, paidHtml, newInWeek, withSlot, recordFactsOf, recordHtml, TAPE_SLOT, LOOK_SLOT, RECORD_SLOT } from './stocks-home-blocks.mjs'
 import { archiveAt, archiveDateError } from './stocks-archive.mjs'
 import { appendPaid } from '../scripts/stocks/paid-alert.mjs'
 import { createKey30Sessions, hasPayer, NO_PAYER_ERROR, SESSION_PATH as KEY30_SESSION_PATH, SESSION_MS as KEY30_SESSION_MS } from './stocks-key-session.mjs'
@@ -286,6 +288,8 @@ const STATIC = Object.freeze({
   // /pricing's "will my agent fit in free?" calculator (apps/stocks-pricing-page.mjs): the page reads without it.
   '/pricing.js': ['pricing.js', 'text/javascript; charset=utf-8'],
   '/now.js': ['now.js', 'text/javascript; charset=utf-8'],
+  '/desk.css': ['desk.css', 'text/css; charset=utf-8'],
+  '/desk.js': ['desk.js', 'text/javascript; charset=utf-8'],
   '/demo.js': ['demo.js', 'text/javascript; charset=utf-8'],
   '/demo.css': ['demo.css', 'text/css; charset=utf-8'],
   '/agent-test.css': ['agent-test.css', 'text/css; charset=utf-8'],
@@ -545,6 +549,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
     `- [Our entry in the official MCP registry](${MCP_REGISTRY_ENTRY}): ${MCP_REGISTRY_NAME}, one GET returns it; [the search](${MCP_REGISTRY_SEARCH}) also returns the earlier entries, named xyz.proofofstock, our older domain, still ours`,
     `- [MCP discovery](${origin}/.well-known/mcp.json): the endpoint, transport, tools and registry entry as JSON; [server.json](${origin}/server.json) as published to the registry`,
     `- [MCP server card](${origin}/.well-known/mcp/server-card.json): the MCP Server Card (SEP-2127), also at ${origin}/mcp/server-card; name, version, endpoint and each tool in one line`,
+    `- [AI Catalog](${origin}/.well-known/ai-catalog.json): the domain's list of what we publish for agents (ai-catalog.io): our MCP server, by its Server Card`,
     openapi ? `- [OpenAPI](${origin}/openapi.json): the paid HTTP routes, each with its x402 price` : null,
     `- [Live status](${origin}/api/status): JSON per chain, how old the issuer list, the price readings and the look-alike flags are, and any read that failed`,
     passLine,
@@ -588,7 +593,7 @@ export function llmsTxt (docs, origin, version, passLine = null, { openapi = fal
   // An agent that reads only this file used to learn what we answer and nothing about why it can be believed. These
   // five are built, live and were invisible here (information audit, 13.11). Each one is a thing it can check itself.
   head.push('## How to check us', '',
-    'We are a centralized service, and that is why every claim here comes with a way to check it without us. The chain is not here so that we can be trusted: it is here so that we cannot rewrite yesterday.', '',
+    'We are a centralized service, and that is why a verdict comes with the issuer list it was decided against, for you to check without us. The chain is not here so that we can be trusted: it is here so that we cannot rewrite yesterday.', '',
     `- Every verdict names the issuer list it was decided against, by the SHA-256 of its sorted addresses, with the command that computes the same hash from the issuer's own API and a URL of that exact list frozen: ${origin}/api/list/<hex>.`,
     `- Add \`&receipt=1\` to ${origin}/verify and keep the answer: scripts/receipt-check.mjs in the repository rechecks it months later, after the issuer's list has changed.`,
     '- Every answer carries `issuer_factory`: whether the issuer\'s own token factory created that contract, read from the chain, with the block and transaction. A record on the issuer\'s list counts as listed only when that factory created it, read from finalized blocks (on Base also confirmed by a second RPC, and the address must carry Coinbase\'s pinned prefix 0xb200000000000000000000). A record the chain does not back is held: a 503 with a `reason` (issuer_prefix_mismatch, factory_check_unavailable, factory_conflict, awaiting_factory_confirmation, or on Base sources_disagree), never "listed" and never "not listed". On Base every answer also carries `base_precompile`: the token\'s address recomputed on Base\'s own B20 factory precompile from Coinbase\'s factory and its salt, at a named block ("created by Coinbase\'s factory at 0x4ba3…534d"); it proves who created the contract, not who issues the stock, and when it cannot be read the answer is as without it. A new listing is held too, for its first 6 hours on the issuer\'s list (newly_listed, with listed_since and hold_until), when it came in an unusually large batch until the owner releases it (listing_burst), and on Coinbase and Robinhood until two operators\' nodes confirm its code (chain_unconfirmed): a new real listing becomes buyable after the hold. So a new listing turns listed some minutes after its creation.',
@@ -727,6 +732,8 @@ export function createStocksWeb ({
   // the host says POS_LAB=on in /etc/pos/web.env, set once the Access rule exists: a deploy alone never opens it.
   lab = process.env.POS_LAB === 'on',
   labDir = process.env.POS_LAB_DIR || '/var/lib/pos/lab',
+  // /desk: the file the hourly collector writes (deployment/systemd/stp-desk.service). No file: the page says so.
+  deskFile = process.env.STP_DESK_FILE || '/var/lib/pos/desk/board.json',
   // /compare/<TICKER> (apps/stocks-compare-page.ts): the page's modules, or null. Null here and on a host without
   // STP_COMPARE_PAGE=1 (apps/stocks-compare-switch.mjs, read at the entry point below): the address is then a plain 404
   // and the modules are never loaded.
@@ -1079,6 +1086,8 @@ export function createStocksWeb ({
   const mcpWellKnown = mcpDiscovery({ origin: publicOrigin + publicPath, version: appVersion, tools: toolsFor(24), openapi: servesOpenApi })
   // The MCP Server Card (SEP-2127, apps/mcp-server-card.mjs): from server.json and the live tool list, built once.
   const mcpCard = (() => { try { return servedCard(serverCard({ serverJson: JSON.parse(SERVER_JSON_TEXT), tools: toolsFor(24), origin: publicOrigin + publicPath, protocolVersions: SUPPORTED_VERSIONS })) } catch (_) { return null } })()
+  // The AI Catalog (apps/ai-catalog.mjs), built once from server.json.
+  const catalog = (() => { try { return JSON.stringify(aiCatalog({ serverJson: JSON.parse(SERVER_JSON_TEXT), origin: publicOrigin + publicPath }), null, 2) + '\n' } catch (_) { return null } })()
   // One file holds every page, so a relative link would resolve against /llms-full.txt and 404: each is made absolute
   // against its own page first. An in-page anchor (#x) points at that page's URL too.
   const absLinks = (k, t) => t.replace(/\]\((?!https?:|mailto:)([^)\s]+)\)/g, (m, href) => {
@@ -1455,7 +1464,7 @@ export function createStocksWeb ({
       part (c) { if (!parts.has(c)) parts.set(c, historyRecordPart({ record: caseRecord({ events: history.raw(c).events }), chain: c, lists: listsServed() })); return parts.get(c) },
     }
   }
-  // /status's track record: the run log's freshness history per chain, the site's days, the accuracy lab.
+  // /status's track record: the run log's freshness history per chain, the site's days, the guard's accuracy.
   function freshnessHistory () {
     return Object.fromEntries(Object.keys(CHAINS).map((c) => { const r = runLog.get(c); return [c, { stats: listFreshnessOf({ runs: r.runs, now: now() }), error: r.error }] }))
   }
@@ -1721,6 +1730,27 @@ export function createStocksWeb ({
   }
 
   /**
+   * The home page's track record (apps/stocks-home-blocks.mjs recordHtml), from the sources /record reads: each shown
+   * chain's case archive and the anchor directory. An archive that did not read leaves the case figures out; no anchor
+   * manifest leaves the anchors out. Built at most once per page generation and STRIP_CACHE_MS.
+   * @type {{ at: number, gen?: string, html: string | null }}
+   */
+  let homeRecordCache = { at: -Infinity, html: null }
+  function landingRecord () {
+    const fresh = now() - homeRecordCache.at < STRIP_CACHE_MS && homeRecordCache.gen === pageInputs()
+    cacheSeen('front record', fresh)
+    if (fresh) return homeRecordCache.html
+    let html = null
+    try {
+      const shown = landingChains()
+      const archives = shown.map((c) => { const r = history.raw(c); return { chain: c, error: r.error, startedAt: r.startedAt, record: caseRecord({ events: r.events }) } })
+      html = recordHtml(recordFactsOf({ archives, anchorDays: [...anchorDaysNow()] }), { chains: shown, allChains: shown.length === Object.keys(CHAINS).length })
+    } catch (e) { log(`[home record] ${e.message}`) }
+    homeRecordCache = { at: now(), gen: pageInputs(), html }
+    return html
+  }
+
+  /**
    * Every issuer list we hold, as the card's third cell sums it (tokensTileOf) and /status shows it: each chain's own
    * list and every co-issuer list on it, a list counted only while fresh. One function for both pages (owner, 09.12).
    */
@@ -1769,7 +1799,7 @@ export function createStocksWeb ({
     // The tape and this week's look-alikes (owner, 25.12) are built from memory, the look-alikes with the strip.
     liveExample.html()
     const strip = landingStrip()
-    const page = withTrustStrip(injectMeta(static_['/'].body, meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), strip.html)
+    const page = withTrustStrip(injectMeta(withSlot(static_['/'].body, RECORD_SLOT, landingRecord()), meta, canonical, { ...seo, jsonLd, robots: named && !record && !impostor ? 'noindex' : undefined }), strip.html)
     return Buffer.from(withHeroCard(withCompare(withSlot(withSlot(page, LOOK_SLOT, strip.look), TAPE_SLOT, landingTape()), landingCompare()), landingHeroCard()))
   }
 
@@ -3034,7 +3064,7 @@ export function createStocksWeb ({
       rows: o.rows.map((x) => ({ ...x, reading_age_s: Math.max(0, Math.round((t - Date.parse(x.observed_at)) / 1000)) })),
       sources: { registry: SOURCES[c].registry, reference: SOURCES[c].reference, dex: DEX_SOURCE, recorded_every_s: RECORDER_CADENCE_S },
     }]))
-    return { generated_at: new Date(t).toISOString(), market_now: usEquitySession(t), market: marketBlock(t), stale_after_s: OVERVIEW_STALE_S, ranked_by: 'absolute premium', limit_per_chain: GAPS_LIMIT, chains, missing: chain ? [] : missing }
+    return { generated_at: new Date(t).toISOString(), market_now: usEquitySession(t), market: marketBlock(t), stale_after_s: OVERVIEW_STALE_S, ranked_by: 'reference_held false first, then absolute premium', limit_per_chain: GAPS_LIMIT, chains, missing: chain ? [] : missing }
   }
   /**
    * simulate_buy's view of the held records a ticker names: matched against the whole raw list, so one rule decides for
@@ -4700,6 +4730,8 @@ export function createStocksWeb ({
     // Where the MCP server is, for an agent that looks there first (owner, 08.12: an agent once concluded we were not in
     // the registry). Our own shape, which says so; server.json is the registry's format, served as published.
     if (sub === '/.well-known/mcp.json') return send(res, 200, mcpWellKnown, undefined, { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' })
+    // The AI Catalog: the domain's one list of what we publish for agents; PulseMCP reads it.
+    if (sub === '/.well-known/ai-catalog.json') return catalog ? send(res, 200, catalog, AI_CATALOG_TYPE, { 'cache-control': 'public, max-age=3600', 'access-control-allow-origin': '*' }) : send(res, 404, { error: 'not found' })
     // The MCP Server Card (SEP-2127): at <endpoint>/server-card, as the SEP recommends, and at the well-known path. Plain
     // JSON unless the client asks for the SEP's media type; a matching If-None-Match gets a 304.
     if (SERVER_CARD_PATHS.includes(sub)) {
@@ -5079,6 +5111,14 @@ export function createStocksWeb ({
       const page = cachedPage('/scan', () => withPageHead('/scan', scanPage({
         assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, scanCss: `scan.css?v=${version('/scan.css')}`, scanJs: `scan.js?v=${version('/scan.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } })))
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=300' })
+    }
+    // /desk (apps/stocks-desk-page.mjs): read from the collector's file on each request, so its age is the one now.
+    if (sub === DESK_PATH) {
+      analytics.load(clientIp(req), req.headers, DESK_PATH, req.url)
+      const t = now()
+      const html = withPageHead(DESK_PATH, deskPage({ board: readBoard(deskFile, t), now: t, solanaVerify: Boolean(verifyOnly && verifyOnly.has('solana')),
+        assets: { css: `style.css?v=${version('/style.css')}`, docsCss: `docs.css?v=${version('/docs.css')}`, deskCss: `desk.css?v=${version('/desk.css')}`, deskJs: `desk.js?v=${version('/desk.js')}`, beacon: `beacon.js?v=${version('/beacon.js')}` } }))
+      return send(res, 200, html, 'text/html; charset=utf-8', { 'cache-control': 'no-store' })
     }
     if (sub === '/now') {
       analytics.load(clientIp(req), req.headers, '/now', req.url)

@@ -79,6 +79,7 @@ export function terminalPage ({ assets, chains }: { assets: Assets, chains: Reco
         <div class="tn-seg" role="group" aria-label="Who reads the answer"><button type="button" data-who="human" aria-pressed="true">Human</button><button type="button" data-who="agent" aria-pressed="false">Agent</button></div>
       </div>
       <div class="tn-view" id="tn-out" tabindex="-1" aria-live="polite"><p class="tn-dim">Loading…</p></div>
+      <p class="tn-credit" id="tn-credit">On-chain data provided by <a class="inline-link" href="https://www.geckoterminal.com/" target="_blank" rel="noopener">GeckoTerminal</a></p>
     </div>
     <noscript><p class="tn-dim">The terminal needs JavaScript. A program can ask the same question: see <a href="docs/how-to/check-before-buy.md">check_before_buy</a>.</p></noscript>
   </main>

@@ -13,6 +13,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 ## [Unreleased]
 
 ### Added
+- **An AI Catalog at `/.well-known/ai-catalog.json`** (owner, 30.12, for the PulseMCP listing). One entry, our MCP
+  server, pointing to its Server Card, with the name and version of `server.json`.
 - **Three articles for a person who holds a stock token** (owner, 27.12), each read from the issuers' own documents and
   linked to them: whether the token makes you a shareholder (`/articles/do-i-own-the-stock`), where the dividend and the
   vote go (`/articles/stock-token-dividends-and-voting`), and what the documents say if the issuer, the firm holding the
@@ -39,14 +41,24 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   was not read is said as `not_read`, never as none announced. Coinbase does not give the new multiplier there, so none
   is computed and `multiplier_pending` stays `null`. `check_before_buy` carries the announced actions as evidence beside `multiplier_not_pending`; its decisions do
   not change.
+- **/desk: tokenized stocks on Solana against the real share.** The premium of each token's pool price over the
+  issuer's share price times the token's multiplier, with flags for what could make it wrong. The page shows a
+  scheduled collection with its time; with none, or an old one, it says so and shows no numbers.
+  The footer links it under Product. It shows prices only: Solana tokens are not covered by the issuer check.
 - **The HTTP reference names every public status route** (owner, 24.12). `/api/status/b20/events`,
   `/api/status/heartbeat`, `/api/status/limits` and `/api/status/sitemap` are described beside the other monitoring
   routes under `GET /api/status`, and `/api/exam/badge.json` has its own entry under `GET /api/exam`: what each answers,
   its parameters, its cost and its caching. The live audit no longer warns that they are undocumented.
+- **GeckoTerminal is credited where its data may be in a number.** The home page's tape and terminal, the preview
+  terminal's gaps and token views, `/now` and the `/token` pages say "On-chain data provided by GeckoTerminal", with a link.
+- **The home page shows our track record** (owner, 30.12): look-alike cases with the day counting started, how many of
+  them were our own error, and the daily anchors in Bitcoin, each worked out when the page is built. A figure that
+  cannot be read is left out.
 - **/integrators says what to paste.** It opens with a quick start: pick what you build, then copy (a live badge for a token, the MCP command, or the email for a key). Two kits on the page: for venues, launchpads and wallets (check a contract
   address before showing it) and for AI agents (check a purchase before signing it), each with its code and what to do
   with every answer. The page now opens with that question; the resale rules are unchanged.
 - **The long sections of /integrators are closed** (30.12): the quick start stays open and each kit is one line that opens on a press or a link to it.
+- A check that no workflow of the source repository can use a billed machine, and one command that sends the cleaned public copy to a candidate branch of the public repository.
 - **`check_before_buy` says what clears each rule it could not check.** An `unknown` now carries `unchecked_detail`: the
   rule, its reason, and `clears`: `human_only` (the token list this check reads does not say), `market_open` (the
   issuer's price has not moved since its last update and the US market is closed), `retry`, `wallet_address`, `other_issuer` or `other_rule`. `unchecked` stays as it was, and no
@@ -132,6 +144,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - "Scan a wallet" is now in every page's footer too (not on /scan itself).
 - **The home page's footer is the same four columns as every other page's** (owner, 30.12), in place of its single row of
   links. Contact, X and Telegram are left to the icons below them, and Status keeps its live dot.
+- **No date is promised for an accuracy figure of the guard** (30.12). `/record` and `/status` say that none is
+  published. `/api/history` keeps its fields: `track_record.accuracy.state` stays `measuring` until a result exists,
+  and `since`, `window_end` and `result_after` are null. The article on trusting a pre-trade layer drops the same claim.
 - **The home page has its comparison, its price tape and this week's look-alikes back, shorter, with fresh motion**
   (owner, 25.12: the cut of 24.12 left a first visitor with no picture of what the site does). Everything else the cut
   did stays: the menu, the hero card, the three counters, the collapsed connect block, the footer, the Proof drawer.
@@ -190,12 +205,15 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   share one plainer, more serious style: a header with the site's name, the words, and one engraved drawing. The site's
   picture no longer shows a terminal window or the address line under it. Each picture's description in words says what
   the new drawing shows.
+- Look-alike rules and data collectors added from now on will not be published; what is public stays, and what you need
+  to check a listed or not-listed verdict is public.
 - **The host's live simulate_buy probe runs about every 30 minutes instead of every 15** (owner, 25.12: fewer paid node
   calls). `stp-health` still runs every 15 minutes and reads the faults the site served on every pass; the probe's three
   calls run on every other pass, when 25 minutes or more have gone since the last run its state file keeps
   (`scripts/stocks/probe-cadence.mjs`). A lost state file, a late pass or a clock that stepped back never skips it twice
   in a row. Two failed runs in a row are still the alert, so a broken simulate_buy is now told about an hour after it
   broke; the outside canary and the hourly MCP tool watch still cover the same path. No timer or unit changed.
+- The README opens with one command that shows a look-alike caught, above the badges.
 - **stp-web's node calls are counted by source** (node budget, 24.12: the hourly `[rpc-usage]` line could not tell
   background work, our own probes and real agent traffic apart). The B20 reader, the code reader, the co-issuer lists
   and the rest of the 5-minute refresh each write a line of their own (`b20`, `code-reader`, `co-lists`, `refresh`), and
@@ -568,6 +586,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The terminal's card shows every value.** On a wide screen a long note made the card's rows wider than the card, so
   the issuer, the prices and the rest of the values were cut off at its right edge. Rows now keep to the card and a long
   value wraps. Phones already wrapped.
+- **The largest gaps say when the issuer's price is too old.** A gap measured against a price the token's own page calls
+  too old to rely on is marked on the home page's price tape and terminal and in the
+  `list_largest_gaps` MCP text, and ranks below every gap against a current price. `/api/overview` rows carry
+  `reference_updated_at` and `reference_held`.
 - **One token that burns its gas no longer voids what the others in a list said of themselves** (28.12). After the pool
   sweep, the other readers of strangers' tokens use the same gas-limited read (`scripts/stocks/text-read-all.mjs`): the
   symbol sweep, the `text_evidence` of new cases, and the look-alikes' decimals for `/tokenlist-impostors.json`. Each asked

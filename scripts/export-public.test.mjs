@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { billedJobs } from './lib/workflows-free.mjs'
 
 let passed = 0, failed = 0
 const failures = []
@@ -62,6 +63,12 @@ const OWN_FRAGMENT = 'changelog.d/zz-export-fold-check.md'
 const LOGOS = 'apps/stocks-web/logos'
 // The lock on the private workflow's closing run: in the private repository only (the public workflow has no closing run).
 const CLOSING_LOCK = 'tests/locks/ci-closing-run.mutations.json'
+// And the lock of the weight table's cutting, which cannot go red in the public copy (export-public.sh, 30.12).
+const CUT_LOCK = 'tests/locks/export-lock-weights.mutations.json'
+// Newer detection rules and collectors (owner, 30.12): in the private repository only. The planted names are built at
+// runtime, so this file, which is exported, never names one itself.
+const PRIV = (area, name) => [area, 'private', name].join('/')
+const PRIVATE_LOCK = 'tests/locks/zz-private-rule.mutations.json'
 // Which articles wait for code they describe (apps/stocks-articles.mjs): the export leaves those out.
 const GATE = 'apps/stocks-articles-gate.mjs'
 
@@ -81,6 +88,10 @@ try {
   write(OWN_FRAGMENT, '### Added\n- a synthetic entry of the export test\n')
   // The public copy has no logos folder: plant one, so the check that the export drops it means something there too.
   if (!fs.existsSync(path.join(repo, LOGOS))) write(LOGOS + '/synthetic.txt', 'a planted logo\n')
+  write(PRIV('apps', 'zz-rule.mjs'), 'export const rule = 1\n')
+  write(PRIV('apps', 'zz-rule.test.mjs'), 'process.exit(0)\n')
+  write(PRIV('scripts', 'zz-collect.mjs'), 'export const collect = 1\n')
+  write(PRIVATE_LOCK, JSON.stringify({ target: PRIV('apps', 'zz-rule.mjs'), runner: ['node', PRIV('apps', 'zz-rule.test.mjs')], mutations: [] }) + '\n')
   const base = commit('test: base with a synthetic deny pattern')
 
   console.log('the tree as it is')
@@ -90,6 +101,10 @@ try {
     check('it stops before git init', !fs.existsSync(path.join(r.dest, '.git')))
     check('the deny list is not exported', !fs.existsSync(path.join(r.dest, DENY)))
     check('the company logos are not exported, and the export says nothing of the folder it dropped', !fs.existsSync(path.join(r.dest, LOGOS)) && !r.out.includes(LOGOS))
+    check('the private rules and collectors are not exported, their tests and lock neither', !fs.existsSync(path.join(r.dest, 'apps/private')) && !fs.existsSync(path.join(r.dest, 'scripts/private')) && !fs.existsSync(path.join(r.dest, PRIVATE_LOCK)))
+    // The deploy ships `git archive` (scripts/ship.sh): the folders must be in it.
+    const shipped = spawnSync('git', ['archive', '--format=tar', 'HEAD', 'apps/private', 'scripts/private'], { cwd: repo, maxBuffer: 1 << 26 })
+    check('...while the archive a deploy ships carries them', shipped.status === 0 && shipped.stdout.includes(PRIV('apps', 'zz-rule.mjs')) && shipped.stdout.includes(PRIV('scripts', 'zz-collect.mjs')))
     // Every mutation of every exported lock must find its line in the exported tree (run-locks.test runs there): the
     // closing-run lock names lines only the private workflow has.
     check('the closing-run lock of the private workflow is not exported', !fs.existsSync(path.join(r.dest, CLOSING_LOCK)))
@@ -128,6 +143,10 @@ try {
       (!HAS_DENY || !fs.existsSync(path.join(repo, '.github/dependabot.yml'))))
     // CodeQL's init and analyze must move together: one pull request per ecosystem, never one per action.
     check('...grouping every update of an ecosystem into one pull request', (fs.readFileSync(dep, 'utf8').match(/patterns: \['\*'\]/g) || []).length === 2)
+    // Every workflow of the copy, on a standard runner: a larger one is billed in a public repository too (B244).
+    const billed = fs.readdirSync(path.join(r.dest, '.github/workflows')).filter((f) => /\.ya?ml$/.test(f))
+      .flatMap((f) => billedJobs(fs.readFileSync(path.join(r.dest, '.github/workflows', f), 'utf8'), { exported: true }).map((p) => f + ': ' + p))
+    check('every workflow of the public copy runs on a standard hosted runner', billed.length === 0, billed.join('; '))
     check('the public CI runs on hosted runners', /runs-on: ubuntu-latest/.test(ci) && !/self-hosted/i.test(ci))
     // The public CI runs the same lock shards as the private one: a shard list that drifted would drop locks there.
     const shardList = (y) => (y.match(/shard: \[[^\]]*\]/g) || []).join()
@@ -189,7 +208,9 @@ try {
     const all = git('ls-tree', '-r', '-z', '--name-only', 'HEAD').split('\0').filter(Boolean)
     // So are the articles whose gate is closed in this tree (apps/stocks-articles-gate.mjs), named by that gate.
     const gated = fs.existsSync(path.join(repo, GATE)) ? new Set((spawnSync(process.execPath, [GATE, '--closed', 'apps/articles'], { cwd: repo, encoding: 'utf8' }).stdout || '').split(/\r?\n/).filter(Boolean)) : new Set()
-    const tree = all.filter((f) => f !== DENY && f !== CLOSING_LOCK && !f.startsWith(LOGOS + '/') && !isFragment(f) && !gated.has(f))
+    // A lock that breaks or runs a private module leaves with it (the export's own rule).
+    const ofPrivate = (f) => /^tests\/locks\/.+\.mutations\.json$/.test(f) && ((j) => [j.target, ...[].concat(j.runner || [])].some((p) => /^(apps|scripts)\/private\//.test(String(p))))(JSON.parse(git('show', 'HEAD:' + f)))
+    const tree = all.filter((f) => f !== DENY && f !== CLOSING_LOCK && f !== CUT_LOCK && f !== PRIVATE_LOCK && !ofPrivate(f) && !/^(apps|scripts)\/private\//.test(f) && !f.startsWith(LOGOS + '/') && !isFragment(f) && !gated.has(f))
     check('the private tree carries the logos the export drops, and the public commit none of them',
       all.some((f) => f.startsWith(LOGOS + '/')) && ![...committed].some((f) => f.startsWith(LOGOS + '/')))
     const lost = tree.filter((f) => !committed.has(f))
@@ -204,6 +225,29 @@ try {
     const got = fs.readFileSync(path.join(dest, 'CHANGELOG.md'), 'utf8')
     const notesOfUnreleased = (t) => notesOf(t, 'Unreleased') || ''
     check('the public CHANGELOG.md is the fold of the tree\'s CHANGELOG.md and its fragments, as the next release would print them', got === want && frags.includes(OWN_FRAGMENT) && /^- a synthetic entry of the export test$/m.test(notesOfUnreleased(got)), `${frags.length} fragments; ${got.length} vs ${want.length} chars`)
+  }
+
+  console.log('an exported file that names a private module')
+  {
+    const forms = {
+      'apps/zz-static.mjs': `import { rule } from './${['private', 'zz-rule.mjs'].join('/')}'\n`,
+      'scripts/stocks/zz-dynamic.mjs': `await import('../${['private', 'zz-collect.mjs'].join('/')}')\n`,
+      'deployment/zz-unit.txt': `ExecStart=/usr/bin/node ${PRIV('scripts', 'zz-collect.mjs')}\n`,
+    }
+    for (const [f, t] of Object.entries(forms)) write(f, t)
+    commit('name private modules')
+    const r = dryRun()
+    check('refuses a static import, a dynamic import and a command that names one', r.status === 1 && Object.keys(forms).every((f) => r.out.includes(f)), r.out.slice(-600))
+    git('reset', '-q', '--hard', base)
+  }
+  {
+    write('apps/zz-optional.mjs', "import { loadPrivate } from '../scripts/lib/optional-private.mjs'\nexport const rules = await loadPrivate('apps', 'zz-rule.mjs')\n")
+    commit('optional load')
+    const r = dryRun()
+    check('the optional loader passes the export', r.status === 0, r.out.slice(-400))
+    const load = async (dir) => (await import(pathToFileURL(path.join(ROOT, 'scripts/lib/optional-private.mjs')).href)).loadPrivate('apps', 'zz-rule.mjs', dir)
+    check('...giving the module where the file is, and null in the public copy', (await load(repo))?.rule === 1 && (await load(r.dest)) === null)
+    git('reset', '-q', '--hard', base)
   }
 
   console.log('a deny-listed string in a file')

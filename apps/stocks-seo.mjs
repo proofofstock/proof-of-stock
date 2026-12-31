@@ -192,7 +192,7 @@ const LIVE_SECTIONS = new Set(['/now', '/history', '/status'])
  */
 export const RELEASE_PAGES = Object.freeze(['/scan', '/agent-test', '/widget', '/privacy', '/pricing', '/terms', '/security', '/integrators', '/about'])
 /** Pages outside the sections whose content changes every day (the track record hub, computed live): lastmod is the build day. */
-export const LIVE_PAGES = Object.freeze(['/record'])
+export const LIVE_PAGES = Object.freeze(['/record', '/desk'])
 /**
  * The docs a search result should lead to: how to connect, the reference, the how-tos an agent needs before it buys, and
  * how we work. The changelog and the legal page stay linked from the docs and crawlable, but out of the sitemap, so the

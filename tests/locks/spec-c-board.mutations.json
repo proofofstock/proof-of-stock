@@ -8,14 +8,14 @@
   "mutations": [
     {
       "name": "a board row has no block of its own",
-      "find": ", ...(now != null ? { market: marketBlock(now, { referenceUpdatedAt: l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null }) } : {}) })",
-      "replace": " })",
+      "find": ", market: marketBlock(now, { referenceUpdatedAt }) } : {}) })",
+      "replace": " } : {}) })",
       "expect": "FAIL the board: a row the issuer still quotes is not frozen"
     },
     {
       "name": "a board row is dated by the clock",
-      "find": "{ referenceUpdatedAt: l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null }",
-      "replace": "{ referenceUpdatedAt: new Date(0).toISOString() }",
+      "find": "const referenceUpdatedAt = now != null && l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null",
+      "replace": "const referenceUpdatedAt = new Date(0).toISOString()",
       "expect": "FAIL the board: a row the issuer still quotes is not frozen"
     }
   ]

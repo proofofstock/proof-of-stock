@@ -4,7 +4,7 @@ h1: "Don't trust us: how to check a Proof of Stock answer yourself"
 title: "Don't trust us: how to check a Proof of Stock answer yourself · Proof of Stock"
 description: "What you can recompute without Proof of Stock: the issuer's list hash, who created the contract, a proxy token's code. And what still needs trust."
 published: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-30
 ---
 
 Much of a "listed" answer can be recomputed without our server: the digest of the issuer's own list (for Coinbase and Robinhood), the contract that created a Coinbase token, and the code behind a proxy token. The rest needs trust, above all in our choice of sources; a receipt check uses our site and our script, and the one signature today is made with a testnet key.
@@ -128,7 +128,7 @@ node scripts/verdict-check.mjs answer.json --expect-token 0xb2000000000000000000
 
 - **What is signed today.** Only the receipt's attestation, with a Base Sepolia testnet key. Steps 1 to 4 do not rest on it.
 - **Which sources we read.** We choose the four lists above, the nodes, and the pinned factories and salts. A token from another issuer gets "not listed", which means only "on none of the lists we read". A wrong issuer list is repeated faithfully, with a matching hash.
-- **What cannot be repeated.** The rest of an issuer's record as it was served (symbol, name, multiplier, pause), a ready check of Ondo's list, a factory's `created: false`, and a look-alike finding.
+- **What cannot be repeated.** The rest of an issuer's record as it was served (symbol, name, multiplier, pause), a ready check of Ondo's list, a factory's `created: false`, and a look-alike finding: look-alike rules added after 30 December 2026 will not be published.
 - **No bond.** Nothing is staked behind an answer. If we are wrong, the cost to us is our record, not money.
 - **No on-chain guard yet.** The guard contract is testnet only and protects nothing.
 - **No outside audit.** The [security page](/security) lists what has been tested and what has not.

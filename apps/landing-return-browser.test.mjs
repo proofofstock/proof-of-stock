@@ -231,7 +231,7 @@ try {
     await js(`document.activeElement.blur() || true`)
     // A press of the pointer on an item focuses it, as a click or a tap does: the band stays where it is under the pointer
     // (paused by the hover), never thrown back to its start. Let go off the item, so nothing is opened.
-    const ip = await js(`(() => { const it = [...document.querySelectorAll('#tape > .tape-group:first-child > .tape-item:not([aria-hidden])')].find((a) => { const b = a.getBoundingClientRect(), tr = a.closest('.tape-track').getBoundingClientRect(); return b.left > tr.left + 40 && b.right < tr.right - 40 }); if (!it) return null; const b = it.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
+    const ip = await js(`(() => { const it = [...document.querySelectorAll('#tape > .tape-group:first-child > .tape-item:not([aria-hidden])')].find((a) => { const b = a.getBoundingClientRect(), tr = a.closest('.tape-track').getBoundingClientRect(); const c = b.left + b.width / 2; return c > tr.left + 40 && c < tr.right - 40 }); if (!it) return null; const b = it.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`)
     let pressed = null
     if (ip) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ip[0], y: ip[1] })

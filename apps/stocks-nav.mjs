@@ -102,6 +102,8 @@ export function siteBar ({ current, root = './', extra = '' }) {
 export const FOOT_COLUMNS = Object.freeze([
   Object.freeze({ label: 'Product', links: Object.freeze([
     Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
+    // Tokenized stocks on Solana against the share (apps/stocks-desk-page.mjs). Footer only: the top bar is unchanged.
+    Object.freeze({ id: 'desk', label: 'Desk', href: 'desk' }),
     Object.freeze({ id: 'impostors', label: 'Look-alikes', href: 'impostors' }),
     Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
     // The wallet scan, the bar's button (SCAN), named here too so the footer links it.
@@ -211,3 +213,6 @@ export const siteFootLine = () => `<span class="sf-copy">${esc(FOOT_LINE)}</span
 export function siteFoot ({ root = './', here } = {}) {
   return `<footer class="site-foot">${siteFootCols({ root, here })}<div class="sf-bottom">${siteFootLine()}</div></footer>`
 }
+
+/** GeckoTerminal's terms: the credit under pool numbers its data may be a source of. A page with no such number carries none. */
+export const DATA_CREDIT = '<p class="data-credit">On-chain data provided by <a class="inline-link" href="https://www.geckoterminal.com/" target="_blank" rel="noopener">GeckoTerminal</a></p>'

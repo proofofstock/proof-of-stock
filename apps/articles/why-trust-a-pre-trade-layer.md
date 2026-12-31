@@ -4,7 +4,7 @@ h1: "Why should an AI agent trust a pre-trade layer? Track record over promises"
 title: "Why should an AI agent trust a pre-trade layer? Track record over promises · Proof of Stock"
 description: "Why an AI agent buying tokenized stocks should trust a pre-trade layer only as far as its public record and fail-closed defaults let it check."
 published: 2026-12-25
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 An agent should trust a third-party verdict only as far as it can check it: a public record of past answers, wrong ones included, and rules that refuse by default instead of guessing. Proof of Stock has no bond, no company standing behind it and no outside audit, so this page sets out the record it offers instead, its limits, and how to test it first.
@@ -27,7 +27,7 @@ An agent that acts on an answer moves money on a third party's word. If that wor
 
 ## The record
 
-The record is young. The archive starts on 10 November 2026, so judge it as weeks of behaviour, not a history. Both parts below cover identity. The buy rules (price gap, depth, halts) have no published accuracy figure. An accuracy lab for the guard has been measuring since 15 December; its first result, with false alarms and misses, was not out on 24 December.
+The record is young. The archive starts on 10 November 2026, so judge it as weeks of behaviour, not a history. Both parts below cover identity. The buy rules (price gap, depth, halts) have no published accuracy figure.
 
 ### A daily exam
 

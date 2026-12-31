@@ -69,6 +69,16 @@ export function clock (ms, nowMs) {
   const d = new Date(ms).toISOString(), same = d.slice(0, 10) === new Date(nowMs).toISOString().slice(0, 10)
   return same ? d.slice(11, 19) + ' UTC' : new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) + ', ' + d.slice(11, 16) + ' UTC'
 }
+/**
+ * A row of the largest gaps: whether the issuer's price it is measured against is too old (the server's own
+ * `reference_held`), and that price's time in words.
+ * @param {{ reference_held?: unknown, reference_updated_at?: unknown }} r @param {string} issuer @param {number} nowMs
+ */
+export function gapWhen (r, issuer, nowMs) {
+  const at = Date.parse(String(r.reference_updated_at)), old = r.reference_held === true
+  const price = Number.isFinite(at) ? `${issuer}'s price of ${clock(at, nowMs)}` : `${issuer}'s price, time not given`
+  return { old, when: price + (old ? ', too old to rely on' : '') }
+}
 /** "26 Dec 2026" of an ISO time, in UTC. @param {string} iso */
 export const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 /** @param {readonly string[]} xs @param {string} [word] */

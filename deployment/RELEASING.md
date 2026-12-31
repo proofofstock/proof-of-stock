@@ -187,6 +187,16 @@ installed by hand before its gate, and the memory drop-in set on the host that d
 A unit that should not run on this host at all goes into `NOT-INSTALLED.txt` in a PR, with its reason, never onto the
 host as a copy that would then have to be kept in step.
 
+## The /desk collector
+
+`stp-desk.service` and `stp-desk.timer` ship with every release and are listed in `NOT-INSTALLED.txt` until the
+operator installs them: copy both to `/etc/systemd/system/`, `systemctl daemon-reload`, `systemctl enable --now
+stp-desk.timer`, and remove their two lines from the list in the next change. Until the first run, /desk says it has no
+data. It asks GeckoTerminal's keyless API from the same address as the peg recorder, so check both units' journals for
+refusals after installing. A run has a slot, ending before
+`stp-impostors` starts: started by hand later in the hour it asks nothing and says so; that counts as a failed run,
+which ends badly only when the command's alert rule says (scripts/stocks/desk-collect.mjs).
+
 ## A restart drops nothing
 
 Every deploy restarts `stp-web` (`scripts/deploy.sh`), several times a day. Nothing a caller sent is lost in it:

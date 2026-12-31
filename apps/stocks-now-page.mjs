@@ -15,7 +15,7 @@
 // ⚠ A LINK OPENS ONLY THE ISSUER'S CONTRACT. "Open in" links come from apps/stocks-wallet-links.mjs, built from the
 //   row's issuer-list address alone; Robinhood Chain has none, only the address to copy and the reason.
 
-import { siteBar, siteFoot } from './stocks-nav.mjs'
+import { siteBar, siteFoot, DATA_CREDIT } from './stocks-nav.mjs'
 import { walletLinks, COINBASE_NOTE, ROBINHOOD_NO_LINK } from './stocks-wallet-links.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { REFERENCE_LAG_OPEN_S } from '../evm/core/stocks/passport.mjs'
@@ -123,6 +123,9 @@ export function nowPage ({ chains, market, impostors = {}, sources = {}, dexSour
     const lookalikes = Array.isArray(impostors[chain]) ? lookalikeCounts(impostors[chain]) : null
     const issuer = ISSUER[(o && o.issuer) || CHAIN_ISSUER[chain]] || (o && o.issuer) || 'issuer'
     const rows = (o && Array.isArray(o.rows) ? o.rows : []).filter((r) => r && Number.isFinite(r.premium) && ADDRESS.test(String(r.address).toLowerCase()))
+      // This table is sorted by the gap alone, as its header says, and marks an old price in the row. overview() puts those
+      // rows last for the boards, so the order is made again here.
+      .sort((a, b) => Math.abs(b.premium) - Math.abs(a.premium))
     const notShown = o ? (o.unpriced || 0) + (o.stale || 0) : 0
     // The session once, for the table, and only when a row's gap is against a held price (its mark says which rows).
     const marked = rows.map((r) => rowMarket(r, now)).find(gapMarked)
@@ -165,6 +168,7 @@ ${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
     <p class="nw-lede">Each row is an issuer's own token, read from the issuer's list. The gap is the chain's price over the issuer's price for the same token: what the pools say against what the issuer says, at the times shown. It is not a price you can trade at, and a large one most often means the issuer's price is held while the market is closed.</p>
     <p class="nw-market">${esc(SESSION_WORDS[session] || 'The US market\'s session is unknown right now.')}</p>
     ${sections}
+    ${Object.values(chains || {}).some((o) => (o?.rows || []).some((r) => Number.isFinite(r?.premium))) ? DATA_CREDIT : ''}
     <p class="nw-never">Facts with their time and source, not advice. Proof of Stock never trades, never asks for a wallet, and never says whether a stock is a good buy.</p>
     <p class="st-note">Built ${esc(utc(new Date(now).toISOString()))} · refreshes every 5 minutes · for code: <a href="api/overview">/api/overview</a> and <a href="api/impostors">/api/impostors</a></p>
   </main>

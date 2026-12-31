@@ -9,8 +9,8 @@
 //   /status   the recorder's run log (<root>/stock-peg/stock-peg-runs-<day>.jsonl, one row a run, every 15 minutes per
 //             chain, anchored daily): the days it ran and read the issuer list whole, and each stretch in which the list
 //             it holds was older than RECORD_GAP_S; the site's own per-day request counts (server-<day>.json,
-//             apps/stocks-server-timings.mjs, kept 30 days); and the Ward accuracy lab, "measuring" until the owner
-//             places its result file on the host (STP_ACCURACY_FILE).
+//             apps/stocks-server-timings.mjs, kept 30 days); and the guard's accuracy, not published unless the owner
+//             places a result file on the host (STP_ACCURACY_FILE).
 //   /tokenlist-impostors.json  the look-alikes of the public window in the token lists format, each entry tagged.
 //   /record   a hub with no data of its own: each block is a line or two computed live from one of the sources above
 //             and a link to it, so a partner gets one address for the whole record.
@@ -46,12 +46,6 @@ export const RECORD_GAP_S = 1800
 export const GAPS_SHOWN = 10
 /** How many list versions are kept and shown per list. */
 export const VERSIONS_KEPT = 200
-
-/**
- * The Ward accuracy lab (preregistered 15.12; the window and the opening date were fixed before the run). The result is
- * never written here: it is read from STP_ACCURACY_FILE once the owner has opened the run.
- */
-export const ACCURACY_LAB = Object.freeze({ started: '2026-12-15', window_end: '2026-12-22', result_after: '2026-12-24' })
 
 const DAY_MS = 86400e3
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10)
@@ -203,18 +197,19 @@ export function siteRecordOf ({ days, since }) {
 export const ACCURACY_FIELDS = Object.freeze(['method', 'window_from', 'window_to', 'sample', 'false_alarms', 'misses', 'unknown', 'opened_at'])
 
 /**
- * The lab's result as the page shows it, or the plain "measuring" state while there is none (or the file is not one).
+ * The accuracy result, or, while there is none (or the file is not one), the state `measuring` with every date null:
+ * the API keeps its fields and its value, the pages say that no figure is published, and no date is promised.
  * A file larger than 4 KiB is not ours and is not read.
  */
 export function accuracyOf (file) {
-  const measuring = { state: 'measuring', since: ACCURACY_LAB.started, window_end: ACCURACY_LAB.window_end, result_after: ACCURACY_LAB.result_after }
-  if (!file) return measuring
+  const none = { state: 'measuring', since: null, window_end: null, result_after: null }
+  if (!file) return none
   let j
-  try { if (fs.statSync(file).size > 4096) return measuring; j = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (_) { return measuring }
+  try { if (fs.statSync(file).size > 4096) return none; j = JSON.parse(fs.readFileSync(file, 'utf8')) } catch (_) { return none }
   const int = (v) => Number.isInteger(v) && v >= 0
-  if (!j || typeof j.method !== 'string' || !j.method.trim() || j.method.length > 600) return measuring
-  if (![j.window_from, j.window_to, j.opened_at].every((d) => typeof d === 'string' && Number.isFinite(Date.parse(d)))) return measuring
-  if (!int(j.sample) || !int(j.false_alarms) || !int(j.misses) || !int(j.unknown) || j.sample < 1 || j.false_alarms + j.misses + j.unknown > j.sample) return measuring
+  if (!j || typeof j.method !== 'string' || !j.method.trim() || j.method.length > 600) return none
+  if (![j.window_from, j.window_to, j.opened_at].every((d) => typeof d === 'string' && Number.isFinite(Date.parse(d)))) return none
+  if (!int(j.sample) || !int(j.false_alarms) || !int(j.misses) || !int(j.unknown) || j.sample < 1 || j.false_alarms + j.misses + j.unknown > j.sample) return none
   return { state: 'measured', method: j.method.trim(), window_from: j.window_from, window_to: j.window_to, opened_at: j.opened_at, sample: j.sample, false_alarms: j.false_alarms, misses: j.misses, unknown: j.unknown }
 }
 
@@ -377,7 +372,9 @@ export function historyRecordPart ({ record, chain, lists = {} }) {
   return { weeks, block }
 }
 
-/** /status: the freshness history of each chain, the site's own days, and the accuracy lab. */
+const NO_ACCURACY = 'No accuracy figure for the guard is published.'
+
+/** /status: the freshness history of each chain, the site's own days, and the guard's accuracy. */
 export function statusRecordPart ({ freshness, site, accuracy, chainNames = {} }) {
   const chains = Object.keys(freshness || {})
   const frRows = chains.filter((c) => freshness[c] && freshness[c].stats).map((c) => { const s = freshness[c].stats; return [esc(chainNames[c] || c), esc(s.since), `${n(s.days_recorded)} of ${n(s.days_in_span)}`, `${n(s.days_list_read)} of ${n(s.days_in_span)}`, n(s.stale_stretches), s.stale_stretches ? hm(s.stale_minutes) : '·', s.stale_stretches ? hm(s.longest_stale_minutes) : '·'] })
@@ -393,7 +390,7 @@ export function statusRecordPart ({ freshness, site, accuracy, chainNames = {} }
   const acc = `<section class="st-chain st-record" id="accuracy"><h2>Accuracy</h2>
   ${a.state === 'measured'
     ? `<p class="st-detail">${esc(a.method)}</p>${table(['Window (UTC)', 'Sample', 'False alarms', 'Misses', 'Outcome unknown'], [[`${esc(a.window_from.slice(0, 10))} to ${esc(a.window_to.slice(0, 10))}`, n(a.sample), n(a.false_alarms), n(a.misses), n(a.unknown)]])}<p class="st-detail">Opened ${esc(a.opened_at.slice(0, 10))}. Errors are shown as counted, with the sample they come from.</p>`
-    : `<p class="st-detail">Measuring since ${esc(dateWords(a.since))}; the window closes ${esc(dateWords(a.window_end))} and the first result is opened after ${esc(dateWords(a.result_after))}. It will be shown here with its false alarms, its misses and its sample size: the guard's verdicts during a fixed window, each checked against what happened to the token 24 hours later, preregistered before the run.</p>`}
+    : `<p class="st-detail">${NO_ACCURACY}</p>`}
 </section>`
   return fresh + acc
 }
@@ -431,7 +428,7 @@ export function recordBlocks ({ cases, freshness, accuracy, lists, anchors, chai
     { id: 'freshness', title: 'Uptime and freshness', href: 'status#freshness',
       text: fr.length ? fr.map(([c, f]) => `${esc(name(c))}: the recorder ran on ${n(f.stats.days_recorded)} of ${n(f.stats.days_in_span)} days since ${esc(f.stats.since)}; the issuer list was older than ${RECORD_GAP_S / 60} minutes ${n(f.stats.stale_stretches)} time${f.stats.stale_stretches === 1 ? '' : 's'}${f.stats.stale_stretches ? `, the longest ${hm(f.stats.longest_stale_minutes)}` : ''}.`).join(' ') : 'No recorder run is on record yet.' },
     { id: 'accuracy', title: 'Accuracy', href: 'status#accuracy',
-      text: accuracy.state === 'measured' ? `${n(accuracy.false_alarms)} false alarms and ${n(accuracy.misses)} misses in a sample of ${n(accuracy.sample)}, ${esc(accuracy.window_from.slice(0, 10))} to ${esc(accuracy.window_to.slice(0, 10))}; the method is on Status.` : `Measuring since ${esc(dateWords(accuracy.since))}; the first result, with its false alarms and misses, after ${esc(dateWords(accuracy.result_after))}.` },
+      text: accuracy.state === 'measured' ? `${n(accuracy.false_alarms)} false alarms and ${n(accuracy.misses)} misses in a sample of ${n(accuracy.sample)}, ${esc(accuracy.window_from.slice(0, 10))} to ${esc(accuracy.window_to.slice(0, 10))}; the method is on Status.` : NO_ACCURACY },
     // Linked only while served: the heading goes to the first list that answers now, else to /history's record.
     { id: 'lists', title: 'Open lists', href: lists.tokenlist ? 'tokenlist.json' : lists.impostors ? IMPOSTOR_LIST_PATH.slice(1) : lists.denylist ? 'denylist.json' : 'history#track-record',
       text: `${lists.tokenlist ? `${n(lists.tokenlist.tokens)} issuer tokens in <a href="tokenlist.json">/tokenlist.json</a>, version ${esc(v(lists.tokenlist))}` : '/tokenlist.json is not served right now (an issuer list is not fresh)'}; ${lists.impostors ? `${n(lists.impostors.tokens)} look-alikes of the last 14 days in <a href="${IMPOSTOR_LIST_PATH.slice(1)}">${IMPOSTOR_LIST_PATH}</a>, version ${esc(v(lists.impostors))}, each tagged ${IMPOSTOR_TAG}` : impostorListPhrase({ state: lists.impostor_state, denylist: lists.denylist })}. ${lists.impostors ? 'In the token lists format, free' : 'Free'}, no key.` },

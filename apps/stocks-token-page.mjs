@@ -16,7 +16,7 @@
 //   own suffix (Coinbase NVDAc → NVDA, Ondo TSLAon → TSLA); any other record with the same ISIN is the same security
 //   from another issuer and joins it. Nothing outside an issuer's list is ever a version.
 
-import { siteBar, siteFoot } from './stocks-nav.mjs'
+import { siteBar, siteFoot, DATA_CREDIT } from './stocks-nav.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { gapBadgeHtml } from './stocks-gap-badge.mjs'
@@ -445,6 +445,7 @@ export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing:
       <div class="tk-grid">
 ${versions.map(versionCard).join('\n')}
       </div>
+      ${versions.some((v) => v.dex_price_usd != null || v.premium != null) ? DATA_CREDIT : ''}
     </section>
     <section id="lookalikes">
       <h2>Known look-alikes of ${esc(T)}</h2>

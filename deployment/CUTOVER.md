@@ -76,8 +76,9 @@ permissions, never write (`ProtectSystem=strict` keeps everything but our own di
 
 ```sh
 systemctl stop stp-peg.timer stp-impostors.timer stp-mirror.timer stp-anchor.timer stp-anchor-mirror.timer stp-peg-daily.timer stp-lab.timer stp-health.timer stp-invariants.timer stp-paid-alert.timer stp-peg-quotes.timer stp-canary.timer
+systemctl cat stp-desk.timer >/dev/null 2>&1 && systemctl stop stp-desk.timer   # only where installed
 # wait for a run in progress to finish (the recorder takes up to 9 minutes)
-while systemctl show -p ActiveState --value stp-peg.service stp-impostors.service stp-mirror.service stp-anchor.service stp-anchor-mirror.service stp-peg-daily.service stp-lab.service stp-peg-quotes.service | grep -qE '^(activating|active|deactivating)$'; do sleep 5; done; echo stopped
+while systemctl show -p ActiveState --value stp-peg.service stp-impostors.service stp-mirror.service stp-anchor.service stp-anchor-mirror.service stp-peg-daily.service stp-lab.service stp-peg-quotes.service stp-desk.service | grep -qE '^(activating|active|deactivating)$'; do sleep 5; done; echo stopped
 ```
 
 The site keeps running on the old units and the old root meanwhile.
@@ -216,6 +217,7 @@ systemctl start stp-health.service; journalctl -u stp-health -n 3 --no-pager
 
 ```sh
 systemctl start stp-peg.timer stp-impostors.timer stp-mirror.timer stp-anchor.timer stp-anchor-mirror.timer stp-peg-daily.timer stp-lab.timer stp-health.timer stp-invariants.timer stp-paid-alert.timer stp-peg-quotes.timer stp-canary.timer
+systemctl cat stp-desk.timer >/dev/null 2>&1 && systemctl start stp-desk.timer   # only where installed
 systemctl enable --now pos-backup.timer
 systemctl list-timers --no-pager | grep -E 'stp-|pos-'
 systemctl status pos-guard-beat-1.timer pos-guard-beat-2.timer --no-pager   # the PosGuard testnet beaters: write nothing under /var/lib/pos, never stopped for a data move
@@ -236,7 +238,8 @@ lost, and restores the old units.
 
 ```sh
 systemctl stop stp-peg.timer stp-impostors.timer stp-mirror.timer stp-anchor.timer stp-anchor-mirror.timer stp-peg-daily.timer stp-lab.timer stp-health.timer stp-invariants.timer stp-paid-alert.timer stp-peg-quotes.timer stp-canary.timer pos-backup.timer
-while systemctl show -p ActiveState --value stp-peg.service stp-impostors.service stp-mirror.service stp-anchor.service stp-anchor-mirror.service stp-peg-daily.service stp-lab.service stp-peg-quotes.service | grep -qE '^(activating|active|deactivating)$'; do sleep 5; done
+systemctl cat stp-desk.timer >/dev/null 2>&1 && systemctl stop stp-desk.timer   # only where installed
+while systemctl show -p ActiveState --value stp-peg.service stp-impostors.service stp-mirror.service stp-anchor.service stp-anchor-mirror.service stp-peg-daily.service stp-lab.service stp-peg-quotes.service stp-desk.service | grep -qE '^(activating|active|deactivating)$'; do sleep 5; done
 # the files only grew since the copy (append-only days and history) or were rewritten whole (pool book, lists):
 # copy them back over the frozen old ones, root-owned as before, deleting nothing
 for c in base robinhood; do rsync -a --chown=root:root /var/lib/pos/$c/stock-peg/ /var/lib/stp/$c/stock-peg/; done
@@ -246,6 +249,7 @@ systemctl daemon-reload
 systemctl restart stp-web.service
 curl -fsS -o /dev/null -w 'healthz %{http_code}\n' http://127.0.0.1:3005/healthz
 systemctl start stp-peg.timer stp-impostors.timer stp-mirror.timer stp-anchor.timer stp-anchor-mirror.timer stp-peg-daily.timer stp-lab.timer stp-health.timer stp-invariants.timer stp-paid-alert.timer stp-peg-quotes.timer stp-canary.timer
+systemctl cat stp-desk.timer >/dev/null 2>&1 && systemctl start stp-desk.timer   # only where installed
 ```
 
 The code does not need rolling back: it runs the old units as before. `/var/lib/pos` stays as it was, for a second

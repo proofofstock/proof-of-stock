@@ -139,9 +139,17 @@
 .tn-ev li:first-child { padding-top: 2px; } .tn-ev li:last-child { padding-bottom: 2px; border: 0; }
 .tn-ev li::before { content: "\00d7"; position: absolute; left: 4px; color: var(--bad); font-weight: 700; font-size: var(--fs-lg); line-height: 1.2; }
 
+/* ---- the credit under pool numbers ---- */
+.tn-credit { margin: 14px 0 0; color: var(--tn-dim); font-size: var(--fs-xs); text-align: right; }
+
 /* ---- the largest gaps ---- */
 .tn-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 76px 76px; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: var(--fs-body)/1.2 var(--sans); text-align: left; font-variant-numeric: tabular-nums; }
-.tn-row > :nth-child(n+3) { text-align: right; } .tn-row b { font-weight: 600; } .tn-row > span:last-child { color: var(--tn-dim); }
+.tn-row > :nth-child(n+3) { text-align: right; } .tn-row b { font-weight: 600; } .tn-row > span:nth-child(4) { color: var(--tn-dim); }
+.tn-gap { padding-block: 5px; row-gap: 2px; }
+.tn-row > .tn-when { grid-column: 1 / -1; text-align: left; font-size: var(--fs-sm); }
+.tn-row > .tn-when:not(.tn-c-wait) { color: var(--tn-dim); }
+.tn-old > b:nth-child(3), .tn-old .tn-lane i { opacity: .5; }
+.tn-gap .tn-lane::before { top: -8px; bottom: -6px; }
 button.tn-row:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .tn-rh { min-height: 28px; color: var(--tn-dim); font-size: var(--fs-sm); }
 .tn-lh { display: flex; justify-content: space-between; }
@@ -176,6 +184,8 @@ button.tn-row:hover { background: color-mix(in srgb, var(--accent) 22%, transpar
 .tn-help dl > div { gap: 18px; } .tn-help dt { color: var(--text); } .tn-help dd { color: var(--tn-dim); font-weight: 400; }
 
 @media (max-width: 760px) {
+  /* A link a finger can hit. */
+  .tn-credit a { display: inline-block; min-height: 44px; line-height: 44px; }
   .tn-main { padding-top: 16px; }
   /* Two rows above the answer: the search with the chain as a list, then the last tokens, which scroll sideways inside
      their own row, beside Human and Agent. */
@@ -196,6 +206,7 @@ button.tn-row:hover { background: color-mix(in srgb, var(--accent) 22%, transpar
   .tn-hit { grid-template-columns: 7px 62px minmax(0, 1fr) auto; gap: 8px; padding: 4px 8px; }
   .tn-cmp { grid-template-columns: minmax(0, 1fr); gap: 2px; } .tn-cmp code { margin-bottom: 8px; font-size: var(--fs-code); }
   .tn-row { grid-template-columns: 60px minmax(0, 1fr) 62px 62px; gap: 8px; padding: 0 2px; font-size: var(--fs-md); }
+  .tn-gap { padding-block: 8px; border-bottom: 1px solid var(--tn-rule); border-radius: 0; } /* each row's time is closed off with its own row, not read as the next one's */
   .tn-lh { font-size: var(--fs-2xs); }
   .tn-fake { grid-template-columns: 84px minmax(0, 1fr) auto; } .tn-fake > :last-child { white-space: nowrap; } .tn-fake > :nth-child(3) { display: none; }
 }

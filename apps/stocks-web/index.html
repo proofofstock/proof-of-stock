@@ -120,6 +120,9 @@
     <button type="button" class="chip wide-only" data-run="impostors">look-alikes</button>
     <button type="button" class="chip" data-run="help">help</button>
   </div>
+  <!-- GeckoTerminal's terms: a visible credit beside the numbers that can come from its data (the tape and the terminal:
+       a pool list it completed, and what is worked out from it). Where only our own chain read is the source, none. -->
+  <p class="data-credit">On-chain data provided by <a class="inline-link" href="https://www.geckoterminal.com/" target="_blank" rel="noopener">GeckoTerminal</a></p>
   <p class="term-line" id="gaps">Gaps open between sessions: from Friday close to Monday open the issuer's price stands still for 65 hours, and the tokens keep trading. <a class="inline-link" href="now">See the gaps now</a> · <a class="inline-link" href="docs/explanation/how-it-works.md">How it works</a> · <a class="inline-link" href="docs/explanation/methodology.md">What we check</a></p>
 
   <section class="agents sec" id="mcp" aria-labelledby="mcp-title">
@@ -181,10 +184,14 @@
     <p class="board-note">A claim with evidence, not a verdict. A row opens its passport in the terminal above. <a class="inline-link" href="impostors">Every case on Look-alikes →</a></p>
   </section>
 
+  <!-- Our record, dated (owner, 30.12): the server writes it from the sources /record reads (apps/stocks-home-blocks.mjs
+       recordHtml); as written here there is nothing, so no figure. -->
+  <!--record--><!--/record-->
+
   <section class="faq sec" id="faq" aria-labelledby="faq-title">
     <p class="sec-eye" aria-hidden="true">Trust</p>
     <h2 id="faq-title">Check us without trusting us</h2>
-    <p class="seal-line" id="seal">We are a centralized service, so every answer carries its proof: the issuer list by its hash, a price at its block, and each day sealed in Bitcoin. <a class="inline-link" href="security">Security</a> · <a class="inline-link" href="docs/">Docs</a></p>
+    <p class="seal-line" id="seal">We are a centralized service, so a verdict names what you can check: the issuer list by its hash, an on-chain price at its block, and each day sealed in Bitcoin. <a class="inline-link" href="security">Security</a> · <a class="inline-link" href="docs/">Docs</a></p>
     <details class="qa">
       <summary>Is it safe to buy what you verify?</summary>
       <p>Verified means this exact contract address is on the issuer's own published list for that chain, as we last read it. It says nothing about the price: pools can trade several percent away, mostly while the market is closed, which is why every answer also prices your size and the sell-back. Where a token on Base carries the issuer's transfer rules (B20), we read them from the chain too: open, restricted or paused. Proof of Stock is independent: no issuer has reviewed or endorsed this site. It is not investment advice.</p>

@@ -1,0 +1,28 @@
+{
+  "_finding": "30.12: the site serves the AI Catalog PulseMCP reads, pointing to the MCP Server Card, and llms.txt links it.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/ai-catalog.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the catalog is not served",
+      "find": "if (sub === '/.well-known/ai-catalog.json') return",
+      "replace": "if (sub === '/.well-known/ai-catalog.none') return",
+      "expect": "FAIL GET /.well-known/ai-catalog.json answers 200"
+    },
+    {
+      "name": "the catalog is sent as plain JSON",
+      "find": "send(res, 200, catalog, AI_CATALOG_TYPE,",
+      "replace": "send(res, 200, catalog, 'application/json',",
+      "expect": "FAIL ...as application/ai-catalog+json"
+    },
+    {
+      "name": "llms.txt stops linking the catalog",
+      "find": "    `- [AI Catalog](${origin}/.well-known/ai-catalog.json): the domain's list of what we publish for agents (ai-catalog.io): our MCP server, by its Server Card`,\n",
+      "replace": "",
+      "expect": "FAIL llms.txt links the catalog"
+    }
+  ]
+}

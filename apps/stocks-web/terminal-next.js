@@ -383,13 +383,15 @@ async function gaps () {
     return [
       h('div', { class: 'tn-head' + (n ? ' tn-next' : '') }, h('div', null, h('h2', { class: 'tn-h tn-h-big' }, `Furthest from ${own}'s price`), h('p', { class: 'tn-sub' }, h('span', { class: s === 'regular' ? 'tn-c-good' : 'tn-c-wait' }, M.own(lead, s) ?? 'US market state not known'),
         ` \u00b7 ${b.priced} of the ${b.listed} tokens on ${own}'s list have a price` + (typeof b.minted === 'number' ? `, ${b.minted} are minted so far` : '')),
-        h('p', { class: 'tn-sub' }, 'Pool prices before fees' + (Number.isFinite(newest) ? `, read by ${M.clock(newest, Date.now())}` : '') + '. Open a token for what your amount gets now.'))),
+        h('p', { class: 'tn-sub' }, 'Pool prices before fees' + (Number.isFinite(newest) ? `, read by ${M.clock(newest, Date.now())}` : '') + `. Under each token, the time of ${own}'s price the gap is measured against. Open a token for what your amount gets now.`))),
       rows.length ? h('div', { class: 'tn-rows' }, h('div', { class: 'tn-row tn-rh', 'aria-hidden': 'true' }, h('span', null, 'Token'), h('span', { class: 'tn-lh' }, h('span', null, 'costs less'), h('span', null, 'costs more')), h('span', null, 'Pool gap'), h('span', null, 'Liquidity')),
         rows.map((/** @type {any} */ r) => {
           const bar = h('i', { class: r.premium > 0 ? 'tn-up' : 'tn-dn' })
           bar.style.width = Math.abs(r.premium) / top * 50 + '%'
-          return h('button', { type: 'button', class: 'tn-row', 'aria-label': `Open ${r.symbol}, pool gap ${M.pct(r.premium)}`, onclick: () => open({ chain: c, token: r.address, symbol: r.symbol, name: cleanName(r.name) }, true) },
-            h('b', null, r.symbol), h('span', { class: 'tn-lane' }, bar), h('b', null, M.pct(r.premium)), h('span', null, typeof r.liquidity_usd === 'number' ? M.big(r.liquidity_usd) : 'not read'))
+          // A gap against a price the token's own page calls too old (or of unknown age) is marked, never left to read as today's.
+          const { old, when } = M.gapWhen(r, own, Date.now())
+          return h('button', { type: 'button', class: 'tn-row tn-gap' + (old ? ' tn-old' : ''), 'aria-label': `Open ${r.symbol}, pool gap ${M.pct(r.premium)}, ${when}`, onclick: () => open({ chain: c, token: r.address, symbol: r.symbol, name: cleanName(r.name) }, true) },
+            h('b', null, r.symbol), h('span', { class: 'tn-lane' }, bar), h('b', null, M.pct(r.premium)), h('span', null, typeof r.liquidity_usd === 'number' ? M.big(r.liquidity_usd) : 'not read'), h('span', { class: 'tn-when' + (old ? ' tn-c-wait' : '') }, when))
         })) : h('p', { class: 'tn-dim' }, 'No token has a price to compare here now.'),
     ]
   }))
@@ -425,6 +427,8 @@ function drawTabs () {
 }
 function draw () {
   drawTabs()
+  // GeckoTerminal's credit stands under the views that show pool numbers: the gaps and a token. Not the look-alike list or the help.
+  $('tn-credit').hidden = !now && place !== 'gaps'
   for (const b of document.querySelectorAll('[data-who]')) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).dataset.who === who))
   if (!now) return void (place === 'help' ? help() : place === 'impostors' ? impostors() : gaps())
   const v = view, box = $('tn-out')

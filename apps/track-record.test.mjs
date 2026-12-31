@@ -3,7 +3,7 @@
 // /status the freshness history from the recorder's run log, the site's own days and the accuracy lab; and
 // /tokenlist-impostors.json. Every number is tied here to the file it is computed from. What is held besides: no
 // deployer, buyer or other wallet leaves in any form; a close because an issuer later listed the token is counted as
-// our error; accuracy is "measuring" until a valid result file exists and then shows its errors; the impostor list's
+// our error; accuracy is said as not published until a valid result file exists and then shows its errors; the impostor list's
 // versions follow the token-lists rules and survive a restart, and /tokenlist.json is left as it was. Synthetic data.
 //
 // Run: node apps/track-record.test.mjs
@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   caseRecord, anchorOfEvent, listFreshnessOf, siteRecordOf, accuracyOf, nextVersion, createListVersions, buildImpostorList, impostorListProblems, weekOf,
-  RECORD_GAP_S, ACCURACY_LAB, IMPOSTOR_TAG, IMPOSTOR_LIST_PATH, RECORD_PATH, recordBlocks, recordPage, historyRecordPart, IMPOSTOR_LIST_STATES,
+  RECORD_GAP_S, IMPOSTOR_TAG, IMPOSTOR_LIST_PATH, RECORD_PATH, recordBlocks, recordPage, historyRecordPart, IMPOSTOR_LIST_STATES,
 } from './stocks-record.mjs'
 import { THRESHOLDS, evaluate } from '../scripts/stocks/health-check.mjs'
 import { PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
@@ -85,20 +85,20 @@ const site = siteRecordOf({ since: '2026-12-16', days: [{ day: '2026-12-15', dat
 check('the site\'s days: from its own day files, from the first one kept', site.days_shown === 3 && site.days_recorded === 2 && site.days_answered === 1 && site.requests === 7 && site.server_errors === 1, JSON.stringify(site))
 
 // ── accuracy ──────────────────────────────────────────────────────────────────────────────────────────────────────────
-console.log('accuracy: measuring, then the lab\'s result as counted')
+console.log('accuracy: nothing published, then a result file as counted')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'record-'))
 // Removed however the run ends (a check that throws included): the runner fails a suite that leaves files behind.
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }))
-check('no result file: measuring since the lab began, result after it is opened', JSON.stringify(accuracyOf(null)) === JSON.stringify({ state: 'measuring', since: ACCURACY_LAB.started, window_end: ACCURACY_LAB.window_end, result_after: ACCURACY_LAB.result_after }) && ACCURACY_LAB.started < ACCURACY_LAB.window_end && ACCURACY_LAB.window_end < ACCURACY_LAB.result_after)
+check('no result file: the API\'s fields kept, no date of a result promised', JSON.stringify(accuracyOf(null)) === JSON.stringify({ state: 'measuring', since: null, window_end: null, result_after: null }))
 const accFile = path.join(tmp, 'accuracy.json')
 const res = { method: 'Synthetic method sentence.', window_from: '2026-12-15T00:00:00Z', window_to: '2026-12-22T23:59:00Z', opened_at: '2026-12-24T06:00:00Z', sample: 40, false_alarms: 3, misses: 2, unknown: 5 }
 fs.writeFileSync(accFile, JSON.stringify(res))
 const a = accuracyOf(accFile)
 check('a valid file: its counts, errors included, exactly as written', a.state === 'measured' && a.sample === 40 && a.false_alarms === 3 && a.misses === 2 && a.unknown === 5 && a.method === res.method)
 fs.writeFileSync(accFile, JSON.stringify({ ...res, false_alarms: 30, misses: 10, unknown: 5 }))
-check('errors that exceed the sample: not a result, still measuring', accuracyOf(accFile).state === 'measuring')
+check('errors that exceed the sample: not a result, still no result', accuracyOf(accFile).state === 'measuring')
 fs.writeFileSync(accFile, JSON.stringify({ ...res, sample: 40.5 }))
-check('a count that is not a whole number: still measuring', accuracyOf(accFile).state === 'measuring')
+check('a count that is not a whole number: still no result', accuracyOf(accFile).state === 'measuring')
 
 // ── list versions ─────────────────────────────────────────────────────────────────────────────────────────────────────
 console.log('open lists: versions by the token-lists rules')
@@ -132,7 +132,7 @@ check('the genuine token it imitates rides along as extensions.impostorOf (token
 // ── /record's checkable parts (public track, 21.12): a past day asked again, the exam, receipts, the changelog ─────────
 console.log('the parts that let a reader check us')
 {
-  const base = { cases: {}, freshness: {}, accuracy: { state: 'measuring', since: '2026-12-15', result_after: '2026-12-24' }, lists: { tokenlist: null, impostors: null, impostor_state: 'filling', denylist: false }, anchors: { days: 2, newest: '2026-12-20' }, chainNames: { base: 'Base', robinhood: 'Robinhood Chain' } }
+  const base = { cases: {}, freshness: {}, accuracy: { state: 'measuring', since: null, window_end: null, result_after: null }, lists: { tokenlist: null, impostors: null, impostor_state: 'filling', denylist: false }, anchors: { days: 2, newest: '2026-12-20' }, chainNames: { base: 'Base', robinhood: 'Robinhood Chain' } }
   const REPORTS = 'https://github.com/proofofstock/proof-of-stock/tree/exam'
   const summary = { day: '2026-12-20', total: 7, failures_total: 1, unasked: 0 }
   const bs = recordBlocks({ ...base, exam: { summary, reports: REPORTS }, signed: true })
@@ -161,10 +161,10 @@ console.log('the parts that let a reader check us')
 // ── the routes ────────────────────────────────────────────────────────────────────────────────────────────────────────
 console.log('links only to lists that answer')
 {
-  const none = recordBlocks({ cases: {}, freshness: {}, accuracy: { state: 'measuring', since: '2026-12-15', result_after: '2026-12-24' }, lists: { tokenlist: null, impostors: null, impostor_state: 'filling', denylist: false }, anchors: { days: 0, newest: null } }).find((b) => b.id === 'lists')
+  const none = recordBlocks({ cases: {}, freshness: {}, accuracy: { state: 'measuring', since: null, window_end: null, result_after: null }, lists: { tokenlist: null, impostors: null, impostor_state: 'filling', denylist: false }, anchors: { days: 0, newest: null } }).find((b) => b.id === 'lists')
   check('no list answers: the hub links none, its heading goes to /history\'s record', none.href === 'history#track-record' && !/href=/.test(none.text) && none.text.includes('Impostor token list: filling'), JSON.stringify(none))
   // Each state said as what it is: "filling" only while decimals are being read (outside review of #652).
-  const say = (state) => recordBlocks({ cases: {}, freshness: {}, accuracy: { state: 'measuring', since: '2026-12-15', result_after: '2026-12-24' }, lists: { tokenlist: null, impostors: null, impostor_state: state, denylist: true }, anchors: { days: 0, newest: null } }).find((b) => b.id === 'lists').text
+  const say = (state) => recordBlocks({ cases: {}, freshness: {}, accuracy: { state: 'measuring', since: null, window_end: null, result_after: null }, lists: { tokenlist: null, impostors: null, impostor_state: state, denylist: true }, anchors: { days: 0, newest: null } }).find((b) => b.id === 'lists').text
   const hsay = (state) => historyRecordPart({ record: { weeks: [], opened: 0, closed_listed: 0, backfilled: 0 }, chain: 'base', lists: { impostor_state: state, denylist: true } }).block
   check('"filling" is said only in the filling state, on both pages; no other state links the list', IMPOSTOR_LIST_STATES.every((st) => [say(st), hsay(st)].every((t) => t.includes('filling') === (st === 'filling') && t.includes(`href="${IMPOSTOR_LIST_PATH.slice(1)}"`) === (st === 'served'))), JSON.stringify(IMPOSTOR_LIST_STATES.map((st) => say(st))))
   check('...an unreadable flag list, an empty window and a withheld list each say so', say('unreadable').includes('could not be checked') && say('empty').includes('has no entry') && say('withheld').includes('withheld') && hsay('unreadable').includes('could not be checked'))
@@ -246,7 +246,7 @@ try {
   const hi = await (await get('/api/history')).json()
   const b = hi.chains.base.cases.record
   check('/api/history: the base case counts are the case files\' rows: three opened, one later listed by the issuer', b.opened === 3 && b.closed_listed === 1 && b.closed_gone === 0 && b.weeks.reduce((s, w) => s + w.opened, 0) === 3, JSON.stringify(b))
-  check('...with where the rest of the record is, and accuracy measuring', hi.track_record.impostor_token_list.path === IMPOSTOR_LIST_PATH.slice(1) && hi.track_record.accuracy.state === 'measuring')
+  check('...with where the rest of the record is, and no accuracy figure', hi.track_record.impostor_token_list.path === IMPOSTOR_LIST_PATH.slice(1) && hi.track_record.accuracy.state === 'measuring' && hi.track_record.accuracy.result_after === null && 'since' in hi.track_record.accuracy && 'window_end' in hi.track_record.accuracy)
   check('no wallet, deployer or buyer, in /api/history', !JSON.stringify(hi).includes(DEPLOYER.slice(2)) && !JSON.stringify(hi).includes(BUYER.slice(2)))
   const h = await (await get('/history?chain=base')).text()
   check('/history: the case links the anchor manifest that first holds it, with its first-seen time', h.includes(`href="anchors/manifest-${caseDay}.json"`) && h.includes(`first seen ${iso(H - 2 * DAY - 3600e3).slice(0, 16).replace('T', ' ')} UTC`))
@@ -259,7 +259,7 @@ try {
   check('...with the one stretch of failed reads: five quarter-hours between reads, less the limit', f.latest.some((g) => g.minutes === 5 * 15 - RECORD_GAP_S / 60 && g.to === iso(d2 + 14 * q)), JSON.stringify(f.latest))
   check('...and a chain with no run log says so, never zeros', st.robinhood.freshness_history === null && typeof st.robinhood.freshness_history_error === 'string', JSON.stringify([st.robinhood.freshness_history, st.robinhood.freshness_history_error]))
   const s = await (await get('/status')).text()
-  check('/status: the freshness history and the accuracy section', s.includes('id="freshness"') && s.includes('id="accuracy"') && s.includes('Robinhood Chain: no run log yet.') && s.includes('Measuring since 15 December 2026') && s.includes('24 December 2026'))
+  check('/status: the freshness history and the accuracy section', s.includes('id="freshness"') && s.includes('id="accuracy"') && s.includes('Robinhood Chain: no run log yet.') && s.includes('No accuracy figure for the guard is published.') && !/first result|Measuring since/.test(s))
   check('no "checker" and no script from elsewhere on either page', ![h, s].some((x) => /checker/i.test(x) || [...x.matchAll(/<script[^>]*src="([^"]+)"/g)].some((m) => /^(https?:)?\/\//.test(m[1]))))
   check('no "flagged elsewhere" claim: no source we read records one', ![h, s].some((x) => /elsewhere|others missed|nobody else/i.test(x)))
   const tl = await (await get(TOKEN_LIST_PATH)).json()
@@ -302,7 +302,7 @@ try {
   check('...its anchors line is the anchor directory\'s manifests', hh.includes(`1 daily manifests anchored`) && hh.includes(`the newest for ${caseDay}`))
   check('...a past day: the form asks /api/archive/at, which answers that day for a case address', hh.includes('<form class="rc-past" action="api/archive/at" method="get"') && (await get(`/api/archive/at?chain=base&address=${SITE_IMP}&date=${caseDay}`)).status === 200)
   check('...the exam read nowhere here: said so, no figure; signing off here: no key file linked', hh.includes('No exam result from the last 36 hours') && !hh.includes('pos-verdict-keys.json') && hh.includes('href=".well-known/pos-eas-attesters.json"'))
-  check('...accuracy: measuring, with the date of the first result', hh.includes('Measuring since 15 December 2026') && hh.includes('after 24 December 2026'))
+  check('...accuracy: none published, and no result promised', hh.includes('No accuracy figure for the guard is published.') && !/first result|Measuring since/.test(hh))
   check('...no wallet, no "checker", no script from elsewhere', !hh.includes(DEPLOYER.slice(2)) && !hh.includes(BUYER.slice(2)) && !/checker/i.test(hh) && [...hh.matchAll(/<script[^>]*src="([^"]+)"/g)].every((m) => !/^(https?:)?\/\//.test(m[1])))
   // The filler prunes one address and reads another: the same number of decimals, a different list (outside review of #652:
   // a cache key by size kept the old list).

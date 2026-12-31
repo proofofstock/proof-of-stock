@@ -152,6 +152,8 @@ console.log('the board')
   const now = Date.parse('2026-11-08T14:10:00Z')
   check('fresh readings stay on the board when the time is given', overview(byChain, { now }).base.priced === 2)
   check('the board gives the reference age now, not at the reading', overview(byChain, { now }).base.rows[0].reference_age_s === 3600 + 600, String(overview(byChain, { now }).base.rows[0].reference_age_s))
+  const heldRow = overview(byChain, { now }).base.rows[0]
+  check('a gap against a price too old to rely on says so, with the price\'s time', heldRow.reference_held === true && heldRow.reference_updated_at === new Date(now - 4200e3).toISOString(), JSON.stringify([heldRow.reference_held, heldRow.reference_updated_at]))
   const late = overview(byChain, { now: Date.parse('2026-11-08T15:00:00Z') })
   check('readings older than two recorder runs leave the board and are counted as stale', late.base.priced === 0 && late.base.stale === 3 && late.base.rows.length === 0, JSON.stringify(late.base))
   check('...and the board says when its newest reading was taken', late.base.newest_reading_at === '2026-11-08T14:00:00.000Z')

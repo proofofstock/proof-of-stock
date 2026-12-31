@@ -104,6 +104,10 @@ with the first sentence of its description, under `_meta["com.proofofstock/tools
 card's own fields). Plain JSON, or `application/mcp-server-card+json` when asked for; readable from any origin, cached
 for an hour, with an ETag that answers `If-None-Match` with a 304.
 
+`/.well-known/ai-catalog.json` is the domain's [AI Catalog](https://ai-catalog.io/spec/) (release candidate 0.9),
+served as `application/ai-catalog+json`: one entry, our MCP server, pointing to the Server Card above, with the name
+and version of `/server.json`.
+
 ---
 
 ### `next` and `fix`
@@ -1106,7 +1110,7 @@ curl -s 'https://proofofstock.com/api/overview?chain=base'
         "symbol": "NVDAc", "name": "NVIDIA Corporation", "address": "0xb20000000000000000000078ee7ce2fe4908108c", "isin": "US67066G1040",
         "observed_at": "2026-11-10T14:45:00Z", "premium": 0.0025, "premium_refused": null,
         "dex_price_usd": 180.45, "reference_price_usd": 180, "reference_age_s": 1200,
-        "liquidity_usd": 2000000, "halted": null
+        "liquidity_usd": 2000000, "halted": null, "reference_updated_at": "2026-11-10T14:40:00.000Z", "reference_held": false
       }],
       "as_of": "2026-11-10T15:00:00.000Z",
       "newest_reading_at": "2026-11-10T14:45:00.000Z"
@@ -1130,12 +1134,14 @@ Per chain:
 | `priced` | integer | tokens with a current reading that has a premium |
 | `unpriced` | integer | tokens with a current reading and no premium. Counted, never ranked |
 | `stale` | integer | tokens whose latest reading is older than 1800 s. Counted, never ranked |
-| `rows` | object[] | at most 12 of the priced, largest absolute premium first |
+| `rows` | object[] | at most 12 of the priced: those with `reference_held` false first, then the rest, each by largest absolute premium |
 | `as_of` | string or null | when the server last loaded the readings |
 | `newest_reading_at` | string or null | the newest reading of any token on the chain |
 
 Tokens with no reading at all are in none of the counts. In `rows`, `reference_age_s` is the reference's age now: from
-its `updated_at` when known, otherwise the age recorded at the reading plus the reading's own age. `market_now` here also carries `ny_date`.
+its `updated_at` when known, otherwise the age recorded at the reading plus the reading's own age. `reference_updated_at` is the same time as a date, and
+`reference_held` is `true` when the gap is measured against a price too old to rely on (older than 30 minutes while the
+US market is open, an hour otherwise, the passport's own line); the date is `null` when the time is not known, and `reference_held` is then `true`. `market_now` here also carries `ny_date`.
 
 | Status | When |
 |---|---|
@@ -1292,7 +1298,7 @@ not a download.
 <a id="route-history"></a>
 ## `GET /api/history`, `GET /api/history/cases` and `GET /api/history/registry`
 
-`GET /api/history` is the summary: per chain, the case counts (and under `cases.record` the cases our hourly run opened since the archive began, how many closed, how many were later named by an issuer's own list, which are our errors, and the same per week, Monday UTC; a case archived from the collector's earlier history is counted apart as `backfilled`), how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below, and under `pools` how many pools are tracked, the week's pool event counts and the paths of [`/api/history/pools`](#route-history-pools). It carries no case rows. `track_record` says where the rest of the record is: the anchors, the impostor token list with its dated versions, and the accuracy lab's state (`measuring`, with the dates its first result is due, until a result exists). On the `/history` page each case shows when our collector first saw it, when our run flagged it, and the first [anchor](#route-anchors) that holds it: the manifest of the day its row was written, so a case cannot be dated earlier after the fact. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
+`GET /api/history` is the summary: per chain, the case counts (and under `cases.record` the cases our hourly run opened since the archive began, how many closed, how many were later named by an issuer's own list, which are our errors, and the same per week, Monday UTC; a case archived from the collector's earlier history is counted apart as `backfilled`), how many events the 7-day window holds, the newest registry snapshot (time, record count, hash) and the paths of the two lists below, and under `pools` how many pools are tracked, the week's pool event counts and the paths of [`/api/history/pools`](#route-history-pools). It carries no case rows. `track_record` says where the rest of the record is: the anchors, the impostor token list with its dated versions, and the guard's accuracy (`state` is `measuring` while no figure is published, with `since`, `window_end` and `result_after` null and no date promised; `measured` once a result exists). On the `/history` page each case shows when our collector first saw it, when our run flagged it, and the first [anchor](#route-anchors) that holds it: the manifest of the day its row was written, so a case cannot be dated earlier after the fact. The `/history` page shows one chain at a time (`?chain=base|robinhood`), the newest 10 cases and 5 snapshots, and the rest of the window with `?show=all`; its `<head>` links this route and describes the lists as a JSON-LD `Dataset`.
 
 The dated archive (`/history` is the same for people). **A list shows the last 7 days of observed events, at most 50 rows; cases archived from the collector's earlier history are not listed.** Any one address keeps its whole case in `/verify` and `/api/passport` (`case`), and the counts cover the whole archive.
 
@@ -1556,7 +1562,7 @@ Four more status routes are for monitoring. Like the payment state, they cost no
 
 `readings_age_s` says when the server last read the files; `newest_reading_age_s` says when the recorder last wrote
 one. `Cache-Control: no-store`. This route counts against the rate limit. The same freshness history, the site's own days answered (from its 30-day request counter) and the
-accuracy of the guard (measuring until its first result) are on the `/status` page.
+accuracy of the guard, when one is published, are on the `/status` page.
 
 <a id="route-status-agents"></a>
 ### `GET /api/status/agents`
@@ -1782,7 +1788,7 @@ its own shape and no `tokens` array.
 | `entries[].evidence` | its page on the site, with the evidence |
 | `entries[].dispute` | how to dispute the row: a `mailto:` link with the chain and address in the subject |
 | `entries[].dispute_decision` | only on a row the owner kept after a dispute: `{ decision: "keep", decided_at, reason }` |
-| `curation` | who curates the file, in one paragraph: rows are added and closed by the published rules only; the one manual exception is the maintainers' decision on a dispute, made by pull request |
+| `curation` | who curates the file, in one paragraph: rows are added and closed by automatic rules only, those added after 30 December 2026 not published; the one manual exception is the maintainers' decision on a dispute, made by pull request |
 | `decisions` | the URL of the maintainers' decisions log, [below](#route-denylist-decisions) |
 
 **What is not in it.**

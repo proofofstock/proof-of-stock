@@ -1,0 +1,23 @@
+{
+  "_finding": "Owner, 30.12: new look-alike detection rules and data collectors are no longer published. They live in the private folders of apps/ and scripts/, which the export removes, and an exported file that names one of their modules stops it.",
+  "target": "scripts/export-public.sh",
+  "runner": [
+    "node",
+    "scripts/export-public.test.mjs"
+  ],
+  "timeoutMs": 360000,
+  "mutations": [
+    {
+      "name": "the export keeps the private folders",
+      "find": "rm -rf \"$DEST/apps/private\" \"$DEST/scripts/private\"",
+      "replace": ":",
+      "expect": "FAIL the private rules and collectors are not exported, their tests and lock neither"
+    },
+    {
+      "name": "a file that names a private module passes",
+      "find": "refuse \"the public tree names a module that is not exported",
+      "replace": "echo \"the public tree names a module that is not exported",
+      "expect": "FAIL refuses a static import, a dynamic import and a command that names one"
+    }
+  ]
+}

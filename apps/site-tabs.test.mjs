@@ -52,7 +52,8 @@ console.log('the bar itself')
   check('the current tab is told to screen readers, not only drawn', /\.site-tab\[aria-current="page"\]/.test(css) && bar.includes('aria-current="page"'))
   // Owner, 09.12: a footer of four columns and one line, the same on every page.
   // The home cut (owner, 24.12): Impostors reads Look-alikes, and Product names the wallet scan, which the landing's row takes.
-  const COLS = 'Product: Now, Look-alikes, Demo Agent, Scan a wallet, Check a token, Guides, Articles | Developers: Docs, Token list, MCP tools, Connect your agent, Widget, API reference, Look-alike list, llms.txt, Badge, Agent test | Trust: How we check, Proofs, Status, History, Track record, security.txt | Company: Pricing, Terms, Privacy, Security, Integrators, About, Contact, X, Telegram'
+  // Desk (31.12) is in the footer only.
+  const COLS = 'Product: Now, Desk, Look-alikes, Demo Agent, Scan a wallet, Check a token, Guides, Articles | Developers: Docs, Token list, MCP tools, Connect your agent, Widget, API reference, Look-alike list, llms.txt, Badge, Agent test | Trust: How we check, Proofs, Status, History, Track record, security.txt | Company: Pricing, Terms, Privacy, Security, Integrators, About, Contact, X, Telegram'
   check('the footer: four columns in the owner\'s order, each with its links', FOOT_COLUMNS.map((c) => `${c.label}: ${c.links.map((l) => l.label).join(', ')}`).join(' | ') === COLS)
   check('the footer\'s bottom line', FOOT_LINE === '© Proof of Stock · Built on Base' && siteFoot().includes('<span class="sf-copy">© Proof of Stock · Built on Base</span>'))
   const company = Object.fromEntries(FOOT_COLUMNS[3].links.map((l) => [l.label, l.href]))

@@ -76,7 +76,7 @@ export const BOT_UA = /bot|crawl|spider|slurp|preview|curl|wget|python|go-http|h
 // with the beacon is added here (apps/stocks-analytics.test.mjs asks the site for each).
 export const BEACON_PAGES = Object.freeze([
   '/', '/now', '/scan', '/impostors', '/impostors/digest', '/history', '/status', '/record', '/api', '/demo', '/widget',
-  '/pricing', '/integrators', '/about', '/terms', '/privacy', '/security', '/guides/', '/articles/',
+  '/pricing', '/integrators', '/about', '/terms', '/privacy', '/security', '/guides/', '/articles/', '/desk',
 ])
 const BEACON_PAGE_SET = new Set(BEACON_PAGES)
 const DOC_PAGE = /^\/docs\/(?:[A-Za-z0-9_.-]+\/){0,3}[A-Za-z0-9_.-]{1,80}\.md$/

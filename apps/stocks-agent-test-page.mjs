@@ -214,7 +214,7 @@ export function explainerPage ({ assets, origin, exampleId = null, root = './' }
       ${ex('at-hide', hide)}
     </section>
 
-    <p class="st-note">The full design is the agent test specification in our open source · <a href="${esc(root)}docs/how-to/test-your-agent.md">How-to</a> · it is not investment advice.</p>
+    <p class="st-note">The script that rechecks a result is in our open source · <a href="${esc(root)}docs/how-to/test-your-agent.md">How-to</a> · it is not investment advice.</p>
   </main>
   ${siteFoot({ root: root })}
 </body>

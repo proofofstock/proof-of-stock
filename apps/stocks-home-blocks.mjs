@@ -70,13 +70,14 @@ export function gapClass (x) {
 }
 
 /**
- * @typedef {{ chain: string, symbol: string, address: string, premium: number }} TapeItem
- * @typedef {{ rows?: Array<{ symbol?: unknown, address?: unknown, premium?: unknown }> }} OverviewChain
+ * @typedef {{ chain: string, symbol: string, address: string, premium: number, old: boolean }} TapeItem
+ * @typedef {{ rows?: Array<{ symbol?: unknown, address?: unknown, premium?: unknown, reference_held?: unknown }> }} OverviewChain
  */
 
 /**
  * The tape's items from /api/overview's chains (evm/core/stocks/cross-chain.mjs overview), on the chains given: Base
- * first, then the others, each furthest from its reference first, at most TAPE_MAX in all.
+ * first, then the others, each furthest from its reference first and those whose issuer price is too old to rely on
+ * (`reference_held`, overview's own) after the rest, at most TAPE_MAX in all.
  * @param {Record<string, OverviewChain | undefined> | null | undefined} chains
  * @param {{ shown: string[] }} o  the chains the page shows
  * @returns {TapeItem[]}
@@ -89,11 +90,11 @@ export function tapeItemsOf (chains, { shown }) {
     for (const r of rows) {
       if (!r || typeof r.symbol !== 'string' || !SYMBOL.test(r.symbol) || typeof r.address !== 'string' || !ADDRESS.test(r.address)) continue
       if (typeof r.premium !== 'number' || !Number.isFinite(r.premium)) continue
-      items.push({ chain: c, symbol: r.symbol, address: r.address.toLowerCase(), premium: r.premium })
+      items.push({ chain: c, symbol: r.symbol, address: r.address.toLowerCase(), premium: r.premium, old: r.reference_held === true })
     }
   }
   const order = (/** @type {string} */ c) => (c === 'base' ? 0 : 1)
-  items.sort((a, b) => order(a.chain) - order(b.chain) || Math.abs(b.premium) - Math.abs(a.premium))
+  items.sort((a, b) => order(a.chain) - order(b.chain) || Number(a.old) - Number(b.old) || Math.abs(b.premium) - Math.abs(a.premium))
   return items.slice(0, TAPE_MAX)
 }
 
@@ -104,7 +105,8 @@ export function tapeItemsOf (chains, { shown }) {
  */
 export function tapeItemHtml (it) {
   const name = chainName(it.chain)
-  return `<a class="tape-item ${gapClass(it.premium)}" href="?${esc(it.chain)}=${esc(encodeURIComponent(it.symbol))}" data-passport="${esc(it.chain)}" data-address="${esc(it.address)}" data-key="${esc(it.chain + ':' + it.address)}" title="${esc(`${it.symbol} on ${name}: on-chain price vs the issuer's. Opens its passport.`)}"><b>${esc(it.symbol)}</b><span class="v">${esc(gapText(it.premium))}</span><span class="tape-ch rh-only">${esc(it.chain === 'base' ? 'base' : 'rh')}</span></a>`
+  const said = it.old ? ' The issuer\'s price is too old to rely on.' : ''
+  return `<a class="tape-item ${gapClass(it.premium)}${it.old ? ' is-old' : ''}" href="?${esc(it.chain)}=${esc(encodeURIComponent(it.symbol))}" data-passport="${esc(it.chain)}" data-address="${esc(it.address)}" data-key="${esc(it.chain + ':' + it.address)}" title="${esc(`${it.symbol} on ${name}: on-chain price vs the issuer's.${said} Opens its passport.`)}"><b>${esc(it.symbol)}</b><span class="v">${esc(gapText(it.premium))}</span>${it.old ? '<span class="tape-old">old price</span>' : ''}<span class="tape-ch rh-only">${esc(it.chain === 'base' ? 'base' : 'rh')}</span></a>`
 }
 
 /**
@@ -225,6 +227,68 @@ export function lookHtml ({ rows, week, open, chains, paid, now }) {
     ? `<ol class="look-rows">${rows.map((r) => lookRowHtml(r, now)).join('')}</ol>`
     : `<p class="look-empty">No new look-alike flagged on ${where} in the last ${LOOK_DAYS} days.</p>`
   return `<!--look--><div class="look" id="look">${head}${body}${paid || ''}</div><!--/look-->`
+}
+
+// ── Our track record (owner, 30.12) ──────────────────────────────────────────────────────────────────────────────────
+// What a copy of the page cannot backdate: since when we have been counting, how often we were wrong, and the daily
+// anchors. Every figure comes from the sources /record reads; none is typed here, and one that cannot be read is left
+// out. Counts and dates only: no address, no wallet, no case rows.
+
+/** Between these marks in index.html stands the track record; as written there is nothing, so no figure. */
+export const RECORD_SLOT = /<!--record-->[\s\S]*?<!--\/record-->/
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+/** @param {string} d  YYYY-MM-DD */
+const dayWords = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/**
+ * @typedef {{ chain: string, error: string | null, startedAt: string | null,
+ *             record: { opened: number, closed_listed: number, closed_issuers_own: number } }} Archive
+ * @typedef {{ cases: { opened: number, errors: number, since: string } | null,
+ *             anchors: { days: number, since: string } | null }} RecordFacts
+ */
+
+/**
+ * The block's figures. The cases are summed over the chains given, and only when every one of their archives read:
+ * a sum with a chain missing would be a smaller, wrong number.
+ * @param {{ archives: Archive[], anchorDays: string[] }} o
+ * @returns {RecordFacts}
+ */
+export function recordFactsOf ({ archives, anchorDays }) {
+  const since = archives.map((a) => a.startedAt).filter((s) => typeof s === 'string' && DAY.test(s.slice(0, 10))).map((s) => String(s).slice(0, 10)).sort()[0]
+  const read = archives.length > 0 && archives.every((a) => !a.error)
+  const cases = read && since
+    ? {
+        opened: archives.reduce((t, a) => t + a.record.opened, 0),
+        errors: archives.reduce((t, a) => t + a.record.closed_listed + a.record.closed_issuers_own, 0),
+        since,
+      }
+    : null
+  const days = anchorDays.filter((d) => DAY.test(d)).sort()
+  return { cases, anchors: days.length ? { days: days.length, since: days[0] } : null }
+}
+
+/**
+ * The track record, whole, for the slot; null when no figure could be read.
+ * @param {RecordFacts} facts
+ * @param {{ chains: string[], allChains: boolean }} o  the chains the cases are counted on, and whether those are all
+ *   the chains /record sums: when they are not, the line says where the same figures stand
+ */
+export function recordHtml ({ cases, anchors }, { chains, allChains }) {
+  if (!cases && !anchors) return null
+  const where = esc(andList(chains.map(chainName)))
+  /** @param {number} n @param {string} words */
+  const item = (n, words) => `<li><b>${esc(fmt(n))}</b><span>${words}</span></li>`
+  const items = []
+  if (cases) {
+    items.push(item(cases.opened, `look-alike case${cases.opened === 1 ? '' : 's'} opened on ${where}, counting since ${esc(dayWords(cases.since))}`))
+    items.push(item(cases.errors, 'of those cases were our own error: an issuer later listed the token, or it was the issuer&#39;s own all along'))
+  }
+  if (anchors) items.push(item(anchors.days, `daily anchor${anchors.days === 1 ? '' : 's'} in Bitcoin since ${esc(dayWords(anchors.since))}`))
+  const same = cases && !allChains
+    ? ` The record counts every chain; the ${where} cases alone are on ${chains.map((c) => `<a class="inline-link" href="history?chain=${esc(c)}#track-record">History</a>`).join(', ')}.`
+    : ''
+  return `<!--record--><section class="rec sec" id="our-record" aria-labelledby="rec-title"><p class="sec-eye" aria-hidden="true">Record</p><h2 id="rec-title">Our record, dated</h2><p class="sec-lead">Kept day by day, our errors included.</p><ul class="rec-list">${items.join('')}</ul><p class="rec-check">How to check it: <a class="inline-link" href="record">the track record</a> links every source.${same}</p></section><!--/record-->`
 }
 
 /**

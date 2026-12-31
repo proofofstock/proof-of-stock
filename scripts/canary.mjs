@@ -68,6 +68,7 @@ export const MACHINE_PATHS = Object.freeze([
   { path: '/.well-known/mcp-registry-auth', want: [200] },
   { path: '/.well-known/security.txt', want: [200] },
   { path: '/.well-known/mcp/server-card.json', want: [200] },
+  { path: '/.well-known/ai-catalog.json', want: [200] },
   { path: '/anchors/', want: [200] },
   { path: '/openapi.json', want: [200, 404] }, // 404 on a server that sells no passes
   { path: '/mcp/.well-known/glama.json', want: [200, 404] }, // 404 without the claim on the host

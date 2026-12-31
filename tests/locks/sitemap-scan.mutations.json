@@ -14,8 +14,8 @@
     },
     {
       "name": "the track record drops out of the sitemap",
-      "find": "export const LIVE_PAGES = Object.freeze(['/record'])",
-      "replace": "export const LIVE_PAGES = Object.freeze([])",
+      "find": "export const LIVE_PAGES = Object.freeze(['/record', '/desk'])",
+      "replace": "export const LIVE_PAGES = Object.freeze(['/desk'])",
       "expect": "FAIL every page the bar and the footer link to is in the sitemap, or named with its reason to stay out"
     },
     {

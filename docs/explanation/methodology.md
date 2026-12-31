@@ -324,7 +324,7 @@ create it, and buying it is not buying the issuer's token. A record held only be
 ## How impostors are detected
 
 A token outside the registry can still *claim* an identity through its name. The impostor rules only ever look at
-tokens that are not listed, and they only say what the name resembles.
+tokens that are not listed, and they only say what the name resembles. The table gives the published rules: rules added after 30 December 2026 will not be published.
 
 | Kind | The rule | Published as an impostor? |
 |---|---|---|
@@ -430,7 +430,7 @@ stand for, in full:
   published, and no count per look-alike. While the chain's history of purchases is still being read back, the totals
   are a lower bound, and the header says so.
 
-**Disputing a flag.** Rows are added and closed by these rules only. Every row of `/denylist.json` carries a
+**Disputing a flag.** Rows are added and closed by automatic rules only: those on this page, and any added after 30 December 2026, which will not be published. Every row of `/denylist.json` carries a
 `dispute` link (an e-mail with the address in the subject). The maintainers decide a dispute and record the decision in
 a dated, append-only log in the repository, `denylist/decisions.jsonl`, by an ordinary reviewed pull request (public at
 `/api/denylist/decisions`, anchored daily with the data): `remove` takes the address out of the denylist and of every look-alike answer, `keep` leaves it and its row
@@ -846,7 +846,7 @@ Step by step, what you can repeat without us, what needs more than a public node
 transactions on Base and Robinhood Chain. To check a day file against its manifest you need the file's bytes, which are
 not published today ([what an anchor does not cover](#anchor-limits)).
 
-**Never reproducible from outside:** that the server runs the public code; the issuer's API answers beyond the address
+**Never reproducible from outside:** that the server runs the public code; a flag made by a look-alike rule that is not published (none exists yet); the issuer's API answers beyond the address
 set; an aggregator's prices and quotes.
 
 <a id="changelog"></a>
@@ -889,7 +889,7 @@ closed, and that age is shown too. If a list cannot be read for more than 15 min
 verify: never "not listed", and never "listed" from an old copy.
 
 **Has anyone audited it? Why trust it?** No independent audit has been published, and we do not claim one. What there is
-instead: every answer can be checked without trusting us (the issuer's list by its hash, the past in Bitcoin, a price on
+instead: a verdict can be checked without trusting us (the issuer's list by its hash, the past in Bitcoin, a price on
 chain at its block), and every day a public exam asks the site about every token whose right answer comes from the
 issuers themselves and publishes each wrong answer in the exam branch of our public repository, with the hash of the
 question set so anyone can rerun it. How to check us is in [Check us](../how-to/check-us.md). From 8 December 2026 money

@@ -10,3 +10,5 @@ pos-guard-beat-1.timer: needs the owner's beater keys on the host first (deploym
 pos-guard-beat-2.timer: needs the owner's beater keys on the host first (deployment/GUARD-OPS.md)
 stp-lookalikes.service: inert until the owner wants look-alikes collected on BNB Chain and Solana (scripts/stocks/lookalike-collect.mjs)
 stp-lookalikes.timer: inert until the owner wants look-alikes collected on BNB Chain and Solana (scripts/stocks/lookalike-collect.mjs)
+stp-desk.service: the /desk collector, installed by the operator when the page is to show numbers (deployment/RELEASING.md)
+stp-desk.timer: the /desk collector, installed by the operator when the page is to show numbers (deployment/RELEASING.md)

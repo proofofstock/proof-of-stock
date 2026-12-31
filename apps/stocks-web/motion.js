@@ -319,11 +319,11 @@
   function shownChains () { return document.body.classList.contains('no-rh') ? ['base'] : ['base', 'robinhood'] }
 
   /**
-   * @typedef {{ chain: string, symbol: string, address: string, premium: number }} TapeItem
+   * @typedef {{ chain: string, symbol: string, address: string, premium: number, old: boolean }} TapeItem
    */
   /**
    * The items from /api/overview, by the server's rule (apps/stocks-home-blocks.mjs tapeItemsOf): the chains shown, Base
-   * first, each furthest first, at most 16.
+   * first, each furthest first with those against a too old issuer price after the rest, at most 16.
    * @param {any} o
    * @returns {TapeItem[]}
    */
@@ -335,10 +335,10 @@
       rows.forEach(function (/** @type {any} */ r) {
         if (!r || typeof r.symbol !== 'string' || !/^[A-Za-z0-9.]{1,16}$/.test(r.symbol) || typeof r.address !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(r.address)) return
         if (typeof r.premium !== 'number' || !isFinite(r.premium)) return
-        items.push({ chain: c, symbol: r.symbol, address: r.address.toLowerCase(), premium: r.premium })
+        items.push({ chain: c, symbol: r.symbol, address: r.address.toLowerCase(), premium: r.premium, old: r.reference_held === true })
       })
     })
-    items.sort(function (a, b) { return (a.chain === 'base' ? 0 : 1) - (b.chain === 'base' ? 0 : 1) || Math.abs(b.premium) - Math.abs(a.premium) })
+    items.sort(function (a, b) { return (a.chain === 'base' ? 0 : 1) - (b.chain === 'base' ? 0 : 1) || Number(a.old) - Number(b.old) || Math.abs(b.premium) - Math.abs(a.premium) })
     return items.slice(0, 16)
   }
 
@@ -349,14 +349,16 @@
   function tapeItem (it) {
     var a = document.createElement('a')
     var name = it.chain === 'base' ? 'Base' : 'Robinhood Chain'
-    a.className = 'tape-item ' + gapClass(it.premium)
+    a.className = 'tape-item ' + gapClass(it.premium) + (it.old ? ' is-old' : '')
     a.href = '?' + it.chain + '=' + encodeURIComponent(it.symbol)
     a.setAttribute('data-passport', it.chain); a.setAttribute('data-address', it.address); a.setAttribute('data-key', it.chain + ':' + it.address)
-    a.title = it.symbol + ' on ' + name + ': on-chain price vs the issuer\'s. Opens its passport.'
+    a.title = it.symbol + ' on ' + name + ': on-chain price vs the issuer\'s.' + (it.old ? ' The issuer\'s price is too old to rely on.' : '') + ' Opens its passport.'
     var b = document.createElement('b'); b.textContent = it.symbol
     var v = document.createElement('span'); v.className = 'v'; v.textContent = gapText(it.premium)
     var ch = document.createElement('span'); ch.className = 'tape-ch rh-only'; ch.textContent = it.chain === 'base' ? 'base' : 'rh'
-    a.append(b, v, ch)
+    a.append(b, v)
+    if (it.old) { var o = document.createElement('span'); o.className = 'tape-old'; o.textContent = 'old price'; a.append(o) }
+    a.append(ch)
     return a
   }
 
@@ -424,13 +426,13 @@
     window.fetch(new URL('api/overview' + (chains.length === 1 ? '?chain=' + chains[0] : ''), document.baseURI).href, { headers: { accept: 'application/json' }, credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null }).then(function (o) {
       var items = o ? tapeItemsOf(o) : []
       if (!items.length) return
-      var keys = items.map(function (i) { return i.chain + ':' + i.address }).sort().join('|')
-      var have = all(run, '.tape-group:first-child > .tape-item:not([aria-hidden])').map(function (a) { return a.getAttribute('data-key') || '' }).sort().join('|')
+      var keys = items.map(function (i) { return i.chain + ':' + i.address + (i.old ? ':old' : '') }).sort().join('|')
+      var have = all(run, '.tape-group:first-child > .tape-item:not([aria-hidden])').map(function (a) { return (a.getAttribute('data-key') || '') + (a.classList.contains('is-old') ? ':old' : '') }).sort().join('|')
       if (keys === have) {
         items.forEach(function (it) {
           all(run, '[data-key="' + it.chain + ':' + it.address + '"]').forEach(function (a) {
             var v = a.querySelector('.v'), text = gapText(it.premium)
-            a.className = 'tape-item ' + gapClass(it.premium)
+            a.className = 'tape-item ' + gapClass(it.premium) + (it.old ? ' is-old' : '')
             if (v && v.textContent !== text) {
               v.textContent = text
               if (canMove && !still.matches) { v.classList.add('tick'); v.addEventListener('animationend', function () { v && v.classList.remove('tick') }, { once: true }) }

@@ -9,7 +9,8 @@
 // issued by different issuers under different terms, the comparison shows prices side by side, it does not say they
 // are interchangeable.
 
-import { premiumAt, PUBLIC_WINDOW_H } from './passport.mjs'
+import { premiumAt, PUBLIC_WINDOW_H, referenceHeld } from './passport.mjs'
+import { usEquitySession } from './market-session.mjs'
 import { readingsOf } from './readings-window.mjs'
 import { mintedOf } from './registries.mjs'
 import { marketBlock } from './market-block.mjs'
@@ -256,9 +257,12 @@ export function overview (byChain, { limit = 12, minLiquidityUsd = 0, now = null
       if (now != null && now - t > staleS * 1000) { stale++; continue }
       if (l.premium == null || (l.liquidity_usd ?? 0) < minLiquidityUsd) { unpriced++; continue }
       // Spec C: each row its own session block, from its own reference time (#489 audit: never one block for a board).
-      rows.push({ symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, ...l, ...(now != null ? { market: marketBlock(now, { referenceUpdatedAt: l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null }) } : {}) })
+      // The reference this gap was measured against: its time, and whether it is too old to rely on, by the passport's own line.
+      const referenceUpdatedAt = now != null && l.reference_age_s != null ? new Date(now - l.reference_age_s * 1000).toISOString() : null
+      rows.push({ symbol: r.symbol, name: r.name ?? null, address: r.address, isin: r.isin, ...l, ...(now != null ? { reference_updated_at: referenceUpdatedAt, reference_held: l.reference_age_s == null || referenceHeld(l.reference_age_s, usEquitySession(now).session), market: marketBlock(now, { referenceUpdatedAt }) } : {}) })
     }
-    rows.sort((a, b) => Math.abs(b.premium) - Math.abs(a.premium))
+    // A gap against a price too old to rely on never ranks above one against a current price; inside each, the largest first.
+    rows.sort((a, b) => Number(a.reference_held === true) - Number(b.reference_held === true) || Math.abs(b.premium) - Math.abs(a.premium))
     // What the board counts out of (outside review, 21.11: "90 tradable of 415 wherever counts appear"): the issuer's
     // list, and of it the tokens with supply on this chain. minted is null when the issuer reports no supply (Robinhood).
     const m = (records || []).map(mintedOf)

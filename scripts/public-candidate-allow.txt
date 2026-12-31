@@ -1,0 +1,25 @@
+# What may stand at the top of a candidate pushed to the public repository (scripts/public-candidate.mjs).
+# Anything else is refused there, whatever --new says.
+.gitattributes
+.github
+.gitignore
+CHANGELOG.md
+LICENSE
+README.md
+SECURITY.md
+apps
+changelog.d
+denylist
+deployment
+docs
+evm
+glama.json
+package-lock.json
+package.json
+packages
+schemas
+scripts
+server.json
+tests
+tsconfig.browser.json
+tsconfig.json

@@ -47,6 +47,8 @@ const HELD = 230000
 const A = (n) => '0x' + n.toString(16).padStart(2, '0').repeat(20)
 const row = (symbol, i, premium, refAge) => ({ symbol, name: symbol, address: A(i), observed_at: '2026-12-21T12:58:00Z', premium, premium_refused: null, dex_price_usd: 100 * (1 + premium), reference_price_usd: 100, reference_age_s: refAge, liquidity_usd: 2500000 / i })
 const rows = [row('NVDAc', 1, 0.0022, HELD), row('TSLAc', 2, -0.012, 240), row('AAPLc', 3, 0.1234, HELD), row('MSFTc', 4, 0.0005, 200), row('AMZNc', 5, -0.0031, HELD), row('GOOGc', 6, 0.031, 180)]
+// The table stands in the order of the gap, the largest first, so the marks follow that order, not the rows' above.
+const MARKS = [...rows].sort((a, b) => Math.abs(b.premium) - Math.abs(a.premium)).map((r) => (r.reference_age_s === HELD ? '*' : ''))
 const HTML = nowPage({ chains: { base: { issuer: 'coinbase', listed: 6, priced: 6, unpriced: 0, stale: 0, rows, newest_reading_at: '2026-12-21T12:58:00Z' } }, market: { session: 'pre' }, impostors: { base: [] }, sources: { base: { registry: '#', reference: 'NAV' } }, dexSource: 'the pools', now: NOW, hideRh: true, assets: { css: 'style.css', docsCss: 'docs.css' } })
 const CSS_DIR = new URL('./stocks-web/', import.meta.url)
 const server = http.createServer((req, res) => {
@@ -123,8 +125,8 @@ try {
     const m = await js(MEASURE)
     check(`${w}: every row's gap ends at the same right edge`, m.rows === rows.length && m.pct.every((x) => x === m.pct[0]), JSON.stringify(m.pct))
     check(`${w}: the mark's slot is the same width on every row, marked or not`, m.slot.every((x) => x === m.slot[0] && x > 0), JSON.stringify(m.slot))
-    check(`${w}: the held rows carry "*", the quoted rows an empty slot`, JSON.stringify(m.marks) === JSON.stringify(['*', '', '*', '', '*', '']), JSON.stringify(m.marks))
-    check(`${w}: a held row's words for a screen reader are there and take no room`, m.spoken.every((s, i) => (i % 2 ? s === null : s && s.text === '(issuer price held)' && s.w <= 1 && s.h <= 1)), JSON.stringify(m.spoken))
+    check(`${w}: the held rows carry "*", the quoted rows an empty slot`, JSON.stringify(m.marks) === JSON.stringify(MARKS), JSON.stringify(m.marks))
+    check(`${w}: a held row's words for a screen reader are there and take no room`, m.spoken.every((s, i) => (MARKS[i] === '' ? s === null : s && s.text === '(issuer price held)' && s.w <= 1 && s.h <= 1)), JSON.stringify(m.spoken))
     check(`${w}: no session pill in the table`, m.pills === 0, String(m.pills))
     check(`${w}: the session is said once, in the table's caption`, /^\* Pre-market: /.test(m.caption || ''), m.caption)
     if (m.table) check(`${w}: the column's head ends where its numbers do`, m.head != null && Math.abs(m.head - m.pct[0]) <= 1.5, JSON.stringify({ head: m.head, pct: m.pct[0] }))

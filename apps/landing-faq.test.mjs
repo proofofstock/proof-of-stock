@@ -267,7 +267,7 @@ console.log('what kind of service this is, said once')
   // Owner, 16.11: it cannot be sold as decentralised, and the honest sentence is stronger than the fashionable one.
   // Since 23.12 the page says it in one line that opens the trust section; the whole sentence is in llms.txt and the README.
   const seal = (html.match(/<p class="seal-line" id="seal">([^\n]*)<\/p>/) || [])[1] || ''
-  check('the page says it is centralised, and why that is the reason for the proofs', /^We are a centralized service, so every answer carries its proof:/.test(seal))
+  check('the page says it is centralised, and why that is the reason for the proofs', /^We are a centralized service, so a verdict names what you can check:/.test(seal))
   check('...where a reader meets it: opening the trust section, after the look-alikes', html.indexOf('class="board sec"') < html.indexOf('class="faq sec"') && /<h2 id="faq-title">[^<]+<\/h2>\n {4}<p class="seal-line" id="seal">/.test(html))
   const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
   const forAgents = (web.match(/head\.push\('## How to check us'[\s\S]*?\n\s*'',/) || [''])[0]

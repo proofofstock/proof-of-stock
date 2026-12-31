@@ -857,6 +857,13 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .foot-legal:hover, .foot-legal:focus-visible { color: var(--accent-hi); border-bottom-color: var(--accent-hi); outline: none; }
 
 /* Questions: plain rows that open, the same window glass and line as the rest; no cards, no icons. */
+.rec { max-width: var(--w-text); margin: 64px auto 0; }
+.rec h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
+.rec-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; list-style: none; margin: 14px 0 0; padding: 0; }
+.rec-list li { border: 1px solid var(--line); border-radius: 10px; background: var(--glass-2); padding: 14px 16px; }
+.rec-list b { display: block; font: 700 var(--fs-h2)/1.2 var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.rec-list span { display: block; margin-top: 6px; font: var(--fs-sm)/1.5 var(--sans); color: var(--dim); }
+.rec-check { margin: 12px 4px 0; font: var(--fs-sm)/1.6 var(--sans); color: var(--faint); }
 .faq { max-width: var(--w-text); margin: 64px auto 0; }
 .faq h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0 0 14px; }
 .qa { border-top: 1px solid var(--line); }
@@ -1038,6 +1045,8 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 .tape-item .v { font-variant-numeric: tabular-nums; }
 /* Coloured by the size of the gap, not its direction (the sign says that): under 0.5%, to 2%, from 2%. */
 .tape-item.gap-s .v { color: var(--dim); } .tape-item.gap-m .v { color: var(--warn); } .tape-item.gap-l .v { color: var(--bad); }
+.data-credit { max-width: var(--w-text); margin: 6px auto 0; color: var(--dim); font-size: var(--fs-xs); text-align: right; }
+.tape-item.is-old .v { opacity: .6; } .tape-old { color: var(--faint); font-size: var(--fs-2xs); }
 .tape-item .v.tick { animation: tape-tick .9s ease-out; }
 @keyframes tape-tick { 0% { background: color-mix(in srgb, var(--accent-hi) 28%, transparent); } 100% { background: transparent; } }
 .tape-ch { color: var(--faint); font-size: var(--fs-2xs); }

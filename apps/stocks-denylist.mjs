@@ -31,7 +31,7 @@ import { disputeOf } from '../evm/core/stocks/denylist-decisions.mjs'
 export const DENYLIST_PATH = '/denylist.json'
 /** The maintainers' decisions on disputed rows, as a public log. */
 export const DECISIONS_PATH = '/api/denylist/decisions'
-export const CURATION = 'Rows are added and closed by automatic rules only (published kinds, see method). The one manual exception is the maintainers\' decision on a dispute, made by a reviewed pull request to a dated, append-only log that is anchored daily with the data (decisions): remove takes a row out of this file and of every look-alike answer; keep leaves it, and the row says so. To dispute a row, write to the address in its dispute field.'
+export const CURATION = 'Rows are added and closed by automatic rules only (published kinds, see method; rules added after 30 December 2026 will not be). The one manual exception is the maintainers\' decision on a dispute, made by a reviewed pull request to a dated, append-only log that is anchored daily with the data (decisions): remove takes a row out of this file and of every look-alike answer; keep leaves it, and the row says so. To dispute a row, write to the address in its dispute field.'
 export const DENYLIST_FORMAT = 'pos-denylist/2'
 /** What every file says about what it leaves out: required reading for a consumer of pos-denylist/2. */
 export const partialNote = (days) => `This file is partial: it names only the look-alikes first seen in the last ${days} days. An address missing from it is NOT cleared. Ask /api/verify (or the MCP tool check_before_buy), which answer for any address at any age, free; /api/verify?chain=<chain>&addresses=<a,b,...> checks up to 50 at once, free.`

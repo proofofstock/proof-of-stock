@@ -1,7 +1,8 @@
 name: CI
 on:
   push:
-    branches: [main]
+    # candidate/**: the copy sent to be tested before a release (scripts/public-candidate.mjs).
+    branches: [main, 'candidate/**']
   pull_request:
 permissions:
   contents: read

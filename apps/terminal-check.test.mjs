@@ -83,6 +83,10 @@ const ADDR = '0x' + 'ab'.repeat(20)
   const bad = []
   for (const q of ['', `?chain=base&token=${ADDR}`, `?chain=base&token=NVDA&usd=100`, `${good}&wallet=${ADDR}`, `${good}&max_premium=null`, `${good}&strict=false`, `${good}&signed=1`, `${good}&usd=1`, `?chain=base&token=${ADDR}&usd=0`, `?chain=base&token=${ADDR}&usd=1000001`, `?chain=nowhere&token=${ADDR}&usd=5`]) { const r = await ask(q); if (r.status !== 400 || r.body.code !== 'bad_arguments' || !r.body.error) bad.push(q + ' ' + r.status) }
   check('a ticker, a wallet, a policy, a signature, a field twice or an amount out of bounds is a 400, and nothing is run', bad.length === 0 && ran.length === 1, bad.join())
+  // The `fix` must not promise what the field refuses: a ticker is not taken here.
+  const fixes = []
+  for (const q of [`?chain=base&token=NVDA&usd=100`, `?chain=base&token=${ADDR}&usd=0`]) fixes.push((await ask(q)).body.fix)
+  check('the fix asks for a 0x address and promises no ticker', fixes.every((f) => /token as the 0x contract address/.test(f) && !/token as a ticker/.test(f) && /\/api\/find/.test(f)) && ran.length === 1, fixes.join(' | '))
   check('any other method is a 405', (await ask(good, { method: 'POST' })).status === 405 && ran.length === 1)
 
   for (let i = 0; i < 11; i++) await ask(good)

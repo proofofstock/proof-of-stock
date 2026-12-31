@@ -4,14 +4,30 @@
 We prove the token, quote your size, dry-run the swap and hold your limits, before anything is signed. A public MCP
 server and an npm guard with a spending policy, free, no key.
 
+**Anyone can deploy a token called "SNDKc". Ask before your agent buys it:**
+
+```sh
+curl "https://proofofstock.com/verify?chain=base&address=0x35b76a8fbfbac68c449a4a4a8d1bcda0d486f703"
+```
+
+```jsonc
+// shortened
+{ "listed": false,
+  "impostor": { "kinds": ["registry_symbol"], "imitates_symbol": "SNDKc",
+                "listed_address": "0xb200000000000000000000397293cb8cda9a10c5" } }
+```
+
+Not on Coinbase's list, and it copies a listed ticker: do not buy it. `listed_address` is the contract the issuer
+listed. Free, no key. From Claude Code: `claude mcp add --transport http proofofstock https://proofofstock.com/mcp`
+
+<p align="center"><a href="https://proofofstock.com/demo"><img src="docs/assets/readme/demo-agent.gif" width="720" alt="The Demo Agent searches Base for Amazon, finds six tokens that call themselves AMZN, asks Proof of Stock which one Coinbase listed, and buys only that one in a simulated swap"></a><br><sub>Six tokens call themselves AMZN. The agent asks us which one the issuer listed, and buys only that one. <a href="https://proofofstock.com/demo">Try the Demo Agent</a>.</sub></p>
+
 [![CI](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/proofofstock/proof-of-stock/actions/workflows/ci.yml)
 [![npm: @proofofstock/guard](https://img.shields.io/npm/v/@proofofstock/guard)](https://www.npmjs.com/package/@proofofstock/guard)
 [![npm provenance: @proofofstock/guard](https://img.shields.io/badge/npm-provenance-blue?logo=npm)](https://www.npmjs.com/package/@proofofstock/guard#provenance)
 [![Public exam](https://img.shields.io/endpoint?url=https%3A%2F%2Fproofofstock.com%2Fapi%2Fexam%2Fbadge.json)](https://github.com/proofofstock/proof-of-stock/tree/exam)
 [![Proof of Stock MCP connector: tool definition quality and endpoint health on Glama](https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock/badges/score.svg)](https://glama.ai/mcp/connectors/com.proofofstock/proof-of-stock)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/proofofstock/proof-of-stock/badge)](https://scorecard.dev/viewer/?uri=github.com/proofofstock/proof-of-stock)
-
-<p align="center"><a href="https://proofofstock.com/demo"><img src="docs/assets/readme/demo-agent.gif" width="720" alt="The Demo Agent searches Base for Amazon, finds six tokens that call themselves AMZN, asks Proof of Stock which one Coinbase listed, and buys only that one in a simulated swap"></a><br><sub>Six tokens call themselves AMZN. The agent asks us which one the issuer listed, and buys only that one. <a href="https://proofofstock.com/demo">Try the Demo Agent</a>.</sub></p>
 
 ## At a glance
 
@@ -25,7 +41,8 @@ Does the very swap go through: with a wallet address, a dry run, never signed or
 guard's spending policy, in your agent's own code. Tokenized stocks are a kind of real-world asset (RWA); we check stocks only,
 not bonds, funds or commodities.
 
-We are a centralized service, and that is why every claim here comes with a way to check it without us. The chain is
+We are a centralized service, and that is why a verdict comes with the issuer list it was decided against, for you to
+check without us. The chain is
 not here so that we can be trusted: it is here so that we cannot rewrite yesterday.
 
 **Check us first:** every day a public exam asks the live service every token on both issuers' lists plus the week's
@@ -35,8 +52,8 @@ look-alikes, and grades the answers against the issuers' own data. The reports a
 <details>
 <summary><b>Build log</b>: what shipped when</summary>
 
-The code is developed in a private repository and exported here at each release, so this repository's own history is
-short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release:
+The code is developed in a private repository and exported here at each release (look-alike rules and data collectors
+added after 30 December 2026 are not published), so this repository's own history is short. The dated record is [CHANGELOG.md](CHANGELOG.md); in one line per release:
 
 | Date | Release | What shipped |
 |---|---|---|
@@ -280,6 +297,7 @@ DexScreener and GeckoTerminal.
 ## License, security, contact
 
 - Code under the [MIT license](LICENSE).
+- Look-alike rules and data collectors added after 30 December 2026 will not be published; what you need to check a listed or not-listed verdict is.
 - **Data use.** The license covers the code, not the data the service serves. Use the answers in your agent or app to
   decide on a token; they are not for training or evaluating models, bulk collection into a dataset or bulk mirroring
   (copying the dataset or the history wholesale). Serving the answers onward to your own agents and users, resold or

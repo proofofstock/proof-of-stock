@@ -165,7 +165,7 @@ Status on 26.11: the guard lock is in 0.3 in this repository; the worker is in t
 owner sets it up; the chain lock is written, reviewed and going out in two steps. This section will say when each is
 live.
 
-**Ourselves.** The code is public and MIT, the daily exam publishes its own wrong answers to a branch anyone can
+**Ourselves.** The code that checks our answers is public and MIT (rules and collectors added after 30 December 2026 will not be published), the daily exam publishes its own wrong answers to a branch anyone can
 rerun, and the archive is anchored. The point of all three is that we cannot quietly change our mind about what we
 said last month.
 

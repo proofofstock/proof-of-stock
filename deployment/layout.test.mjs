@@ -40,8 +40,15 @@ console.log('the cutover knows every unit')
   // watchdog-* units run on the other host (deployment/ALERTS.md, "The watchdog on the other host"): a data move here
   // does not touch them, and they must keep watching while it runs.
   const timers = fs.readdirSync(UNITS_DIR).filter((f) => f.endsWith('.timer') && !f.startsWith('watchdog-')).map((f) => f.replace(/\.timer$/, ''))
-  const stops = [...cutover.matchAll(/systemctl stop ([^\n]+)/g)].map((m) => m[1])
-  const starts = [...cutover.matchAll(/systemctl (?:start|enable --now) ([^\n#]+)/g)].map((m) => m[1]).filter((l) => l.includes('.timer'))
+  // A unit NOT-INSTALLED.txt names is not on a host until the operator puts it there, and `systemctl stop` or `start`
+  // of a missing unit fails. Such a writer has its own lines, guarded by `systemctl cat`, and is in no other list.
+  const absentUnits = fs.readFileSync(path.join(UNITS_DIR, 'NOT-INSTALLED.txt'), 'utf8')
+  const optional = (t) => new RegExp('^' + t + '\\.timer:', 'm').test(absentUnits)
+  const guarded = /^systemctl cat (\S+) >\/dev\/null 2>&1 && systemctl (stop|start) \1.*$/gm
+  const own = [...cutover.matchAll(guarded)].map((m) => `${m[2]} ${m[1]}`)
+  const unguarded = cutover.replace(guarded, '')
+  const stops = [...unguarded.matchAll(/systemctl stop ([^\n]+)/g)].map((m) => m[1])
+  const starts = [...unguarded.matchAll(/systemctl (?:start|enable --now) ([^\n#]+)/g)].map((m) => m[1]).filter((l) => l.includes('.timer'))
   const waits = [...cutover.matchAll(/while systemctl[^\n]*do sleep[^\n]*/g)].map((m) => m[0])
   check('there are the three places: stop the timers, wait for the runs, start the timers again', stops.length >= 2 && starts.length >= 2 && waits.length >= 2, `${stops.length} stop, ${waits.length} wait, ${starts.length} start`)
   // The wait has to be true WHILE a run is going, and these are oneshots: mid-run they read `activating`, which is
@@ -53,7 +60,10 @@ console.log('the cutover knows every unit')
   // our own data or the anchors. The rest (the site, the health check, the backup, the alert) are named where the
   // procedure needs them and are not part of this rule.
   const writes = (t) => /(^|\s)(pos\/|stp-anchors)/.test(values(units[t + '.service'] || '', 'StateDirectory').join(' '))
-  const WRITERS = timers.filter(writes)
+  const WRITERS = timers.filter((t) => writes(t) && !optional(t))
+  const times = (what) => own.filter((o) => o === what).length
+  const loose = timers.filter((t) => writes(t) && optional(t)).filter((t) => times(`stop ${t}.timer`) < 2 || times(`start ${t}.timer`) < 2 || !waits.every((w) => w.includes(t + '.service')))
+  check('a writer that may be absent is stopped, waited for and started only where it is installed', loose.length === 0 && timers.every((t) => !optional(t) || !writes(t) || ![...stops, ...starts].some((l) => l.includes(t + '.timer'))), loose.join())
   check('the writers are the ones we think they are', WRITERS.length >= 5 && WRITERS.includes('stp-anchor-mirror'), WRITERS.join())
   // Named in a command, not only in a sentence about it: prose moves nothing.
   const commands = cutover.split('\n').filter((l) => /systemctl|journalctl/.test(l))

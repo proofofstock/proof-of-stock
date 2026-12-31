@@ -1,0 +1,53 @@
+{
+  "_finding": "B244: a workflow of the source repository that could use a billed machine must turn the suite red.",
+  "target": "scripts/lib/workflows-free.mjs",
+  "runner": [
+    "node",
+    "scripts/workflows-free.test.mjs"
+  ],
+  "timeoutMs": 60000,
+  "mutations": [
+    {
+      "name": "any runner passes",
+      "find": "if (runs.length && ownRunner(runs[0])) continue",
+      "replace": "if (runs.length) continue",
+      "expect": "FAIL a hosted job is refused"
+    },
+    {
+      "name": "|| gets through",
+      "find": " && !cond.includes('||')",
+      "replace": "",
+      "expect": "FAIL ...nor after a further && clause"
+    },
+    {
+      "name": "a continued line is dropped again",
+      "find": "if (indent > 4 && closed) {",
+      "replace": "if (false) {",
+      "expect": "FAIL a condition continued on the next line is refused"
+    },
+    {
+      "name": "any label under the public condition",
+      "find": "if (standard && conds.length",
+      "replace": "if (conds.length",
+      "expect": "FAIL a larger runner held to the public repository is refused: ubuntu-latest-8-cores"
+    },
+    {
+      "name": "text beside an expression",
+      "find": " && !cond.includes('${{')",
+      "replace": "",
+      "expect": "FAIL text beside an expression is refused"
+    },
+    {
+      "name": "the second runs-on is ignored",
+      "find": "conds.length > 1 || runs.length > 1",
+      "replace": "conds.length > 1",
+      "expect": "FAIL a second runs-on after ours is refused"
+    },
+    {
+      "name": "a loose own-runner label",
+      "find": "\\s*(,[A-Za-z0-9_. -]+)*\\]$/",
+      "replace": "/",
+      "expect": "FAIL a label that only starts like ours is refused"
+    }
+  ]
+}

@@ -61,6 +61,20 @@ rm -f "$DEST/scripts/public-deny.txt"
 # Company logos for /scan (apps/stocks-logos.mjs): the marks belong to their owners and stay in the private repository
 # (coordinator, 20.12). The public site runs without the folder, every card in its plain look.
 rm -rf "$DEST/apps/stocks-web/logos"
+# Newer look-alike detection rules and data collectors (owner, 30.12): the private folders of apps/ and scripts/ stay
+# in the private repository. The names of their modules are read first, to refuse an exported file that still names one
+# (check 6). Public code loads them through scripts/lib/optional-private.mjs, which names no path. A lock whose target
+# or runner is in them leaves with them.
+PRIVATE_MODULES=$(cd "$DEST" && for d in apps scripts; do if [ -d "$d/private" ]; then (cd "$d" && find private -type f ! -name '*.md' ! -name '*.test.mjs'); fi; done)
+rm -rf "$DEST/apps/private" "$DEST/scripts/private"
+if [ -d "$DEST/tests/locks" ]; then
+  (cd "$DEST" && node -e '
+    const fs = require("node:fs")
+    for (const f of fs.readdirSync("tests/locks").filter((n) => n.endsWith(".mutations.json"))) {
+      let j; try { j = JSON.parse(fs.readFileSync("tests/locks/" + f, "utf8")) } catch { continue }
+      if ([j.target, ...[].concat(j.runner || [])].some((p) => /^(apps|scripts)\/private\//.test(String(p)))) fs.rmSync("tests/locks/" + f)
+    }') || { echo "refusing: the locks of the private folders could not be left out" >&2; exit 1; }
+fi
 # The lock on the private workflow's closing run (a closed PR cancels its branch's run on our own runner): the public
 # workflow written below has no closing run, so the lock's lines are not there to find (22.12: they turned the public
 # lock shards red). run-locks.test checks the closing run only where the workflow is self-hosted.
@@ -94,7 +108,8 @@ cat > "$DEST/.github/workflows/ci.yml" <<'YML'
 name: CI
 on:
   push:
-    branches: [main]
+    # candidate/**: the copy sent to be tested before a release (scripts/public-candidate.mjs).
+    branches: [main, 'candidate/**']
   pull_request:
 permissions:
   contents: read
@@ -291,6 +306,17 @@ case $rc in
   1) ;;
   *) refuse "the deny-list scan did not finish (grep exit $rc)" ;;
 esac
+
+# 6. No exported file names a module of the private folders: an import of it, or a command that runs it, fails in the
+#    public copy.
+if [ -n "$PRIVATE_MODULES" ]; then
+  rc=0; HITS=$(grep -rlF -e "$PRIVATE_MODULES" "$DEST" --exclude-dir=.git) || rc=$?
+  case $rc in
+    0) refuse "the public tree names a module that is not exported (load it with scripts/lib/optional-private.mjs), in:"; while IFS= read -r f; do show "${f#"$DEST"/}"; done <<<"$HITS" ;;
+    1) ;;
+    *) refuse "the private-module scan did not finish (grep exit $rc)" ;;
+  esac
+fi
 
 [ "$fail" = 0 ] || { echo "nothing exported" >&2; exit 1; }
 

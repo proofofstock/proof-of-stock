@@ -1,0 +1,10 @@
+[Unit]
+Description=Stock Token Passport: the Solana premium desk, hourly
+
+[Timer]
+OnCalendar=*:02
+RandomizedDelaySec=15s
+Unit=stp-desk.service
+
+[Install]
+WantedBy=timers.target

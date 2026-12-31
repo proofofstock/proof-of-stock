@@ -27,6 +27,12 @@ const STRANGER = 'zzzzzz' // as long as `solana`, so even a length in an answer 
 const SERVED = /"solana"|chain=solana|\bon solana\b|\bmint address|Solana address/i
 const PAGES = ['/', '/now', '/docs/', '/api', '/pricing', '/status', '/scan', '/widget', '/security', '/impostors', '/history', '/llms.txt', '/llms-full.txt', '/openapi.json', '/server.json', '/.well-known/mcp.json', '/api/status', '/sitemap.xml', '/robots.txt', '/verify']
 
+// The one sentence that names the chain and offers nothing: the changelog's title for the /desk page, which shows prices.
+// Set aside only in /llms-full.txt (it carries the changelog), and only while the same entry says the check does not cover them.
+const DESK_NOTE = /\*\*\/desk: tokenized stocks on Solana against the real share\.\*\*(?=(?:(?!\n- )[\s\S])*Solana tokens are not covered by the issuer check\.)/g
+/** What of a page's text could offer the chain. @param {string} page @param {string} text */
+const offering = (page, text) => (page === '/llms-full.txt' ? text.replace(DESK_NOTE, '') : text)
+
 /** The site over lists that answer nothing but Coinbase's one token, in this process's switches. */
 async function site () {
   const { createStocksWeb } = await import('./stocks-web.mjs')
@@ -90,7 +96,8 @@ async function off (chains) {
   try {
     for (const p of PAGES) {
       const r = await ask(p)
-      check(`${p} does not offer the chain${beside}`, r.status < 500 && !SERVED.test(r.t), `${r.status} ${(r.t.match(new RegExp(`.{0,60}(?:${SERVED.source}).{0,60}`, 'i')) || [''])[0]}`)
+      const said = offering(p, r.t)
+      check(`${p} does not offer the chain${beside}`, r.status < 500 && !SERVED.test(said), `${r.status} ${(said.match(new RegExp(`.{0,60}(?:${SERVED.source}).{0,60}`, 'i')) || [''])[0]}`)
     }
     const tools = (await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).t
     check(`no MCP tool takes it, in its enum, its words or its pattern${beside}`, tools.includes('verify_stock_tokens') && !SERVED.test(tools) && !tools.includes('1-9A-HJ-NP'))
