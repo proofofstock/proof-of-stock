@@ -33,12 +33,19 @@ console.log('the block')
 {
   const facts = recordFactsOf({ archives: [archive('base')], anchorDays: days })
   const h = String(recordHtml(facts, { chains: ['base'], allChains: false }))
-  check('it says the cases with their first day, our errors, and the anchors', /<b>7<\/b><span>look-alike cases opened on Base, counting since 3 December 2026</.test(h) && /<b>3<\/b><span>of those cases were our own error/.test(h) && /<b>3<\/b><span>daily anchors in Bitcoin since 4 December 2026/.test(h), h)
+  check('it says the cases with their first day, our errors, and the anchors', /<b>7<\/b><span>look-alike cases opened on Base, counting since 3 December 2026</.test(h) && /<b>3<\/b><span>false flags: marked by us/.test(h) && /<b>3<\/b><span>daily anchors in Bitcoin since 4 December 2026/.test(h), h)
   check('one line says how to check it, linking the record and the chain\'s own page', h.includes('href="record"') && h.includes('href="history?chain=base#track-record"'))
   check('with every chain counted, the record alone is linked', !String(recordHtml(facts, { chains: ['base', 'robinhood'], allChains: true })).includes('href="history'))
   check('a figure that was not read is left out, not zeroed', !String(recordHtml({ cases: null, anchors: facts.anchors }, { chains: ['base'], allChains: false })).includes('look-alike'))
   check('nothing read: no block', recordHtml({ cases: null, anchors: null }, { chains: ['base'], allChains: false }) === null)
   check('plain words: never "checker"', !/checker/i.test(h))
+  /** @param {number} errors */
+  const withErrors = (errors) => String(recordHtml({ cases: { opened: 9, errors, since: '2026-12-03' }, anchors: facts.anchors }, { chains: ['base'], allChains: false }))
+  check('no error: the zero is said as false flags, none of these tokens', withErrors(0).includes('<b>0</b><span>false flags: none of these tokens later turned out'))
+  check('one error: one false flag, and the words "none of these" are gone', withErrors(1).includes('<b>1</b><span>false flag: marked by us') && !withErrors(1).includes('none of these'))
+  check('several errors: false flags, and the words "none of these" are gone', withErrors(2).includes('<b>2</b><span>false flags: marked by us') && !withErrors(2).includes('none of these'))
+  const blind = String(recordHtml(recordFactsOf({ archives: [archive('base', { error: 'not loaded yet' })], anchorDays: days }), { chains: ['base'], allChains: false }))
+  check('the count not read: no false-flag card and no zero anywhere', !blind.includes('false flag') && !blind.includes('<b>0</b>') && blind.includes('daily anchor'), blind)
 }
 
 console.log('the page, served')
@@ -61,7 +68,7 @@ const blockOf = (/** @type {string} */ html) => (html.match(RECORD_SLOT) || ['']
 try {
   await app.refreshAll()
   const b = blockOf(await home())
-  check('the front page carries the block, worked out from the archive and the manifests', /<b>1<\/b><span>look-alike case opened on Base, counting since 3 December 2026/.test(b) && /<b>0<\/b><span>of those cases/.test(b) && /<b>3<\/b><span>daily anchors/.test(b), b)
+  check('the front page carries the block, worked out from the archive and the manifests', /<b>1<\/b><span>look-alike case opened on Base, counting since 3 December 2026/.test(b) && /<b>0<\/b><span>false flags: none of these/.test(b) && /<b>3<\/b><span>daily anchors/.test(b), b)
   check('no address and no wallet in it', !/0x[0-9a-fA-F]{4}/.test(b))
   for (const d of days) fs.unlinkSync(path.join(anchorDir, `manifest-${d}.json`))
   clock += 10 * 60e3

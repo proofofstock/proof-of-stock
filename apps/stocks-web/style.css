@@ -886,9 +886,9 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 .rec h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0; }
 .rec-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; list-style: none; margin: 14px 0 0; padding: 0; }
 .rec-list li { border: 1px solid var(--line); border-radius: 10px; background: var(--glass-2); padding: 14px 16px; }
-.rec-list b { display: block; font: 700 var(--fs-h2)/1.2 var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.rec-list b { display: block; font: 700 var(--fs-h2)/1.2 var(--mono); color: var(--text); }
 .rec-list span { display: block; margin-top: 6px; font: var(--fs-sm)/1.5 var(--sans); color: var(--dim); }
-.rec-check { margin: 12px 4px 0; font: var(--fs-sm)/1.6 var(--sans); color: var(--faint); }
+.rec-check { margin: 12px 0 0; font: var(--fs-sm)/1.6 var(--sans); color: var(--faint); }
 .faq { max-width: var(--w-text); margin: 64px auto 0; }
 .faq h2 { font: 700 var(--fs-h2)/1.2 var(--sans); margin: 0 0 14px; }
 .qa { border-top: 1px solid var(--line); }
