@@ -1,7 +1,8 @@
 // apps/token-page.test.mjs: /token/<TICKER>, one server-rendered page per share for search and answer engines. Pins:
 //   - the versions: every issuer list's record of the share (by ticker, widened by ISIN), each with its verdict (listed,
 //     paused, held), its full contract, the issuer's price with its age and the chain's gap from a CURRENT reading only;
-//   - answer first: the first paragraph says, one plain sentence per version, which token is whose and its contract;
+//   - answer first: a short lead says who lists a token, on which chain, the look-alike count and its time; the paragraph
+//     with one plain sentence per version, which token is whose and its contract, stays on the page after the cards;
 //   - the FAQ in the JSON-LD is the FAQ on the page, word for word, 3 to 5 questions, with a breadcrumb and dateModified;
 //   - a look-alike is its contract and what it copies, never its own symbol or name, never its deployer;
 //   - served: any case or an issuer's symbol moves to the ticker in capitals, an unknown ticker is a 404 that points to
@@ -115,8 +116,8 @@ const page = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: la, faq, dataA
   }
 }
 {
-  const first = (page.match(/<h1>[\s\S]*?<\/h1>\s*<p class="tk-answer">([\s\S]*?)<\/p>/) || [])[1] || ''
-  check('the first paragraph after the title answers which tokens are real, with each full contract', first.startsWith(`NVDA&#39;s tokens authorized by their issuers are NVDAc by Coinbase on Base at ${A}, `) && first.includes(`NVDA by Robinhood on Robinhood Chain at ${R}`) && first.includes(`by Ondo on Robinhood Chain at ${O}`) && / \(on the issuer&#39;s own published list, checked 8 Nov 2026, 13:59 UTC\); 1 look-alike flagged in the last 14 days, not authorized by the issuer, copies NVDA on Base, the only chains whose look-alikes could be counted\./.test(first) && first.includes(`NVDAc on Base is Coinbase&#39;s tokenized NVIDIA share; its contract is ${A}.`) && first.includes(`NVDA on Robinhood Chain is Robinhood&#39;s tokenized NVIDIA share; its contract is ${R}.`) && first.includes(O), first.slice(0, 300))
+  const first = (page.match(/<section id="in-words">\s*<h2>[^<]*<\/h2>\s*<p class="tk-answer">([\s\S]*?)<\/p>/) || [])[1] || ''
+  check('the paragraph kept on the page answers which tokens are real, with each full contract', first.startsWith(`NVDA&#39;s tokens authorized by their issuers are NVDAc by Coinbase on Base at ${A}, `) && first.includes(`NVDA by Robinhood on Robinhood Chain at ${R}`) && first.includes(`by Ondo on Robinhood Chain at ${O}`) && / \(on the issuer&#39;s own published list, checked 8 Nov 2026, 13:59 UTC\); 1 look-alike flagged in the last 14 days, not authorized by the issuer, copies NVDA on Base, the only chains whose look-alikes could be counted\./.test(first) && first.includes(`NVDAc on Base is Coinbase&#39;s tokenized NVIDIA share; its contract is ${A}.`) && first.includes(`NVDA on Robinhood Chain is Robinhood&#39;s tokenized NVIDIA share; its contract is ${R}.`) && first.includes(O), first.slice(0, 300))
   check('the held listing is said held, never as the issuer\'s token', first.includes(`is on Coinbase&#39;s list at ${H}, but the chain does not back that listing yet`))
   check('3 to 5 questions', faq.length >= 3 && faq.length <= 5, String(faq.length))
   check('the questions ask is it real, its contract and its gap', faq.some((f) => /^Which NVDA stock tokens are authorized by their issuer\?$/.test(f.q)) && faq.some((f) => /^What is the contract address of NVDAc on Base\?$/.test(f.q)) && faq.some((f) => /^How far is NVDAc from its reference price\?$/.test(f.q)))
@@ -146,6 +147,26 @@ const page = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: la, faq, dataA
   check('JSON-LD: a FAQPage of the same questions and answers', fp && fp.mainEntity.length === faq.length && fp.mainEntity.every((q, i) => q['@type'] === 'Question' && q.name === faq[i].q && q.acceptedAnswer.text === faq[i].a))
   check('JSON-LD: a breadcrumb home → ticker', bc && bc.itemListElement.map((x) => x.name + '@' + x.item).join() === 'Proof of Stock@https://s.example/,NVDA@https://s.example/token/NVDA')
   check('JSON-LD: dateModified is the newest data behind the page', wp.dateModified === '2026-11-08T13:59:00.000Z' && wp.breadcrumb['@id'] === bc['@id'])
+}
+
+console.log('the short lead at the top')
+{
+  const leadOf = (o) => {
+    const p = tokenPage({ ticker: 'NVDA', versions: v, lookalikes: la, faq, dataAt, missing: [], staleCo: [], now: NOW, assets: { css: 'a', docsCss: 'b' }, ...o })
+    return ((p.match(/<\/h1>\s*<div class="tk-lead">([\s\S]*?)<\/div>/) || [])[1] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+  }
+  const all = { items: la.items, unavailable: [] }
+  const whole = leadOf({ lookalikes: all })
+  check('the lead: issuers and chains, the held listing, the count and its time, no address', whole === '3 issuers list a token of NVIDIA: Coinbase on Base, Ondo on Robinhood Chain and Robinhood on Robinhood Chain. 1 more listing is held with no verdict yet. 1 look-alike flagged in the last 14 days. Checked 8 Nov 2026, 13:59 UTC. Full contracts are on the cards below.', whole)
+  check('the lead comes before the cards, and the full paragraph after them', page.indexOf('class="tk-lead"') < page.indexOf('id="versions"') && page.indexOf('id="versions"') < page.indexOf('class="tk-answer"'))
+  const one = leadOf({ lookalikes: all, versions: v.filter((x) => x.issuer === 'coinbase' && x.status !== 'held') })
+  check('one issuer is said in the singular', one.startsWith('1 issuer lists a token of NVIDIA: Coinbase on Base. '), one)
+  const partial = leadOf({})
+  check('the lead says on which chains the look-alikes were counted', partial.includes('1 look-alike flagged in the last 14 days on Base, the only chains that could be counted.'), partial)
+  const unreadLists = leadOf({ lookalikes: { items: [], unavailable: ['base', 'robinhood'] } })
+  check('look-alike lists not read are never a zero in the lead', unreadLists.includes('Look-alikes could not be counted right now.') && !unreadLists.includes('No look-alike'), unreadLists)
+  const staleAll = leadOf({ missing: ['base', 'robinhood'] })
+  check('lists not read lately: the lead names no issuer and says what was not checked', staleAll.startsWith('No token of NVIDIA is confirmed on an issuer&#39;s list right now: the list was not read lately.') && staleAll.includes('Not checked right now: Base and Robinhood Chain.'.replace(/'/g, '&#39;')) && !/Coinbase on Base/.test(staleAll), staleAll)
 }
 
 console.log('the sitemap')

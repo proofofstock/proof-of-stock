@@ -4,8 +4,9 @@
 // and how to check a token before buying it. Written for a reader that runs no script: a search engine, an answer
 // engine, an agent fetching the page. Pure: handed what the server already holds, it returns HTML.
 //
-// ⚠ ANSWER FIRST. The page opens with one plain sentence per version ("NVDAc on Base is Coinbase's token; its contract
-//   is 0x…"), because that sentence is what an answer engine quotes. The FAQ in the JSON-LD says the same things in the
+// ⚠ ANSWER FIRST. The page opens with a short lead for a person (apps/stocks-token-lead.mjs): who lists a token, on which
+//   chain, the look-alike count and its time. Lower, after the cards, one plain sentence per version ("NVDAc on Base is
+//   Coinbase's token; its contract is 0x…") stays on the page, because that sentence is what an answer engine quotes. The FAQ in the JSON-LD says the same things in the
 //   same words, built from the same values, and is shown on the page too: structured data must match what a reader sees.
 // ⚠ NO NEW NUMBERS AND NO ADVICE. Every price, age and gap comes from the in-memory readings window the passport reads;
 //   a reading older than the board's staleness is not shown as current. No word here says what to do with a gap.
@@ -17,6 +18,7 @@
 //   from another issuer and joins it. Nothing outside an issuer's list is ever a version.
 
 import { siteBar, siteFoot, DATA_CREDIT } from './stocks-nav.mjs'
+import { tokenLead } from './stocks-token-lead.mjs'
 import { escapeHtml as esc, SITE_TITLE } from '../evm/core/stocks/page-meta.mjs'
 import { marketBlock } from '../evm/core/stocks/market-block.mjs'
 import { gapBadgeHtml } from './stocks-gap-badge.mjs'
@@ -228,14 +230,20 @@ export function leadSentence ({ ticker, versions, lookalikes, dataAt = null, mis
       ? `${T} has no token confirmed as authorized by its issuer right now: the issuer list${listed.length === 1 ? ' it is' : 's they are'} on ${listed.length === 1 ? 'was' : 'were'} not read lately${checked ? ` (${checked})` : ''}`
       : `${T} has no token authorized by its issuer with a verdict right now${checked ? ` (${checked})` : ''}`
   if (!lookalikes) return head + '.'
+  const { whole, read, n } = countedLookalikes(lookalikes, missing, staleCo)
+  const count = n === 0 ? `no look-alike of ${T} was flagged in the last ${PUBLIC_WINDOW_DAYS} days` : `${n} look-alike${n === 1 ? '' : 's'} flagged in the last ${PUBLIC_WINDOW_DAYS} days, not authorized by the issuer, cop${n === 1 ? 'ies' : 'y'} ${T}`
+  if (!whole && !read.length) return `${head}; no chain's look-alikes could be counted.`
+  return `${head}; ${count}${whole ? '' : ` on ${chainsWords(read)}, the only chains whose look-alikes could be counted`}.`
+}
+
+/** The look-alikes that can be counted now, and on which chains: one rule for the lead and the full paragraph. */
+function countedLookalikes (lookalikes, missing, staleCo) {
   const whole = !lookalikes.unavailable.length && !uncheckedWords(missing, staleCo).length
   const read = Object.keys(CHAIN_LABEL).filter((c) => !lookalikes.unavailable.includes(c) && !missing.includes(c) && !staleCo.some((x) => x.chain === c))
   // Counted only on the chains named as counted (outside review, 17.12): a look-alike on a chain with a list not read
   // lately may be that issuer's new contract, so it is neither counted nor called not authorized here.
   const n = lookalikes.items.filter((i) => read.includes(i.chain)).length
-  const count = n === 0 ? `no look-alike of ${T} was flagged in the last ${PUBLIC_WINDOW_DAYS} days` : `${n} look-alike${n === 1 ? '' : 's'} flagged in the last ${PUBLIC_WINDOW_DAYS} days, not authorized by the issuer, cop${n === 1 ? 'ies' : 'y'} ${T}`
-  if (!whole && !read.length) return `${head}; no chain's look-alikes could be counted.`
-  return `${head}; ${count}${whole ? '' : ` on ${chainsWords(read)}, the only chains whose look-alikes could be counted`}.`
+  return { whole, read, n }
 }
 
 /** Whether an issuer's list on a chain was read lately: neither the chain's lists nor that co-issuer's list is stale. */
@@ -421,6 +429,20 @@ export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing:
   const listed = versions.filter((v) => v.status !== 'held')
   const head = name ? `${esc(name)} (${esc(T)})` : esc(T)
   const answer = `<p class="tk-answer">${esc(leadSentence({ ticker: T, versions, lookalikes, dataAt, missing, staleCo }))} ${versions.map((v) => esc(answerOf(v, name))).join(' ')} ${esc(othersSentence(T, missing, staleCo))}</p>`
+  // The short lead: the same "listed" and "counted" rules as the paragraph, without the addresses.
+  const named = listed.filter((v) => listReadLately(v, missing, staleCo))
+  const counted = lookalikes ? countedLookalikes(lookalikes, missing, staleCo) : null
+  const lead = tokenLead({
+    share: name || T,
+    tokens: named.map((v) => ({ issuer: ISSUER_LABEL[v.issuer] || v.issuer, chain: CHAIN_LABEL[v.chain] || v.chain, paused: v.status === 'paused' })),
+    unread: !named.length && listed.length > 0,
+    held: versions.length - listed.length,
+    unchecked: uncheckedWords(missing, staleCo),
+    lookalikes: counted && { n: counted.n, on: counted.whole ? null : counted.read.map((c) => CHAIN_LABEL[c] || c) },
+    days: PUBLIC_WINDOW_DAYS,
+    checked: checkedWords(dataAt),
+    cards: versions.length > 0,
+  })
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -438,7 +460,7 @@ export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing:
   <main class="nw-main tk-main">
     <nav class="tk-crumbs" aria-label="Breadcrumb"><a href="../">${esc(SITE_TITLE)}</a> › <span aria-current="page">${esc(T)}</span></nav>
     <h1>${head}: the issuers' tokens and their contracts</h1>
-    ${answer}
+    ${lead}
     ${missing.length ? `<p class="nw-market">${esc(missing.map((c) => CHAIN_LABEL[c] || c).join(' and '))}: the issuer list was not read lately, so its versions are not shown.</p>` : ''}
     <section id="versions">
       <h2>Every version on an issuer's list</h2>
@@ -446,6 +468,10 @@ export function tokenPage ({ ticker, versions, lookalikes, faq, dataAt, missing:
 ${versions.map(versionCard).join('\n')}
       </div>
       ${versions.some((v) => v.dex_price_usd != null || v.premium != null) ? DATA_CREDIT : ''}
+    </section>
+    <section id="in-words">
+      <h2>${esc(T)} in words, with full contracts</h2>
+      ${answer}
     </section>
     <section id="lookalikes">
       <h2>Known look-alikes of ${esc(T)}</h2>

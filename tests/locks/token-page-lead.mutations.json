@@ -7,16 +7,28 @@
   ],
   "mutations": [
     {
+      "name": "the short lead names a token from a list not read lately",
+      "find": "const named = listed.filter((v) => listReadLately(v, missing, staleCo))",
+      "replace": "const named = listed",
+      "expect": "FAIL lists not read lately: the lead names no issuer and says what was not checked"
+    },
+    {
+      "name": "the short lead's partial count reads as the whole",
+      "find": "on: counted.whole ? null : counted.read.map",
+      "replace": "on: true ? null : counted.read.map",
+      "expect": "FAIL the lead says on which chains the look-alikes were counted"
+    },
+    {
       "name": "the checked time is left out",
       "find": "const checked = when ? `checked ${when}` : ''",
       "replace": "const checked = ''",
-      "expect": "FAIL the first paragraph after the title answers which tokens are real, with each full contract"
+      "expect": "FAIL the paragraph kept on the page answers which tokens are real, with each full contract"
     },
     {
       "name": "a partial look-alike count reads as the whole",
       "find": "const whole = !lookalikes.unavailable.length && !uncheckedWords(missing, staleCo).length",
       "replace": "const whole = true",
-      "expect": "FAIL the first paragraph after the title answers which tokens are real, with each full contract"
+      "expect": "FAIL the paragraph kept on the page answers which tokens are real, with each full contract"
     },
     {
       "name": "authorized without what it means",

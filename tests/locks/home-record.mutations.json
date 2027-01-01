@@ -5,6 +5,7 @@
     { "name": "a sum with an unread chain is shown", "find": "archives.every((a) => !a.error)", "replace": "archives.length > 0", "expect": "FAIL one archive unread: no case figure at all, the anchors stay" },
     { "name": "the errors leave out the issuer's own tokens", "find": "a.record.closed_listed + a.record.closed_issuers_own", "replace": "a.record.closed_listed", "expect": "FAIL cases and errors are summed, since the earliest archive" },
     { "name": "no manifest reads as zero anchors", "find": "days.length ? { days: days.length, since: days[0] } : null", "replace": "{ days: days.length, since: days[0] || '2026-01-01' }", "expect": "FAIL no manifest is no anchor figure" },
+    { "name": "one error still reads none of these", "find": "cases.errors === 0 ?", "replace": "cases.errors <= 1 ?", "expect": "FAIL one error: one false flag, and the words \"none of these\" are gone" },
     { "name": "the line forgets the record", "find": "href=\"record\">the track record", "replace": "href=\"status\">the track record", "expect": "FAIL one line says how to check it, linking the record and the chain's own page" }
   ]
 }
