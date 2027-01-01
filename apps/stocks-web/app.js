@@ -7,7 +7,8 @@
   const $ = (s) => document.querySelector(s)
   async function api (path) {
     const r = await fetch(path, { headers: { accept: 'application/json' } })
-    if (!r.ok) throw new Error('not read')
+    // A refusal's body is read too: left unread, the browser holds the request open.
+    if (!r.ok) { await r.text().catch(() => ''); throw new Error('not read') }
     return r.json()
   }
 

@@ -1,7 +1,7 @@
 // apps/integrators-page.test.mjs: /integrators (owner, 22.12) and X-POS-On-Behalf-Of.
 //   - the page renders, and every number on it is one of the code's own constants (no other figure);
 //   - its freshness rule is the shared cache lifetime /verify itself sends;
-//   - it is in the sitemap, the footer's Company column, llms.txt and the docs index;
+//   - it is in the sitemap, the footer's Build column, llms.txt and the docs index;
 //   - the page and the Terms (docs/legal.md) say the same about resale: anyone, under the three rules, no key needed,
 //     bulk mirroring still forbidden; the HTTP reference and /openapi.json document the header with the code's bounds;
 //   - a refused header is answered before the key is charged: it leaves the key's minute untouched, and a spent key
@@ -335,8 +335,8 @@ console.log('wired in')
     const line = llms.split('\n').find((l) => l.startsWith('- [Integrators & resellers](https://proofofstock.com/integrators)')) || ''
     check('llms.txt names redistribution only as bulk, and points resellers to /integrators', redistributionWithoutBulk(llms).length === 0 && /## Use of our data[\s\S]*?bulk mirroring[\s\S]*?https:\/\/proofofstock\.com\/integrators/.test(llms), redistributionWithoutBulk(llms).join(' | '))
     check('llms.txt lists it, with the key\'s rate and the freshness rule from their constants', line.includes(`${DEFAULT_UNITS_PER_MINUTE} units a minute`) && line.includes(`older than ${RESALE_FRESH_S} seconds`), line)
-    const company = FOOT_COLUMNS.find((c) => c.label === 'Company'), dev = FOOT_COLUMNS.find((c) => c.label === 'Developers')
-    check('the footer\'s Company column links it, and Developers keeps its ten', company.links.some((l) => l.href === 'integrators') && !dev.links.some((l) => l.href === 'integrators') && dev.links.length === 10)
+    const build = FOOT_COLUMNS.find((c) => c.label === 'Build')
+    check('the footer\'s Build column links it, once', build.links.filter((l) => l.href === 'integrators').length === 1 && FOOT_COLUMNS.flatMap((c) => c.links).filter((l) => l.href === 'integrators').length === 1)
     const docs = await (await fetch(b + '/docs/', { headers: { accept: 'text/html' } })).text()
     check('the docs index links it', /href="(?:https:\/\/proofofstock\.com|\.\/\.\.)\/integrators"/.test(docs))
   } finally { await app.stop() }

@@ -59,6 +59,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   with every answer. The page now opens with that question; the resale rules are unchanged.
 - **The long sections of /integrators are closed** (30.12): the quick start stays open and each kit is one line that opens on a press or a link to it.
 - A check that no workflow of the source repository can use a billed machine, and one command that sends the cleaned public copy to a candidate branch of the public repository.
+- **A light theme, chosen with a switch in the site bar** (owner, 01.01.2027). A warm paper, with no glows and no
+  decorative shadows; the terminal is light with the page. The choice is remembered on the visitor's device.
 - **`check_before_buy` says what clears each rule it could not check.** An `unknown` now carries `unchecked_detail`: the
   rule, its reason, and `clears`: `human_only` (the token list this check reads does not say), `market_open` (the
   issuer's price has not moved since its last update and the US market is closed), `retry`, `wallet_address`, `other_issuer` or `other_rule`. `unchecked` stays as it was, and no
@@ -206,6 +208,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   match the bar's and every other tab's. The cards and lists on /status and /history widen and their running text keeps a
   70ch measure; on /scan the head, the form and the result stay centred and the three cards under them fill the column.
   A phone (760px and under) keeps its layout, and no text changed.
+- **Home page and footer redrawn** (owner, 01.01.2027). The home page is drawn in the terminal's colours and surfaces:
+  one column, each block a panel. The terminal stands right under the opening block, and the comparison follows it.
+- The footer, on every page, has the brand and the network on the left and three columns of links (Product, Build,
+  Community), then the disclaimer and the legal pages.
 - **Code comments and test names now name our own receipt check and check_before_buy plainly.** Wording only, no change in behaviour.
 - **/now opens with the rows whose issuer price is current, by the gap**; rows measured against an older issuer price
   follow under their own subheading, as in the terminal. A click on a column sorts all rows as one list.
@@ -275,6 +281,9 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     1440 px and pushed the Overview past one screen of 900 px.
   - On a phone, a chart of 11 bars or more shows every other value under its bars, today's kept, each on one line:
     a value under every one of 14 bars ran into the next. Every value still shows on a tap.
+- **Dark is what every visitor sees until they choose otherwise.** The site no longer turns light because the device
+  is set to a light theme. The embeddable widget is unchanged: it still follows its host's `data-theme`.
+- **/privacy says what the switch keeps**: the theme you chose, in your browser's local storage, only if you press it.
 - **An ordinary word is not a claim: "Root"/ROOT is a borrowed ticker, not a look-alike** (site audit, 24.12). When a
   token's name and symbol are one and the same ordinary word, equal to the ticker (`Root`/`ROOT`, `Snap`/`SNAP`,
   `Vale`/`VALE`), nothing in it points at the share: it is counted as `ticker` and no longer published, under
@@ -391,6 +400,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   1280, two a row on a phone) ran past its bottom; tighter lines, no row gap and a smaller spark fit it at 112 px. The
   layout test now measures every period's tiles, not only the one the page opens on, and checks that the values left
   out under the bars on a phone are out of the accessibility tree too.
+- **The tab icon is the shield alone on every page** (owner, 01.01.2027). Some pages named only the opaque logo, which
+  a browser drew as the shield inside a black square.
 - **Two test suites no longer fail on a busy machine.** The visit counter's midnight timer is checked on the test's own clock
   and timer. The landing browser test waits for the page's own state (frames drawn, fonts in, animations ended) instead of
   fixed sleeps, and reads at a reading pace on the hold's own clock. Tests only: the site and the counter are unchanged.
@@ -621,6 +632,12 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   too old to rely on is marked on the home page's price tape and terminal and in the
   `list_largest_gaps` MCP text, and ranks below every gap against a current price. `/api/overview` rows carry
   `reference_updated_at` and `reference_held`.
+- **The terminal holds still while it checks** (owner, 01.01.2027). A new token or amount shows placeholders in the
+  shape of the answer, and the page under the terminal does not move up and back. Nothing of the last token's or
+  amount's answer is read while the next one is on its way.
+- A check with no answer after 6 seconds says so and offers to try again; after 30 seconds it is given up on.
+- A refused or failed check of a new amount no longer shows the last amount's answer under it: whose token it is
+  stays, and the price waits.
 - **One token that burns its gas no longer voids what the others in a list said of themselves** (28.12). After the pool
   sweep, the other readers of strangers' tokens use the same gas-limited read (`scripts/stocks/text-read-all.mjs`): the
   symbol sweep, the `text_evidence` of new cases, and the look-alikes' decimals for `/tokenlist-impostors.json`. Each asked

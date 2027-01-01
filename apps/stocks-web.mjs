@@ -99,7 +99,7 @@ import { loadTerminal, createFieldRoute } from './stocks-terminal-switch.mjs'
 import { readTerminalFiles, screenData, terminalShell } from './stocks-terminal-frame.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, ADDRESSES_PER_UNIT, toolsFor, withSignedArgs, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
-import { siteBar, siteFootCols, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
+import { siteBar, siteFootBrand, siteFootCols, siteFootLegal, siteFootLine, siteFootNote, withoutSecurityLink } from './stocks-nav.mjs'
 import { installPlaceholders } from './mcp-install-links.mjs'
 import { buildTokenList, tokenListProblems, TOKEN_LIST_PATH } from './stocks-tokenlist.mjs'
 import { buildDenylist, denylistProblems, isDenylistEntry, PUBLISHED_KINDS, buildDecisionsLog, DENYLIST_PATH, DECISIONS_PATH } from './stocks-denylist.mjs'
@@ -274,6 +274,7 @@ const STATIC = Object.freeze({
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/docs.css': ['docs.css', 'text/css; charset=utf-8'],
+  '/home.css': ['home.css', 'text/css; charset=utf-8'],
   '/docs.js': ['docs.js', 'text/javascript; charset=utf-8'],
   '/beacon.js': ['beacon.js', 'text/javascript; charset=utf-8'],
   '/ripples.js': ['ripples.js', 'text/javascript; charset=utf-8'],
@@ -311,6 +312,8 @@ const STATIC = Object.freeze({
   // The worker itself, sw.js, is served on its own below: it carries the files' version and is never cached.
   '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
   '/pwa.js': ['pwa.js', 'text/javascript; charset=utf-8'],
+  // The visitor's theme (dark unless they chose light): every page's head loads it (send, withTheme).
+  '/theme.js': ['theme.js', 'text/javascript; charset=utf-8'],
   '/offline.html': ['offline.html', 'text/html; charset=utf-8'],
   '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
   '/icons/icon-512.png': ['icons/icon-512.png', 'image/png'],
@@ -1104,7 +1107,7 @@ export function createStocksWeb ({
   const swSource = fs.readFileSync(path.join(STATIC_DIR, 'sw.js'), 'utf8')
   const swVersion = crypto.createHash('sha256').update(swSource + SW_FILES.map((k) => k + ':' + version(k)).join(' ')).digest('hex').slice(0, 12)
   const swBody = Buffer.from(swSource.replace("'__SW_VERSION__'", `'${swVersion}'`)
-    .replace("const PRECACHE = [OFFLINE, 'style.css', 'icons/icon-192.png']", `const PRECACHE = [OFFLINE, 'style.css?v=${version('/style.css')}', 'icons/icon-192.png?v=${version('/icons/icon-192.png')}']`))
+    .replace("const PRECACHE = [OFFLINE, 'style.css', 'icons/icon-192.png', 'theme.js']", `const PRECACHE = [OFFLINE, 'style.css?v=${version('/style.css')}', 'icons/icon-192.png?v=${version('/icons/icon-192.png')}', 'theme.js?v=${version('/theme.js')}']`))
   // The lab's stylesheet is served under /lab only, with the page, so nothing of the lab answers while it is off.
   const labCss = fs.readFileSync(path.join(STATIC_DIR, 'lab.css'))
   const labCssV = crypto.createHash('sha256').update(labCss).digest('hex').slice(0, 12)
@@ -1114,13 +1117,14 @@ export function createStocksWeb ({
   const GUARD_KEYS = Object.keys(STATIC).filter((k) => k.startsWith('/guard/'))
   const guardVersion = crypto.createHash('sha256').update(Buffer.concat(GUARD_KEYS.map((k) => static_[k].body))).digest('hex').slice(0, 12)
   const terminalFiles = readTerminalFiles()
-  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="motion.js"', `src="motion.js?v=${version('/motion.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
+  static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('href="home.css"', `href="home.css?v=${version('/home.css')}"`).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="motion.js"', `src="motion.js?v=${version('/motion.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`).replace('src="theme.js"', `src="theme.js?v=${version('/theme.js')}"`)
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
     .replaceAll('__MCP_URL__', publicOrigin + publicPath + '/mcp').replaceAll('__VERSION__', appVersion).replaceAll('__RELEASED__', dayWords(docsDay))
     // The footer's columns and line, the same as every other page's (apps/stocks-nav.mjs). The exam is named in the hero
     // card's Proof since the home cut (heroCardFor below).
-    .replace('<!--site-foot-cols-->', () => siteFootCols({ root: './', home: true })).replace('<!--site-foot-line-->', () => siteFootLine())
+    .replace('<!--site-foot-brand-->', () => siteFootBrand()).replace('<!--site-foot-cols-->', () => siteFootCols({ root: './', home: true })).replace('<!--site-foot-note-->', () => siteFootNote())
+    .replace('<!--site-foot-line-->', () => siteFootLine()).replace('<!--site-foot-legal-->', () => siteFootLegal({ root: './' }))
     .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '')
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
     .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
@@ -1130,7 +1134,7 @@ export function createStocksWeb ({
   <script type="module" src="${terminalFiles.path('terminal-next.js')}"></script>`)
     .replace('<!--terminal-->', () => terminalShell()))
   // The "no network" page names its stylesheet and icon at their version, like the landing.
-  static_['/offline.html'].body = Buffer.from(String(static_['/offline.html'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace('src="icons/icon-192.png"', `src="icons/icon-192.png?v=${version('/icons/icon-192.png')}"`))
+  static_['/offline.html'].body = Buffer.from(String(static_['/offline.html'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace('src="icons/icon-192.png"', `src="icons/icon-192.png?v=${version('/icons/icon-192.png')}"`).replace('src="theme.js"', `src="theme.js?v=${version('/theme.js')}"`))
   // What crawlers and link previews read: the preview image and logo by content hash (a new image is a new URL, so
   // X and Telegram fetch it again), robots.txt and the head tags every page gets.
   const site = publicOrigin + publicPath
@@ -2024,6 +2028,27 @@ export function createStocksWeb ({
     return false
   }
 
+  // The theme script (stocks-web/theme.js), last in the head and not deferred: the visitor's choice is on the page before
+  // its first paint. The landing and the offline page name it themselves.
+  function withTheme (html, sub) {
+    if (/<script src="[^"]*theme\.js/.test(html)) return html
+    return html.replace('</head>', () => `<script src="${rootFrom(sub)}theme.js?v=${version('/theme.js')}"></script>\n</head>`)
+  }
+
+  // The tab's icon on every page: the transparent shield, not the opaque logo.png the head tags name for search results
+  // and home screens (alone, a browser drew the shield in a black square). A page that names an SVG icon of its own (the
+  // same shield) keeps it; any other is given favicon.svg, declared last and for any size, relative to its depth.
+  function withIcon (html, sub) {
+    if (html.includes('<link rel="icon" type="image/svg+xml"')) return html
+    return html.replace('</head>', () => `<link rel="icon" type="image/svg+xml" sizes="any" href="${rootFrom(sub)}favicon.svg">\n</head>`)
+  }
+  // What every HTML page of the site gets in its head as it is sent.
+  function withSiteHead (html, requested) {
+    const path = String(requested || '').split('?')[0]
+    const sub = path.startsWith(BASE_PATH + '/') ? path.slice(BASE_PATH.length) : path
+    return withTheme(withIcon(html, sub), sub)
+  }
+
   function send (res, status, body, type = 'application/json; charset=utf-8', extra = {}) {
     // An answer made before its payment (apps/answer-first.mjs): kept as the route wrote it, sent by answerThenCharge.
     if (res instanceof HeldAnswer) { res.sent = [status, body, type, extra]; return }
@@ -2035,6 +2060,9 @@ export function createStocksWeb ({
       else if (body.jsonrpc && body.error && typeof body.error === 'object') body = { ...body, error: { ...body.error, data: { ...(body.error.data || {}), ...codeFields(isErrorCode(body.error.data?.code) ? body.error.data.code : errorCodeOf(status)) } } }
     }
     if (!securityServed && typeof body === 'string' && /^text\/html/.test(type)) body = withoutSecurityLink(body)
+    // Every page of the site gets its icon and its theme script (the landing and the offline page are read as buffers).
+    // Not the widget's frame: it is a card on another site's page, its theme is that site's data-theme.
+    if (/^text\/html/.test(type) && (typeof body === 'string' || Buffer.isBuffer(body)) && extra['content-security-policy'] !== WIDGET_FRAME_CSP) body = withSiteHead(String(body), res.req.url)
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))
     // A route whose answer decides about a token (countUse below) keeps that answer's verdict classes for its row.
     if (res.countVerdicts && status < 400 && body && typeof body === 'object' && !Buffer.isBuffer(body)) res.verdicts = verdictsOf(body)

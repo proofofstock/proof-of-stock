@@ -32,8 +32,8 @@
     },
     {
       "name": "no noindex",
-      "find": "  <meta name=\"robots\" content=\"noindex\">\n  <meta name=\"theme-color\" content=\"#08090c\" media",
-      "replace": "  <meta name=\"theme-color\" content=\"#08090c\" media",
+      "find": "  <meta name=\"robots\" content=\"noindex\">\n  <meta name=\"theme-color\" content=\"#08090c\">",
+      "replace": "  <meta name=\"theme-color\" content=\"#08090c\">",
       "expect": "FAIL the page has its title, its heading and noindex"
     },
     {

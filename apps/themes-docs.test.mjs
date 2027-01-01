@@ -1,8 +1,9 @@
 // apps/themes-docs.test.mjs: the site in a light theme, and docs that read comfortably (owner, 07.12: the site as an
 // app in both themes; on /docs "wider, a larger and more readable font").
-//   - Light follows the device's own setting; the dark site is unchanged. Body text, dim and faint text keep at least
-//     4.5:1 on every surface they sit on, in both themes, computed here from the CSS itself.
-//   - The browser's own bar takes the page's colour in each theme (a theme-color meta per scheme).
+//   - Light is the visitor's own choice (owner, 01.01.2027), never the device's setting; the dark site is unchanged.
+//     Body text, dim and faint text keep at least 4.5:1 on every surface they sit on, in both themes, computed here
+//     from the CSS itself.
+//   - A page names one theme-color, the dark page's; theme.js turns it warm (apps/themes.test.mjs).
 //   - Docs prose: 18px sans-serif on a desktop with a line height near 1.6, a line that stops near 78 characters,
 //     at least 16px on a phone; code stays monospace; a table scrolls inside its own box instead of the page.
 //   - A heading with quotes in it reads as quotes in the "On this page" list, not as &quot;.
@@ -33,9 +34,8 @@ const rule = (text, selector, from = 0) => { const i = text.indexOf(selector + '
 console.log('the light theme')
 {
   const darkRoot = vars(rule(css, ':root'))
-  const lightAt = css.indexOf('@media (prefers-color-scheme: light) {')
-  const light = vars(rule(css, ':root', lightAt))
-  check('light follows the device setting, in a media query of its own; the dark :root comes first and stays the default', lightAt > css.indexOf(':root {') && /:root \{ color-scheme: dark; \}/.test(css) && /:root \{ color-scheme: light;/.test(css))
+  const light = vars(rule(css, ':root[data-theme="light"]'))
+  check('light is the visitor\'s own choice: the dark :root comes first and stays the default, nothing follows the device', css.indexOf(':root[data-theme="light"] {') > css.indexOf(':root {') && /:root \{ color-scheme: dark;/.test(css) && /:root\[data-theme="light"\] \{ color-scheme: light;/.test(css) && !/prefers-color-scheme/.test(css + docsCss))
   check('the light palette sets every colour text and surfaces use', ['ink', 'glass', 'glass-2', 'line', 'text', 'dim', 'faint', 'accent-hi', 'ok', 'bad', 'warn'].every((k) => light[k]), JSON.stringify(light))
   for (const [name, p] of [['dark', darkRoot], ['light', light]]) {
     for (const fg of ['text', 'dim', 'faint']) {
@@ -49,26 +49,26 @@ console.log('the light theme')
       check(`${name}: --${fg} on the page is at least 4.5:1`, r >= 4.5, `${p[fg]} on ${p.ink}: ${r.toFixed(2)}`)
     }
   }
-  // The price tape over the terminal (back since 25.12) is part of the same dark window.
-  check('the terminal, the tape over it and the chips stay a dark window on a light page', /\.term, \.tape, \.term-try[^{]*\{ color-scheme: dark; --ink: #050608;/.test(css))
+  // Owner, 01.01.2027: on the warm paper the terminal is light too (apps/themes.test.mjs holds its colours).
+  check('no rule puts a dark window back on the light page', !/\.term, \.tape, \.term-try/.test(css))
 }
 
 console.log('the docs in both themes')
 {
   const darkDx = vars(rule(docsCss, 'body.dx'))
-  const lightDx = vars(rule(docsCss, 'body.dx', docsCss.lastIndexOf('@media (prefers-color-scheme: light) {')))
+  const lightDx = vars(rule(docsCss, ':root[data-theme="light"] body.dx'))
   const darkBg = (rule(docsCss, 'body.dx').match(/background: (#[0-9a-f]{6})/) || [])[1]
-  const lightBg = (rule(docsCss, 'body.dx', docsCss.lastIndexOf('@media (prefers-color-scheme: light) {')).match(/background: (#[0-9a-f]{6})/) || [])[1]
+  const lightBg = vars(rule(css, ':root[data-theme="light"]')).ink
   check('docs prose colour (--soft) is at least 7:1 on the docs page, dark and light', darkBg && lightBg && ratio(darkDx.soft, darkBg) >= 7 && ratio(lightDx.soft, lightBg) >= 7, `dark ${darkDx.soft} on ${darkBg}, light ${lightDx.soft} on ${lightBg}`)
   check('...and on a docs panel', ratio(darkDx.soft, darkDx.panel) >= 7 && ratio(lightDx.soft, lightDx.panel) >= 7)
 }
 
-console.log('the browser bar takes the page colour in each theme')
+console.log('the browser bar takes the page colour')
 {
   const pages = ['./stocks-web/index.html', './stocks-web/offline.html', './stocks-docs.mjs', './stocks-status.mjs', './stocks-history.mjs', './stocks-api-page.mjs', './stocks-demo-page.mjs', './stocks-lab-page.mjs', './stocks-agent-test-page.mjs']
   for (const p of pages) {
     const s = read(p)
-    check(`${p}: a theme-color for dark and one for light, none without a scheme`, /<meta name="theme-color" content="#[0-9a-f]{6}" media="\(prefers-color-scheme: dark\)">/.test(s) && /<meta name="theme-color" content="#f4f6f9" media="\(prefers-color-scheme: light\)">/.test(s) && !/<meta name="theme-color" content="#[0-9a-f]{6}">/.test(s))
+    check(`${p}: one theme-color, the dark page's, none tied to the device's scheme`, /<meta name="theme-color" content="#[0-9a-f]{6}">/.test(s) && !/<meta name="theme-color"[^>]*media=/.test(s))
   }
 }
 

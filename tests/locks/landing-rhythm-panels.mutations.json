@@ -1,0 +1,23 @@
+{
+  "_finding": "01.01 (the approved prototype): the landing's sections are panels 16 px apart, each with its own edge and no divider line. Measured in a browser at 390 and 1280.",
+  "target": "apps/stocks-web/home.css",
+  "runner": [
+    "node",
+    "apps/landing-rhythm-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the panels drift apart",
+      "find": "box-sizing: border-box; margin-top: 16px;",
+      "replace": "box-sizing: border-box; margin-top: 90px;",
+      "expect": "FAIL 1280: every section stands one gap below the last"
+    },
+    {
+      "name": "a panel loses its edge",
+      "find": "border: 1px solid var(--hm-rule); border-radius: 18px;",
+      "replace": "border: 0; border-radius: 18px;",
+      "expect": "FAIL 390: each is a panel of its own"
+    }
+  ],
+  "timeoutMs": 420000
+}

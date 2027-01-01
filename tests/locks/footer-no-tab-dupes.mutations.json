@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 23.11: the footer repeated what the bar carries. Since 09.12 the landing's footer is the shared one (four columns and the line, written in by the server) around the landing's own lead and icons; the lead must not repeat what the columns carry, and the placeholders must stay where the server fills them. Owner, 09.12: the icon row also carries an Email button to hello@, beside the bot and before GitHub.",
+  "_finding": "Owner, 23.11: the footer repeated what the bar carries. Since 09.12 the landing's footer is the shared one (brand, columns, disclaimer, line and legal pages, written in by the server) before the landing's icons; the brand part must not repeat what the columns carry, and the placeholders must stay where the server fills them. Owner, 09.12: the icon row also carries an Email button to hello@, beside the bot and before GitHub.",
   "target": "apps/stocks-web/index.html",
   "runner": [
     "node",
@@ -8,15 +8,15 @@
   "mutations": [
     {
       "name": "the lead repeats the Impostors link",
-      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-cols-->",
-      "replace": "        </div>\n      </div>\n      <nav class=\"foot-nav\"><a class=\"foot-link\" href=\"impostors\">Impostor Report</a></nav>\n    </div>\n    <!--site-foot-cols-->",
-      "expect": "FAIL the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)"
+      "find": "    <!--site-foot-cols-->\n",
+      "replace": "    <nav class=\"foot-nav\"><a class=\"foot-link\" href=\"impostors\">Impostor Report</a></nav>\n    <!--site-foot-cols-->\n",
+      "expect": "FAIL the shared brand carries no links"
     },
     {
       "name": "the landing loses its columns",
       "find": "    <!--site-foot-cols-->\n",
       "replace": "",
-      "expect": "FAIL the landing footer: its lead"
+      "expect": "FAIL the landing footer: the shared brand"
     },
     {
       "name": "the landing loses the shared line",
@@ -26,9 +26,9 @@
     },
     {
       "name": "the lead repeats llms.txt",
-      "find": "        </div>\n      </div>\n    </div>\n    <!--site-foot-cols-->",
-      "replace": "        </div>\n      </div>\n      <a class=\"foot-link\" href=\"llms.txt\">llms.txt</a>\n    </div>\n    <!--site-foot-cols-->",
-      "expect": "FAIL the landing lead carries no links: the feeds and the badge are rows in Developers, the methodology one in Trust (owner, 12.12)"
+      "find": "    <!--site-foot-cols-->\n",
+      "replace": "    <a class=\"foot-link\" href=\"llms.txt\">llms.txt</a>\n    <!--site-foot-cols-->\n",
+      "expect": "FAIL the shared brand carries no links"
     },
     {
       "name": "the Email icon is dropped",

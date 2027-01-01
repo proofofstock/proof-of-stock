@@ -422,8 +422,7 @@ export function impostorsPage ({ chains, chain = null, sort = 'recent', row = nu
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${esc(meta.title)}</title>
   <meta name="description" content="${esc(meta.description)}">
-  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08090c">
   <link rel="alternate" type="application/json" href="api/impostors" title="The look-alike list (JSON)">
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">

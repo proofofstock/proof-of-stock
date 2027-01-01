@@ -10,7 +10,7 @@
       "name": "the hero goes back to the text column",
       "find": "max-width: calc(var(--w-wide) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }",
       "replace": "max-width: var(--w-text); margin-left: auto; margin-right: auto; }",
-      "expect": "FAIL 1440: the headline takes at most three lines"
+      "expect": "FAIL 1440: the card stands beside the headline, the hero as wide as the page's wide column"
     },
     {
       "name": "the hero alone falls out of the wide column",

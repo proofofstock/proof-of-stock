@@ -35,3 +35,10 @@
 .at-points.at-wide { max-width: 76ch; margin: 0 0 16px; }
 .ap-ask code, .ap-params code { font: var(--fs-code)/1.4 var(--mono); color: #c9d8ff; overflow-wrap: anywhere; }
 .ap-ex pre#at-prompt { white-space: pre-wrap; }
+
+/* Light (the visitor's own choice, style.css): the pale greens, ambers and blues in the warm tokens. */
+:root[data-theme="light"] .at-pass, :root[data-theme="light"] .at-tasks tr.ok td:last-child { color: var(--ok); }
+:root[data-theme="light"] .at-fail, :root[data-theme="light"] .at-retake, :root[data-theme="light"] .at-example, :root[data-theme="light"] .at-tasks tr.no td:last-child { color: var(--warn); }
+:root[data-theme="light"] .at-pass.at-aged, :root[data-theme="light"] .at-tasks th, :root[data-theme="light"] .at-small { color: var(--faint); }
+:root[data-theme="light"] .at-limits, :root[data-theme="light"] .at-label { color: var(--dim); }
+:root[data-theme="light"] .ap-ask code, :root[data-theme="light"] .ap-params code { color: var(--accent-hi); }

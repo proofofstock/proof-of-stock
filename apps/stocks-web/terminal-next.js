@@ -129,8 +129,33 @@ function learn (v) {
 // ---------- the answer for a person ----------
 /** @param {string} ic @param {string} tone @param {string} title @param {string} text */
 const verdict = (ic, tone, title, text) => h('div', { class: 'tn-vd tn-b-' + tone }, icon(ic, tone), h('div', null, h('h2', { class: 'tn-h' }, title), h('p', { class: 'tn-sub' }, text)))
-/** @param {string} what @param {string} text */
-const checking = (what, text) => h('div', { class: 'tn-vd tn-b-plain', 'aria-busy': 'true' }, icon('wait', 'plain'), h('div', null, h('h2', { class: 'tn-h' }, `Checking ${what}\u2026`), h('p', { class: 'tn-sub' }, text)))
+/** @param {string} what @param {Node|string} text */
+const checking = (what, text) => h('div', { class: 'tn-vd tn-b-plain', 'aria-busy': 'true' }, icon('wait', 'plain'), h('div', null, h('h2', { class: 'tn-h' }, `Checking ${what}\u2026`), typeof text === 'string' ? h('p', { class: 'tn-sub' }, text) : text))
+// ---------- the room of an answer on its way ----------
+// ⚠ NOTHING OF ANOTHER QUESTION IS READ WHILE ONE IS ASKED. A placeholder (.tn-ph, terminal-next.css) is `visibility:hidden`
+//   with a bar over it: it takes the room, and its words are neither seen, read out, focused nor clicked.
+/** The second verdict of a check on its way: its words, then, after a while, that it is slow, with a way to ask again. @param {View} v @param {string} what @param {Node|string} text */
+const pending = (v, what, text) => checking(what, v.slow ? h('p', { class: 'tn-sub' }, 'No answer after 6 seconds. ', h('button', { type: 'button', class: 'tn-link', 'data-k': 'slow', onclick: () => refresh(true) }, 'Try again')) : text)
+/** One placeholder as wide as a share of its place. @param {string} tag @param {string} [cls] */
+const blank = (tag, cls = '') => h(tag, { class: ('tn-ph ' + cls).trim(), 'aria-hidden': 'true' }, '\u00a0')
+/** The cards with the amount field in them: the field stays where it is, whatever stands around it. @param {(Node|null)[]} under @param {Node} [beside] */
+function amountCard (under, beside) {
+  put(pay, [field.el, ...under])
+  put(two, [pay, beside ?? null])
+  return two
+}
+/** A refused amount: whose token it is, and the field to name another. @param {View} v @param {Identity} id @param {Token} t */
+function refusedCard (v, id, t) {
+  const card = firstCard(v, id, t)
+  card.splice(1, 0, amountCard([]))
+  return card
+}
+/** An answer's shape with nothing in it, for a token or words whose answer is not here yet. @param {View|null} v @param {string} what @param {string} text */
+const skeleton = (v, what, text) => [
+  h('div', { class: 'tn-vs' }, v ? pending(v, what, text) : checking(what, text), h('div', { class: 'tn-vd tn-b-plain', 'aria-hidden': 'true' }, blank('p', 'tn-ph-w'))),
+  amountCard([blank('div', 'tn-ph-big'), blank('div', 'tn-ph-big')], h('div', { class: 'tn-card tn-facts', 'aria-hidden': 'true' }, [0, 1, 2, 3, 4].map(() => blank('p')))),
+  blank('div', 'tn-ph-big'), blank('div', 'tn-ph-big'),
+]
 const PRICE_READS = 'A live quote, the pool and the issuer\'s price'
 /** @param {string} href @param {string} text @param {string} [cls] @param {string} [key] its name while its words change */
 const out = (href, text, cls = '', key = text) => h('a', { 'data-k': key, class: ('tn-btn ' + cls).trim(), href, target: '_blank', rel: 'noopener noreferrer nofollow' }, text, h('span', { class: 'i i-ext', 'aria-hidden': 'true' }))
@@ -238,6 +263,7 @@ function asOf (v, k) {
  */
 function swaps (v, k) {
   const a = /** @type {Answer} */ (k.body)
+  if (v.state === 'asking') return swapRoom(k)
   if (v.state !== 'answered' || field.amount() !== k.q.usd) return []
   if (!a.quote || a.decision === 'deny') return []
   const good = a.decision === 'allow' && live(v, k), quoted = a.quote.source
@@ -246,26 +272,36 @@ function swaps (v, k) {
     .map((s) => out(s.href, `${good && s.on ? 'Swap on' : 'Open'} ${s.venue}`, good && s.on ? 'tn-main-b' : '', s.venue))
 }
 
+/** The room of the last answer's swap links, with no link in it. @param {Kept} k */
+function swapRoom (k) {
+  const a = /** @type {Answer} */ (k.body)
+  if (a.decision === 'deny' || !a.quote) return []
+  return walletLinks({ chain: a.chain, address: a.token.toLowerCase(), listed: true }).map((s) => h('span', { class: 'tn-btn tn-ph', 'aria-hidden': 'true' }, `Open ${s.venue}`))
+}
 /** @param {View} v @param {Kept} k @param {Identity} id */
 function realCard (v, k, id) {
   const a = /** @type {Answer} */ (k.body), own = W.chains[a.chain].issuer, asking = v.state === 'asking', of = forWhich(k), p = M.priceOf(a, W, id, Date.now(), over(k))
-  const right = asking ? checking(M.amount(usd), PRICE_READS)
+  const ph = asking ? ' tn-ph' : ''
+  // While another amount is asked the card keeps its shape: what the amount changes stands as a placeholder.
+  const right = asking ? pending(v, M.amount(usd), h('p', { class: 'tn-sub tn-ph' }, p ? p.text : PRICE_READS))
     : p == null ? null : verdictOf(a, calm(v, of && !`${p.title} ${p.text}`.includes(M.amount(a.usd)) ? { ...p, text: `For ${M.amount(a.usd)}: ${p.text}` } : p))
   const q = M.quoteOf(a, W)
   // The amount is always named: the field may hold another one by now.
-  const got = h('div', { class: 'tn-get' + (asking ? ' tn-old' : '') }, `For ${M.amount(asking ? usd : a.usd)} you get `, h('strong', null, asking ? '\u2026' : q.out == null ? 'no quote' : `${M.tokens(q.out)} ${a.symbol ?? ''}`), h('em', null, asking ? '\u00a0' : q.words))
-  const rows = asking ? [] : M.unreadRows(a, W, p)
-  put(pay, [field.el, got, asking ? h('div', { class: 'tn-gauge tn-old' }, h('span', { class: 'tn-track' }), h('span', { class: 'tn-mid' })) : gauge(q, own)])
-  put(two, [pay, h('div', { class: 'tn-card tn-facts' }, h('dl', null, M.factsOf(a).map((f) => h('div', null, h('dt', null, f.k + (!asking && f.k === 'Least you get' ? of : '')), h('dd', { class: 'tn-c-' + f.tone }, asking && f.k === 'Least you get' ? '\u2026' : f.v)))))])
+  const got = h('div', { class: 'tn-get' }, `For ${M.amount(asking ? usd : a.usd)} you get `, h('strong', { class: ph.trim() }, q.out == null ? 'no quote' : `${M.tokens(q.out)} ${a.symbol ?? ''}`), h('em', { class: ph.trim() }, q.words))
+  const rows = M.unreadRows(a, W, p)
+  const scale = gauge(q, own)
+  scale?.classList.toggle('tn-ph', asking)
+  put(pay, [field.el, got, scale])
+  put(two, [pay, h('div', { class: 'tn-card tn-facts' }, h('dl', null, M.factsOf(a).map((f) => h('div', null, h('dt', null, f.k + (!asking && f.k === 'Least you get' ? of : '')), h('dd', { class: 'tn-c-' + f.tone + ph }, f.v)))))])
   return [
     h('div', { class: 'tn-vs' }, verdict('real', 'good', id.title, id.text), right),
     two,
     unknownMultiplier(a),
     h('div', { class: 'tn-act' }, swaps(v, k), outside(a.chain, a.token), sharePage(a.symbol, own)),
     addressRow(a.chain, a.token),
-    rows.length ? h('details', { class: 'tn-more tn-not' }, h('summary', null, h('span', { class: 'i i-chev', 'aria-hidden': 'true' }), 'Also not confirmed' + of), h('ul', { class: 'tn-unread' }, rows.map((r) => h('li', null, h('b', null, r.what), h('span', null, r.clears))))) : null,
+    rows.length ? h('details', { class: 'tn-more tn-not' }, h('summary', null, h('span', { class: 'i i-chev', 'aria-hidden': 'true' }), 'Also not confirmed' + (asking ? '' : of)), h('ul', { class: 'tn-unread' + ph }, rows.map((r) => h('li', null, h('b', null, r.what), h('span', null, r.clears))))) : null,
     moreOf(a.chain, a.token),
-    asking ? null : asOf(v, k),
+    asking ? h('p', { class: 'tn-asof tn-ph', 'aria-hidden': 'true' }, `Checked ${M.clock(k.at, Date.now())}.`) : asOf(v, k),
     fine(a.chain),
   ]
 }
@@ -288,7 +324,7 @@ function firstCard (v, id, t) {
   if (id.kind === 'imitates') return fakeCard(v, t, null, id)
   return [
     h('div', { class: 'tn-vs' }, verdict(id.kind === 'real' ? 'real' : id.kind === 'contradicted' ? 'no' : 'ask', id.tone, id.title, id.text),
-      tr ? verdict('wait', 'wait', `The price for ${M.amount(usd)} has to wait`, tr.limited ? said(tr) : `${said(tr)} ${whenAgain(tr)}`) : checking(M.amount(usd), PRICE_READS)),
+      tr ? verdict('wait', 'wait', `The price for ${M.amount(usd)} has to wait`, tr.limited ? said(tr) : `${said(tr)} ${whenAgain(tr)}`) : pending(v, M.amount(usd), PRICE_READS)),
     h('div', { class: 'tn-act' }, tr ? retry(v) : null, outside(t.chain, t.token), id.kind === 'real' ? sharePage(t.symbol, W.chains[t.chain].issuer) : null),
     addressRow(t.chain, t.token),
     moreOf(t.chain, t.token),
@@ -345,7 +381,7 @@ function otherCard (v, k, id) {
     }).catch(() => {})
   }
   return [
-    h('div', { class: 'tn-vs' + (p ? '' : ' tn-one') }, verdict(id.kind === 'contradicted' ? 'no' : 'ask', id.tone, id.title, id.text), p ? verdictOf(a, p) : null),
+    h('div', { class: 'tn-vs' + (p ? '' : ' tn-one') }, verdict(id.kind === 'contradicted' ? 'no' : 'ask', id.tone, id.title, id.text), !p ? null : v.state === 'asking' ? pending(v, M.amount(usd), h('p', { class: 'tn-sub tn-ph' }, p.text)) : verdictOf(a, p)),
     h('div', { class: 'tn-act' }, sib, outside(c, a.token)),
     addressRow(c, a.token),
     moreOf(c, a.token),
@@ -453,21 +489,36 @@ function drawTabs () {
   const row = $('tn-hist'), on = row.querySelector('[aria-pressed=true]')
   if (on) row.scrollLeft = Math.max(0, Math.min(on.offsetLeft - row.offsetLeft - 8, row.scrollWidth))
 }
+/** While an answer is on its way the frame is no shorter than the one it replaces, so nothing under it moves up and back.
+ *  Called before a redraw, when the old answer still stands; given back with the answer, the refusal or the time-out. */
+function holdRoom () {
+  const box = $('tn-out'), loading = seeking ? !seeking.done : now != null && view?.state === 'asking'
+  box.toggleAttribute('data-loading', loading)
+  if (!loading) box.style.minHeight = ''
+  else if (box.dataset.card === '1' && !box.style.minHeight) box.style.minHeight = box.offsetHeight + 'px'
+}
 function draw () {
+  holdRoom()
   drawTabs()
   // The list's room is kept while it is read (terminal-next.css): without it everything under the frame moves down.
   $('tn-out').dataset.view = !now && !seeking && place === 'gaps' ? 'gaps' : ''
   for (const b of document.querySelectorAll('#tn [data-who]')) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).dataset.who === who))
   if (expiry) { clearTimeout(expiry); expiry = null }
   // While words or an address are being looked up, the card that stood is not their answer.
-  if (seeking) return void $('tn-out').replaceChildren(seeking.done ? h('p', { class: 'tn-dim' }, `Nothing opened for \u201c${seeking.text}\u201d.` + (hits.length ? ' Choose from the list under the line.' : '')) : checking(seeking.text, 'The issuers\u2019 lists'))
-  if (!now) return void (place === 'help' ? help() : place === 'impostors' ? impostors() : gaps())
+  if (seeking) return void $('tn-out').replaceChildren(...(seeking.done ? [h('p', { class: 'tn-dim' }, `Nothing opened for \u201c${seeking.text}\u201d.` + (hits.length ? ' Choose from the list under the line.' : ''))] : skeleton(null, seeking.text, 'The issuers\u2019 lists')))
+  if (!now) { delete $('tn-out').dataset.card; return void (place === 'help' ? help() : place === 'impostors' ? impostors() : gaps()) }
   const v = view, box = $('tn-out')
   if (!v) return
+  box.dataset.card = '1'
   const k = v.answer, open_ = Boolean(box.querySelector('.tn-not[open]')), id = k ? M.identityOf(k.body, W, now) : first?.key === now.chain + now.token ? first.id : null
-  put(box, k && id ? [banner(v), ...(who === 'agent' ? agentCard(v, k) : id.kind === 'real' ? realCard(v, k, id) : id.kind === 'imitates' ? fakeCard(v, now, k, id) : otherCard(v, k, id))]
-    : id && who === 'human' ? firstCard(v, id, now)
-      : [v.state === 'asking' ? checking(labelOf(now), `The issuer lists, the pool and a live quote on ${chainLabel(now.chain)}`) : banner(v), who === 'agent' && v.q ? requestCard(v.q) : null])
+  // A refused amount never leaves another amount's verdict and price under it: whose token it is stays, and the price waits.
+  const other = v.state === 'trouble' && who === 'human' && k != null && v.q != null && k.q.usd !== v.q.usd && id != null && id.kind !== 'imitates'
+  const reads = `The issuer lists, the pool and a live quote on ${chainLabel(now.chain)}`
+  put(box, other && id ? refusedCard(v, id, now)
+    : k && id ? [banner(v), ...(who === 'agent' ? agentCard(v, k) : id.kind === 'real' ? realCard(v, k, id) : id.kind === 'imitates' ? fakeCard(v, now, k, id) : otherCard(v, k, id))]
+      : id && who === 'human' ? firstCard(v, id, now)
+        : v.state === 'asking' && who === 'human' ? skeleton(v, labelOf(now), reads)
+          : [v.state === 'asking' ? checking(labelOf(now), reads) : banner(v), who === 'agent' && v.q ? requestCard(v.q) : null])
   if (open_) box.querySelector('.tn-not')?.setAttribute('open', '')
   // Also while another amount is asked for: the answer on the screen runs out meanwhile.
   if (k && !over(k)) watch(k)
@@ -476,7 +527,8 @@ function draw () {
 function watch (k) { expiry = setTimeout(() => { expiry = null; if (view?.answer !== k) return; if (over(k)) draw(); else watch(k) }, Math.min(1000, ask.left(k) + 20)) }
 // Back from sleep, from another tab or from the browser's own store of pages: what has run out meanwhile is said at once.
 for (const [on, what] of /** @type {const} */ ([[document, 'visibilitychange'], [window, 'pageshow'], [window, 'focus']])) on.addEventListener(what, () => { if (now && view?.answer && over(view.answer)) draw() })
-function refresh () { if (now) ask.ask({ chain: now.chain, token: now.token, usd }, { fresh: true }) }
+/** @param {boolean} [restart] */
+function refresh (restart = false) { if (now) ask.ask({ chain: now.chain, token: now.token, usd }, { fresh: true, restart }) }
 /** @param {{ chain: string, token: string, symbol: string|null, name?: string|null }} t @param {boolean} [focus] */
 function open (t, focus = false) {
   const token = t.token.toLowerCase()
