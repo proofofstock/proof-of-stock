@@ -815,7 +815,7 @@ export function statsPage ({ days, runs, exam, now, version, assets, ignoring = 
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="color-scheme" content="dark light">
+  <meta name="color-scheme" content="dark">
   <title>Stats · Proof of Stock</title>
   <meta name="theme-color" content="#050608">
   <link rel="stylesheet" href="${assets.css}">

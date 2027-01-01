@@ -69,8 +69,8 @@ console.log('the footer: the project\'s own profiles')
   // Where somebody looking for how to report a hole looks first: the footer, beside Legal (24.11).
   // Since 09.12 both are in the columns every page shows: security.txt under Trust, Terms under Company; since 20.12 the
   // security policy (/security, SECURITY.md as a page) beside Terms and Privacy.
-  const col = (label) => (FOOT_COLUMNS.find((c) => c.label === label) || { links: [] }).links
-  check('the footer links the security contact, security.txt, and the Terms, in its columns', col('Trust').some((l) => l.label === 'security.txt' && l.href === '.well-known/security.txt') && col('Company').some((l) => l.label === 'Terms' && l.href === 'terms'))
+  const { FOOT_LEGAL } = await import('./stocks-nav.mjs')
+  check('the footer links the security contact, security.txt, and the Terms, on its bottom line', FOOT_LEGAL.some((l) => l.label === 'security.txt' && l.href === '.well-known/security.txt') && FOOT_LEGAL.some((l) => l.label === 'Terms' && l.href === 'terms'))
   check('each has a label a screen reader says, and its icon is hidden from it', links.every(([, at]) => /aria-label="[^"]+"/.test(at)) && (foot.match(/class="i i-(x|tg|bot|mail)" aria-hidden="true"/g) || []).length === 4)
   check('the outside ones open apart and pass no opener or referrer', links.filter(([h]) => h.startsWith('https:')).every(([, at]) => /target="_blank"/.test(at) && /rel="me noopener noreferrer"/.test(at)))
   const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')

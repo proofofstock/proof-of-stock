@@ -19,7 +19,7 @@ import { SOLD_UNITS_PER_MINUTE, SOLD_KEY_DAYS } from './partner-keys.mjs'
 import { FREEZE_AFTER } from './stocks-key-session.mjs'
 import { PAID_VERIFY_BATCH as KEY_PAID_BATCH, KEY_SERIES_WINDOW_MIN } from './key-opens.mjs'
 import { NODE_PAID_RESERVE_PCT } from './stocks-simulate.mjs'
-import { FOOT_COLUMNS, siteFoot } from './stocks-nav.mjs'
+import { FOOT_COLUMNS, FOOT_LEGAL, siteFoot } from './stocks-nav.mjs'
 import { RELEASE_PAGES } from './stocks-seo.mjs'
 
 let passed = 0, failed = 0
@@ -41,7 +41,7 @@ const text = (h) => h.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&
 // The footer first, before any server starts: it needs none. Columns are found by their heading, not their place.
 console.log('the footer')
 {
-  const company = Object.fromEntries((FOOT_COLUMNS.find((c) => c.label === 'Company')?.links || []).map((l) => [l.label, l.href]))
+  const company = Object.fromEntries([...(FOOT_COLUMNS.find((c) => c.label === 'Product')?.links || []), ...FOOT_LEGAL].map((l) => [l.label, l.href]))
   const foot = siteFoot()
   check('the footer links Pricing and Terms', company.Pricing === 'pricing' && company.Terms === 'terms' && foot.includes('href="./pricing">Pricing</a>') && foot.includes('href="./terms">Terms</a>'), foot.match(/href="[^"]*(?:pricing|terms)"[^<]*/g)?.join(' '))
 }

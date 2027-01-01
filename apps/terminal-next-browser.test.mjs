@@ -343,8 +343,8 @@ try {
   check('what is no amount has no links, and the answer beside it says it is for $100', none === '' && /Least you get for \$100/.test(t) && /For \$100, under/.test(t) && /^For \$100 you get/.test(await cardOf()), `${none} ${t}`)
   await type('#tn-usd', '100')
   check('they are back with the amount they were quoted for, and nothing is asked', await swapsNow() === 'Swap on Aerodrome (blue),Open Uniswap' && await js('__asked.length === 1') && !/for \$100/.test(await text()), await swapsNow())
-  await load(T1); await reply(0, answer({ rules: SILENT })); await type('#tn-usd', '500'); await js('__pass(600)')
-  await reply(1, { error: 'x', code: 'rate_limited', retry_after_s: 34 }, 429, { 'retry-after': '34' }); t = await text()
+  await load(T1); await reply(0, answer({ rules: SILENT })); await type('#tn-usd', '12,50')
+  t = await text()
   check('a reason that names no amount says which one it is for', /For \$100: Coinbase's list does not say/.test(t), t)
 
   await load(T1); await reply(0, answer()); await type('#tn-usd', '250'); await js('__pass(600)')
@@ -357,7 +357,7 @@ try {
   await load(T1); await reply(0, answer()); await type('#tn-usd', '250'); await js('__pass(600)'); await js(`document.querySelector('[data-who=agent]').click(); __settle()`)
   await js(`__sleep(3600e3); dispatchEvent(new Event('focus')); __settle()`)
   check('and after an hour asleep, at once', !/may buy/.test(await js(`document.querySelector('.tn-dec').innerText`)))
-  await load(T1); await reply(0, answer()); await type('#tn-usd', '250'); await js('__pass(600)'); await js('__pass(60000)')
+  await load(T1); await reply(0, answer()); await type('#tn-usd', '250'); await js('__pass(600)'); await js('__pass(20000)')
   t = await text()
   check('for a person too: nothing of the old answer stands as passed', !/The checks passed/.test(t) && /Checking \$250/.test(t) && await swapsNow() === '', t)
 
@@ -366,11 +366,15 @@ try {
   await type('#tn-usd', '500'); await js('__pass(600)')
   await reply(2, { error: 'x', code: 'rate_limited', retry_after_s: 34 }, 429, { 'retry-after': '34' })
   t = await text()
-  check('on a limit the last answer stays, with its amount, its time and when to try again', /Many checks right now\. Try again in a minute\./.test(t) && /This is the answer for \$400 from 15:00:0\d UTC/.test(t) && t.includes('For $400 you get 4.44 EXAc'), t)
+  check('a refused amount leaves no other amount\'s answer under it: whose token it is stays, and the price for it waits', (await heads()).join('|') === 'This is the real EXAc|The price for $500 has to wait' && /Many checks right now\. Try again in a minute\./.test(t) && !/4\.44|For \$400/.test(t), t)
   check('a refused amount has no quote: no link to an exchange', await swapsNow() === '', await swapsNow())
-  check('the button waits until then', await js(`document.querySelector('.tn-note button').disabled`) && await js(`__pass(34000).then(() => !document.querySelector('.tn-note button').disabled && __asked.length === 3)`))
+  const againBtn = `[...document.querySelectorAll('#tn-out button')].find((x) => x.textContent === 'Try again')`
+  check('the button waits until then', await js(`${againBtn}.disabled`) && await js(`__pass(34000).then(() => !${againBtn}.disabled && __asked.length === 3)`))
   await type('#tn-usd', '0.5'); await js('__pass(600)')
   check('an amount out of bounds is said at the field, and not asked', /From \$1 to \$1,000,000/.test(await text()) && await js(`__asked.length === 3 && document.querySelector('#tn-usd').getAttribute('aria-invalid') === 'true'`))
+  await load(T1); await reply(0, answer()); await js('__pass(14100)'); await js(`document.querySelector('.tn-asof button').click(); __settle()`)
+  await reply(1, { error: 'x', code: 'rate_limited', retry_after_s: 34 }, 429, { 'retry-after': '34' }); t = await text()
+  check('on a limit the same amount\'s last answer stays, with its amount and its time', /This is the answer for \$100 from 15:00:0\d UTC/.test(t) && /For \$100 you get/.test(t), t)
   await load(T1); await reply(0, { error: 'x', code: 'rate_limited', limit: 'site', retry_after_s: 34 }, 429, { 'retry-after': '34' }); await js('__settle()')
   t = await text()
   check('a limit on the first check: still whose token it is, by the free answer, and only the price waits', (await heads()).join('|') === 'This is the real EXAc|The price for $100 has to wait' && t.includes(TOKEN) && await swapsNow() === '' && await js(`__reads.some((x) => x.startsWith('verify?'))`), t)
@@ -379,6 +383,44 @@ try {
   await reply(1, { error: 'x', code: 'rate_limited', retry_after_s: 34 }, 429, { 'retry-after': '34' }); await js(`document.querySelector('[data-who=agent]').click(); __settle()`)
   t = await text()
   check('an agent reads the limit, and the request it can make itself', /Many checks right now\. Try again in a minute\./.test(t) && /check_before_buy/.test(t) && !await js(`!!document.querySelector('.tn-decision')`), t)
+
+  console.log('the frame keeps its room while an answer is on its way')
+  // Where the block under the frame stands, in the page: the credit line under the answer.
+  const below = () => js(`Math.round(document.getElementById('tn-credit').getBoundingClientRect().top + scrollY)`)
+  const seen = () => text()
+  for (const width of [1440, 980, 390]) {
+    await at(width); await load(T1); await reply(0, answer())
+    // A late web font moves lines on its own: measured once the fonts are in.
+    await js(`document.fonts.ready.then(() => __settle())`)
+    let n = 0
+    const parts = () => js(`[...document.querySelectorAll('#tn-out > *, .tn-two > * > *')].map((e) => e.className.split(' ')[0] + ':' + Math.round(e.getBoundingClientRect().height)).join(' ')`)
+    for (const usd of [1000, 10000]) {
+      const before = await below(), stood = await parts()
+      await js(`document.querySelector('.tn-chip[data-usd="${usd}"]').click(); __settle()`)
+      const during = await below(), shown = await seen()
+      check(`${width}: $${usd} asked: nothing under the frame moves, and no number of the last amount is read`, during === before && !/2\.22|For \$100 you|The checks passed/.test(shown) && shown.includes(`Checking $${usd.toLocaleString('en-US')}`), `${before} -> ${during} [${stood}] [${await parts()}] ${shown}`)
+      await reply(++n, answer({ usd }))
+      const after = await below()
+      check(`${width}: ...and an answer of the same shape leaves it where it was`, Math.abs(after - before) <= 2, `${before} -> ${after}`)
+    }
+    // Clicks faster than the answers: the late answer to an older click is never drawn.
+    await js(`__sleep(20e3); document.querySelector('.tn-chip[data-usd="1000"]').click(); document.querySelector('.tn-chip[data-usd="10000"]').click(); __settle()`)
+    await reply(n + 1, answer({ usd: 1000, quote: { ...answer().quote, tokens_out: 7.77 } }))
+    check(`${width}: a late answer to an older click is not painted`, !/7\.77/.test(await text()) && (await seen()).includes('Checking $10,000'), await text())
+    // Another token: a shape with nothing of the old one in it, and the room held.
+    const before = await below()
+    await js(`(() => { document.querySelector('#tn-q').value = '${DINARI}'; document.querySelector('#tn-form').requestSubmit() })(); __settle()`)
+    const during = await below(), shown = await seen()
+    check(`${width}: another token asked: nothing under the frame moves up, and nothing of the last one is read`, during >= before - 2 && !/This is the real|you get|2\.22/.test(shown) && /Checking/.test(shown), `${before} -> ${during} ${shown}`)
+    // No answer: slow words and a way to ask again after 6 s, and in the end the room is given back.
+    const asked = await js('__asked.length')
+    await js('__pass(6000)')
+    check(`${width}: after 6 s without an answer it is said, with a way to ask again`, /No answer after 6 seconds/.test(await text()), await text())
+    await js(`[...document.querySelectorAll('#tn-out button')].find((x) => x.textContent === 'Try again').click(); __settle()`)
+    check(`${width}: ...which asks again`, await js(`__asked.length === ${asked} + 1`))
+    await js('__pass(30000)')
+    check(`${width}: a request that never ends is given up on, and no placeholder or held height stays`, await js(`(() => { const o = document.getElementById('tn-out'); return !o.querySelector('[aria-busy], .tn-ph') && o.style.minHeight === '' && !o.hasAttribute('data-loading') })()`) && /did not answer in time/.test(await text()), await text())
+  }
 
   console.log('a script that is refused')
   const stuck = () => js(`(() => { const x = document.querySelector('.tn-stuck'), l = document.querySelector('.tn-load'), see = (e) => !!e && getComputedStyle(e).visibility === 'visible' && e.getBoundingClientRect().height > 0; return { there: !!x, stuck: see(x), loading: see(l), same: x?.querySelector('a').href === location.href } })()`)

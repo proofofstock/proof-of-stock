@@ -1,5 +1,5 @@
 {
-  "_finding": "07.12: the site as an app in both themes (owner). The light palette must keep every text colour at 4.5:1 on its surfaces, and the terminal must stay a dark window on a light page. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now.",
+  "_finding": "07.12: the site as an app in both themes (owner). The light palette must keep every text colour at 4.5:1 on its surfaces. 01.01.2027: light is the visitor's own choice, never the device's, and the warm one; the terminal is light with it. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -8,21 +8,21 @@
   "mutations": [
     {
       "name": "faint text in the light theme as pale as a hint, under 4.5:1",
-      "find": "--dim: #455066; --faint: #586174;",
-      "replace": "--dim: #455066; --faint: #9aa3b5;",
+      "find": "--dim: #544e42; --faint: #5c5548;",
+      "replace": "--dim: #544e42; --faint: #9a9385;",
       "expect": "FAIL light: --faint on --ink is at least 4.5:1"
     },
     {
       "name": "the light theme forgets the page colour itself",
-      "find": ":root { color-scheme: light; --ink: #f4f6f9; ",
-      "replace": ":root { color-scheme: light; ",
+      "find": ":root[data-theme=\"light\"] { color-scheme: light; --ink: #e4ded2; ",
+      "replace": ":root[data-theme=\"light\"] { color-scheme: light; ",
       "expect": "FAIL the light palette sets every colour text and surfaces use"
     },
     {
-      "name": "the terminal turns light with the page",
-      "find": "  .term, .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
-      "replace": "  .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608;",
-      "expect": "FAIL the terminal, the tape over it and the chips stay a dark window on a light page"
+      "name": "the device's setting turns the site light again",
+      "find": ":root { color-scheme: dark; --edge: #2a3347; }",
+      "replace": ":root { color-scheme: dark; --edge: #2a3347; } @media (prefers-color-scheme: light) { :root { --ink: #ffffff; } }",
+      "expect": "FAIL light is the visitor's own choice"
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". One gap between sections, larger than any inside one; each opens with an eyebrow, a heading and a lead; one quiet divider; a section fades in once; the footer at about half its height. Measured in a browser at 390 and 1280. The home cut (owner, 24.12) changed what stands there; the lock follows the page as it is now. timeoutMs: since the home cut (24.12) apps/landing-rhythm-browser.test.mjs also scrolls a phone at reading pace (150, 60 and 30 px/s), about a minute more than the runner's default 120 s allows.",
+  "_finding": "16.12 (owner): the landing's blocks \"run on like a train, with no transitions\". Since 01.01 each is a panel (home.css, lock landing-rhythm-panels) and the footer is the brand beside three columns; this lock holds the footer and reduced motion, measured in a browser at 390 and 1280. timeoutMs: the suite also scrolls a phone at reading pace.",
   "target": "apps/stocks-web/style.css",
   "runner": [
     "node",
@@ -7,88 +7,28 @@
   ],
   "mutations": [
     {
-      "name": "the sections run on again on a wide screen",
-      "find": ":root { --sec-gap: 120px; }",
-      "replace": ":root { --sec-gap: 40px; }",
-      "expect": "FAIL 1280: every section stands one gap below the last"
-    },
-    {
-      "name": "the sections run on again on a phone",
-      "find": "@media (max-width: 760px) { :root { --sec-gap: 68px; }",
-      "replace": "@media (max-width: 760px) { :root { --sec-gap: 28px; }",
-      "expect": "FAIL 390: every section stands one gap below the last"
-    },
-    {
-      "name": "a gap inside a section grows past the gap between them",
-      "find": ".dry-head .sec-lead { margin: 8px 0 16px; }",
-      "replace": ".dry-head .sec-lead { margin: 8px 0 140px; }",
-      "expect": "FAIL 1280: the gap between sections is larger than any gap inside one"
-    },
-    {
-      "name": "no divider between sections",
-      "find": ".sec::after { content: \"\"; position: absolute;",
-      "replace": ".sec::after { content: none; position: absolute;",
-      "expect": "FAIL 390: one quiet divider before each"
-    },
-    {
-      "name": "the long footer column runs in one again",
-      "find": ".site-foot .sf-col:has(> :nth-child(11)) { grid-column: span 2;",
-      "replace": ".site-foot .sf-col:has(> :nth-child(99)) { grid-column: span 2;",
+      "name": "the three columns stand in one on a wide screen",
+      "find": ".sf-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }",
+      "replace": ".sf-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }",
       "expect": "FAIL 1280: the footer stays under"
     },
     {
-      "name": "a phone's footer lists every link on its own line",
-      "find": "  .site-foot .sf-col { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }\n",
-      "replace": "",
+      "name": "a phone's footer stands in one column",
+      "find": "  .sf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }",
+      "replace": "  .sf-cols { grid-template-columns: minmax(0, 1fr); gap: 20px 14px; }",
       "expect": "FAIL 390: the footer stays under"
+    },
+    {
+      "name": "one column starts lower than the others",
+      "find": ".sf-head { margin: 0 0 6px;",
+      "replace": ".sf-col:last-child { padding-top: 12px; }\n.sf-head { margin: 0 0 6px;",
+      "expect": "FAIL 1280: the footer's three column heads stand on one line"
     },
     {
       "name": "a section held unseen for good under reduced motion",
       "find": "@media (prefers-reduced-motion: reduce) { .sec-wait { opacity: 1; } }",
       "replace": "@media (prefers-reduced-motion: reduce) { .sec { opacity: 0; } }",
       "expect": "FAIL 390: under reduced motion no section waits or moves"
-    },
-    {
-      "name": "the sections no longer take the gap",
-      "find": ".sec { position: relative; margin-top: var(--sec-gap); }",
-      "replace": ".sec { position: relative; }",
-      "expect": "FAIL 390: every section stands one gap below the last"
-    },
-    {
-      "name": "the gap between sections grows past its range",
-      "find": ":root { --sec-gap: 120px; }",
-      "replace": ":root { --sec-gap: 200px; }",
-      "expect": "FAIL 1280: every section stands one gap below the last"
-    },
-    {
-      "name": "the long footer column fills row by row again",
-      "find": ".site-foot .sf-col:has(> :nth-child(11)) { grid-column: span 2; display: block; columns: 2; column-gap: 18px; }",
-      "replace": ".site-foot .sf-col:has(> :nth-child(11)) { grid-column: span 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 5px 18px; }",
-      "expect": "FAIL 1280: the long footer column reads down the first half"
-    },
-    {
-      "name": "the long footer column's head falls into its first half",
-      "find": ".site-foot .sf-col:has(> :nth-child(11)) > .sf-head { column-span: all; margin-bottom: 7px; }",
-      "replace": ".site-foot .sf-col:has(> :nth-child(11)) > .sf-head { margin-bottom: 7px; }",
-      "expect": "FAIL 1024: the long footer column runs in two halves that start on one line"
-    },
-    {
-      "name": "the long footer column's links lose their step",
-      "find": "display: flex; width: fit-content; max-width: 100%; margin-bottom: 5px; break-inside: avoid; }",
-      "replace": "display: flex; width: fit-content; max-width: 100%; break-inside: avoid; }",
-      "expect": "FAIL 1280: each half keeps a one-column step between its links"
-    },
-    {
-      "name": "the long footer column breaks after its fourth link",
-      "find": "> a.sf-link:nth-of-type(6) { break-before: column; }",
-      "replace": "> a.sf-link:nth-of-type(5) { break-before: column; }",
-      "expect": "FAIL 1280: the long footer column splits five and five"
-    },
-    {
-      "name": "between 641 and 900 px the long footer column breaks after its sixth link",
-      "find": "@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); }",
-      "replace": "@media (max-width: 900px) { .site-foot .sf-col:has(> :nth-child(11)) > a.sf-link:nth-of-type(6) { break-before: auto; } .site-foot .sf-col:has(> :nth-child(11)) > a.sf-link:nth-of-type(7) { break-before: column; } }\n@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); }",
-      "expect": "FAIL 800: the long footer column splits five and five"
     }
   ],
   "timeoutMs": 420000

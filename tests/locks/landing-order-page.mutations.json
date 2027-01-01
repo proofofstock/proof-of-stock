@@ -10,13 +10,13 @@
       "name": "the terminal can no longer take the focus",
       "find": "<main class=\"tn-main\" id=\"terminal\" tabindex=\"-1\"",
       "replace": "<main class=\"tn-main\" id=\"terminal\"",
-      "expect": "FAIL nothing but the price tape stands between the comparison and the terminal"
+      "expect": "FAIL nothing but the price tape stands between the hero and the terminal"
     },
     {
-      "name": "something is put between the hero and the comparison",
-      "find": "  </header>\n\n  <section class=\"dry sec\"",
-      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n  <section class=\"dry sec\"",
-      "expect": "FAIL the comparison stands right under the hero"
+      "name": "something is put between the hero and the terminal",
+      "find": "  </header>\n\n",
+      "replace": "  </header>\n\n  <div class=\"x\"></div>\n\n",
+      "expect": "FAIL nothing but the price tape stands between the hero and the terminal"
     },
     {
       "name": "the look-alikes move above the connect section",

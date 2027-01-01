@@ -208,3 +208,22 @@
   .sc-mark-ring, .sc-mark-tick { animation: none !important; stroke-dashoffset: 0; }
   .sc-field, .sc-go, .sc-chain span, .sc-chain-scope, .sc-row { transition: none; }
 }
+
+/* Light (the visitor's own choice, style.css): no glows or decorative shadows; the focus rings stay. */
+:root[data-theme="light"] .sc-title { background: none; color: var(--text); }
+:root[data-theme="light"] .sc-field { box-shadow: none; }
+:root[data-theme="light"] .sc-field:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-hi) 40%, transparent); }
+:root[data-theme="light"] .sc-input[aria-invalid="true"] { color: var(--bad); }
+:root[data-theme="light"] .sc-go { box-shadow: none; }
+:root[data-theme="light"] .sc-chain-scope { background: var(--glass); }
+:root[data-theme="light"] .sc-cell { background: var(--glass-2); box-shadow: inset 0 0 0 1px var(--line); }
+:root[data-theme="light"] .sc-cell.read { background: color-mix(in srgb, var(--accent-hi) 30%, var(--glass-2)); box-shadow: none; animation: none; }
+:root[data-theme="light"] .sc-cell.miss { background: var(--warn); box-shadow: none; }
+:root[data-theme="light"] .sc-cell.hit { background: var(--ok); box-shadow: none; }
+:root[data-theme="light"] .is-scanning .sc-grid::after { mix-blend-mode: normal; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent-hi) 22%, transparent), transparent); }
+:root[data-theme="light"] .sc-verdict::before { display: none; }
+:root[data-theme="light"] .sc-seal, :root[data-theme="light"] .sc-row.is-original .sc-row-mark, :root[data-theme="light"] .sc-row.is-lookalike .sc-row-mark { filter: none; }
+:root[data-theme="light"] .sc-sk { background: linear-gradient(90deg, var(--glass-2) 0 35%, var(--line) 50%, var(--glass-2) 65%) 0 0 / 300% 100%; }
+:root[data-theme="light"] .sc-row.is-original { background: var(--glass); }
+:root[data-theme="light"] .sc-row.is-lookalike { background: color-mix(in srgb, var(--bad) 7%, var(--glass)); }
+:root[data-theme="light"] .sc-row.is-lookalike .sc-tick { color: var(--bad); }

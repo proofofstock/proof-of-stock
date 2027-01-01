@@ -99,8 +99,8 @@ console.log('served')
     check('none of the four carries noindex, by tag or by header', noindex.length === 0, noindex.join(' '))
     check('the footer on the page links About', html.includes('<a class="sf-link" href="./about">About</a>'))
   } finally { await app.stop() }
-  const company = FOOT_COLUMNS.find((c) => c.label === 'Company')
-  check('the footer\'s Company column links /about after Integrators, before Contact', JSON.stringify((company?.links || []).map((l) => l.href).slice(4, 7)) === JSON.stringify(['integrators', 'about', 'mailto:hello@proofofstock.com']))
+  const community = FOOT_COLUMNS.find((c) => c.label === 'Community')
+  check('the footer\'s Community column links /about after Track record, before Contact', JSON.stringify((community?.links || []).map((l) => l.href).slice(4, 7)) === JSON.stringify(['record', 'about', 'mailto:hello@proofofstock.com']))
 }
 
 console.log('the three guides of 23.12')

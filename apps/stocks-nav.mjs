@@ -4,7 +4,7 @@
 // 24.12: Demo Agent, Look-alikes, Docs, Pricing; Now moved to the footer) and two buttons on the right, "Scan a wallet"
 // and "Connect your agent", which opens the one-click MCP install on the landing (#mcp: Claude, Cursor, VS Code, LM
 // Studio). On the landing the bar's Connect button stands aside while the hero's own one is on screen (siteBar below).
-// Methodology, Proofs and the API reference are reached from Docs; Status and History from the footer, whose four columns (Product, Developers, Trust, Company) and bottom line
+// Methodology, Proofs and the API reference are reached from Docs; Status and History from the footer, whose three columns (Product, Build, Community) and bottom lines
 // are the same on every page. Every old address still answers: only the links moved.
 //
 // One function writes the bar for the landing (apps/stocks-web/index.html, through its <!--site-bar--> placeholder)
@@ -72,6 +72,10 @@ export function siteScan ({ current, root = './' }) {
   return `<a class="site-scan" href="${esc(root + SCAN.href)}" aria-label="${esc(SCAN.label)}"><span class="site-scan-radar" aria-hidden="true"></span><span class="site-scan-long" aria-hidden="true">${esc(SCAN.label)}</span><span class="site-scan-short" aria-hidden="true">${esc(SCAN.short)}</span></a>`
 }
 
+/** The light theme's switch (owner, 01.01.2027): apps/stocks-web/theme.js answers it and remembers the choice; dark
+ * is what a visitor sees until they press it. Hidden by style.css where no script runs. */
+export const THEME_TOGGLE = '<button class="site-theme" type="button" data-theme-toggle aria-pressed="false" aria-label="Light theme" title="Light theme" hidden></button>'
+
 /**
  * The whole bar: the brand (home), the tabs, an optional slot (the docs search box) and the call to connect an agent.
  * @param {object} p
@@ -89,20 +93,21 @@ export function siteBar ({ current, root = './', extra = '' }) {
     <a class="site-brand" href="${esc(root)}" aria-label="Proof of Stock, home"><span class="site-logo" aria-hidden="true"></span><span class="site-name">Proof of Stock</span></a>
     ${siteTabs({ current, root })}${extra ? `\n    <div class="site-extra">${extra}</div>` : ''}
     ${siteScan({ current, root }) || '<!-- no scan entry: this page is the scan -->'}
+    ${THEME_TOGGLE}
     <a class="site-cta${later ? ' site-cta-later" id="site-cta' : ''}" href="${esc(root + CTA.href)}"><span aria-hidden="true">+</span> ${esc(CTA.label)}</a>
   </header>`
 }
 
 /**
- * The footer on every page (owner, 09.12): four columns of links and one bottom line. Product, Developers, Trust,
- * Company. Status and History, which left the bar, are under Trust. A link is relative to the site's root unless it
- * is a full address (mailto:, X, Telegram), which opens apart. Every page a column names exists (apps/site-tabs.test.mjs
- * opens each one); there is no About page and none is linked.
+ * The footer on every page (owner, 09.12; redrawn 01.01): the brand on the left, three columns of links (Product, Build,
+ * Community), a rule, the disclaimer, then the bottom line with the legal pages beside it. A link is relative to the
+ * site's root unless it is a full address (mailto:, X, Telegram), which opens apart. Every page a column names exists
+ * (apps/site-tabs.test.mjs opens each one).
  */
 export const FOOT_COLUMNS = Object.freeze([
   Object.freeze({ label: 'Product', links: Object.freeze([
     Object.freeze({ id: 'now', label: 'Now', href: 'now' }),
-    // Tokenized stocks on Solana against the share (apps/stocks-desk-page.mjs). Footer only: the top bar is unchanged.
+    // Tokenized stocks against the share (apps/stocks-desk-page.mjs). Footer only: the top bar is unchanged.
     Object.freeze({ id: 'desk', label: 'Desk', href: 'desk' }),
     Object.freeze({ id: 'impostors', label: 'Look-alikes', href: 'impostors' }),
     Object.freeze({ id: 'demo', label: 'Demo Agent', href: 'demo' }),
@@ -110,60 +115,54 @@ export const FOOT_COLUMNS = Object.freeze([
     Object.freeze({ id: 'scan', label: SCAN.label, href: SCAN.href }),
     // The check on the home page: the terminal where a person pastes an address or a ticker.
     Object.freeze({ id: 'check', label: 'Check a token', href: '#terminal' }),
-    // Short answers to the questions people type about tokenized stocks (search work, 17.12): apps/stocks-guides.mjs.
-    Object.freeze({ id: 'guides', label: 'Guides', href: 'guides/' }),
-    // Longer, dated pieces (apps/stocks-articles.mjs).
-    Object.freeze({ id: 'articles', label: 'Articles', href: 'articles/' }),
+    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),
+    Object.freeze({ id: 'status', label: 'Status', href: 'status' }),
+    Object.freeze({ id: 'history', label: 'History', href: 'history' }),
   ]) }),
-  Object.freeze({ label: 'Developers', links: Object.freeze([
-    // On a wide screen this column runs in two, filled down the first and then down the second (owner, 22.12: filled
-    // row by row it zig-zagged and left a hole under a long name), so the order here is the order it reads in: the
-    // first five make the left half, the last five the right.
+  Object.freeze({ label: 'Build', links: Object.freeze([
     Object.freeze({ id: 'docs', label: 'Docs', href: 'docs/' }),
-    // The data feeds (owner, 12.12: they were mono chips under the logo on the landing only): the issuers' tokens as a
-    // token list, and the look-alikes as a deny list.
-    Object.freeze({ id: 'tokenlist', label: 'Token list', href: 'tokenlist.json' }),
-    // What an agent's builder looks for first: the tools by name, and the index written for a model to read.
-    Object.freeze({ id: 'mcp-tools', label: 'MCP tools', href: 'docs/reference/tools.md' }),
     Object.freeze({ id: 'connect', label: 'Connect your agent', href: '#mcp' }),
+    // What an agent's builder looks for first: the tools by name.
+    Object.freeze({ id: 'mcp-tools', label: 'MCP tools', href: 'docs/reference/tools.md' }),
+    Object.freeze({ id: 'api', label: 'API reference', href: 'api' }),
     // The verdict as a card on a partner's own token page (/widget, apps/stocks-widget-page.mjs).
     Object.freeze({ id: 'widget', label: 'Widget', href: 'widget', title: 'widget.js: the verdict as a card on your own token pages' }),
-    Object.freeze({ id: 'api', label: 'API reference', href: 'api' }),
-    Object.freeze({ id: 'denylist', label: 'Look-alike list', href: 'denylist.json' }),
-    Object.freeze({ id: 'llms', label: 'llms.txt', href: 'llms.txt' }),
     // The verdict on an address as an image to embed (/badge.svg), by its how-to.
     Object.freeze({ id: 'badge', label: 'Badge', href: 'docs/how-to/embed-a-badge.md', title: '/badge.svg: the verdict on an address as an image to embed' }),
     Object.freeze({ id: 'agent-test', label: 'Agent test', href: 'agent-test' }),
+    // The data feeds (owner, 12.12): the issuers' tokens as a token list, the look-alikes as a deny list, and the index
+    // written for a model to read.
+    Object.freeze({ id: 'tokenlist', label: 'Token list', href: 'tokenlist.json' }),
+    Object.freeze({ id: 'denylist', label: 'Look-alike list', href: 'denylist.json' }),
+    Object.freeze({ id: 'llms', label: 'llms.txt', href: 'llms.txt' }),
+    // For whoever serves our answers onward (owner, 22.12): a free partner key and three rules (/integrators).
+    Object.freeze({ id: 'integrators', label: 'Integrators', href: 'integrators' }),
   ]) }),
-  Object.freeze({ label: 'Trust', links: Object.freeze([
+  Object.freeze({ label: 'Community', links: Object.freeze([
+    // Short answers to the questions people type about tokenized stocks (apps/stocks-guides.mjs), and longer, dated pieces.
+    Object.freeze({ id: 'guides', label: 'Guides', href: 'guides/' }),
+    Object.freeze({ id: 'articles', label: 'Articles', href: 'articles/' }),
     Object.freeze({ id: 'methodology', label: 'How we check', href: 'docs/explanation/methodology.md' }),
     Object.freeze({ id: 'proofs', label: 'Proofs', href: 'docs/how-to/check-us.md' }),
-    Object.freeze({ id: 'status', label: 'Status', href: 'status' }),
-    Object.freeze({ id: 'history', label: 'History', href: 'history' }),
-    // The track record hub (owner, 18.12): one link for a partner; it summarizes /history, /status, the lists, the anchors.
+    // The track record hub (owner, 18.12): /history, /status, the lists and the anchors in one link for a partner.
     Object.freeze({ id: 'record', label: 'Track record', href: 'record' }),
-    // Where somebody looking for how to report a hole looks first (24.11): the security contact, as RFC 9116 has it.
-    // The policy itself is /security, under Company beside Terms and Privacy (owner, 20.12).
-    Object.freeze({ id: 'security-txt', label: 'security.txt', href: '.well-known/security.txt' }),
-  ]) }),
-  Object.freeze({ label: 'Company', links: Object.freeze([
-    // What costs what (/pricing) and the terms (/terms, docs/legal.md as a page; /legal moves there).
-    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),
-    Object.freeze({ id: 'legal', label: 'Terms', href: 'terms' }),
-    // The short privacy policy (owner, 18.12), the long account being Legal.
-    Object.freeze({ id: 'privacy', label: 'Privacy', href: 'privacy' }),
-    // SECURITY.md as a page (apps/stocks-security-page.mjs): reporting, the tests, what is not audited, wallets.
-    Object.freeze({ id: 'security', label: 'Security', href: 'security' }),
-    // For whoever serves our answers onward (owner, 22.12): a free partner key and three rules (/integrators). In Company,
-    // so the Developers column keeps its five and five; after Pricing, Terms and Privacy, which /privacy expects first.
-    Object.freeze({ id: 'integrators', label: 'Integrators', href: 'integrators' }),
-    // What Proof of Stock is, never does, and how to reach it (owner, 23.12: the approved /about text).
+    // What Proof of Stock is, never does, and how to reach it (owner, 23.12).
     Object.freeze({ id: 'about', label: 'About', href: 'about' }),
     // The one public address, the same as security.txt, the FAQ and the docs give.
     Object.freeze({ id: 'contact', label: 'Contact', href: 'mailto:hello@proofofstock.com' }),
     Object.freeze({ id: 'x', label: 'X', href: 'https://x.com/proofofstock' }),
     Object.freeze({ id: 'telegram', label: 'Telegram', href: 'https://t.me/ProofofStockBot' }),
   ]) }),
+])
+
+/** The legal pages and the security contact, on the bottom line of every footer. */
+export const FOOT_LEGAL = Object.freeze([
+  // The terms (/terms, docs/legal.md as a page; /legal moves there) and the short privacy policy (owner, 18.12).
+  Object.freeze({ id: 'legal', label: 'Terms', href: 'terms' }),
+  Object.freeze({ id: 'privacy', label: 'Privacy', href: 'privacy' }),
+  // SECURITY.md as a page (apps/stocks-security-page.mjs), and the security contact as RFC 9116 has it (24.11).
+  Object.freeze({ id: 'security', label: 'Security', href: 'security' }),
+  Object.freeze({ id: 'security-txt', label: 'security.txt', href: '.well-known/security.txt' }),
 ])
 
 /** The bottom line of the footer, the same on every page. */
@@ -183,35 +182,61 @@ export const withoutSecurityLink = (html) => String(html).replace(/<a class="sf-
 export const HOME_FOOT_OMIT = Object.freeze(['contact', 'x', 'telegram'])
 
 /**
- * The four columns, the same on every page.
- * @param {{ root?: string, security?: boolean, here?: string, home?: boolean }} [p]  here: the id of a link that is this
- *   page, left out. home: the home page's columns, without HOME_FOOT_OMIT and with the live dot app.js colours on Status.
+ * One footer link. A full address opens apart and passes no opener.
+ * @param {{ id: string, label: string, href: string, title?: string }} l
+ * @param {string} root
+ * @param {boolean} [live]  the home page's Status link, with the dot app.js colours
+ * @returns {string}
  */
-export function siteFootCols ({ root = './', security = SECURITY_PAGE_ON, here, home = false } = {}) {
-  // /security only where SECURITY.md is there to serve it: a tree without the file answers 404 there. A page does not
-  // link to itself where its link was added with the home cut (the scan, 24.12).
-  const shown = (l) => (l.id !== 'security' || security) && l.id !== here
+const footLink = (l, root, live = false) => {
+  const out = OUTSIDE.test(l.href) ? ' target="_blank" rel="me noopener noreferrer"' : ''
+  return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${live ? ' id="foot-status"' : ''}${out}${l.title ? ` title="${esc(l.title)}"` : ''}>${live ? '<span class="foot-dot" aria-hidden="true"></span>' : ''}${esc(l.label)}</a>`
+}
+
+/** The brand, its one line and the network, left of the columns. */
+export const siteFootBrand = () => '<div class="sf-brand"><div class="foot-brand"><span class="foot-mark" aria-hidden="true"></span><div class="foot-name">Proof of Stock<span aria-hidden="true">™</span></div></div>' +
+  '<p class="foot-tag">Proof before your agent buys a tokenized stock (RWA): the issuer\'s list, the price and a simulated buy, each with its time and source.</p>' +
+  '<p class="sf-net"><span class="sf-net-dot" aria-hidden="true"></span>Base</p></div>'
+
+/**
+ * The three columns, the same on every page.
+ * @param {{ root?: string, here?: string, home?: boolean }} [p]  here: the id of a link that is this page, left out.
+ *   home: the home page's columns, without HOME_FOOT_OMIT and with the live dot app.js colours on Status.
+ * @returns {string}
+ */
+export function siteFootCols ({ root = './', here, home = false } = {}) {
+  // A page does not link to itself where its link was added with the home cut (the scan, 24.12).
   /** @param {{ id: string }} l */
   const kept = (l) => !home || !HOME_FOOT_OMIT.includes(l.id)
-  return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.filter(shown).filter(kept).map((l) => {
-    const out = OUTSIDE.test(l.href) ? ' target="_blank" rel="me noopener noreferrer"' : ''
-    const live = home && l.id === 'status'
-    return `<a class="sf-link" href="${esc(footHref(root, l.href))}"${live ? ' id="foot-status"' : ''}${out}${l.title ? ` title="${esc(l.title)}"` : ''}>${live ? '<span class="foot-dot" aria-hidden="true"></span>' : ''}${esc(l.label)}</a>`
-  }).join('')}</nav>`).join('')}</div>`
+  return `<div class="sf-cols">${FOOT_COLUMNS.map((c) => `<nav class="sf-col" aria-label="${esc(c.label)}"><p class="sf-head">${esc(c.label)}</p>${c.links.filter((l) => l.id !== here).filter(kept).map((l) => footLink(l, root, home && l.id === 'status')).join('')}</nav>`).join('')}</div>`
 }
+
+/** The disclaimer and the data's sources, under the rule. */
+export const siteFootNote = () => '<p class="foot-note">Data with its time and source. Not investment advice or a trading signal; holder rights are set by the issuer\'s prospectus. Registries: Coinbase (Base)<span class="rh-only">, Robinhood (Robinhood Chain)</span>. Pools: public DEX data, named in each answer and in the methodology.</p>'
 
 /** The bottom line: the same words on every page; the landing adds its own row of icons after it. */
 export const siteFootLine = () => `<span class="sf-copy">${esc(FOOT_LINE)}</span>`
 
 /**
- * The whole footer, for every page but the landing, which writes the same columns and line into its own footer
- * (apps/stocks-web/index.html, <!--site-foot-cols-->) around its lead and its icons.
+ * The legal pages, beside the bottom line.
+ * @param {{ root?: string, security?: boolean }} [p]  security: /security only where SECURITY.md is there to serve it (a
+ *   tree without the file answers 404 there).
+ * @returns {string}
+ */
+export function siteFootLegal ({ root = './', security = SECURITY_PAGE_ON } = {}) {
+  return `<nav class="sf-legal" aria-label="Legal">${FOOT_LEGAL.filter((l) => l.id !== 'security' || security).map((l) => footLink(l, root)).join('')}</nav>`
+}
+
+/**
+ * The whole footer, for every page but the landing, which writes the same parts into its own footer
+ * (apps/stocks-web/index.html) beside its version and icons.
  * @param {object} [p]
  * @param {string} [p.root]
  * @param {string} [p.here]  the id of the footer link that is this page, left out (/scan: 'scan')
+ * @returns {string}
  */
 export function siteFoot ({ root = './', here } = {}) {
-  return `<footer class="site-foot">${siteFootCols({ root, here })}<div class="sf-bottom">${siteFootLine()}</div></footer>`
+  return `<footer class="site-foot">${siteFootBrand()}${siteFootCols({ root, here })}${siteFootNote()}<div class="sf-bottom">${siteFootLine()}${siteFootLegal({ root })}</div></footer>`
 }
 
 /** GeckoTerminal's terms: the credit under pool numbers its data may be a source of. A page with no such number carries none. */

@@ -76,8 +76,7 @@ export function notFoundHtml ({ root, assets }) {
   <title>Page not found · Proof of Stock</title>
   <meta name="description" content="There is no page at this address on Proof of Stock. The main pages are linked here.">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/svg+xml" href="${esc(root)}favicon.svg">
   <link rel="stylesheet" href="${esc(root + assets.css)}">
   <link rel="stylesheet" href="${esc(root + assets.docsCss)}">

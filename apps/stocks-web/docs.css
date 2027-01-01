@@ -570,10 +570,10 @@ body.dx .pr-go-fill, body.dx .pr-go-fill code { color: var(--on-accent); }
   .pr-money b { font-size: var(--fs-xl); }
   .pr-seg { padding: 0 6px; font-size: var(--fs-2xs); }
 }
-@media (prefers-color-scheme: light) {
-  body.pr { --pr-teal: #0b6b62; --pr-violet: #5b3cc4; --pr-glass: color-mix(in srgb, var(--panel) 78%, transparent); }
-  .pr-money p { background: color-mix(in srgb, var(--panel) 60%, transparent); }
-}
+:root[data-theme="light"] body.pr { --pr-teal: #0a5f57; --pr-violet: #52359f; --pr-glass: var(--glass); }
+:root[data-theme="light"] .pr-money p { background: var(--glass-2); }
+:root[data-theme="light"] .pr-glows { display: none; }
+:root[data-theme="light"] .pr-tier, :root[data-theme="light"] .pr-marker { box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { .pr-marker { transition: none; } }
 /* No transparency asked for: no glows, no blur, solid fills of the same tints. */
 @media (prefers-reduced-transparency: reduce) {
@@ -605,11 +605,8 @@ body.dx .pr-go-fill, body.dx .pr-go-fill code { color: var(--on-accent); }
    1280, 1440, 1920 and 390 px. .sx-kv, .sx-scroll and .sx-table are also the pricing page's. */
 body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, transparent); --sx-b1: var(--accent-hi);
   --sx-m0: color-mix(in srgb, var(--ok) 28%, transparent); --sx-m1: var(--ok); --sx-alt: #b18cff; }
-@media (prefers-color-scheme: light) {
-  body.sx { --ink: #f4f6f9; --glass: #ffffff; --glass-2: #eef1f6; --line: #dde2ea; --text: #10131a; --dim: #475066; --faint: #5d6678;
-    --accent-hi: #0052ff; --ok: #0e7544; --bad: #b42828; --warn: #8f5a00; --sx-alt: #6d3fd6;
-    --panel: #ffffff; --panel-2: #eef1f6; --hair: #dde2ea; --soft: #475066; background: var(--ink); color: var(--text); }
-}
+:root[data-theme="light"] body.sx { --sx-alt: #5b34b8;
+  --panel: #f0ece3; --panel-2: #ebe6dc; --hair: #d1c9b9; --soft: #544e42; background: var(--ink); color: var(--text); }
 .sx-main { max-width: 1600px; margin: 0 auto; padding: 10px 24px 16px; display: flex; flex-direction: column; gap: var(--sx-gap); }
 .sx .sx-r { position: fixed; top: 0; left: 0; }
 
@@ -1089,16 +1086,16 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
   .prose pre code { font-size: var(--fs-sm); }
 }
 
-/* The docs, /status, /history, /api and /now in the light theme: the palette the site's :root takes (style.css), and
-   the panels, bar and code the docs draw on top of it. */
-@media (prefers-color-scheme: light) {
-  body.dx { background: #f7f8fa; --panel: #ffffff; --panel-2: #eef1f6; --hair: #dce1e9; --soft: #2a3243; }
-  .dx-bar { background: color-mix(in srgb, #f7f8fa 88%, transparent); }
-  .dx-res { box-shadow: 0 18px 50px rgba(16, 19, 26, .14); }
-  .prose code { color: #1d3fa0; }
-  .prose pre code { color: #1a2030; }
-  .fn-kind { color: #fff; }
-}
+/* The docs, /status, /history, /api and /now in the light theme (the visitor's own choice, style.css): the warm
+   tokens, and the panels, bar, code and the few colours the docs draw on top of them. */
+:root[data-theme="light"] body.dx { background: var(--ink); --panel: #f0ece3; --panel-2: #ebe6dc; --hair: #d1c9b9; --soft: #3b372e; }
+:root[data-theme="light"] .dx-bar { background: color-mix(in srgb, var(--ink) 92%, transparent); }
+:root[data-theme="light"] .dx-res, :root[data-theme="light"] .dx-cta { box-shadow: none; }
+:root[data-theme="light"] .prose code, :root[data-theme="light"] .ap-tier code, :root[data-theme="light"] .ap-sec-lede code, :root[data-theme="light"] .ap-buy code, :root[data-theme="light"] .ap-params code, :root[data-theme="light"] .ap-ex pre { color: var(--accent-hi); }
+:root[data-theme="light"] .prose pre code { color: var(--text); }
+:root[data-theme="light"] .ap-ex { background: var(--panel-2); }
+:root[data-theme="light"] .fn-kind { color: #fff; }
+:root[data-theme="light"] .st-dot { box-shadow: none; animation: none; }
 
 /* /widget (apps/stocks-widget-page.mjs): the live cards at the three widths a partner's column is likely to be. */
 .wg-grid { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }

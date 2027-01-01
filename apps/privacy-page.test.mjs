@@ -22,7 +22,7 @@ import { WIDGET_FRAME_CSP } from './stocks-widget.mjs'
 import { issueKey30, confirmKey30Received } from './stocks-key-sale.mjs'
 import { readKeysFile } from './partner-keys.mjs'
 import { DEMO_HOSTS } from './stocks-demo-page.mjs'
-import { FOOT_COLUMNS } from './stocks-nav.mjs'
+import { FOOT_COLUMNS, FOOT_LEGAL } from './stocks-nav.mjs'
 import { SECURITY_HEADERS } from './stocks-web.mjs'
 import { KEEP_DAYS as PAYMENT_KEEP_DAYS } from './payment-context.mjs'
 import { IDLE_DAYS as WATCH_IDLE_DAYS, WARN_DAYS as WATCH_WARN_DAYS, SENT_KEEP_DAYS as WATCH_SENT_DAYS, STORE_FILE as WATCH_STORE } from '../scripts/stocks/wallet-watch.mjs'
@@ -105,13 +105,16 @@ console.log('the browser, against the CSP and the front-end scripts')
   check('the order card QR is drawn locally without making requests or using storage', Boolean(qr) && !/\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|Image|localStorage|sessionStorage|indexedDB)\b|\bhttps?:/.test(qr))
   const server = fs.readdirSync(new URL('./', import.meta.url)).filter((f) => f.endsWith('.mjs') && !f.includes('.test.')).map((f) => read('./' + f)).join('\n')
   check('no cookie set or read: no document.cookie (in any spelling) anywhere in the front end, no Set-Cookie in any server module', all.length > 5 && !all.some(([, s]) => /document\s*(?:\.\s*cookie|\[\s*['"`]cookie)|cookieStore/.test(s)) && !/set-cookie/i.test(server))
-  check('nothing in local storage or IndexedDB', !all.some(([, s]) => /localStorage|indexedDB|openDatabase/.test(s)))
+  // Local storage is the theme switch's alone (owner, 01.01.2027): theme.js, one key, written only on a press.
+  const local = all.filter(([, s]) => /localStorage/.test(s))
+  const theme = local.length === 1 && local[0][0] === 'theme.js' ? local[0][1] : ''
+  check('local storage: the theme choice in theme.js under its one key, nothing else, and no IndexedDB', /var KEY = 'pos-theme'/.test(theme) && (theme.match(/setItem\(/g) || []).length === 1 && /setItem\(KEY, light \? 'light' : 'dark'\)/.test(theme) && !all.some(([, s]) => /indexedDB|openDatabase/.test(s)))
   const sess = all.filter(([, s]) => /sessionStorage/.test(s))
   // The Buy button's signed payment is the one other entry (outside review, 18.12): kept until the key is received.
   const app = sess.find(([f]) => f === 'app.js'), buy = sess.find(([f]) => f === 'buy-key.js')
   const sessKeys = app ? [...app[1].matchAll(/setItem\(\s*(['"`])([^'"`]+)\1/g)].map((m) => m[2]) : []
   check('session storage: the home page\'s intro flag in app.js (written once), and the Buy button\'s signed payment in buy-key.js, nothing else', sess.length === 2 && Boolean(app) && sessKeys.join() === 'pos-intro' && (app[1].match(/setItem\(/g) || []).length === 1 && (app[1].match(/sessionStorage/g) || []).length === 1 && Boolean(buy) && (buy[1].match(/sessionStorage\.setItem\(/g) || []).length === 1 && /sessionStorage\.setItem\(STORE, JSON\.stringify\(p\)\)/.test(buy[1]) && /var STORE = 'pos-key30-payment'/.test(buy[1]), sess.map(([f]) => f).join())
-  check('...as the page says', sectionOf('browser').includes('No cookies, set or read. Nothing in local storage. The home page keeps one flag in the tab\'s session storage so its opening animation plays once per visit. When you buy the 30-day key, the Buy button keeps the payment you signed and a random number of its own in that tab\'s session storage until the key is in your hands, so a reload cannot lose it; then it removes them. It never keeps the key.'))
+  check('...as the page says', sectionOf('browser').includes('No cookies, set or read. Local storage holds one thing, and only if you press the theme switch: which theme you chose, light or dark, so the next page keeps it. It is never sent to us. The home page keeps one flag in the tab\'s session storage so its opening animation plays once per visit. When you buy the 30-day key, the Buy button keeps the payment you signed and a random number of its own in that tab\'s session storage until the key is in your hands, so a reload cannot lose it; then it removes them. It never keeps the key.'))
   // The service worker keeps only the site's own files, never an answer.
   const sw = read(web + 'sw.js')
   const shell = (/const SHELL = \/\^\(\?:(.*)\)\$\/\s*$/m.exec(sw) || [])[1] || ''
@@ -391,9 +394,9 @@ try {
 // ---------------------------------------------------------------------------------------------------------------------
 console.log('the page itself')
 {
-  const company = FOOT_COLUMNS.find((c) => c.label === 'Company')
-  check('the footer links it, beside Terms', company && company.links.map((l) => l.label).join() .startsWith('Pricing,Terms,Privacy') && company.links.find((l) => l.label === 'Privacy').href === 'privacy')
-  check(`the contact is the one the site shows: ${PRIVACY_CONTACT}`, PRIVACY_CONTACT === 'hello@proofofstock.com' && company.links.find((l) => l.label === 'Contact').href === `mailto:${PRIVACY_CONTACT}` && page.includes(`mailto:${PRIVACY_CONTACT}`))
+  const legal = FOOT_LEGAL
+  check('the footer links it, beside Terms', legal.map((l) => l.label).join().startsWith('Terms,Privacy') && legal.find((l) => l.label === 'Privacy')?.href === 'privacy')
+  check(`the contact is the one the site shows: ${PRIVACY_CONTACT}`, PRIVACY_CONTACT === 'hello@proofofstock.com' && FOOT_COLUMNS.flatMap((c) => c.links).find((l) => l.label === 'Contact')?.href === `mailto:${PRIVACY_CONTACT}` && page.includes(`mailto:${PRIVACY_CONTACT}`))
   check('no personal name, no other address', (text.match(/[\w.+-]+@[\w.-]+\.\w+/g) || []).every((a) => a === PRIVACY_CONTACT))
   check('every link into Legal lands on a heading Legal has', (() => { const heads = new Set([...read('../docs/legal.md').matchAll(/^## (.+)$/gm)].map((m) => m[1].toLowerCase().replace(/[^a-z0-9 -]/g, '').replace(/ /g, '-'))); const used = [...page.matchAll(/docs\/legal\.md#([\w-]+)/g)].map((m) => m[1]); return used.length >= 3 && used.every((a) => heads.has(a)) })())
   const css = read('stocks-web/style.css') + read('stocks-web/docs.css')

@@ -313,7 +313,7 @@ console.log('linked')
 {
   const readme = fs.readFileSync(new URL('../docs/README.md', import.meta.url), 'utf8')
   check('the docs home links the articles', readme.includes('(https://proofofstock.com/articles/)'))
-  check('the footer links the articles under Product', FOOT_COLUMNS.find((c) => c.label === 'Product')?.links.some((l) => l.href === 'articles/'))
+  check('the footer links the articles under Community', FOOT_COLUMNS.find((c) => c.label === 'Community')?.links.some((l) => l.href === 'articles/'))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)
