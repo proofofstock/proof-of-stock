@@ -128,10 +128,12 @@ try {
     }
   }
   await open('EXA', 360)
-  const size = await js(`({ short: Math.round(document.querySelector('#short table').getBoundingClientRect().bottom + scrollY), page: document.documentElement.scrollHeight })`)
+  const size = await js(`({ short: Math.round(document.querySelector('#short table').getBoundingClientRect().bottom + scrollY), page: document.documentElement.scrollHeight, foot: Math.round(document.querySelector('.site-foot').getBoundingClientRect().height) })`)
   check('on a phone the short answer ends on the first screen', size.short <= 740, JSON.stringify(size))
   // A stock whose own documents were not read: the longest the page gets, as each such cell says so.
-  check('...and the page with its folds closed is under 4,200 px', size.page < 4200, JSON.stringify(size))
+  // The site's footer is every page's and not this one's: since 01.01 it is the brand over three columns, about 800 px at
+  // 360 (the old one ran its links on in lines), so it is capped apart from the page's own length.
+  check('...and the page with its folds closed is under 3,750 px above the footer, which is under 850', size.page - size.foot < 3750 && size.foot < 850, JSON.stringify(size))
   const heads = await js(`(async () => { const t = document.querySelector('#terms table'); const rows = t.querySelectorAll('tbody tr'); scrollTo(0, rows[5].getBoundingClientRect().top + scrollY - 200); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); const at = document.elementsFromPoint(60, 14).map((e) => e.textContent.trim()); return { top: Math.round(t.querySelector('thead').getBoundingClientRect().top), at: at[0] } })()`)
   check('in the middle of the long table the issuers\' names stay at the top of the screen', heads.top === 0 && /^Coinbase/.test(heads.at), JSON.stringify(heads))
   await js('scrollTo(0, 0); true')

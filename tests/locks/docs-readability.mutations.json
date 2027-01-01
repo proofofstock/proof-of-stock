@@ -23,8 +23,8 @@
     },
     {
       "name": "light docs prose fades to grey",
-      "find": "--hair: #dce1e9; --soft: #2a3243; }",
-      "replace": "--hair: #dce1e9; --soft: #7a8396; }",
+      "find": "--hair: #d1c9b9; --soft: #3b372e; }",
+      "replace": "--hair: #d1c9b9; --soft: #7a8396; }",
       "expect": "FAIL docs prose colour (--soft) is at least 7:1"
     },
     {

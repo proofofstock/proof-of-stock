@@ -86,7 +86,7 @@ console.log('a refused visitor')
   const replies = [{ status: 200, body }, { status: 429, body: { retry_after_s: 34 } }]
   /** @type {any[]} */
   const views = []
-  const ask = createAsk({ request: async () => /** @type {any} */ (replies.shift()), show: (v) => views.push(v), now: () => 0, wall: () => 0, later: (f) => f(), cancel: () => {} })
+  const ask = createAsk({ request: async () => /** @type {any} */ (replies.shift()), show: (v) => views.push(v), now: () => 0, wall: () => 0, later: () => 0, cancel: () => {} })
   const q = { chain: 'base', token: '0x' + 'a1'.repeat(20), usd: 100 }
   ask.ask(q); await new Promise((r) => setImmediate(r))
   ask.ask({ ...q, usd: 400 }); await new Promise((r) => setImmediate(r))

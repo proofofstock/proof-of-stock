@@ -10,7 +10,7 @@
       "name": "the home page keeps its flag in local storage",
       "find": "try { store = win.sessionStorage;",
       "replace": "try { store = win.localStorage;",
-      "expect": "FAIL nothing in local storage or IndexedDB"
+      "expect": "FAIL local storage: the theme choice in theme.js under its one key"
     },
     {
       "name": "a second session-storage flag",

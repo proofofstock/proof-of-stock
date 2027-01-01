@@ -88,3 +88,12 @@
 }
 .lb-shown { color: var(--faint); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--faint) 60%, transparent); }
 .lb-board thead th:nth-child(5) { text-align: right; }
+
+/* Light (the visitor's own choice, style.css). */
+:root[data-theme="light"] .lb-gold { background: var(--glass); }
+:root[data-theme="light"] .lb-trophy { filter: none; }
+:root[data-theme="light"] .lb-gold .ap-kicker, :root[data-theme="light"] .lb-wk { color: var(--warn); }
+:root[data-theme="light"] .lb-fake { color: var(--bad); }
+:root[data-theme="light"] .lb-orig { color: var(--ok); }
+:root[data-theme="light"] .lb-tape, :root[data-theme="light"] .lb-board thead th { background: var(--glass-2); }
+:root[data-theme="light"] .lb-cmd code { color: var(--accent-hi); }

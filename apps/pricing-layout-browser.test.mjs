@@ -143,6 +143,15 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
   pending.set(id, { resolve: (v) => { clearTimeout(timer); resolve(v) }, reject: (e) => { clearTimeout(timer); reject(e) } })
   ws.send(JSON.stringify({ id, method, params }))
 })
+/** The visitor's own theme, as the switch keeps it (theme.js, 'pos-theme'), on every page loaded from here on.
+ */
+let themeScript = ''
+/** @param {string} scheme */
+const chooseTheme = async (scheme) => {
+  if (themeScript) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: themeScript })
+  themeScript = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('pos-theme', '${scheme}') } catch (_) {}` })).identifier
+}
+const THEME = `document.documentElement.getAttribute('data-theme') || 'dark'`
 /** An expression run in the page, its value returned. @param {string} expr @returns {Promise<any>} */
 const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception?.description || '')); return r.result.value }
 /** Waits until an expression in the page is true, or the time is up. @param {string} expr @param {number} [ms] @returns {Promise<boolean>} */
@@ -255,16 +264,19 @@ try {
   })
   // No transparency asked for (prefers-reduced-transparency): solid fills, no blur, and the same contrast.
   for (const scheme of ['dark', 'light']) {
+    await chooseTheme(scheme)
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-transparency', value: 'reduce' }] })
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await send('Page.navigate', { url: ORIGIN + PAGE })
     if (!(await until(`document.readyState === 'complete' && !!document.getElementById('key')`))) throw new Error(PAGE + ' did not load')
     await sleep(200)
+    check(`reduced transparency: the page is drawn in the ${scheme} theme`, await js(THEME) === scheme)
     const solid = await js(`(() => ({ blur: getComputedStyle(document.getElementById('free')).backdropFilter, glows: getComputedStyle(document.querySelector('.pr-glows')).display, alpha: getComputedStyle(document.getElementById('free')).backgroundColor }))()`)
     const m = await js(MEASURE)
     check(`reduced transparency, ${scheme}: no blur, no glows, and every text on the cards reads at 4.5:1 or more`, solid.blur === 'none' && solid.glows === 'none' && m.lowN === 0, JSON.stringify({ solid, low: m.low }))
   }
   for (const scheme of ['dark', 'light']) {
+    await chooseTheme(scheme)
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
     for (const w of [1440, 768, 375]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 768 })
@@ -274,6 +286,7 @@ try {
       await sleep(200)
       const m = await js(MEASURE)
       const at = `${w} px, ${scheme}`
+      check(`${at}: the page is drawn in that theme`, await js(THEME) === scheme)
       check(`${at}: three tier cards, Free first`, m.n === 3 && m.C[0].t <= m.C[1].t + 0.5 && (m.C[0].l <= m.C[1].l || m.C[0].t < m.C[1].t), JSON.stringify(m.C))
       if (w >= 1440) check(`${at}: the three cards share one row, left to right`, Math.abs(m.C[0].t - m.C[1].t) < 1 && Math.abs(m.C[1].t - m.C[2].t) < 1 && m.C[0].r <= m.C[1].l && m.C[1].r <= m.C[2].l, JSON.stringify(m.C))
       else check(`${at}: the cards stack one under the other, each the full width`, m.C[0].b <= m.C[1].t && m.C[1].b <= m.C[2].t && m.C.every((/** @type {any} */ c) => Math.abs(c.w - m.C[0].w) < 1 && c.w >= m.main - 60), JSON.stringify(m.C))

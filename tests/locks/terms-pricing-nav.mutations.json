@@ -8,26 +8,26 @@
   "mutations": [
     {
       "name": "no Pricing in the footer",
-      "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n    Object.freeze({ id: 'legal'",
-      "replace": "    Object.freeze({ id: 'legal'",
+      "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n    Object.freeze({ id: 'status'",
+      "replace": "    Object.freeze({ id: 'status'",
       "expect": "FAIL the footer links Pricing and Terms"
     },
     {
       "name": "the footer's Pricing points at a docs page",
-      "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n    Object.freeze({ id: 'legal'",
-      "replace": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'docs/pricing.md' }),\n    Object.freeze({ id: 'legal'",
+      "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n    Object.freeze({ id: 'status'",
+      "replace": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'docs/pricing.md' }),\n    Object.freeze({ id: 'status'",
       "expect": "FAIL the footer links Pricing and Terms"
     },
     {
       "name": "the footer's Pricing is called something else",
-      "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n    Object.freeze({ id: 'legal'",
-      "replace": "    Object.freeze({ id: 'pricing', label: 'Plans', href: 'pricing' }),\n    Object.freeze({ id: 'legal'",
+      "find": "    Object.freeze({ id: 'pricing', label: 'Pricing', href: 'pricing' }),\n    Object.freeze({ id: 'status'",
+      "replace": "    Object.freeze({ id: 'pricing', label: 'Plans', href: 'pricing' }),\n    Object.freeze({ id: 'status'",
       "expect": "FAIL the footer links Pricing and Terms"
     },
     {
       "name": "the drawn footer leaves Pricing out",
-      "find": "  const shown = (l) => (l.id !== 'security' || security) && l.id !== here\n",
-      "replace": "  const shown = (l) => (l.id !== 'security' || security) && l.id !== here && l.id !== 'pricing'\n",
+      "find": "c.links.filter((l) => l.id !== here).filter(kept)",
+      "replace": "c.links.filter((l) => l.id !== here && l.id !== 'pricing').filter(kept)",
       "expect": "FAIL the footer links Pricing and Terms"
     },
     {

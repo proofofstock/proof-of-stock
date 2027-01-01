@@ -149,7 +149,9 @@ console.log('the page: tabs, limit, an empty or unchecked list')
   check('...as does one whose time is a string, years ahead, 0 or NaN', bads.every((p) => /The time of the look-alike list cannot be read/.test(p) && !/2031/.test(p)))
   check('a line to cite it by', /<b>Cite as<\/b> Proof of Stock, <i>Impostor Report<\/i>, 8 Dec 2026, example\.test\/impostors/.test(impostorsPage({ chains: { base: { rows: [] } }, origin: 'https://example.test', now: NOW, generatedAt: NOW, assets })))
   const ADVICE = /\b(profit\w*|buy\w*|deals?|cheap\w*|opportunit\w*|undervalued|recommend\w*|should)\b/i
-  check('facts, not advice', !ADVICE.test(page.replace(/<[^>]+>/g, ' ')))
+  // The shared footer's brand line says what an agent does ("your agent buys", "a simulated buy", apps/stocks-nav.mjs):
+  // those two phrases alone are set aside, every other word of the page is held.
+  check('facts, not advice', !ADVICE.test(page.replace(/<[^>]+>/g, ' ').replace(/Proof before your agent buys a tokenized stock|and a simulated buy,/g, ' ')))
 }
 
 console.log('the pictures')

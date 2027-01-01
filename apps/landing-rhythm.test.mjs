@@ -6,7 +6,7 @@
 //   - one divider, the same everywhere, in the theme's colours;
 //   - the page is whole without script: nothing in it is written held unseen, and only motion.js adds .sec-wait, never
 //     for prefers-reduced-motion;
-//   - the footer's compact layout.
+//   - the footer's layout: the brand beside three columns; the home's own stylesheet in theme colours.
 //
 // Run: node apps/landing-rhythm.test.mjs
 import { terminalShell } from './stocks-terminal-frame.mjs'
@@ -51,8 +51,8 @@ console.log('each section opens the same way')
 
 console.log('one quiet divider')
 check('a 1 px line halfway down the gap, fading at both ends, on every section', /\.sec::after \{ content: ""; position: absolute; left: 0; right: 0; top: calc\(var\(--sec-gap\) \/ -2\); height: 1px; background: linear-gradient\(90deg, transparent, var\(--line\) \d+%, var\(--line\) \d+%, transparent\);/.test(block))
-check('the footer draws no second line of its own', /\.site-foot\.sec \{[^}]*border-top: 0;/.test(block))
-check('theme colours only', !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(block.split('/* The footer at about half')[0]))
+check('the footer draws no second line of its own', /\.site-foot\.sec::after \{ content: none; \}/.test(block))
+check('theme colours only', !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(block.split('/* The footer is a section')[0]))
 
 console.log('whole without script')
 check('nothing in the page is written held unseen', !/sec-wait|cmp-wait|look-wait|is-loop/.test(html))
@@ -71,11 +71,12 @@ check('never for prefers-reduced-motion, in the script and in the stylesheet', /
 check('a section rises by transform and opacity only, 12-16 px', /play\(sec, \[\{ opacity: 0, transform: 'translateY\((1[2-6])px\)' \}, \{ opacity: 1, transform: 'none' \}\]/.test(code))
 
 console.log('the footer')
-check('on a wide screen the brand stands beside the columns, the note and the line under both', /\.site-foot\.sec \{[^}]*display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2\.6fr\);/.test(block) && /\.site-foot \.foot-note, \.site-foot \.sf-bottom \{ grid-column: 1 \/ -1; \}/.test(block))
-// ...filled down one half and then the other, the head across both (owner, 22.12); measured in apps/landing-rhythm-browser.test.mjs.
-// A long column: more than nine links (23.12: Company's nine stay one column, Developers' ten run in two).
-check('a long column runs in two, filled down each half', /\.site-foot \.sf-col:has\(> :nth-child\(11\)\) \{ grid-column: span 2; display: block; columns: 2;/.test(block) && /\.site-foot \.sf-col:has\(> :nth-child\(11\)\) > \.sf-head \{ column-span: all;/.test(block))
-check('on a phone each column\'s links run on in a line under its head', /@media \(max-width: 640px\) \{[\s\S]*?\.site-foot \.sf-col \{ flex-direction: row; flex-wrap: wrap;/.test(block))
+const foot = css.slice(css.indexOf('/* ---------- the footer ---------- */'), css.indexOf('@media (prefers-reduced-motion: reduce) { .sf-link'))
+check('on a wide screen the brand stands beside three columns, the note and the line under both', /\.site-foot \{[^}]*display: grid; grid-template-columns: minmax\(0, 1fr\) minmax\(0, 2\.1fr\);/.test(foot) && /\.sf-cols \{ display: grid; grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/.test(foot) && /\.site-foot \.foot-note, \.sf-bottom \{ grid-column: 1 \/ -1; \}/.test(foot))
+check('the footer is drawn in the theme\'s variables only', foot.length > 500 && !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(foot))
+check('on a phone two columns stand side by side and the third runs on in lines under them', /@media \(max-width: 600px\) \{[\s\S]*?\.sf-cols \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);[\s\S]*?\.sf-col:last-child \{ grid-column: 1 \/ -1; flex-direction: row; flex-wrap: wrap;/.test(foot))
+const home = read('./stocks-web/home.css')
+check('the home\'s own stylesheet has no colour of its own: theme variables and mixes of them', !/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i.test(home) && /<link rel="stylesheet" href="home\.css">/.test(html) )
 
 console.log('the new lines say only what the code does')
 {

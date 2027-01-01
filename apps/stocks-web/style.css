@@ -28,6 +28,7 @@ body:not(.no-rh) .base-only { display: none !important; }
   --warn: #f5b544;
   --base: #4d8bff;
   --rh: #4fd18b;
+  --tape-bg: #06080c;      /* the running price strip */
   --mono: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --sans: 'Onest', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --radius: 12px;
@@ -439,7 +440,7 @@ main.term .field .v { min-width: 0; white-space: normal; }
    From 761px the brand and the call stand on the content's edges, not the window's (outside layout review, 24.12): the
    --w-wide column less its gutter, as on /now, /impostors, /demo, /pricing and the landing; on the docs, the edges of
    their own 1600px grid. --page-pad is the body's own gutter, which the bar's percentages are measured inside. */
-.site-bar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-areas: "brand tabs extra scan cta";
+.site-bar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; grid-template-areas: "brand tabs extra scan theme cta";
   align-items: center; gap: 18px; height: 60px; margin: 0 -16px; padding: 0 24px; font-family: var(--sans);
   background: color-mix(in srgb, #06080c 86%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .dx .site-bar { margin: 0; }
@@ -484,13 +485,13 @@ main.term .field .v { min-width: 0; white-space: normal; }
   .site-bar.has-extra { padding-inline: max(var(--gutter), calc((100% + 2 * var(--page-pad) - 1600px) / 2 + var(--gutter))); }
 }
 @media (max-width: 1100px) {
-  .site-bar.has-extra { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "brand tabs scan cta" "extra extra extra extra"; height: auto; row-gap: 10px; padding-top: 11px; padding-bottom: 11px; }
+  .site-bar.has-extra { grid-template-columns: auto minmax(0, 1fr) auto auto auto; grid-template-areas: "brand tabs scan theme cta" "extra extra extra extra extra"; height: auto; row-gap: 10px; padding-top: 11px; padding-bottom: 11px; }
   .site-bar.has-extra .site-extra .dx-search { width: 100%; }
 }
 /* A narrow window and a phone: the brand and the call on the first row, the tabs on a row of their own, never
    wrapped and never scrolled sideways. */
 @media (max-width: 900px) {
-  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand scan cta" "tabs tabs tabs" "extra extra extra"; height: auto; row-gap: 8px; padding-top: 11px; padding-bottom: 8px; }
+  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "brand scan theme cta" "tabs tabs tabs tabs" "extra extra extra extra"; height: auto; row-gap: 8px; padding-top: 11px; padding-bottom: 8px; }
   .site-bar .site-tabs { justify-content: space-between; }
   .site-bar .site-tab[aria-current="page"]::after { bottom: -9px; }
   .site-bar .site-extra:empty { display: none; }
@@ -506,8 +507,12 @@ main.term .field .v { min-width: 0; white-space: normal; }
    the brand and the call fill the first row, so the scan joins the tabs' row as one more item, in their type and colour
    with its small radar, after them: no pill, no rim, no row of its own (owner, 19.12: the full-width pill was too loud). */
 @media (max-width: 1240px) and (min-width: 901px) { .site-scan-long { display: none; } .site-scan-short { display: inline; } .site-scan { padding: 0 14px 0 10px; } }
+/* The theme switch is one more piece in the row: just over 900px the pieces stand closer, so the tabs keep theirs. */
+@media (max-width: 960px) and (min-width: 901px) { .site-bar { gap: 12px; } }
 @media (max-width: 560px) {
-  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "brand cta cta" "tabs tabs scan" "extra extra extra"; column-gap: 0; }
+  .site-bar, .site-bar.has-extra { grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: "brand theme cta cta" "tabs tabs tabs scan" "extra extra extra extra"; column-gap: 0; }
+  .site-theme { width: 32px; height: 32px; margin-right: 8px; }
+  .site-scan { justify-self: end; }
   .site-bar .site-tabs { justify-content: flex-start; }
   .site-tab { padding: 8px 7px; }
   .site-scan-long { display: none; } .site-scan-short { display: inline; }
@@ -518,7 +523,7 @@ main.term .field .v { min-width: 0; white-space: normal; }
 }
 /* The narrowest phones: the logo alone says home (its link keeps the name for a screen reader). */
 /* On /scan the bar has no scan entry: on a phone the tabs take the whole row (measured from 320px, 23.12). */
-@media (max-width: 560px) { .site-bar.no-scan, .site-bar.no-scan.has-extra { grid-template-areas: "brand cta cta" "tabs tabs tabs" "extra extra extra"; } }
+@media (max-width: 560px) { .site-bar.no-scan, .site-bar.no-scan.has-extra { grid-template-areas: "brand theme cta cta" "tabs tabs tabs tabs" "extra extra extra extra"; } }
 /* One row just over 900px: the four tabs of the home cut (24.12) fit at their own padding; beside the docs search box
    they sit closer (with five, 23.12, they had to sit closer everywhere there). */
 @media (max-width: 1280px) and (min-width: 1101px) { .site-bar.has-extra .site-tab { padding: 9px 8px; } .site-bar.has-extra .site-extra .dx-search { width: 200px; } }
@@ -526,22 +531,42 @@ main.term .field .v { min-width: 0; white-space: normal; }
    and under the smaller type; at 340px and under no gap between them (measured in a browser from 320px, 23.12). */
 @media (max-width: 420px) { .site-scan-short { display: none; } .site-tab, .site-scan { padding: 8px 5px; } }
 @media (max-width: 370px) { .site-tab, .site-scan { font-size: var(--fs-sm); } }
+@media (max-width: 400px) { .site-theme { width: 28px; height: 28px; margin-right: 6px; } .site-cta { padding: 0 9px; } }
+@media (max-width: 370px) { .site-brand { gap: 7px; } .site-theme { margin-right: 4px; } .site-cta { gap: 5px; font-size: var(--fs-sm); } }
 @media (max-width: 360px) { .site-name { display: none; } .site-tab, .site-scan { padding: 8px 4px; font-size: var(--fs-sm); } }
 @media (max-width: 340px) { .site-bar .site-tabs { gap: 0; } .site-tab, .site-scan { padding: 8px 3px; } }
-/* The footer on every page (apps/stocks-nav.mjs siteFoot, owner 09.12): four columns of links (Product, Developers,
-   Trust, Company) and one bottom line, quiet and a step below the body text. Four columns on a desktop, two on a
-   tablet, one on a phone. The landing's footer (class foot as well) keeps its own width, lead and icons around them. */
-.site-foot { max-width: var(--w-wide); margin: 56px auto 0; padding: 28px 24px 24px; border-top: 1px solid var(--line); color: var(--faint); font: var(--fs-sm)/1.6 var(--sans); }
-.sf-lead { display: flex; justify-content: space-between; align-items: center; gap: 12px 18px; flex-wrap: wrap; margin-bottom: 26px; }
-.sf-cols { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
-.sf-col { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
-.sf-head { margin: 0 0 2px; color: var(--dim); font: 600 var(--fs-xs)/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
-.sf-link { display: inline-flex; align-items: center; gap: 7px; color: var(--faint); text-decoration: none; overflow-wrap: anywhere; transition: color .15s; }
+/* ---------- the footer ---------- */
+/* On every page (apps/stocks-nav.mjs siteFoot; redrawn 01.01): the brand, its one line and the network on the left, three
+   columns (Product, Build, Community) whose heads and rows stand on shared lines, a rule, the disclaimer, then the bottom
+   line with the legal pages. Theme variables only. The landing's footer (class foot) adds its version and icons. */
+.site-foot { max-width: var(--w-wide); margin: 56px auto 0; padding: 32px var(--gutter) 24px; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr); gap: 0 48px; align-items: start; color: var(--faint); font: var(--fs-sm)/1.5 var(--sans); }
+.sf-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.sf-brand .foot-tag { margin: 0; max-width: 40ch; line-height: 1.6; }
+.sf-net { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); font: 600 var(--fs-xs)/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.sf-net-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.sf-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.sf-col { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.sf-head { margin: 0 0 6px; color: var(--dim); font: 600 var(--fs-xs)/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.sf-link { display: inline-flex; align-items: center; gap: 7px; min-height: 24px; color: var(--faint); text-decoration: none; overflow-wrap: anywhere; transition: color .15s; }
 .sf-link:hover, .sf-link:focus-visible { color: var(--text); outline: none; text-decoration: underline; }
-.sf-bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 26px; padding-top: 14px; border-top: 1px dashed var(--line); color: var(--faint); font: var(--fs-xs)/1.5 var(--sans); }
+.site-foot .foot-note, .sf-bottom { grid-column: 1 / -1; }
+.site-foot .foot-note { margin: 28px 0 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.sf-bottom { display: flex; align-items: center; gap: 8px 22px; flex-wrap: wrap; margin-top: 16px; color: var(--faint); font: var(--fs-xs)/1.5 var(--sans); }
 .sf-copy { color: var(--faint); white-space: nowrap; }
-@media (max-width: 900px) { .sf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .site-foot { padding: 22px 16px 20px; } .sf-cols { grid-template-columns: minmax(0, 1fr); gap: 20px; } .sf-lead, .sf-bottom { flex-direction: column; align-items: flex-start; } }
+.sf-legal { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.sf-bottom .foot-meta { margin-left: auto; }
+@media (max-width: 860px) { .site-foot { grid-template-columns: minmax(0, 1fr); } .sf-brand { margin-bottom: 28px; } }
+/* A phone: Product and Build side by side, Community under them with its links running on in lines. */
+@media (max-width: 600px) {
+  .site-foot { padding: 24px 2px 16px; }
+  .sf-brand { gap: 10px; margin-bottom: 22px; }
+  .sf-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
+  .sf-col { gap: 2px; }
+  .sf-col:last-child { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 4px 18px; }
+  .sf-col:last-child > .sf-head { flex-basis: 100%; margin-bottom: 2px; }
+  .site-foot .foot-note { margin-top: 20px; padding-top: 14px; font-size: var(--fs-xs); }
+  .sf-bottom .foot-meta { margin-left: 0; }
+}
 @media (prefers-reduced-motion: reduce) { .sf-link { transition: none; } }
 @media (prefers-reduced-motion: reduce) { .site-tab, .site-cta { transition: none; } .site-cta:hover { transform: none; } }
 
@@ -897,7 +922,7 @@ body.card-page { width: 1200px; height: 675px; min-height: 0; padding: 0; overfl
 }
 .inline-link { color: var(--accent-hi); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--accent-hi) 40%, transparent); }
 .inline-link:hover { border-bottom-color: var(--accent-hi); }
-@media (max-width: 700px) { .foot { padding: 22px 2px 14px; } .foot-social { padding-left: 0; border-left: 0; } }
+@media (max-width: 700px) { .foot-social { padding-left: 0; border-left: 0; } }
 
 .foot-dot.late { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 22%, transparent); }
 .foot-dot.down { background: var(--bad); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bad) 22%, transparent); }
@@ -933,23 +958,34 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 .offline-mark { display: block; margin: 0 auto; border-radius: 22px; }
 .offline-card .btn { display: inline-block; margin-top: 4px; padding: 8px 18px; background: var(--accent); color: var(--on-accent); border-color: var(--accent); text-decoration: none; font-size: var(--fs-md); }
 
-/* Light and dark (owner, 07.12: the site as an app, in both themes). Dark is the site as drawn; light follows the
-   device's own setting, with the palette /stats already used (docs.css body.sx). The terminal, its ticker and the
-   chips that feed it stay a dark window on the light page, like a code window: they carry the dark palette below. */
-:root { color-scheme: dark; }
-@media (prefers-color-scheme: light) {
-  :root { color-scheme: light; --ink: #f4f6f9; --glass: #ffffff; --glass-2: #eef1f6; --line: #d6dce6; --text: #10131a; --dim: #455066; --faint: #586174;
-    --accent-hi: #0047e0; --ok: #0f7d45; --bad: #c62828; --warn: #8f5a00; --base: #0047e0; --rh: #0f7d45; }
-  .term, .tape, .term-try, .offline-card .offline-mark { color-scheme: dark; --ink: #050608; --glass: #0b0d12; --glass-2: #121620; --line: #1d2433; --text: #f2f4f8; --dim: #8b94a8; --faint: #788194;
-    --accent-hi: #4d8bff; --ok: #4fd18b; --bad: #ff6b6b; --warn: #f5b544; --base: #4d8bff; --rh: #4fd18b; color: var(--text); }
-  .term-try .faint { color: #586174; }
-  .site-bar { background: color-mix(in srgb, #ffffff 88%, transparent); }
-  .bg-grid { opacity: .55; }
-  .bg-glow { opacity: .07; }
-  .bg-scan { display: none; }
-  .hero-shield { filter: drop-shadow(0 1.2px 0 #9fb4e0) drop-shadow(0 8px 22px rgba(0, 71, 224, .18)); }
-  .card, .block:has(> .echo) { background: none; }
-}
+/* Dark and light (owner, 01.01.2027). Dark is the site as drawn, and what every visitor sees, whatever their system
+   says. Light is the visitor's own choice (the switch in the site bar; theme.js puts data-theme="light" on <html>): a
+   warm paper, the terminal light with the page, no glows and no decorative shadows, focus rings kept. Take colours
+   from these tokens and both themes follow. Every stylesheet's light rules are under the same attribute. */
+:root { color-scheme: dark; --edge: #2a3347; }
+:root[data-theme="light"] { color-scheme: light; --ink: #e4ded2; --glass: #f0ece3; --glass-2: #ebe6dc; --line: #d1c9b9; --edge: #bfb5a1; --text: #2a2720; --dim: #544e42; --faint: #5c5548;
+  --accent: #2f559f; --accent-hi: #264780; --ok: #0b6337; --bad: #9e2222; --warn: #704600; --base: #264780; --rh: #0b6337; --tape-bg: var(--glass); }
+:root[data-theme="light"] :is(.bg-grid, .bg-glow, .bg-scan) { display: none; }
+:root[data-theme="light"] .site-bar { background: color-mix(in srgb, var(--ink) 92%, transparent); }
+:root[data-theme="light"] :is(.site-cta, .site-scan, .site-scan:hover, .site-scan-radar::after, .hero-shield, .guard-shield, .ev) { box-shadow: none; filter: none; }
+:root[data-theme="light"] .site-cta:hover { filter: brightness(1.1); }
+:root[data-theme="light"] .hero-shield { filter: none; }
+:root[data-theme="light"] .term { background: var(--glass); box-shadow: none; }
+:root[data-theme="light"] .titlebar { background: var(--glass-2); }
+:root[data-theme="light"] .prompt, :root[data-theme="light"] .prompt:focus-within { background: var(--glass-2); border-color: var(--edge); box-shadow: none; }
+:root[data-theme="light"] .prompt:focus-within { border-color: var(--accent-hi); }
+:root[data-theme="light"] .block:has(> .echo), :root[data-theme="light"] .card { background: none; }
+:root[data-theme="light"] .chart .band-c { fill: var(--text); opacity: .12; }
+:root[data-theme="light"] .chart .band-e { fill: var(--text); opacity: .06; }
+:root[data-theme="light"] .legend .sw-ext { background: color-mix(in srgb, var(--text) 6%, var(--glass)); }
+:root[data-theme="light"] .legend .sw-closed { background: color-mix(in srgb, var(--text) 12%, var(--glass)); }
+
+/* The switch, in the site bar (apps/stocks-nav.mjs): a half-filled disc. Shown only where theme.js runs. */
+.site-theme { grid-area: theme; display: none; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: transparent; color: var(--dim); cursor: pointer; }
+.has-theme .site-theme { display: grid; }
+.site-theme::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid currentColor; background: linear-gradient(90deg, transparent 0 50%, currentColor 50% 100%); }
+.site-theme:hover { color: var(--text); border-color: var(--edge); }
+.site-theme:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
 /* The counts under the hero (apps/stocks-trust-strip.mjs; owner and lead, 23.12: "it looks uneven, not centred"; owner,
    24.12: "it looks silly, make it bigger on desktop"). Four equal columns in a band held to 940 px and centred under the
@@ -1007,7 +1043,7 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
    doubles its group (the copy hidden from readers) and runs the pair left by exactly one group's width, so the loop
    has no seam, at a constant speed, only while the band is on screen; paused under the pointer and by its button, and
    stopped by the keyboard: an item focused, the band is the still row again, scrolled to it, its focus ring in view. */
-.tape { max-width: var(--w-text); margin: 18px auto 0; display: flex; align-items: center; height: 40px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #06080c; font: var(--fs-sm)/1.2 var(--mono); }
+.tape { max-width: var(--w-text); margin: 18px auto 0; display: flex; align-items: center; height: 40px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--tape-bg); font: var(--fs-sm)/1.2 var(--mono); }
 .sec-head + .tape { margin-top: 20px; }
 .tape + .term { margin-top: 12px; }
 .tape-track { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; position: relative; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; contain: paint; }
@@ -1015,8 +1051,8 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 .tape.is-loop .tape-track { overflow: hidden; contain: layout paint; }
 /* The edge fades are overlays on a still layer, not a mask on the moving one: a mask over a moving layer is repainted every frame. */
 .tape.is-loop .tape-track::before, .tape.is-loop .tape-track::after { content: ""; position: absolute; top: 0; bottom: 0; width: 32px; z-index: 1; pointer-events: none; }
-.tape.is-loop .tape-track::before { left: 0; background: linear-gradient(90deg, #06080c, transparent); }
-.tape.is-loop .tape-track::after { right: 0; background: linear-gradient(270deg, #06080c, transparent); }
+.tape.is-loop .tape-track::before { left: 0; background: linear-gradient(90deg, var(--tape-bg), transparent); }
+.tape.is-loop .tape-track::after { right: 0; background: linear-gradient(270deg, var(--tape-bg), transparent); }
 /* The margin is outside the run's width, so a shift of -50% is exactly one group and the loop has no seam. */
 .tape-run { display: inline-flex; flex: none; margin-left: 14px; white-space: nowrap; }
 .tape-group { display: inline-flex; gap: 26px; padding-right: 26px; flex: none; }
@@ -1117,38 +1153,8 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 @media (max-width: 760px) { :root { --sec-gap: 68px; } .sec-head h2 { font-size: var(--fs-h3); } }
 @media (prefers-reduced-motion: reduce) { .sec-wait { opacity: 1; } }
 
-/* The footer at about half its old height (owner, 16.12): the brand beside the four columns on a wide screen; on a phone
-   each column's links run on in a line under its head instead of one under another. */
-.site-foot.sec { max-width: var(--w-text); border-top: 0; padding: 0 0 14px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2.6fr); gap: 0 40px; align-items: start; }
-.site-foot .sf-lead { margin: 0; align-items: flex-start; }
-.site-foot .sf-cols { gap: 18px 24px; }
-.site-foot .sf-col { gap: 5px; }
-.site-foot .foot-note, .site-foot .sf-bottom { grid-column: 1 / -1; }
-.site-foot .foot-note { margin-top: 22px; }
-.site-foot .sf-bottom { margin-top: 14px; padding-top: 12px; }
-/* A column longer than nine links runs in two, so no one column sets the footer's height (nine since 23.12: Company's
-   ninth link, About, keeps it one column, and only Developers' ten run in two). It fills down the first half
-   and then down the second (owner, 22.12): as a grid it filled row by row, so a long name that wrapped made its whole
-   row taller and left a hole beside it, and the reading order zig-zagged. Each half keeps the one-column step. */
-@media (min-width: 641px) {
-  .site-foot .sf-cols { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .site-foot .sf-col:has(> :nth-child(11)) { grid-column: span 2; display: block; columns: 2; column-gap: 18px; }
-  .site-foot .sf-col:has(> :nth-child(11)) > .sf-head { column-span: all; margin-bottom: 7px; }
-  .site-foot .sf-col:has(> :nth-child(11)) > .sf-link:not([hidden]) { display: flex; width: fit-content; max-width: 100%; margin-bottom: 5px; break-inside: avoid; }
-  /* The second half starts at the sixth link, never where the browser's balancing would put it: a name that wraps would
-     otherwise tip it to four and six. */
-  .site-foot .sf-col:has(> :nth-child(11)) > a.sf-link:nth-of-type(6) { break-before: column; }
-}
-@media (max-width: 900px) { .site-foot.sec { grid-template-columns: minmax(0, 1fr); } .site-foot .sf-lead { margin-bottom: 18px; } }
-@media (max-width: 640px) {
-  .site-foot.sec { padding: 0 2px 12px; }
-  .site-foot .sf-lead { margin-bottom: 14px; }
-  .site-foot .sf-cols { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .site-foot .sf-col { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; }
-  .site-foot .sf-head { flex-basis: 100%; margin: 0; }
-  .site-foot .foot-note { margin-top: 14px; font-size: var(--fs-xs); }
-  .site-foot .sf-bottom { flex-direction: row; align-items: center; margin-top: 12px; }
-}
+/* The footer is a section of the landing too: it keeps its own line above it, not the sections' divider. */
+.site-foot.sec::after { content: none; }
 /* The home's one-line blocks (owner, 23.12): the gaps line under the terminal and the trust line. */
 .term-line { max-width: var(--w-text); margin: 16px auto 0; padding: 0 4px; font: var(--fs-sm)/1.55 var(--sans); color: var(--dim); }
 .term-line .inline-link { white-space: nowrap; }

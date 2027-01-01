@@ -9,8 +9,8 @@
   "mutations": [
     {
       "name": "the scan on a row of its own again",
-      "find": "grid-template-areas: \"brand cta cta\" \"tabs tabs scan\" \"extra extra extra\";",
-      "replace": "grid-template-areas: \"brand cta cta\" \"tabs tabs tabs\" \"scan scan scan\" \"extra extra extra\";",
+      "find": "grid-template-areas: \"brand theme cta cta\" \"tabs tabs tabs scan\" \"extra extra extra extra\";",
+      "replace": "grid-template-areas: \"brand theme cta cta\" \"tabs tabs tabs tabs\" \"scan scan scan scan\" \"extra extra extra extra\";",
       "expect": "FAIL 320 px, /stocks/: the bar is no taller than without the scan entry"
     },
     {

@@ -1,9 +1,7 @@
 // apps/landing-rhythm-browser.test.mjs: the landing's rhythm in a real browser, at 390 and 1280 px (owner, 16.12: the
 // blocks "run on like a train, with no transitions"; the footer was 1,112 px tall on a phone). This holds:
-//   - one gap between top-level sections (.sec): 112-128 px on a wide screen, 64-72 px on a phone, and every gap inside
-//     a section smaller than it;
-//   - each section opens the same way: a small eyebrow, its heading, a one-line lead; one quiet divider between two,
-//     a 1 px line that fades at both ends;
+//   - the top-level sections (.sec) are panels 16 px apart;
+//   - each section opens the same way: a small eyebrow, its heading, a one-line lead; each is a panel with its edge;
 //   - each section below the screen fades and rises in once as it enters view (transform and opacity only), none for
 //     prefers-reduced-motion; one is held unseen only just before it comes on screen and for 1.5 s at most, and never
 //     for a headless browser, a page opened at a link or a printed page;
@@ -21,8 +19,7 @@
 //     served page, every number is final within 1 s of the load, no value under 85% of it is ever shown and the roll
 //     lasts at most 750 ms; under reduced motion, with the strip off screen at load, or without script, the server's
 //     numbers stand and never change;
-//   - the footer stays under its cap: about half of what it was; its long column, at 1280, 1024 and 800, reads down
-//     one half and then the other, five and five, each half with a one-column step and no hole, and every column head on one line.
+//   - the footer stays under its cap, and at 1280, 1024 and 800 its three column heads and rows stand on shared lines.
 // A headless Chrome (or Edge, or Chromium) loads the app on the loopback, as apps/layout-overflow-browser.test.mjs does;
 // every request off the loopback is failed before it is sent. With no browser the suite says SKIP and passes, unless
 // POS_BROWSER_TEST=required.
@@ -41,10 +38,12 @@ import { trustStripHtml, withTrustStrip } from './stocks-trust-strip.mjs'
 import { networkEvent } from './landing-quiet.mjs'
 
 let passed = 0, failed = 0
+/** @type {string[]} */
+const failures = []
 const check = (label, cond, detail) => {
   if (cond) { passed++; console.log('  ok   ' + label); return }
   const l = '  FAIL ' + label + (detail ? ': ' + detail : '')
-  failed++; console.log(l)
+  failed++; console.log(l); failures.push(l)
   stopAtExpect(l) // under a mutation lock, the required line ends the run (scripts/lib/stop-at-expect.mjs)
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -66,10 +65,9 @@ if (!BROWSER || typeof WebSocket !== 'function') {
   process.exit(0)
 }
 
-/** The gap between sections and the footer's cap, by width (the footer had grown taller than a phone's screen). */
-// foot at 1280: 360, was 340 (22.12, Integrators added to Company per owner: the Company column's eighth link);
-// 380 since 23.12, About added to Company per owner: its ninth link.
-const RULES = { 1280: { gap: [112, 128], foot: 380 }, 390: { gap: [64, 72], foot: 600 } }
+/** The gap between sections and the footer's cap, by width (the footer had grown taller than a phone's screen). Since
+ * 01.01 the sections are panels 16 px apart (the prototype), and the footer is a brand beside three columns. */
+const RULES = { 1280: { gap: [15, 17], foot: 560 }, 390: { gap: [15, 17], foot: 900 } }
 
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-rhythm-'))
 const app = createStocksWeb({ listLocks: false, roots: { base: empty, robinhood: empty }, fetchImpl: async () => { throw new Error('offline') }, log: () => {}, analytics: { enabled: false }, exam: { url: null }, x402Module: null,
@@ -134,33 +132,17 @@ const SPY = `(() => {
   } catch (_) {}
 })()`
 
-// The footer's columns (apps/stocks-nav.mjs, siteFootCols), the same on the landing and on every other page. The long
-// column on a wide screen (owner, 22.12: "the footer looks crooked") runs in two halves, filled down the first and then
-// down the second, each with the same step between links as a one-column neighbour, and every column's head on one line.
-// Filled row by row it zig-zagged, and a long name that wrapped left a hole beside it.
+// The footer's columns (apps/stocks-nav.mjs, siteFootCols), the same on the landing and on every other page: three, every
+// head on one line and the same step between the links in each, so the rows stand on shared lines.
 const FOOT_COLS = `(() => {
   const cols = [...document.querySelectorAll('.site-foot .sf-col')]
-  const links = (c) => [...c.querySelectorAll(':scope > .sf-link')].filter((a) => !a.hidden && a.getBoundingClientRect().height > 0)
-  const long = cols.find((c) => c.children.length >= 10)
-  const box = (a) => { const r = a.getBoundingClientRect(); return { t: Math.round(r.top), b: Math.round(r.bottom), l: Math.round(r.left), name: a.textContent.trim() } }
-  const gaps = (list) => list.slice(1).map((x, k) => x.t - list[k].b)
-  const ls = long ? links(long).map(box) : []
-  const lefts = [...new Set(ls.map((x) => x.l))].sort((a, b) => a - b)
-  const halves = lefts.map((l) => ls.filter((x) => x.l === l))
-  const read = [...ls].sort((a, b) => a.l - b.l || a.t - b.t).map((x) => x.name)
-  const one = cols.find((c) => c !== long && links(c).length >= 4)
-  return { heads: cols.map((c) => Math.round(c.querySelector('.sf-head').getBoundingClientRect().top)), dom: ls.map((x) => x.name), read,
-    halves: halves.map((h) => h.map((x) => x.name)), starts: halves.map((h) => h[0].t), gaps: halves.map(gaps), oneGaps: one ? gaps(links(one).map(box)) : [] }
+  const tops = (c) => [...c.querySelectorAll(':scope > .sf-link')].filter((a) => !a.hidden).map((a) => Math.round(a.getBoundingClientRect().top))
+  return { heads: cols.map((c) => Math.round(c.querySelector('.sf-head').getBoundingClientRect().top)), rows: cols.map(tops) }
 })()`
-// The two halves, as written in apps/stocks-nav.mjs (FOOT_COLUMNS), split by a forced break, not by the browser's balancing.
-const HALVES = [['Docs', 'Token list', 'MCP tools', 'Connect your agent', 'Widget'], ['API reference', 'Look-alike list', 'llms.txt', 'Badge', 'Agent test']]
 const footColCheck = (w, f) => {
-  check(`${w}: the footer's column heads stand on one line`, f.heads.length === 4 && Math.max(...f.heads) - Math.min(...f.heads) <= 1, JSON.stringify(f.heads))
-  check(`${w}: the long footer column runs in two halves that start on one line, under its head`, f.halves.length === 2 && f.halves.every((h) => h.length >= 4) && Math.abs(f.starts[0] - f.starts[1]) <= 1, JSON.stringify({ halves: f.halves, starts: f.starts }))
-  check(`${w}: the long footer column splits five and five, as written: ${HALVES.map((h) => h.join(', ')).join(' | ')}`, JSON.stringify(f.halves) === JSON.stringify(HALVES), JSON.stringify(f.halves))
-  check(`${w}: the long footer column reads down the first half, then down the second, in the order it is written`, f.dom.length >= 10 && f.read.join() === f.dom.join(), JSON.stringify({ dom: f.dom, read: f.read }))
-  const step = f.oneGaps.length ? Math.min(...f.oneGaps) : NaN, all = f.gaps.flat()
-  check(`${w}: each half keeps a one-column step between its links, with no hole (at most 1.5 times the step)`, step >= 3 && all.length >= 8 && all.every((g) => Math.abs(g - step) <= 1 || (g >= step && g <= step * 1.5)), JSON.stringify({ step, gaps: f.gaps }))
+  check(`${w}: the footer's three column heads stand on one line`, f.heads.length === 3 && Math.max(...f.heads) - Math.min(...f.heads) <= 1, JSON.stringify(f.heads))
+  const short = Math.min(...f.rows.map((r) => r.length))
+  check(`${w}: the footer's links stand on shared rows, each column one under another`, short >= 5 && f.rows.every((r) => r.every((t, i) => i === 0 || t > r[i - 1]) && r.slice(0, short).every((t, i) => Math.abs(t - f.rows[0][i]) <= 1)), JSON.stringify(f.rows))
 }
 
 // Every section's measures: the gap above it, the largest gap inside it, how it opens, its divider, the footer.
@@ -185,7 +167,7 @@ const MEASURE = `(() => {
     const lead = h ? [...document.querySelectorAll('.sec-lead, .seal-line')].some((l) => (h.compareDocumentPosition(l) & 4) && group.some((g) => g.contains(l)) && top(l) >= bot(h) - 1 && top(l) - bot(h) < 90) : false
     const after = getComputedStyle(s, '::after')
     out.push({ name: (s.id || s.className).slice(0, 30), foot: s.tagName === 'FOOTER', line: s.classList.contains('cut-line'), gap: p ? Math.round(top(s) - bot(p)) : null, inner, where: where.slice(0, 80), eye: !!eye, order, lead,
-      divider: after.content !== 'none' && after.position === 'absolute' && after.height === '1px' && /linear-gradient\\(90deg, rgba\\(0, 0, 0, 0\\)/.test(after.backgroundImage) && /rgba\\(0, 0, 0, 0\\)\\)$/.test(after.backgroundImage) })
+      panel: after.content === 'none' && ['Top', 'Right', 'Bottom', 'Left'].every((side) => getComputedStyle(s)['border' + side + 'Width'] === '1px') })
   })
   const W = document.documentElement.clientWidth, past = []
   for (const el of document.querySelectorAll('body *')) {
@@ -238,7 +220,7 @@ const HERO = `(() => {
   const inside = band.left >= -1 && band.right <= innerWidth + 1
   // The card beside the headline, not under it: the hero is the page's wide column (owner, 23.12: "the headline is squeezed").
   const h1r = h1.getBoundingClientRect(), evr = document.getElementById('hero-ev').getBoundingClientRect()
-  const beside = { ok: evr.left >= h1r.right - 1 && evr.top < h1r.bottom, hero: Math.round(heroBox.width), card: Math.round(evr.width), mcp: Math.round(document.getElementById('mcp').getBoundingClientRect().width) }
+  const beside = { ok: evr.left >= h1r.right - 1 && evr.top < h1r.bottom, hero: Math.round(heroBox.width), card: Math.round(evr.width), mcp: Math.round(document.getElementById('mcp').getBoundingClientRect().width), term: Math.round(document.getElementById('terminal').getBoundingClientRect().width) }
   return { beside, numPx, strip, spill, inside, lines: Math.round(h1.getBoundingClientRect().height / lh), labels, heights, off, how: Math.round(how.height), hidRh, kNoRh, kRh, seps, labelPx, hero: Math.round(document.querySelector('.hero').getBoundingClientRect().height), sw: document.documentElement.scrollWidth, w: innerWidth }
 })()`
 const FONTS = `Promise.all([...document.fonts].map((f) => f.load().catch(() => null))).then(() => document.fonts.ready).then(() => true)`
@@ -334,7 +316,7 @@ try {
     const m = await js(HERO)
     if (w >= 1440) {
       check(`${w}: the headline takes at most three lines`, m.lines >= 2 && m.lines <= 3, JSON.stringify(m))
-      check(`${w}: the card stands beside the headline, the hero as wide as the page's wide column`, m.beside.ok && Math.abs(m.beside.hero - m.beside.mcp) <= 1, JSON.stringify(m.beside))
+      check(`${w}: the card stands beside the headline, the hero as wide as the page's wide column`, m.beside.ok && Math.abs(m.beside.hero - m.beside.mcp) <= 1 && Math.abs(m.beside.hero - m.beside.term) <= 1, JSON.stringify(m.beside))
     }
     // The counts (lead, 23.12: "uneven, not centred"): every label one line and of one height where the three stand in a
     // row; number and label on one centre line in each column, at every width; the link at least 24 px tall.
@@ -456,17 +438,14 @@ try {
     await js(SCROLL)
     await quiet(`${w}`)
     const m = await js(MEASURE)
-    const secs = m.secs, between = secs.filter((s) => s.gap != null)
-    check(`${w}: every section stands one gap below the last, ${rule.gap[0]}-${rule.gap[1]} px`, between.length >= 5 && between.every((s) => s.gap >= rule.gap[0] && s.gap <= rule.gap[1]), between.map((s) => `${s.name}:${s.gap}`).join(' '))
-    const gap = Math.min(...between.map((s) => s.gap))
-    const loose = secs.filter((s) => s.inner >= gap)
-    check(`${w}: the gap between sections is larger than any gap inside one`, loose.length === 0, loose.map((s) => `${s.name}: ${s.inner} (${s.where})`).join(' | '))
+    const secs = m.secs, between = secs.filter((s) => s.gap != null && !s.foot)
+    check(`${w}: every section stands one gap below the last, ${rule.gap[0]}-${rule.gap[1]} px`, between.length >= 4 && between.every((s) => s.gap >= rule.gap[0] && s.gap <= rule.gap[1]), between.map((s) => `${s.name}:${s.gap}`).join(' '))
     // The home cut (owner, 24.12) made the comparison and the look-alikes one line each; the owner brought them back as
     // sections (25.12): no line stands in for a section any more, and each opens as every other does.
     const lines = secs.filter((s) => s.line), open = secs.filter((s) => !s.foot && !s.line)
     check(`${w}: no line of the home cut is left: the comparison and the look-alikes are sections again`, lines.length === 0 && open.some((s) => s.name === 'dry-run') && open.some((s) => s.name === 'findings'), lines.map((s) => s.name).join() + ' / ' + open.map((s) => s.name).join())
     check(`${w}: each section opens the same way: an eyebrow, its heading, a one-line lead`, open.length >= 3 && open.every((s) => s.eye && s.order && s.lead), open.filter((s) => !(s.eye && s.order && s.lead)).map((s) => `${s.name} eye:${s.eye} order:${s.order} lead:${s.lead}`).join(' | '))
-    check(`${w}: one quiet divider before each: a 1 px line fading at both ends`, secs.every((s) => s.divider), secs.filter((s) => !s.divider).map((s) => s.name).join())
+    check(`${w}: each is a panel of its own, with an edge all round and no divider line between two`, open.every((s) => s.panel), open.filter((s) => !s.panel).map((s) => s.name).join())
     check(`${w}: scrolled through, every section has come in and none is held unseen`, await js(`!document.querySelector('.sec-wait') && [...document.querySelectorAll('.sec')].every((s) => getComputedStyle(s).opacity === '1')`))
     const anims = await js('window.__anims')
     const rises = anims.filter((a) => a.el.split(' ').includes('sec'))
@@ -491,8 +470,8 @@ try {
     await js(FONTS); await js(SCROLL); await quiet(`${w}`); footColCheck(w, await js(FOOT_COLS))
   }
 
-  // The column footer of every other page, on /now: under its cap at 1280 and on a phone, and its long column in two
-  // halves at 1280, 1024 and 800.
+  // The column footer of every other page, on /now: under its cap at 1280 and on a phone, and its three columns
+  // at 1280, 1024 and 800.
   const COLS_PAGE = LANDING.replace(/\/$/, '/now')
   for (const w of [1280, 1024, 800, 390]) {
     console.log(`${w} px, /now`)
@@ -601,5 +580,7 @@ try {
   try { fs.rmSync(empty, { recursive: true, force: true }) } catch (_) {}
 }
 
+// Said again at the end: a run reported by its last lines alone (the lock runner) then names what failed.
+if (failures.length) console.log('\n' + failures.join('\n'))
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

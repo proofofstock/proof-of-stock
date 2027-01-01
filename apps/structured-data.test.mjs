@@ -137,9 +137,9 @@ try {
   }
   {
     const o = headingOutline(home)
-    // The home in its order since 25.12: the comparison and the week's look-alikes are short sections again (the home cut
+    // The home in its order since 01.01 (the prototype): the terminal under the hero, then the comparison; the week's look-alikes
     // of 24.12 had taken each to a line), each under its own h2.
-    const SECTIONS = ['What the card above checks, and what a scanner misses', 'Check any token', 'Connect your agent', 'Look-alikes we flagged this week', 'Check us without trusting us']
+    const SECTIONS = ['Check any token', 'What the card above checks, and what a scanner misses', 'Connect your agent', 'Look-alikes we flagged this week', 'Check us without trusting us']
     check('the comparison and the look-alikes are back under their own headings, in the home\'s order', SECTIONS.map((s) => home.search(new RegExp(`<h2[^>]*>${s}`))).every((x, i, a) => x > 0 && (i === 0 || x > a[i - 1])), SECTIONS.map((s) => home.search(new RegExp(`<h2[^>]*>${s}`))).join())
     const notH2 = SECTIONS.filter((t) => !new RegExp(`<h2[^>]*>${t}`).test(home))
     check('the home\'s sections are h2 under its h1, each of them', o.levels.length > 0 && notH2.length === 0, notH2.join(', '))

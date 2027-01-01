@@ -181,8 +181,7 @@ export function deskPage ({ board, now, solanaVerify = false, assets }) {
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Tokenized stocks on Solana against the real share · Proof of Stock</title>
   <meta name="description" content="What a tokenized stock costs in its Solana pools against the share it stands for, and what could make that number wrong. Not advice.">
-  <meta name="theme-color" content="#050608" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#050608">
   <meta http-equiv="refresh" content="300">
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">

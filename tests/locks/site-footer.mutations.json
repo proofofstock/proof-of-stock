@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 09.12: one footer on every page, four columns (Product, Developers, Trust, Company) and the line \"© Proof of Stock · Built on Base\". One function writes it for every page, so a column or a link lost there is lost everywhere, and Status and History, which left the bar, would then be reachable from nowhere. The audit of #448 added MCP tools and llms.txt (Developers) and Security (Trust), which agents and security researchers look for, and made Contact the one public address, hello@.",
+  "_finding": "Owner, 09.12: one footer on every page, three columns (Product, Build, Community), the legal pages on the bottom line and the line \"© Proof of Stock · Built on Base\". One function writes it for every page, so a column or a link lost there is lost everywhere, and Status and History, which left the bar, would then be reachable from nowhere. The audit of #448 added MCP tools and llms.txt (Build) and Security, which agents and security researchers look for, and made Contact the one public address, hello@.",
   "target": "apps/stocks-nav.mjs",
   "runner": [
     "node",
@@ -7,28 +7,28 @@
   ],
   "mutations": [
     {
-      "name": "the Trust column is dropped",
-      "find": "  ]) }),\n])\n\n/** The bottom line of the footer",
-      "replace": "  ]) }),\n].filter((c) => c.label !== 'Trust'))\n\n/** The bottom line of the footer",
-      "expect": "FAIL the footer: four columns in the owner's order"
+      "name": "the Community column is dropped",
+      "find": "  ]) }),\n])\n\n/** The legal pages",
+      "replace": "  ]) }),\n].filter((c) => c.label !== 'Community'))\n\n/** The legal pages",
+      "expect": "FAIL the footer: three columns in the owner's order"
     },
     {
       "name": "a column is dropped on the pages, the list left as it is",
       "find": "<div class=\"sf-cols\">${FOOT_COLUMNS.map((c) =>",
-      "replace": "<div class=\"sf-cols\">${FOOT_COLUMNS.slice(0, 3).map((c) =>",
+      "replace": "<div class=\"sf-cols\">${FOOT_COLUMNS.slice(0, 2).map((c) =>",
       "expect": "FAIL every page but the landing has the same footer"
     },
     {
       "name": "History is dropped from the footer",
       "find": "    Object.freeze({ id: 'history', label: 'History', href: 'history' }),\n",
       "replace": "",
-      "expect": "FAIL the footer: four columns in the owner's order"
+      "expect": "FAIL the footer: three columns in the owner's order"
     },
     {
       "name": "the agent test is dropped from the footer",
       "find": "    Object.freeze({ id: 'agent-test', label: 'Agent test', href: 'agent-test' }),\n",
       "replace": "",
-      "expect": "FAIL the footer: four columns in the owner's order"
+      "expect": "FAIL the footer: three columns in the owner's order"
     },
     {
       "name": "Status links a page that does not exist",
@@ -40,7 +40,7 @@
       "name": "Contact mails another address",
       "find": "href: 'mailto:hello@proofofstock.com'",
       "replace": "href: 'mailto:admin@proofofstock.com'",
-      "expect": "FAIL Company: Pricing, Terms, Privacy, a Contact that mails hello@"
+      "expect": "FAIL the footer: Pricing, Terms, Privacy, a Contact that mails hello@"
     },
     {
       "name": "X opens in the same tab and hands over the opener",
@@ -64,19 +64,19 @@
       "name": "MCP tools is dropped from the footer",
       "find": "    Object.freeze({ id: 'mcp-tools', label: 'MCP tools', href: 'docs/reference/tools.md' }),\n",
       "replace": "",
-      "expect": "FAIL the footer: four columns in the owner's order"
+      "expect": "FAIL the footer: three columns in the owner's order"
     },
     {
       "name": "llms.txt is dropped from the footer",
       "find": "    Object.freeze({ id: 'llms', label: 'llms.txt', href: 'llms.txt' }),\n",
       "replace": "",
-      "expect": "FAIL the footer: four columns in the owner's order"
+      "expect": "FAIL the footer: three columns in the owner's order"
     },
     {
       "name": "security.txt is dropped from the footer",
-      "find": "    Object.freeze({ id: 'security-txt', label: 'security.txt', href: '.well-known/security.txt' }),\n",
+      "find": "  Object.freeze({ id: 'security-txt', label: 'security.txt', href: '.well-known/security.txt' }),\n",
       "replace": "",
-      "expect": "FAIL the footer: four columns in the owner's order"
+      "expect": "FAIL the footer: three columns in the owner's order"
     },
     {
       "name": "Security points at a file that is not served",
@@ -86,8 +86,8 @@
     },
     {
       "name": "/scan links itself in its footer",
-      "find": "  const shown = (l) => (l.id !== 'security' || security) && l.id !== here\n",
-      "replace": "  const shown = (l) => (l.id !== 'security' || security)\n",
+      "find": "c.links.filter((l) => l.id !== here).filter(kept)",
+      "replace": "c.links.filter(kept)",
       "expect": "FAIL /stocks/scan: its footer does not link /scan"
     }
   ]

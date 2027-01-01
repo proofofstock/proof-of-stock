@@ -53,6 +53,9 @@
       "find": "      cancel(timer); timer = null\n      if (last)",
       "replace": "      if (last)",
       "expect": "FAIL a question taken back is not sent"
-    }
+    },
+    {"name": "a request that never ends is never given up on", "find": "      later(() => settle({ status: -1, body: null }), REQUEST_MS),\n", "replace": "", "expect": "FAIL a request that never ends is given up on, and said"},
+    {"name": "a check on its way is never said to be slow", "find": "say('asking', last, null, true) }, SLOW_MS),", "replace": "say('asking', last) }, SLOW_MS),", "expect": "FAIL after 6 s a check on its way is said to be slow"},
+    {"name": "a request given up on still lands", "find": "      if (flying.get(k) !== p) return\n", "replace": "", "expect": "FAIL asked again, the request given up on is never shown"}
   ]
 }

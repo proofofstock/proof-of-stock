@@ -16,10 +16,14 @@
 /** @typedef {{ mono: number, wall: number }} Moment  one moment on both clocks, in ms */
 /** @typedef {{ q: Question, body: any, sent: Moment, life: number, at: number }} Kept  life: ms from `sent`; at: when it came, by the wall */
 /** @typedef {{ message: string, limited: boolean, from: Moment, waitMs: number|null }} Trouble */
-/** @typedef {{ q: Question|null, state: 'idle'|'asking'|'answered'|'trouble', answer: Kept|null, trouble: Trouble|null }} View */
+/** @typedef {{ q: Question|null, state: 'idle'|'asking'|'answered'|'trouble', answer: Kept|null, trouble: Trouble|null, slow?: boolean }} View  slow: asked SLOW_MS ago, no answer */
 /** @typedef {{ status: number, body: any }} Reply */
 
 export const TYPING_MS = 600
+/** After this a check still on its way is said to be slow, and may be asked again. */
+export const SLOW_MS = 6000
+/** After this it is given up on: a request that never ends would leave the screen loading for good. */
+export const REQUEST_MS = 30e3
 /** What a refused visitor reads: a whole sentence, shown as it is. */
 export const LIMITED = 'Many checks right now. Try again in a minute.'
 /** How long an answer with no quote in it is kept: a list's verdict, which changes with the list. */
@@ -72,8 +76,8 @@ export function createAsk ({ request, show, now, wall, later, cancel }) {
   /** What is left of an answer, 0 once it is over. @param {Kept} k */
   const left = (k) => Math.max(0, k.life - since(k.sent))
 
-  /** @param {View['state']} state @param {Kept|null} answer @param {Trouble|null} [trouble] */
-  const say = (state, answer, trouble = null) => show({ q: current, state, answer, trouble })
+  /** @param {View['state']} state @param {Kept|null} answer @param {Trouble|null} [trouble] @param {boolean} [slow] */
+  const say = (state, answer, trouble = null, slow = false) => show({ q: current, state, answer, trouble, ...(slow ? { slow } : {}) })
 
   /** @param {Question} q @param {Moment} sent @param {Reply} r */
   function land (q, sent, r) {
@@ -91,7 +95,7 @@ export function createAsk ({ request, show, now, wall, later, cancel }) {
     const wait = Number(r.body?.retry_after_s), limited = r.status === 429
     say('trouble', sameToken(last && last.q, q) ? last : null, {
       limited, from: mark(), waitMs: Number.isFinite(wait) && wait > 0 ? wait * 1000 : null,
-      message: limited ? LIMITED : r.status === 0 ? 'Could not reach the server' : r.status === 400 ? 'The check does not take this' : 'The check could not be made right now',
+      message: limited ? LIMITED : r.status === -1 ? 'The server did not answer in time' : r.status === 0 ? 'Could not reach the server' : r.status === 400 ? 'The check does not take this' : 'The check could not be made right now',
     })
   }
 
@@ -102,16 +106,33 @@ export function createAsk ({ request, show, now, wall, later, cancel }) {
     const k = keyOf(q)
     if (flying.has(k)) return
     const sent = mark()
-    flying.set(k, request(q).catch(() => ({ status: 0, body: null })).then((r) => { flying.delete(k); land(q, sent, r) }))
+    /** @type {any[]} */
+    let waits = []
+    // Only the request still held for this question lands: one given up on, or asked again over, is never shown.
+    const settle = (/** @type {Reply} */ r) => {
+      if (flying.get(k) !== p) return
+      flying.delete(k)
+      for (const w of waits) cancel(w)
+      land(q, sent, r)
+    }
+    /** @type {Promise<void>} */
+    const p = request(q).catch(() => ({ status: 0, body: null })).then(settle)
+    flying.set(k, p)
+    waits = [
+      later(() => { if (flying.get(k) === p && current && keyOf(current) === k) say('asking', last, null, true) }, SLOW_MS),
+      later(() => settle({ status: -1, body: null }), REQUEST_MS),
+    ]
   }
 
   return {
     /**
      * The question now on the screen. An answer still good is shown at once; else it is asked after `wait` ms, and a
      * newer question before that replaces it.
-     * @param {Question} q @param {{ wait?: number, fresh?: boolean }} [o]  fresh: ask even when an answer is kept
+     * @param {Question} q @param {{ wait?: number, fresh?: boolean, restart?: boolean }} [o]  fresh: ask even when an answer
+     *   is kept; restart: give up on the request already on its way and make another
      */
-    ask (q, { wait = 0, fresh = false } = {}) {
+    ask (q, { wait = 0, fresh = false, restart = false } = {}) {
+      if (restart) flying.delete(keyOf(q))
       if (timer != null) { cancel(timer); timer = null }
       const token = sameToken(current, q)
       current = q

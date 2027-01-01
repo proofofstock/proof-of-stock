@@ -1,0 +1,65 @@
+/* home.css: the home page in the terminal's colours and surfaces (owner, 31.12: the prototype; 01.01). The landing alone
+   links it, after style.css and terminal-next.css. One column of one width, each block a panel of the same kind as the
+   terminal. Colours are the theme's variables and mixes of them, never a value of their own, so both themes work. */
+
+:root body {
+  --hm-panel: color-mix(in srgb, var(--accent) 13%, var(--ink));
+  --hm-card: color-mix(in srgb, var(--accent) 17%, var(--ink));
+  --hm-rule: color-mix(in srgb, var(--accent) 32%, var(--ink));
+  --hm-edge: color-mix(in srgb, var(--accent) 46%, var(--ink));
+  --hm-dim: color-mix(in srgb, var(--accent-hi) 34%, var(--text));
+  --hm-glow: color-mix(in srgb, var(--accent) 22%, transparent);
+  --hm-shine: color-mix(in srgb, var(--accent-hi) 15%, transparent);
+}
+/* No glow and quieter panels on a light page. */
+@supports (color: light-dark(transparent, transparent)) {
+  :root body {
+    --hm-glow: light-dark(transparent, color-mix(in srgb, var(--accent) 22%, transparent));
+    --hm-shine: light-dark(transparent, color-mix(in srgb, var(--accent-hi) 15%, transparent));
+    /* A light page takes far less of the accent: at the dark page's shares the panels read as blue blocks. */
+    --hm-panel: light-dark(color-mix(in srgb, var(--accent) 3%, var(--ink)), color-mix(in srgb, var(--accent) 13%, var(--ink)));
+    --hm-card: light-dark(var(--glass), color-mix(in srgb, var(--accent) 17%, var(--ink)));
+    --hm-rule: light-dark(color-mix(in srgb, var(--accent) 16%, var(--ink)), color-mix(in srgb, var(--accent) 32%, var(--ink)));
+    --hm-edge: light-dark(color-mix(in srgb, var(--accent) 24%, var(--ink)), color-mix(in srgb, var(--accent) 46%, var(--ink)));
+  }
+}
+:root .bg { display: none; }
+
+/* ---- the panels ---- */
+:root body > header.hero, :root body > section.sec {
+  box-sizing: border-box; margin-top: 16px; margin-bottom: 0; padding: 28px; border: 1px solid var(--hm-rule); border-radius: 18px;
+  background: radial-gradient(90% 70% at 0 0, var(--hm-glow), transparent 70%), linear-gradient(180deg, var(--hm-panel), color-mix(in srgb, var(--accent) 5%, var(--ink)));
+  box-shadow: inset 0 1px var(--hm-shine);
+}
+/* The panels' edges part the blocks: no divider line between them. */
+:root body > section.sec::after { content: none; }
+/* The gap above the terminal is its own padding, not a margin: a link that lands on it must leave the block above in view
+   for the browser to anchor to (apps/terminal-next-browser.test.mjs, "the page is theirs"). */
+:root body > main.tn-main { padding: 16px 0 0; }
+:root body > .tape { margin-top: 16px; border-color: var(--hm-rule); }
+:root body > .term-line { margin-top: 12px; text-align: center; }
+@media (min-width: 761px) {
+  :root body > main.tn-main { width: calc(100% - 2 * var(--gutter) + 2 * var(--page-pad)); max-width: calc(var(--w-wide) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }
+}
+@media (max-width: 760px) { :root body > header.hero, :root body > section.sec { padding: 18px 14px; border-radius: 14px; } }
+
+/* ---- headings in the terminal's sans; mono stays for addresses and code ---- */
+:root .hero-shield { display: none; }
+:root .headline { font-size: var(--fs-hero-sm); line-height: 1.1; letter-spacing: -.01em; }
+:root .kicker, :root .sec-eye { font: 500 var(--fs-sm)/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--hm-dim); }
+
+/* ---- cards and tiles ---- */
+:root .ev, :root .rec-list li, :root .ts-cell {
+  border: 1px solid var(--hm-edge); border-radius: 14px; background: color-mix(in srgb, var(--hm-card) 60%, transparent); box-shadow: none;
+}
+:root .ev, :root .ev * { font-family: var(--sans); font-variant-numeric: tabular-nums; }
+:root .ts-grid { gap: 12px; }
+:root .ts-cell { padding: 14px; }
+:root .ts-n, :root .rec-list b { font-family: var(--sans); }
+:root .look-list, :root .look-row, :root .qa { border-color: var(--hm-rule); }
+@media (max-width: 699px) { :root .ts-grid { gap: 6px; } :root .ts-cell { padding: 10px 4px; } }
+/* The narrowest phones: "issuer tokens" keeps to one line inside its tile (measured at 360). */
+@media (max-width: 380px) { :root body > header.hero { padding-inline: 8px; } :root .ts-grid { gap: 4px; } :root .ts-cell { padding: 10px 0; } :root .ts-label { letter-spacing: 0; } }
+
+/* The footer is no panel and stands closer than a section's gap. */
+:root body > footer.sec { margin-top: 56px; }
