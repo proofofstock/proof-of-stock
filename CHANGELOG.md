@@ -236,6 +236,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   in a row. Two failed runs in a row are still the alert, so a broken simulate_buy is now told about an hour after it
   broke; the outside canary and the hourly MCP tool watch still cover the same path. No timer or unit changed.
 - The README opens with one command that shows a look-alike caught, above the badges.
+- Home page, "Our record, dated": the zero is labelled as false flags, and the line under the cards says the cases there are for the shown chain only.
 - **stp-web's node calls are counted by source** (node budget, 24.12: the hourly `[rpc-usage]` line could not tell
   background work, our own probes and real agent traffic apart). The B20 reader, the code reader, the co-issuer lists
   and the rest of the 5-minute refresh each write a line of their own (`b20`, `code-reader`, `co-lists`, `refresh`), and

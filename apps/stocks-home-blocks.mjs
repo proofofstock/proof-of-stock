@@ -282,11 +282,12 @@ export function recordHtml ({ cases, anchors }, { chains, allChains }) {
   const items = []
   if (cases) {
     items.push(item(cases.opened, `look-alike case${cases.opened === 1 ? '' : 's'} opened on ${where}, counting since ${esc(dayWords(cases.since))}`))
-    items.push(item(cases.errors, 'of those cases were our own error: an issuer later listed the token, or it was the issuer&#39;s own all along'))
+    items.push(item(cases.errors, cases.errors === 0 ? 'false flags: none of these tokens later turned out to be an issuer&#39;s own'
+      : `false flag${cases.errors === 1 ? '' : 's'}: marked by us, then found to be an issuer&#39;s own`))
   }
   if (anchors) items.push(item(anchors.days, `daily anchor${anchors.days === 1 ? '' : 's'} in Bitcoin since ${esc(dayWords(anchors.since))}`))
   const same = cases && !allChains
-    ? ` The record counts every chain; the ${where} cases alone are on ${chains.map((c) => `<a class="inline-link" href="history?chain=${esc(c)}#track-record">History</a>`).join(', ')}.`
+    ? ` The cases here are ${where} only, day by day on ${chains.map((c) => `<a class="inline-link" href="history?chain=${esc(c)}#track-record">History</a>`).join(', ')}; the track record counts every chain.`
     : ''
   return `<!--record--><section class="rec sec" id="our-record" aria-labelledby="rec-title"><p class="sec-eye" aria-hidden="true">Record</p><h2 id="rec-title">Our record, dated</h2><p class="sec-lead">Kept day by day, our errors included.</p><ul class="rec-list">${items.join('')}</ul><p class="rec-check">How to check it: <a class="inline-link" href="record">the track record</a> links every source.${same}</p></section><!--/record-->`
 }
