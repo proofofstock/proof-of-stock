@@ -99,6 +99,9 @@ write(board({ asked: 40 }))
 check('...and the page carries the number asked', data(page()).asked === 40 && page().includes('1 of 40 tokens were read'))
 write(board({ session: 'closed' }))
 check('a closed market claims no more than the rows say', page().includes('closed when collected') && !page().includes('from that run'))
+check('...and that the prices are the last we got, not the last the issuer had', page().includes('the last we received from the issuer') && !page().includes('the last the issuer gave'))
+write(board({ rows: [row({ flags: ['share_price_behind'] })] }))
+check('a share price the market traded past is a red flag, so the row is never "no flags"', FLAGS.share_price_behind[1] === 'red' && data(page()).rows[0].flags.join() === 'share_price_behind')
 
 console.log('the route')
 {

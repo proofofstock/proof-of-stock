@@ -22,6 +22,7 @@ export const FLAGS = Object.freeze({
   no_multiplier: ['no multiplier', 'red', 'The issuer gave no usable multiplier, so there is no premium.'],
   multiplier_mismatch: ['multiplier mismatch', 'red', 'The issuer and the mint give different multipliers, so there is no premium.'],
   no_share_price: ['no share price', 'red', 'No share price to compare with: none was given, or it is older than a multiplier change.'],
+  share_price_behind: ['old share price', 'red', 'The US market has traded since this share price was given, so there is no premium against it.'],
   pool_not_read: ['not read', 'red', 'The price source did not answer for this token in this run, so it has no numbers here.'],
   no_deep_pool: ['no deep pool', 'red', 'No pool against a dollar stable or SOL holds $10,000 or more.'],
   multiplier_change_pending: ['multiplier change', 'amber', 'A change of the multiplier is announced on the mint.'],
@@ -96,7 +97,7 @@ const utc = (iso) => iso.slice(0, 16).replace('T', ' ') + ' UTC'
 /** The session when the run started; a row whose share price was older than 15 minutes says its own age. @param {string} session */
 const marketLine = (session) => (session === 'regular' ? 'US market open when collected.'
   : session === 'pre' || session === 'post' ? 'US market in extended hours when collected: the share price moves on thin volume.'
-    : session === 'closed' ? 'US market closed when collected: share prices are the last the issuer gave, and a row says how old.' : 'US market session unknown.')
+    : session === 'closed' ? 'US market closed when collected: share prices are the last we received from the issuer, and a row says how old.' : 'US market session unknown.')
 
 /** The board's data for the page's script: JSON in a script element that is never run. @param {Board} board */
 const dataBlock = (board) => `<script type="application/json" id="dk-data">${JSON.stringify({ asked: board.asked, rows: board.rows, flags: FLAGS }).replace(/</g, '\\u003c')}</script>`
@@ -142,7 +143,7 @@ function boardHtml (board, ageS) {
     <section id="dk-method-tab" class="dk-prose" hidden>
       <h2>What the premium is</h2>
       <p><code>premium = pool price of one token / (share price x multiplier) - 1</code></p>
-      <p>The pool price is that of the token in its deepest Solana pool against a dollar stable or SOL that holds $10,000 or more and traded in the last hour. With no such pool, the deepest one is used and flagged <em>idle 1h</em>. The share price is the issuer's own quote, and the multiplier, how many shares one token stands for, is checked against the mint on chain.</p>
+      <p>The pool price is that of the token in its deepest Solana pool against a dollar stable or SOL that holds $10,000 or more and traded in the last hour. With no such pool, the deepest one is used and flagged <em>idle 1h</em>. The share price is the issuer's own quote, and the multiplier, how many shares one token stands for, is checked against the mint on chain. A share price the US market has traded past gives no premium: the row shows the price, its age and <em>old share price</em>.</p>
       <h2>The order of the board</h2>
       <p><em>Reliable first</em>: rows with nothing against their price come first, then rows that only hold an earlier share price, then those with a red flag, an old share price, or a thin, idle or disagreeing pool; in each group the largest premium first. The Premium header cycles to absolute, highest first and lowest first.</p>
       <h2>Which tokens</h2>

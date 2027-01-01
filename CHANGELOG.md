@@ -360,6 +360,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   file. A yes wins over any other line, and stderr is never read as the answer. An answer that is not yes or no, for
   any unit, stops a deploy and a gate like drift; `POS_UNITS_DRIFT_UNKNOWN=warn` on `scripts/ship.sh` turns it into a
   `WARNING` naming the unit, for a transient fault checked by hand.
+- **/desk shows no premium against a share price the market has traded past.** A held or earlier issuer quote with a
+  trading session (or part of one) after it is marked *old share price* and gives no premium, since the difference may be
+  only the share's own move. The page now says these are the last prices we received, and the issuer is asked for its
+  quote even when a token's pools could not be read.
 - **PosGuard's pages no longer name an outside audit as a coming step.** None has been done and none is promised; the
   contract stays on a testnet, and a mainnet step would be a separate decision.
 - **The recipe "Re-check before you sign" does not trust your clock alone.** With a slow clock its code took an expired

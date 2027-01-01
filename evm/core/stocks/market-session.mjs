@@ -64,3 +64,23 @@ export function usEquitySession (ms, calendar = NYSE_CALENDAR) {
   if (m >= close && m < postEnd) return out('post', 'after_hours', extra)
   return out('closed', 'overnight', extra)
 }
+
+/**
+ * What the exchange's regular session did between two instants, read minute by minute on this calendar. A date the
+ * calendar does not cover counts as traded: a price is never read as current on a guess.
+ * @param {number} fromMs
+ * @param {number} toMs
+ * @returns {{ minutes: number, closed: boolean }}  regular minutes in [fromMs, toMs), and whether one of those
+ *   sessions had ended by toMs. Counting stops once both are settled; ten days or more is `traded and closed` at once.
+ */
+export function regularTradingBetween (fromMs, toMs, calendar = NYSE_CALENDAR) {
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs - fromMs >= 10 * 86400e3) return { minutes: Infinity, closed: true }
+  let minutes = 0
+  for (let t = fromMs; t < toMs && t < fromMs + 10 * 86400e3; t += 60_000) {
+    const { session } = usEquitySession(t, calendar)
+    if (session === 'unknown') return { minutes: Infinity, closed: true }
+    if (session === 'regular') minutes++
+    else if (minutes) return { minutes, closed: true }
+  }
+  return { minutes, closed: false }
+}
