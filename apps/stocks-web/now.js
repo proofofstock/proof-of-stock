@@ -2,7 +2,7 @@
 // against this device's clock, since the page may have been built a minute before it is read (outside review, 07.12).
 // It reorders the rows the server sent, by the numbers each row carries in its data- attributes, and asks nothing of
 // the network. A second press on the same column turns the order around. Without this script the tables stay in the
-// server's order, largest gap first, with the ages as they were when the page was built.
+// server's order (current issuer prices by the gap, then the old ones), with the ages as they were when the page was built.
 // A "Copy address" button (Robinhood Chain, where no exchange documents a link) copies the issuer's address the server
 // wrote into it, and only an address: anything else in the attribute is not copied.
 ;(function () {
@@ -36,6 +36,8 @@
         if (key === 'ticker' && !th.hasAttribute('aria-sort')) down = false
         table.querySelectorAll('th[aria-sort]').forEach(function (h) { h.removeAttribute('aria-sort') })
         th.setAttribute('aria-sort', down ? 'descending' : 'ascending')
+        // The default order's subheading and its note go with the first click: from here the rows are sorted as one list.
+        table.querySelectorAll('.nw-older, .nw-order').forEach(function (x) { x.remove() })
         var rows = Array.prototype.slice.call(body.rows)
         rows.sort(function (a, b) {
           var x = a.getAttribute('data-' + key), y = b.getAttribute('data-' + key)

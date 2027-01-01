@@ -1,0 +1,16 @@
+{
+  "_finding": "A terminal whose script never ran must not say Loading for ever (lead, 31.12).",
+  "target": "apps/stocks-web/terminal-next.css",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the way out never appears",
+      "find": "to { visibility: visible; }",
+      "replace": "to { visibility: hidden; }",
+      "expect": "FAIL the served frame says after 8 s that the terminal did not load"
+    }
+  ]
+}

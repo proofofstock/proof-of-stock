@@ -46,9 +46,9 @@ const rows = json.rows.map((/** @type {any} */ r) => gapWhen(r, 'Coinbase', NOW)
 check('preview terminal: the same word for the same rows, with the time of the issuer\'s price',
   rows[0].old === false && rows[0].when === "Coinbase's price of 15:30:00 UTC" && rows[1].old === true && rows[1].when === "Coinbase's price of 15:29:59 UTC, too old to rely on", JSON.stringify(rows))
 
-// /now is not a board of the four: its table says it is sorted by the gap, and stays so, the old price said in the row.
+// /now keeps the terminal's order (lead, 31.12): fresh prices by gap, then the old ones; a column click sorts plainly.
 const page = nowPage(/** @type {any} */ ({ chains: { base: json }, market: { session: 'regular' }, now: NOW, assets: {} }))
-check('/now keeps its order by gap alone, as its header says', page.indexOf('data-ticker="OLDc"') > 0 && page.indexOf('data-ticker="OLDc"') < page.indexOf('data-ticker="NEWc"'))
+check('/now stands in the terminal\'s order: the fresh price first, the old one after it', page.indexOf('data-ticker="NEWc"') > 0 && page.indexOf('data-ticker="NEWc"') < page.indexOf('data-ticker="OLDc"'))
 
 const unknown = overview({ base: { records: records.slice(0, 1), window: { byToken: new Map([[made[0].address, { latest: { observed_at: iso(0), premium: 0.01, reference: { price_usd: 100 }, pools: { top: [] } } }]]) } } }, { now: NOW }).base.rows[0]
 check('a price of unknown age is not passed off as current', unknown.reference_held === true && unknown.reference_age_s === null && gapWhen(unknown, 'Coinbase', NOW).when === "Coinbase's price, time not given, too old to rely on", JSON.stringify(unknown))

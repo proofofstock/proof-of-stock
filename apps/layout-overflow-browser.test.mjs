@@ -18,6 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createStocksWeb } from './stocks-web.mjs'
+import { answer, rule, FAKE, TOKEN, REAL, NOW } from './terminal-next.fixture.mjs'
 import { launchBrowser, CHROME_FLAGS } from './demo-browser-launch.mjs'
 import { chromeEnv, closeBrowser } from './browser-teardown.mjs'
 import { ledgerAnswer } from './landing-ledger.fixture.mjs'
@@ -175,25 +176,35 @@ try {
     await send('Emulation.setEmulatedMedia', { features: [] })
   }
 
-  // The terminal's card, open, with values as long as the live ones (made-up text): each row keeps inside the card and its
-  // value wraps. Without the rule the grid's column grew to the longest value and every value was cut at the card's edge.
+  // The terminal's card at 390 px, at its widest: the issuer's token with the unknown-multiplier line, and a look-alike
+  // whose own name is one long word. The site's answers are put in before the page's scripts.
   if (PAGES[0].url) {
-    console.log('a passport card in the terminal')
-    for (const w of [360, 980, 1440]) {
-      await send('Emulation.setDeviceMetricsOverride', { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 768 })
-      await send('Page.navigate', { url: PAGES[0].url })
-      await until(`document.readyState === 'complete' && !!document.querySelector('main.term .log')`)
-      const m = await js(`(() => {
-        const t = document.querySelector('main.term'); t.classList.remove('idle')
-        const f = document.createElement('div'); f.className = 'fields'
-        const row = (k, v, small) => '<div class="field"><span class="k">' + k + '</span><span class="dots-fill"></span><span class="v">' + v + '<small>' + small + '</small></span></div>'
-        f.innerHTML = row('issuer', 'Sample issuer', '') + row('on-chain vs issuer', '+0.10%', 'a note that goes on and on, '.repeat(12))
-        t.querySelector('.log').append(f)
-        const edge = f.parentElement.getBoundingClientRect().right
-        const rows = [...f.querySelectorAll('.field')]
-        return { rows: rows.length, seen: rows.every((r) => r.clientWidth > 0), wide: rows.filter((r) => r.scrollWidth > r.clientWidth || r.getBoundingClientRect().right > edge + 1).length, out: [...f.querySelectorAll('.v')].filter((v) => v.getBoundingClientRect().right > edge + 1).length }
-      })()`)
-      check(`at ${w} px no row of a card is wider than the card, and no value is cut at its edge`, m.rows === 2 && m.seen && m.wide === 0 && m.out === 0, JSON.stringify(m))
+    console.log('the terminal\'s card at 390 px')
+    await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
+    const cards = [
+      ['the issuer\'s token with the multiplier line', TOKEN, answer({ rules: [rule('multiplier_not_pending', null, { reason: 'no_source', evidence: { multiplier: null } })] }), /Multiplier unknown/],
+      ['a look-alike with the longest name', '0x' + 'a1'.repeat(10) + 'ff'.repeat(10), answer({ rules: FAKE, token: '0x' + 'a1'.repeat(10) + 'ff'.repeat(10), symbol: null }), /calls itself W{24}/],
+    ]
+    for (const [name, address, said, mark] of cards) {
+      const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+        const real = window.fetch.bind(window), from = performance.now()
+        Date.now = () => ${NOW} + Math.round(performance.now() - from)
+        const give = (b) => Promise.resolve(new Response(JSON.stringify(b), { status: 200 }))
+        window.fetch = (u, o) => { const s = String(u)
+          if (s.startsWith('api/terminal_check')) return give(${JSON.stringify(said)})
+          if (s.startsWith('api/passport')) return give({ identity: { symbol: 'W'.repeat(64) }, issuer_factory: { created: false, checked_to_block: 123456789 }, impostor_listing: { first_seen_at: '2026-11-08T10:00:00Z' } })
+          if (s.startsWith('verify?')) return give({ listed: ${JSON.stringify(address)} === ${JSON.stringify(TOKEN)}, name: 'W'.repeat(64), symbol: 'EXAc', issuer: 'coinbase', coverage_verdict: 'definite', checked_issuers: ['coinbase'], impostor: null, issuer_like_address: null })
+          return real(u, o) }
+      })()` })
+      await send('Page.navigate', { url: 'about:blank' })
+      await send('Page.navigate', { url: `${PAGES[0].url}?chain=base&address=${address}` })
+      const ok = await until(`document.readyState === 'complete' && ${mark}.test(document.querySelector('#tn-out')?.innerText ?? '')`)
+      check(`the card of ${name} is drawn at 390`, ok, ok ? '' : String(await js(`document.querySelector('#tn-out')?.innerText`)).slice(0, 300))
+      await sleep(150)
+      const m = await js(MEASURE)
+      const cut = await js(`(() => [...document.querySelectorAll('#tn-out .tn-head, #tn-out .tn-card, #tn-out .tn-vs, #tn-out .tn-act')].flatMap((box) => { const L = box.getBoundingClientRect(); return [...box.querySelectorAll('*')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > L.right + 1 || r.left < L.left - 1) }).map((e) => e.tagName.toLowerCase() + '.' + e.className) }).slice(0, 8))()`)
+      check(`...${name}: nothing past the screen or its own box`, m.inner === 390 && m.scrollWidth <= 390 && m.n === 0 && cut.length === 0, JSON.stringify({ m, cut }))
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
     }
   }
 

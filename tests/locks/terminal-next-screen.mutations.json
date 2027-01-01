@@ -49,6 +49,12 @@
       "find": "input.value = all.replaceAll(',', ''); input.setSelectionRange(from, to)",
       "replace": "input.setSelectionRange(from, to)",
       "expect": "FAIL deleting from a tidied 1,600 leaves 160 and 16, never 1,6 read as $16"
+    },
+    {
+      "name": "a refused list leaves an empty frame",
+      "find": "if (!now && !seeking && place === 'gaps') box.replaceChildren(",
+      "replace": "if (!now && !seeking && place === 'gaps') box.replaceChildren(); if (!e) box.replaceChildren(",
+      "expect": "FAIL a refused list leaves the preview terminal its plain sentence"
     }
   ]
 }

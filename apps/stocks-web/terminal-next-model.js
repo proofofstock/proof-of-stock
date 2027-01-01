@@ -362,6 +362,36 @@ export function quoteOf (a, w) {
 }
 
 const TRANSFERS = Object.freeze({ open: ['open', 'good'], not_paused: ['not paused', 'good'], restricted: ['restricted', 'bad'], paused: ['paused', 'bad'] })
+export const MULTIPLIER_UNKNOWN = 'Multiplier unknown: the issuer gave no figure for this token.'
+/**
+ * Coinbase's and Robinhood's lists carry a multiplier for each token: a null from them is said, so that unknown never
+ * looks like "nothing special". Read from the answer's own multiplier rule.
+ * @param {Answer} a
+ */
+export function multiplierUnknown (a) {
+  const e = /** @type {any} */ (ruleOf(a, 'multiplier_not_pending'))?.evidence
+  return Boolean(e) && 'multiplier' in e && e.multiplier == null && ['coinbase', 'robinhood'].includes(String(a.issuer).toLowerCase())
+}
+/** The share's ticker behind a token's symbol, as the server's /token pages name it: Coinbase adds c. @param {string|null|undefined} symbol @param {string} issuer */
+export function tickerOf (symbol, issuer) {
+  const sym = String(symbol || ''), s = (issuer === 'Coinbase' ? sym.replace(/c$/, '') : sym).toUpperCase()
+  return /^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(s) ? s : null
+}
+/** The suffix each issuer puts after the share's ticker (apps/stocks-token-page.mjs SUFFIX, and xStocks' x). */
+const SUFFIX = /** @type {Record<string, RegExp>} */ ({ coinbase: /c$/i, ondo: /on$/i, dinari: /\.dw$/i, xstocks: /x$/i })
+/**
+ * Which row Enter opens for the words typed, or -1: the one listed issuer's token with exactly that symbol, unless the
+ * words are a ticker two issuers' tokens share (TSLA lists both, though one issuer's symbol is TSLA itself). A
+ * look-alike never opens this way and is not an issuer.
+ * @param {string} text @param {{ symbol: string|null, by: string, tone: string }[]} rows
+ */
+export function opensOn (text, rows) {
+  const t = text.toLowerCase(), listed = rows.filter((x) => x.tone !== 'bad' && x.symbol)
+  const exact = listed.filter((x) => String(x.symbol).toLowerCase() === t)
+  const share = (/** @type {{ symbol: string|null, by: string }} */ x) => { const s = String(x.symbol).toLowerCase(), end = SUFFIX[x.by.toLowerCase()]; return end ? s.replace(end, '') : s }
+  if (exact.length !== 1 || new Set(listed.filter((x) => share(x) === t).map((x) => x.by)).size > 1) return -1
+  return rows.indexOf(exact[0])
+}
 /** The short facts beside the amount; a value the answer does not have is said as "not read". @param {Answer} a @returns {{ k: string, v: string, tone: Tone }[]} */
 export function factsOf (a) {
   const s = sessionWord(a.market), l = ruleOf(a, 'min_liquidity')?.value, t = ruleOf(a, 'transfers_allow_buyer'), q = a.quote
@@ -416,3 +446,15 @@ export function parseAmount (text, w) {
 
 /** Where two addresses part: the length of their common start. @param {string} a @param {string} b */
 export function sameStart (a, b) { let i = 0; while (i < a.length && a[i].toLowerCase() === b[i]?.toLowerCase()) i++; return i }
+
+/**
+ * The largest-gaps list in its two groups: against a current issuer price, then against an older one. Inside each the
+ * order is the number the reader sees, the size of the gap whatever its sign.
+ * @template {{ premium: number, reference_held?: boolean }} R
+ * @param {R[]} rows
+ * @returns {{ current: R[], older: R[] }}
+ */
+export function gapGroups (rows) {
+  const by = (/** @type {boolean} */ old) => rows.filter((r) => (r.reference_held === true) === old).sort((a, b) => Math.abs(b.premium) - Math.abs(a.premium))
+  return { current: by(false), older: by(true) }
+}

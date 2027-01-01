@@ -58,7 +58,6 @@ console.log('the server table')
 check('stock-peg CHAINS has exactly the served chains, in order', same(Object.keys(CHAINS), CHAIN_IDS), JSON.stringify(Object.keys(CHAINS)))
 
 console.log('browser scripts')
-check('apps/stocks-web/app.js CHAINS = the verify chains', same(listAfter(text('apps/stocks-web/app.js'), 'const CHAINS = ') || [], chainsFor('verify')))
 check('apps/stocks-web/beacon.js chain keys = the verify chains', same(listAfter(text('apps/stocks-web/beacon.js'), 'for (const k of ') || [], chainsFor('verify')))
 
 console.log('published packages')

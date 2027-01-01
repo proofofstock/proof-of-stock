@@ -1050,6 +1050,12 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
 .tape-item .v.tick { animation: tape-tick .9s ease-out; }
 @keyframes tape-tick { 0% { background: color-mix(in srgb, var(--accent-hi) 28%, transparent); } 100% { background: transparent; } }
 .tape-ch { color: var(--faint); font-size: var(--fs-2xs); }
+/* The data's credit, on its own line under the band wherever its prices run (its source's licence condition). Outside the
+   band, so it takes none of a phone's width from the prices and no place in the band's keyboard order. */
+.tape-src { max-width: var(--w-text); margin: 4px auto 0; font-size: var(--fs-2xs); line-height: 1.5; color: var(--dim); text-align: right; }
+.tape-src a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.tape-src a:hover, .tape-src a:focus-visible { color: var(--text); }
+.tape-none + .tape-src { display: none; }
 .tape-empty { color: var(--faint); }
 .tape-empty a { color: var(--accent-hi); }
 @media (max-width: 860px) { .tape { margin-top: 16px; height: 38px; } .tape-group { gap: 20px; padding-right: 20px; } }
@@ -1151,7 +1157,7 @@ body.offline { display: grid; place-items: center; min-height: 100vh; }
    body's own 16px gutter is inside 100%, so 100% less 16px is the window less 48px. The counts strip (.trust) keeps its
    own narrower centred band. A phone keeps the text column. */
 @media (min-width: 761px) {
-  body > header.hero, body > footer.site-foot.foot, body > .sec, body > main.term, body > .term-try, body > .term-line, body > .tape {
+  body > header.hero, body > footer.site-foot.foot, body > .sec, body > main.term, body > .term-try, body > .term-line, body > .tape, body > .tape-src {
     width: calc(100% - 2 * var(--gutter) + 2 * var(--page-pad)); max-width: calc(var(--w-wide) - 2 * var(--gutter)); margin-left: auto; margin-right: auto; }
   body > .term-try, body > .term-line { padding-left: 0; padding-right: 0; }
 }

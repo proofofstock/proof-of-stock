@@ -58,7 +58,8 @@
     })
     for (const r of ordered) {
       // Each filter counts what it hides, so a click that hides nothing says so instead of looking broken.
-      if (onlyDeep && !r.headline) { shallow++; continue }
+      // A token not read has no pool to judge: it is shown, not counted among the shallow ones.
+      if (onlyDeep && !r.headline && !has(r, 'pool_not_read')) { shallow++; continue }
       if (hideRed && red(r)) { hiddenRed++; continue }
       const tr = el('tr')
       tr.tabIndex = 0
@@ -89,7 +90,8 @@
     const hidden = []
     if (onlyDeep) hidden.push(`${shallow} without a $10k pool hidden`)
     if (hideRed) hidden.push(hiddenRed ? `${hiddenRed} with a red flag hidden` : 'no shown row has a red flag')
-    const unread = asked > rows.length ? `; ${asked - rows.length} more not read in this run` : ''
+    const missing = asked - rows.filter((r) => !has(r, 'pool_not_read')).length
+    const unread = missing > 0 ? `; ${missing} not read in this run` : ''
     $('dk-meta').textContent = `${tbody.rows.length} of ${rows.length} tokens${hidden.length ? ' (' + hidden.join(', ') + ')' : ''}${unread}`
   }
 

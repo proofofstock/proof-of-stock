@@ -675,8 +675,8 @@ const fin = Number.isFinite
  * A chain read in full: no error, its counts are numbers, it read something, and what it read and what did not answer
  * add up to what it set out to read (outside reviews of #647 and #654: a chain with read 0 and no error, or with no
  * unread count, was taken as scanned and named in a clean answer). The one rule /api/scan, the MCP tool, /scan
- * (scan.js finish) and the terminal (app.js scanWallet) share; the two pages are plain scripts and carry a copy of it,
- * held to the same cases by apps/scan-page-browser.test.mjs and apps/terminal-commands-browser.test.mjs.
+ * (scan.js finish) share; the page is a plain script and carries a copy of it,
+ * held to the same cases by apps/scan-page-browser.test.mjs.
  * @param {object} c        the summary's entry for the chain
  * @param {number} targets  what it set out to read: the entry's own `targets`, or its `chain` line's
  */

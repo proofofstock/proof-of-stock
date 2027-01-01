@@ -22,6 +22,7 @@ export const FLAGS = Object.freeze({
   no_multiplier: ['no multiplier', 'red', 'The issuer gave no usable multiplier, so there is no premium.'],
   multiplier_mismatch: ['multiplier mismatch', 'red', 'The issuer and the mint give different multipliers, so there is no premium.'],
   no_share_price: ['no share price', 'red', 'No share price to compare with: none was given, or it is older than a multiplier change.'],
+  pool_not_read: ['not read', 'red', 'The price source did not answer for this token in this run, so it has no numbers here.'],
   no_deep_pool: ['no deep pool', 'red', 'No pool against a dollar stable or SOL holds $10,000 or more.'],
   multiplier_change_pending: ['multiplier change', 'amber', 'A change of the multiplier is announced on the mint.'],
   issuer_status_unknown: ['issuer status unknown', 'amber', 'The issuer did not say whether trading is halted.'],
@@ -102,7 +103,8 @@ const dataBlock = (board) => `<script type="application/json" id="dk-data">${JSO
 
 /** @param {Board} board @param {number} ageS */
 function boardHtml (board, ageS) {
-  const part = board.rows.length < board.asked ? ` ${board.rows.length} of ${board.asked} tokens were read in that run.` : ''
+  const read = board.rows.filter((r) => !r.flags.includes('pool_not_read')).length
+  const part = read < board.asked ? ` ${read} of ${board.asked} tokens were read in that run.` : ''
   return `<p class="dk-status"><span>Collected ${esc(utc(board.collected_at))}, ${ago(ageS)} ago.${part}</span><span>${esc(marketLine(board.session))}</span></p>
     <div class="dk-tabs" role="tablist">
       <button type="button" role="tab" aria-selected="true" data-tab="board">Board</button>

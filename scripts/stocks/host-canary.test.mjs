@@ -46,7 +46,7 @@ console.log('a pass: every check, a failed one asked once more a minute later')
   check('a group that answers with nothing fails, each check it owes named', !silent.ok && silent.failed.map((f) => f.name).join() === EXPECTED.now.join() && silent.failed.every((f) => f.detail === 'the check gave no answer') && silent.checks === EXPECTED.now.length + 1, JSON.stringify(silent))
   const less = await hostCanary({ names: ['terminal'], wait: async () => {}, run: async () => [{ name: EXPECTED.terminal[0], url: 'u', ok: true }, { name: 'the terminal: no console error and no CSP refusal', url: 'u', ok: true }] })
   check('...the console name it does give is one the terminal owes, so this is "less" and not another name', EXPECTED.terminal.includes('the terminal: no console error and no CSP refusal'), JSON.stringify(EXPECTED.terminal))
-  check('...and one that answers with less (the typed lookup never ran) fails on what is missing', !less.ok && less.failed.map((f) => f.name).join() === EXPECTED.terminal[1], JSON.stringify(less.failed))
+  check('...and one that answers with less (the typed lookups never ran) fails on what is missing', !less.ok && less.failed.map((f) => f.name).join() === EXPECTED.terminal.slice(1, 3).join(), JSON.stringify(less.failed))
   let n4 = 0
   const late = await hostCanary({ names: ['now'], wait: async () => {}, run: async () => (++n4 === 1 ? [] : EXPECTED.now.map((name) => ({ name, url: 'u', ok: true }))) })
   check('...while a group silent once and whole a minute later passes (it was asked again)', late.ok && late.checks === EXPECTED.now.length, JSON.stringify(late))

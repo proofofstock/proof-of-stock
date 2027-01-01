@@ -5,6 +5,7 @@
 // words shown, text that meets 4.5:1); and HSTS on the one nginx location that sets headers of its own.
 //
 // Run: node apps/site-scan.test.mjs
+import { terminalShell } from './stocks-terminal-frame.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -93,7 +94,7 @@ console.log('the accessibility tree')
 {
   const html = read('./stocks-web/index.html'), css = read('./stocks-web/style.css'), demoCss = read('./stocks-web/demo.css'), docsCss = read('./stocks-web/docs.css')
   const app = read('./stocks-web/app.js')
-  check('the chain switch is a group of buttons on a div, not a nav given role=group', /<div class="tabs" role="group" aria-label="Chain">/.test(html) && !/<nav[^>]*role="group"/.test(html))
+  check('the chain switch is a group of buttons on a div, not a nav given role=group', /<div class="tn-seg" role="group" aria-label="Chain">/.test(terminalShell()) && !/<nav[^>]*role="group"/.test(html + terminalShell()))
   const dot = /\n\.dot \{([^}]*)\}/.exec(css)?.[1] || ''
   check('each window dot is a 24px target, the disc drawn inside it', /width: 24px/.test(dot) && /height: 24px/.test(dot) && /\.dot::before \{[^}]*inset: 5\.5px[^}]*background: var\(--dot\)/.test(css) && /\.dots \{[^}]*margin: -5\.5px/.test(css))
   const v = (name) => new RegExp(`--${name}: (#[0-9a-f]{6})`).exec(css)?.[1]

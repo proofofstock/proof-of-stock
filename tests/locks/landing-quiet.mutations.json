@@ -1,0 +1,22 @@
+{
+  "_finding": "The quiet network leaves out one refused request, the visit counter's, and no other.",
+  "target": "apps/landing-quiet.mjs",
+  "runner": [
+    "node",
+    "apps/landing-rhythm.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "any refused request is dropped",
+      "find": " && isCounter(params.response.url, counter)",
+      "replace": "",
+      "expect": "FAIL any other refused request stays open"
+    },
+    {
+      "name": "anything under the counter is dropped",
+      "find": "u.origin + u.pathname === counter",
+      "replace": "(u.origin + u.pathname).startsWith(counter)",
+      "expect": "FAIL any other refused request stays open"
+    }
+  ]
+}

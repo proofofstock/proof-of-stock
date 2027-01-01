@@ -1,0 +1,16 @@
+{
+  "_finding": "Transfers paused or restricted is a safety fact on the card (b20-page's successor, lead 31.12); /token does not say it.",
+  "target": "apps/stocks-web/terminal-next-model.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a pause is drawn as fine",
+      "find": "paused: ['paused', 'bad']",
+      "replace": "paused: ['paused', 'good']",
+      "expect": "FAIL the card says whether the token can be transferred"
+    }
+  ]
+}

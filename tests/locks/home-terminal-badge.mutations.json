@@ -1,0 +1,16 @@
+{
+  "_finding": "The badge's address carries no text of the token's own (embed-badge's successor).",
+  "target": "apps/stocks-web/terminal-next-more.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the badge address takes the page's link",
+      "find": "`badge.svg?chain=${w.chain}&address=${w.token}`",
+      "replace": "`badge.svg?${t.linkTo(w.chain, w.token)}`",
+      "expect": "FAIL the badge's address is made of the chain and the address alone"
+    }
+  ]
+}

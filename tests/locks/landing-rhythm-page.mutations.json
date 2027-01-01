@@ -31,12 +31,6 @@
       "expect": "FAIL the comparison's lead names the card's answer beside a scanner"
     },
     {
-      "name": "the check head promises a lookup the terminal does not take",
-      "find": "<p class=\"sec-lead\">A ticker, a company name or a contract address: every answer names its source and time.</p>",
-      "replace": "<p class=\"sec-lead\">A ticker, a company name, an ISIN or a CUSIP: every answer names its source and time.</p>",
-      "expect": "FAIL \"a ticker, a company name or a contract address\""
-    },
-    {
       "name": "the trust section loses its lead line",
       "find": "<h2 id=\"faq-title\">Check us without trusting us</h2>\n    <p class=\"seal-line\"",
       "replace": "<h2 id=\"faq-title\">Check us without trusting us</h2>\n    <div></div><p class=\"seal-line\"",
@@ -46,7 +40,7 @@
       "name": "a section is added out of order",
       "find": "  <section class=\"faq sec\"",
       "replace": "  <section class=\"why sec\"></section>\n  <section class=\"faq sec\"",
-      "expect": "FAIL the comparison, the terminal's head, connecting an agent, the look-alikes, trust and the footer take it"
+      "expect": "FAIL the comparison, connecting an agent, the look-alikes, trust and the footer"
     }
   ]
 }

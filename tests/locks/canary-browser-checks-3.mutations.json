@@ -14,9 +14,9 @@
     },
     {
       "name": "the typed lookup is read from the whole page",
-      "find": "&& ${answer('TSLAc')}`, 30000)",
-      "replace": "&& /TSLAc/.test(document.body.innerText) && /Issuer-listed/.test(document.body.innerText)`, 30000)",
-      "expect": "FAIL ...a typed TSLA that could not be read"
+      "find": "b.until(answer('TSLAc'), 30000)",
+      "replace": "b.until(`/TSLAc/.test(document.body.innerText) && !!document.querySelector('.tn-b-good')`, 30000)",
+      "expect": "FAIL ...a typed TSLAc that could not be read"
     },
     {
       "name": "anything naming the beacon is noise",

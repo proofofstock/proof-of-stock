@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "the terminal's console check is not owed",
-      "find": "  terminal: [N.termLink, N.termTyped, N.console('the terminal')],\n",
-      "replace": "  terminal: [N.termLink, N.termTyped],\n",
+      "find": "  terminal: [N.termLink, N.termList, N.termTyped, N.console('the terminal')],\n",
+      "replace": "  terminal: [N.termLink, N.termList, N.termTyped],\n",
       "expect": "FAIL ...and every name a passing group gives is one it owes"
     }
   ],

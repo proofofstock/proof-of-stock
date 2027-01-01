@@ -255,19 +255,13 @@ console.log('every surface publishes the same strong kinds')
   check('/verify, the denylist, the impostor list and the report all use STRONG_RESEMBLANCE_KINDS', same(IMPOSTOR_KINDS) && same(DENYLIST_KINDS) && same(LIST_KINDS) && same(REPORT_KINDS), [IMPOSTOR_KINDS, DENYLIST_KINDS, LIST_KINDS, REPORT_KINDS].map((k) => k.join('|')).join(' / '))
   check('the strong kinds are every resemblance kind but the bare ticker', same(RESEMBLANCE_KINDS.filter((k) => !NEVER_IMPOSTOR_KINDS.includes(k))))
   const skill = fs.readFileSync(new URL('../../../packages/bankr-skill/proof-of-stock/scripts/check.mjs', import.meta.url), 'utf8')
-  const page = fs.readFileSync(new URL('../../../apps/stocks-web/app.js', import.meta.url), 'utf8')
-  check('the Bankr skill and the page script know every strong kind', STRONG_RESEMBLANCE_KINDS.every((k) => skill.includes(`'${k}'`) && page.includes(`'${k}'`)))
+  check('the Bankr skill knows every strong kind', STRONG_RESEMBLANCE_KINDS.every((k) => skill.includes(`'${k}'`)))
   // The four surfaces import the one list, never a copy that a new kind could miss (post-deploy audit, 09.12).
   check('/verify, the denylist, the impostor list and the report hold the one list itself, not a copy', [IMPOSTOR_KINDS, DENYLIST_KINDS, LIST_KINDS, REPORT_KINDS].every((k) => k === STRONG_RESEMBLANCE_KINDS))
   // The Bankr skill ships alone, so its copy is held equal here: exactly the strong kinds, no more, no fewer.
   const skillLine = (skill.match(/^const STRONG = new Set\(\[(.*)\]\)\s*$/m) || [])[1] || ''
   const skillKinds = [...skillLine.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
   check('the Bankr skill copy is exactly the strong kinds', skillKinds.length > 0 && [...skillKinds].sort().join() === [...STRONG_RESEMBLANCE_KINDS].sort().join(), skillLine)
-  // The page's own verdict line (render(): `const strong = ...`) must name each strong kind and nothing else: the string
-  // somewhere else in the file (the board's labels) does not make the page call a look-alike one (pre-merge audit, 08.12).
-  const strongLine = (page.match(/^\s*const strong = r && \((.*)\)\s*$/m) || [])[1] || ''
-  const named = [...strongLine.matchAll(/r\.kind === '([a-z_]+)'/g)].map((m) => m[1])
-  check('render() in the page script: its strong set is exactly the strong kinds', named.length > 0 && [...named].sort().join() === [...STRONG_RESEMBLANCE_KINDS].sort().join(), strongLine)
   const schema = JSON.parse(fs.readFileSync(new URL('../../../docs/reference/passport.schema.json', import.meta.url), 'utf8'))
   check('the passport schema names every resemblance kind', JSON.stringify(schema).includes(JSON.stringify(RESEMBLANCE_KINDS)))
 }

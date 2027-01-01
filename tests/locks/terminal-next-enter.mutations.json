@@ -1,0 +1,46 @@
+{
+  "_finding": "Enter opens the one listed token with exactly the typed symbol, and never picks between two issuers of one ticker.",
+  "target": "apps/stocks-web/terminal-next-model.js",
+  "runner": [
+    "node",
+    "apps/terminal-next-model.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a symbol typed whole opens nothing",
+      "find": "return rows.indexOf(exact[0])",
+      "replace": "return -1",
+      "expect": "FAIL a symbol typed whole opens its token"
+    },
+    {
+      "name": "the case typed matters",
+      "find": "const t = text.toLowerCase(), listed",
+      "replace": "const t = text, listed",
+      "expect": "FAIL a symbol typed whole opens its token"
+    },
+    {
+      "name": "a shared ticker opens the issuer whose symbol it is",
+      "find": ".map((x) => x.by)).size > 1) return -1",
+      "replace": ".map((x) => x.by)).size > 9) return -1",
+      "expect": "FAIL a ticker two issuers share lists both, though one symbol is the ticker itself"
+    },
+    {
+      "name": "an issuer's suffix is not taken off",
+      "find": "return end ? s.replace(end, '') : s }",
+      "replace": "return s }",
+      "expect": "FAIL a ticker two issuers share lists both, though one symbol is the ticker itself"
+    },
+    {
+      "name": "a look-alike counts",
+      "find": "x.tone !== 'bad' && x.symbol",
+      "replace": "x.symbol",
+      "expect": "FAIL a look-alike with the same symbol neither opens nor stands in the way"
+    },
+    {
+      "name": "a symbol two issuers have opens the first",
+      "find": "exact.length !== 1 ||",
+      "replace": "exact.length === 0 ||",
+      "expect": "FAIL ...nor one symbol on two chains of one issuer"
+    }
+  ]
+}

@@ -252,5 +252,22 @@ console.log('when it asks, by a clock of its own')
   ask.ask(Q(500, third)); ask.hold(); sent[10].done(good(500)); await settle()
   check('one already sent is answered, under its amount', last().q.usd === 500 && last().answer.body.usd === 500)
 }
+console.log('what Enter opens for the words typed')
+{
+  const row = (/** @type {string} */ symbol, /** @type {string} */ by, tone = by === 'Coinbase' || by === 'Robinhood' ? 'good' : 'plain') => ({ symbol, by, tone })
+  const copy = { symbol: null, by: '0x81b1…ae88', tone: 'bad' }
+  const base = [row('TSLAc', 'Coinbase'), row('TSLA', 'Dinari'), copy]
+  check('a symbol typed whole opens its token', M.opensOn('TSLAc', base) === 0)
+  check('...in any case', M.opensOn('tslac', base) === 0)
+  check('a ticker two issuers share lists both, though one symbol is the ticker itself', M.opensOn('TSLA', base) === -1)
+  check('...on a chain where the other issuer adds a suffix too', M.opensOn('TSLA', [row('TSLA', 'Robinhood'), row('TSLAon', 'Ondo')]) === -1)
+  check('...and the suffixed symbol opens there', M.opensOn('TSLAon', [row('TSLA', 'Robinhood'), row('TSLAon', 'Ondo')]) === 1)
+  check('an xStocks symbol opens beside another issuer', M.opensOn('TSLAx', [row('TSLAx', 'xStocks'), row('TSLA', 'Dinari')]) === 0)
+  check('a symbol two issuers have opens neither', M.opensOn('ABC', [row('ABC', 'Robinhood'), row('ABC', 'Dinari')]) === -1)
+  check('...nor one symbol on two chains of one issuer', M.opensOn('TSLAc', [row('TSLAc', 'Coinbase'), row('TSLAc', 'Coinbase')]) === -1)
+  check('a look-alike with the same symbol neither opens nor stands in the way', M.opensOn('TSLAc', [{ symbol: 'TSLAc', by: 'x', tone: 'bad' }, ...base]) === 1 && M.opensOn('TSLAc', [{ symbol: 'TSLAc', by: 'x', tone: 'bad' }]) === -1)
+  check('with all chains shown, as the home page opens, the typed symbol still opens its token', M.opensOn('TSLAc', [row('TSLAc', 'Coinbase'), row('TSLA', 'Dinari'), row('TSLA', 'Robinhood'), row('TSLAon', 'Ondo')]) === 0)
+  check('a part of a symbol opens nothing', M.opensOn('TSL', base) === -1)
+}
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

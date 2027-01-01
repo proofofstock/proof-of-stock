@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 31.12: the list of largest gaps reads in order, and an older issuer price is never mixed with a current one.",
+  "target": "apps/stocks-web/terminal-next-model.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the older prices mixed back into one list",
+      "find": "rows.filter((r) => (r.reference_held === true) === old)",
+      "replace": "rows.filter(() => !old)",
+      "expect": "FAIL the gaps against an older price stand apart"
+    },
+    {
+      "name": "a group ordered by the signed gap",
+      "find": "sort((a, b) => Math.abs(b.premium) - Math.abs(a.premium))",
+      "replace": "sort((a, b) => b.premium - a.premium)",
+      "expect": "FAIL within each group the order follows the number the reader sees"
+    }
+  ]
+}

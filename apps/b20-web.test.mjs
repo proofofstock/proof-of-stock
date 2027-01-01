@@ -161,62 +161,7 @@ console.log('the lead and the token page')
   check('no reading: the lead says unknown, never open', /unknown \(not_read\)/.test(transfersWords({ state: 'unknown', reason: 'not_read', age_s: null })) && transfersWords(null) === null)
   const rh1 = await get(`/api/passport?chain=robinhood&address=${R}`)
   check('Robinhood Chain: transfers null where there is a latest, and no note', rh1.status === 200 && (rh1.json.latest === null || rh1.json.latest.transfers === null) && !rh1.json.notes.some((n) => n.startsWith('transfers_')))
-  const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  check('the page ages the line from the server\'s exact times (generated_at less checked_at), not a rounded age', /const transfersOfPassport = \(p\) => \{[\s\S]*?Date\.parse\(p\.generated_at\) - Date\.parse\(p\.transfers\.checked_at\)/.test(js))
-  check('the token page has words for both notes, and draws the line from the top-level block, not the price row', /transfers_restricted:/.test(js) && /transfers_paused:/.test(js) && /p\.chain === 'base' \? transfersField\(transfersOfPassport\(p\),/.test(js))
-  // The page's own view of the line, lifted out of app.js and run here: what a reader sees, now and later.
-  const src = (js.match(/\n  function transfersView \(t, elapsedMs\) \{[\s\S]*?\n  \}\n/) || [''])[0]
-  const transfersView = src ? new Function(src + '\nreturn transfersView')() : null
-  const fresh = (await get(`/api/passport?chain=base&address=${FRESH}`)).json.transfers
-  const v0 = transfersView && transfersView(fresh, 0)
-  check('rendered: a fresh pause with no price row shows paused, read from Base', v0 && v0.state === 'paused' && /read from Base/.test(v0.small), JSON.stringify(v0))
-  const open = (await get(`/api/passport?chain=base&address=${OK}`)).json.transfers
-  const opened = { ...open, state: 'open', reason: null }
-  const v1 = transfersView && transfersView(opened, 60e3), v2 = transfersView && transfersView(opened, 3600e3)
-  // The visitor's clock is not read at all: only the server's age and the time elapsed on the page.
-  check('the page reads no wall clock for the line: performance.now() and the server age only', !/Date\.(now|parse)/.test(src))
-  check('rendered: open a minute later is open; an hour later the same line is unknown, stale, with its last read', v1 && v1.state === 'open' && v2 && v2.state === 'unknown' && /too old/.test(v2.small) && /last read/.test(v2.small), JSON.stringify([v1, v2]))
   check('the ordinary wallet is the pinned one', chain.calls.some((c) => c.kind === 'isAuthorized' && c.account === ORDINARY_WALLET))
-}
-
-console.log('the token page, rendered')
-{
-  // The page's own render code (h, NOTES, transfersView, transfersField, notesOf), lifted out of app.js and run on a
-  // small stand-in DOM with a clock and timers we hold.
-  const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  const part = (re) => (js.match(re) || [''])[0]
-  const src = [
-    part(/\n  const h = \(tag, attrs, \.\.\.kids\) => \{[\s\S]*?\n  \}\n/), part(/\n  const NOTES = \{[\s\S]*?\n  \}\n/),
-    part(/\n  function transfersView \(t, elapsedMs\) \{[\s\S]*?\n  \}\n/), part(/\n  const transfersOfPassport = \(p\) => \{[\s\S]*?\n  \}\n/), part(/\n  function transfersField \(t, receivedAt = performance\.now\(\)\) \{[\s\S]*?\n  \}\n/), part(/\n  function notesOf \(p\) \{[\s\S]*?\n  \}\n/),
-  ]
-  class FakeNode {
-    constructor (tag) { this.tag = tag; this.kids = []; this.className = ''; this.attrs = {}; this.parent = null; this.root = false }
-    append (...xs) { for (const x of xs) { if (x instanceof FakeNode) { x.parent = this; this.kids.push(x) } else this.kids.push(String(x)) } }
-    setAttribute (k, v) { this.attrs[k] = v }
-    addEventListener () {}
-    remove () { if (this.parent) { this.parent.kids = this.parent.kids.filter((c) => c !== this); this.parent = null } }
-    get isConnected () { let n = this; while (n.parent) n = n.parent; return n.root }
-    set textContent (v) { this.kids = [String(v)] }
-    get textContent () { return this.kids.map((c) => (typeof c === 'string' ? c : c.textContent)).join('') }
-  }
-  let t = NOW
-  const timers = []
-  // The page's monotonic clock, which we hold; its wall clock is set an hour behind to show it is not read.
-  const fakePerf = { now: () => t - NOW }
-  const fakeDate = { now: () => t - 3600e3, parse: (x) => Date.parse(x) }
-  const page = src.every(Boolean) ? new Function('document', 'Node', 'setInterval', 'clearInterval', 'Date', 'performance', src.join('') + '\nreturn { transfersField, notesOf }')({ createElement: (tag) => new FakeNode(tag) }, FakeNode, (f) => { timers.push(f); return timers.length }, () => {}, fakeDate, fakePerf) : null
-  check('the render code is found in app.js', Boolean(page), src.map((x) => x.length).join(','))
-  const p = (await get(`/api/passport?chain=base&address=${FRESH}`)).json
-  const root = new FakeNode('main'); root.root = true
-  p._at = 0
-  const line = page.transfersField(p.transfers, 0), notes = page.notesOf(p)
-  root.append(line, notes)
-  check('rendered now: the line says paused, read from Base, and the pause note is shown', /paused/.test(line.textContent) && /read from Base/.test(line.textContent) && notes && /paused transfers/.test(notes.textContent))
-  t = NOW + 3600e3
-  const later = page.notesOf(p)
-  check('rendered an hour later: no pause note at all, and the line says unknown', (later === null || !/paused transfers/.test(later.textContent)) && /^transfers.*unknown/.test(page.transfersField(p.transfers, 0).textContent))
-  for (const f of timers) f()
-  check('the page left open an hour: the line turns unknown, stale, and the pause note is taken off', /unknown/.test(line.textContent) && /too old/.test(line.textContent) && !/paused transfers/.test(root.textContent))
 }
 
 console.log('/status follows a B20 cycle at once')

@@ -185,27 +185,7 @@ console.log('the page')
   check('/stocks redirects to /stocks/, keeping the query', bare.status === 301 && bare.headers.get('location') === '/stocks/?chain=robinhood')
   check('the root and the old unprefixed API are not served', (await get('/')).status === 404 && (await get('/api/status')).status === 404)
   check('the page uses relative URLs, so it works under its prefix', !/(src|href)="\/(?!\/)/.test(await (await get('/stocks/')).text()) && !/api\(['`]\//.test(fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')))
-  {
-    const appJs = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-    // A regex written /s+/ where /\s+/ was meant ate every "s" of a token's name on the board ("Harley-David on").
-    check('no regex in the page script matches a bare run of the letter s', !/\(\/s[+*]\//.test(appJs))
-    const pctSrc = (appJs.match(/const pct = \(x\) => \{[^\n]*\}/) || [''])[0]
-    const pct = pctSrc ? new Function('NA', pctSrc + '\nreturn pct')('n/a') : null
-    check('a premium that rounds to zero prints 0.00%, never -0.00%', pct && pct(-0.00004) === '0.00%' && pct(0.00004) === '0.00%' && pct(-0.0123) === '-1.23%' && pct(0.0123) === '+1.23%' && pct(null) === 'n/a', pctSrc.slice(0, 80))
-  }
   check('the page script never writes HTML from data',!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')))
-  {
-    // The terminal's status bar (owner, 12.11: it wrapped and "clear screen" fell onto its own line). The keys are one
-    // group of the same chips, the clear key still clears, and each part is whole: no wrap inside a chain or a key.
-    const bar = (html.match(/<footer class="statusbar">[\s\S]*?<\/footer>/) || [''])[0]
-    const keys = [...bar.matchAll(/class="key"[^>]*><kbd>([^<]+)<\/kbd> (\w+)<\/(span|button)>/g)].map((m) => m[1] + ' ' + m[2])
-    check('the status bar: the status, then one group of three keys, each a chip with its label', /<span id="status" class="status">/.test(bar) && JSON.stringify(keys) === JSON.stringify(['↑↓ history', 'help commands', 'clear screen']) && !/linkish/.test(bar), JSON.stringify(keys))
-    check('...the clear key is a button that clears the screen, like the red window dot', /<button type="button" class="key" data-win="clear">/.test(bar))
-    const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
-    check('...each chain and the key group stay whole, and the bar wraps whole parts', /\.status \.seg \{[^}]*white-space: nowrap/.test(css) && /\.statusbar \.hint \{[^}]*white-space: nowrap/.test(css) && /\.statusbar \{[^}]*flex-wrap: wrap/.test(css))
-    const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-    check('...the short status keeps the full sentence for screen readers and as its title', /listed, last price read/.test(js) && /h\('span', \{ class: 'sr' \}, full\)/.test(js) && /el\.title = full/.test(js))
-  }
 }
 
 console.log('the history archive')
@@ -424,7 +404,6 @@ console.log('the api')
   check('the passport carries no chart series unless asked', !('series_points' in p))
   const ps = await (await get(`/stocks/api/passport?chain=base&address=${A}&series=1`)).json()
   check('with series=1 it carries its chart series', Array.isArray(ps.series_points) && ps.series_points.length === 2 && ps.series_points[1][1] === 0.0056)
-  check('the page asks for the series it draws', /&series=1/.test(fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')))
   const imp = await (await get('/stocks/api/impostors')).json()
   check('impostors: a chain with no list yet says so instead of an empty list', imp.chains.base.error && imp.chains.robinhood.error)
   const page = await (await get('/stocks/?chain=base&address=' + A)).text()
@@ -912,8 +891,6 @@ console.log('an address that starts like the issuer\'s, end to end')
     const said = (m.result?.content || []).map((c) => c.text || '').join(' ')
     check('MCP says it to the agent in words: starts like the issuer\'s list, not on it, not the issuer\'s stock token', new RegExp(`${BINT} starts like the addresses on the issuer's list but is not on it: not the issuer's stock token`).test(said), said.slice(0, 240))
   } finally { await appB.stop() }
-  const appJs = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  check('the page shows the note on a token outside the list, as text', /p\.issuer_like_address && p\.issuer_like_address\.note \? line\(p\.issuer_like_address\.note\)/.test(appJs))
 }
 
 // "Product, per week" on /stats (owner, 08.12), end to end: a program's verify and an agent's tool call write their
@@ -2052,36 +2029,6 @@ console.log('search engines, AI crawlers and link previews')
       const loopRules = [...css.matchAll(/^([^{}\n]*\.pos-loop[^{}\n]*)\{([^}]*)\}/gm)].map((m) => m[1].trim())
       check('...the waiting mark only passes its beam: no green, no red before there is an answer', JSON.stringify(loopRules) === JSON.stringify(['.pos-loop .pos-scan']) && /\.pos-no \.pos-ok \{ stroke: var\(--bad\); \}/.test(css), JSON.stringify(loopRules))
       check('...and "not on the list" is drawn as an answer, not as a failure: no shake anywhere', !/@keyframes [^{]*shake|animation: [^;}]*shake/.test(css) && !/classList\.add\('[^']*shake/.test(js))
-      // A failure of ours is a line of text; the mark belongs to a check that is running or answered.
-      check('the small mark stands where a check is asked and beside its answer, and nowhere on an error line',
-        (js.match(/posMark\(/g) || []).length === 2 && /const checking = \(text\) => h\('div', \{ class: 'line faint typing' \}, posMark\('loop'\), text\)/.test(js) && (js.match(/replaceChildren\(checking\(/g) || []).length === 2 && /verdict\('ok', 'Issuer-listed'\)/.test(js) && /verdict\(strong \? 'bad' : 'warn', "Not on the issuer's list"\)/.test(js) && !/line\([^\n]*'err'[^\n]*posMark|posMark[^\n]*'err'/.test(js))
-      // The small mark built for real (outside review): the page's own helpers, run against a stand-in document.
-      const part = (re) => (js.match(re) || [''])[0]
-      const helpers = part(/\n  const h = \(tag, attrs, \.\.\.kids\) => \{[\s\S]*?\n  \}\n/) + part(/\n  const SVGNS = [^\n]+\n  const s = [^\n]+\n/) + part(/\n  const POS_BAND = [\s\S]*?\n  const verdict = [^\n]+\n/)
-      const build = (withHero) => {
-        class Node { constructor (tag) { this.tag = tag; this.attrs = {}; this.kids = [] } setAttribute (k, v) { this.attrs[k] = v } append (...k) { this.kids.push(...k) } set className (v) { this.attrs.class = v } }
-        const document = { createElement: (t) => new Node(t), createElementNS: (ns, t) => new Node(t), getElementById: (id) => (withHero && id === 'hs-shape' ? {} : null) }
-        try { return new Function('document', 'Node', helpers + '\nreturn { checking, verdict, POS_BAND }')(document, Node) } catch (e) { return null }
-      }
-      const flat = (n) => (typeof n === 'string' ? [] : [n, ...n.kids.flatMap(flat)])
-      const byClass = (n, c) => flat(n).find((x) => x.attrs.class === c)
-      const on = build(true), off = build(false)
-      const wait = on && on.checking('checking x'), yes = on && on.verdict('ok', 'Issuer-listed'), no = on && on.verdict('bad', 'Not'), warn = on && on.verdict('warn', 'Not')
-      check('the waiting mark is built: the mark with its beam, then the words, and no tick or cross yet',
-        wait && wait.attrs.class === 'line faint typing' && wait.kids.length === 2 && wait.kids[0].attrs.class === 'pos-mark pos-loop' && wait.kids[1] === 'checking x' && Boolean(byClass(wait, 'pos-scan')) && !byClass(wait, 'pos-check'))
-      check('...the small mark\'s parts are hidden the same way: fill-opacity and stroke-opacity, never opacity or a transform of their own',
-        wait && yes && String(byClass(wait, 'pos-scan').attrs['fill-opacity']) === '0' && String(byClass(yes, 'pos-check').attrs['stroke-opacity']) === '0' && String(byClass(yes, 'pos-ok').attrs['stroke-opacity']) === '0' &&
-        [wait, yes, no, warn].flatMap(flat).every((x) => !('opacity' in x.attrs) && (!/^pos-(?!mark)/.test(x.attrs.class || '') || !('transform' in x.attrs))))
-      const glyph = (v) => (byClass(v, 'pos-check') || { attrs: {} }).attrs.d
-      check('...the answer\'s mark is built beside the unchanged chip: a tick for listed, a cross for not listed',
-        yes && yes.kids.length === 2 && yes.kids[0].attrs.class === 'pos-mark pos-yes' && yes.kids[1].attrs.class === 'state ok' && yes.kids[1].kids[0] === 'Issuer-listed' &&
-        no.kids[0].attrs.class === 'pos-mark pos-no' && no.kids[1].attrs.class === 'state bad' && warn.kids[0].attrs.class === 'pos-mark pos-warn' && warn.kids[1].attrs.class === 'state warn' &&
-        glyph(yes) === 'M4.7 8.2 7.1 10.6 11.4 5.7' && glyph(no) === 'M5.5 5.5 10.5 10.5M10.5 5.5 5.5 10.5' && glyph(warn) === glyph(no))
-      const refs = wait ? [...new Set([wait, yes, no].flatMap(flat).flatMap((x) => Object.values(x.attrs)).map((v) => (String(v).match(/#(hs-[a-z]+)/) || [])[1]).filter(Boolean))] : []
-      check('...it borrows only shapes and colours the hero defines, and draws the same band as the icon', refs.length >= 5 && refs.every((id) => hero.includes(' id="' + id + '"')) && on.POS_BAND === EMBLEM && byClass(wait, 'pos-band').attrs.d === EMBLEM && hero.includes('class="pos-band" d="' + EMBLEM + '"'), JSON.stringify(refs))
-      const bare = off && off.checking('checking x'), bareAnswer = off && off.verdict('ok', 'Issuer-listed')
-      check('...and a page with no hero gets the words and the chip alone: no mark, no empty outline, no stray text',
-        /function posMark \(kind\) \{\n    if \(!document\.getElementById\('hs-shape'\)\) return null\n/.test(js) && bare && bare.kids.length === 1 && bare.kids[0] === 'checking x' && bareAnswer.kids.length === 1 && bareAnswer.kids[0].attrs.class === 'state ok')
       // The drawing itself is the stylesheet's: every part the script names has its rule.
       const ruled = (sel) => new RegExp('(^|[,}\\n] ?)' + sel.replace(/[.]/g, '\\.') + '[^{}]*\\{ [^}]*animation: pos-', 'm').test(css)
       check('every part of the intro and of the answer has its rule in the stylesheet',

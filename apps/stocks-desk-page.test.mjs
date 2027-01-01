@@ -89,9 +89,11 @@ console.log('the script, on a page of stand-ins')
   const held = { reference: { price: 100, age_s: 7200, held: true } }
   check('reliable first: a held share price sorts below a live one', first([wide(held), row({ symbol: 'CLEANx' })]))
   check('...and above a row with a price flag, when the market is shut', first([wide({ ...held, flags: ['thin_pool'] }), row({ symbol: 'CLEANx', ...held })]))
+  const gap = run({ asked: 2, flags: FLAGS, rows: [row({ symbol: 'CLEANx' }), row({ symbol: 'GAPx', headline: null, pools: [], reference: null, flags: ['pool_not_read'] })] })
+  check('a token not read stays in the table under the $10k filter, and is counted as not read', gap.table.includes('GAPx') && gap.meta.includes('1 not read') && !gap.meta.includes('1 without a $10k pool'), gap.meta)
   check('a depth just under a million reads as a million', out.table.includes('$1.00M') && !out.table.includes('1000k'), out.table)
   check('a days-old share price says its age in the row, held or not', out.table.includes('3 days old when collected'), out.table)
-  check('the count says how many were not read', out.meta.includes('1 of 1 tokens') && out.meta.includes('39 more not read'), out.meta)
+  check('the count says how many were not read', out.meta.includes('1 of 1 tokens') && out.meta.includes('39 not read'), out.meta)
 }
 write(board({ asked: 40 }))
 check('...and the page carries the number asked', data(page()).asked === 40 && page().includes('1 of 40 tokens were read'))

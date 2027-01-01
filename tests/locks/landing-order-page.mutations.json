@@ -8,9 +8,9 @@
   "mutations": [
     {
       "name": "the terminal can no longer take the focus",
-      "find": "<main class=\"term idle\" id=\"terminal\" tabindex=\"-1\"",
-      "replace": "<main class=\"term idle\" id=\"terminal\"",
-      "expect": "FAIL nothing stands between the comparison and the terminal"
+      "find": "<main class=\"tn-main\" id=\"terminal\" tabindex=\"-1\"",
+      "replace": "<main class=\"tn-main\" id=\"terminal\"",
+      "expect": "FAIL nothing but the price tape stands between the comparison and the terminal"
     },
     {
       "name": "something is put between the hero and the comparison",
@@ -40,7 +40,7 @@
       "name": "the gaps line loses its link to what we check",
       "find": " · <a class=\"inline-link\" href=\"docs/explanation/methodology.md\">What we check</a></p>",
       "replace": "</p>",
-      "expect": "FAIL the gaps line is one line under the chips"
+      "expect": "FAIL the gaps line is one line under the terminal"
     }
   ]
 }

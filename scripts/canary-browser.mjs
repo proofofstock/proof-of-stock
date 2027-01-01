@@ -97,15 +97,16 @@ const N = Object.freeze({
   demoOpens: 'the Demo Agent opens',
   demoOriginal: 'the Demo Agent finds NVIDIA\'s original: NVDAc on the issuer\'s list, no "Could not check"',
   demoBuy: 'the Demo Agent reaches the simulated buy: a good quote, then the swap simulated',
-  termLink: 'the terminal opens NVDAc\'s passport from a link, Issuer-listed',
-  termTyped: 'the terminal answers a typed TSLA with TSLAc\'s passport',
+  termLink: 'the terminal opens NVDAc from a link as the issuer\'s own',
+  termList: 'a typed TSLA lists TSLAc and TSLA and opens neither',
+  termTyped: 'the terminal answers a typed TSLAc with TSLAc',
   fits: (p, w) => `${p} fits a ${w} px window: nothing past its right edge`,
   exam: 'the exam chip is on the landing, filled and shown',
   nowBoth: '/now lists both chains',
   nowRanks: (id) => `/now ranks at least one token on ${id}`,
   console: (who) => `${who}: no console error and no CSP refusal`,
 })
-const FIT_PAGES = Object.freeze([['/', `!!document.getElementById('cmd')`, 'the terminal\'s prompt'], ['/impostors', `!!document.querySelector('table.ir-table tbody tr')`, 'the report\'s table with a row'],
+const FIT_PAGES = Object.freeze([['/', `!!document.getElementById('tn-q')`, 'the terminal\'s field'], ['/impostors', `!!document.querySelector('table.ir-table tbody tr')`, 'the report\'s table with a row'],
   // The wallet scan (owner, 17.12): its page with its address field, at both widths. The canary scans nothing: a scan
   // would ask the host's node for a wallet's balances on every run.
   ['/scan', `!!document.getElementById('sc-wallet')`, 'the scan\'s address field']])
@@ -115,7 +116,7 @@ const CHAINS = chainsFor('peg')
 export const EXPECTED = Object.freeze({
   // The console checks too: a passing group answers every name here and no other (outside review of #577).
   demo: [N.demoOriginal, N.demoBuy, N.console('the Demo Agent')],
-  terminal: [N.termLink, N.termTyped, N.console('the terminal')],
+  terminal: [N.termLink, N.termList, N.termTyped, N.console('the terminal')],
   overflow: FIT_PAGES.flatMap(([p]) => FIT_WIDTHS.map((w) => N.fits(p, w))),
   exam: [N.exam],
   now: [N.nowBoth, ...CHAINS.map(N.nowRanks)],
@@ -163,20 +164,26 @@ export const CHECKS = Object.freeze({
       ...b.console(url, 'the Demo Agent', fellBack ? isSearchLimited : null),
     ]
   },
-  // The terminal: a passport by link, then one typed, as a visitor would. Each read from its own answer in the log (the
-  // newest block), not from the whole page: the passport before it stays on screen.
+  // The terminal: a token by link, then one typed, as a visitor would. Read from what is on the screen: the open tab names
+  // the token, and the first verdict under it is the good one, which the terminal gives to the issuer's own contract only.
   async terminal (b, site) {
     const url = site + '/?base=NVDAc'
-    const answer = (sym) => `(() => { const bs = document.querySelectorAll('#log .block'), a = bs[bs.length - 1]; if (!a) return false; const head = a.querySelector('.card .cardhead'); return !!head && new RegExp('^' + ${JSON.stringify(sym)} + '\\\\b').test((head.querySelector('h2') || {}).textContent || '') && /Issuer-listed/.test(head.textContent) })()`
-    const lastBlock = `(() => { const bs = document.querySelectorAll('#log .block'); return bs.length ? bs[bs.length - 1].innerText.slice(0, 200) : 'no answer in the log' })()`
+    const answer = (sym) => `(() => { const t = document.querySelector('#tn-hist [aria-pressed=true]'), v = document.querySelector('#tn-out .tn-vd'); return !!t && t.textContent.trim() === ${JSON.stringify(sym)} && !!v && v.classList.contains('tn-b-good') })()`
+    const shown = `((document.getElementById('tn-out') || {}).innerText || 'no answer on the screen').slice(0, 200)`
     const ok = await b.open(url, answer('NVDAc'), 30000)
-    const out = [{ name: N.termLink, url, ok, detail: ok ? '' : await b.js(lastBlock) }]
+    const out = [{ name: N.termLink, url, ok, detail: ok ? '' : await b.js(shown) }]
     if (ok) {
-      const before = await b.js(`document.querySelectorAll('#log .block').length`)
-      await b.js(`(() => { const e = document.getElementById('cmd'); e.focus(); e.value = '' })()`)
+      await b.js(`(() => { const e = document.getElementById('tn-q'); e.focus(); e.value = '' })()`)
+      // TSLA is two issuers' ticker: both are named and the reader chooses; the terminal opens neither by itself.
       await b.type('TSLA'); await b.enter()
-      const t = await b.until(`document.querySelectorAll('#log .block').length > ${before} && /TSLA/i.test((document.querySelector('#log .block:last-of-type .echo') || {}).textContent || '') && ${answer('TSLAc')}`, 30000)
-      out.push({ name: N.termTyped, url, ok: t, detail: t ? '' : await b.js(lastBlock) })
+      const listed = await b.until(`(() => { const r = [...document.querySelectorAll('#tn-sug [role=option]')].map((x) => x.textContent); return r.some((x) => /TSLAc.*Coinbase/.test(x)) && r.some((x) => /TSLA(?!c).*Dinari/.test(x)) })()`, 30000)
+      await b.settle(2000)
+      const opened = await b.js(`[...document.querySelectorAll('#tn-hist [data-k]')].some((x) => /^TSLA/.test(x.textContent.trim()))`)
+      out.push({ name: N.termList, url, ok: listed && !opened, detail: listed && !opened ? '' : (opened ? 'a token opened by itself: ' : 'no such list: ') + await b.js(shown) })
+      await b.js(`(() => { const e = document.getElementById('tn-q'); e.focus(); e.value = '' })()`)
+      await b.type('TSLAc'); await b.enter()
+      const t = await b.until(answer('TSLAc'), 30000)
+      out.push({ name: N.termTyped, url, ok: t, detail: t ? '' : await b.js(shown) })
     }
     return [...out, ...b.console(url, 'the terminal')]
   },
@@ -208,7 +215,7 @@ export const CHECKS = Object.freeze({
   // other reason for a hidden chip, and a second refusal, stay red, with what was refused in the detail.
   async exam (b, site) {
     const url = site + '/'
-    const READY = `!!document.getElementById('cmd')`
+    const READY = `!!document.getElementById('tn-q')`
     const SHOWN = `(() => { const e = document.querySelector('#hero-ev .ev-exam'); return !!e && !e.hidden && /\\d/.test(e.textContent) })()`
     const TEXT = `(() => { const e = document.querySelector('#hero-ev .ev-exam'); return e ? (e.hidden ? 'hidden: ' : '') + e.textContent.trim() : (document.querySelector('#hero-ev.ev-none') ? 'no exam line: the hero card has no live answer' : 'no #hero-ev .ev-exam') })()`
     let waited = false

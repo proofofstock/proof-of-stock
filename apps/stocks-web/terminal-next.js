@@ -34,6 +34,12 @@ const { walletLinks, ROBINHOOD_NO_LINK } = await import(new URL(W.links, documen
 
 /** @param {string} id @returns {any} */
 const $ = (id) => document.getElementById(id)
+/** The home page's section around the terminal; null on the preview page. */
+const landing = document.getElementById('terminal')
+/** The longest a linked page is held at the terminal while what is above it grows. */
+const HOLD_MS = 6000
+/** What was done, as a kind, for our own counter (beacon.js; the server keeps only known kinds). Never the text. @param {string} x @param {string} v */
+const act = (x, v) => { document.dispatchEvent(new CustomEvent('pos:act', { detail: { x, v } })) }
 
 // ---------- state: this tab only, stored nowhere ----------
 let chain = 'base'
@@ -144,12 +150,14 @@ function retry (v) {
 }
 /** @param {NonNullable<View['trouble']>} t */
 const whenAgain = (t) => (t.waitMs != null ? `Try again after ${M.clock(t.from.wall + t.waitMs, Date.now())}.` : 'Try again in a minute.')
+/** What went wrong, as a sentence. @param {NonNullable<View['trouble']>} t */
+const said = (t) => (t.limited ? t.message : t.message + '.')
 /** The part above the cards that says an answer is not the one asked for. @param {View} v */
 function banner (v) {
   if (v.state !== 'trouble' || !v.trouble) return null
   const t = v.trouble, a = v.answer
-  return h('div', { class: 'tn-note tn-b-wait', role: 'status' }, h('p', null, h('b', null, t.message + '. '),
-    a ? `This is the answer for ${M.amount(a.q.usd)} from ${M.clock(a.at, Date.now())}. ` : '', whenAgain(t)), retry(v))
+  return h('div', { class: 'tn-note tn-b-wait', role: 'status' }, h('p', null, h('b', null, said(t)), ' ',
+    a ? `This is the answer for ${M.amount(a.q.usd)} from ${M.clock(a.at, Date.now())}. ` : '', t.limited ? '' : whenAgain(t)), retry(v))
 }
 
 /** The amount field, kept as one element and never written to while someone is in it. */
@@ -242,7 +250,7 @@ function swaps (v, k) {
 function realCard (v, k, id) {
   const a = /** @type {Answer} */ (k.body), own = W.chains[a.chain].issuer, asking = v.state === 'asking', of = forWhich(k), p = M.priceOf(a, W, id, Date.now(), over(k))
   const right = asking ? checking(M.amount(usd), PRICE_READS)
-    : p == null ? null : verdictOf(a, of && !`${p.title} ${p.text}`.includes(M.amount(a.usd)) ? { ...p, text: `For ${M.amount(a.usd)}: ${p.text}` } : p)
+    : p == null ? null : verdictOf(a, calm(v, of && !`${p.title} ${p.text}`.includes(M.amount(a.usd)) ? { ...p, text: `For ${M.amount(a.usd)}: ${p.text}` } : p))
   const q = M.quoteOf(a, W)
   // The amount is always named: the field may hold another one by now.
   const got = h('div', { class: 'tn-get' + (asking ? ' tn-old' : '') }, `For ${M.amount(asking ? usd : a.usd)} you get `, h('strong', null, asking ? '\u2026' : q.out == null ? 'no quote' : `${M.tokens(q.out)} ${a.symbol ?? ''}`), h('em', null, asking ? '\u00a0' : q.words))
@@ -252,13 +260,23 @@ function realCard (v, k, id) {
   return [
     h('div', { class: 'tn-vs' }, verdict('real', 'good', id.title, id.text), right),
     two,
-    h('div', { class: 'tn-act' }, swaps(v, k), outside(a.chain, a.token)),
+    unknownMultiplier(a),
+    h('div', { class: 'tn-act' }, swaps(v, k), outside(a.chain, a.token), sharePage(a.symbol, own)),
     addressRow(a.chain, a.token),
     rows.length ? h('details', { class: 'tn-more tn-not' }, h('summary', null, h('span', { class: 'i i-chev', 'aria-hidden': 'true' }), 'Also not confirmed' + of), h('ul', { class: 'tn-unread' }, rows.map((r) => h('li', null, h('b', null, r.what), h('span', null, r.clears))))) : null,
     moreOf(a.chain, a.token),
     asking ? null : asOf(v, k),
     fine(a.chain),
   ]
+}
+/** While a check is refused, an earlier answer is never drawn as passed. @param {View} v @param {import('./terminal-next-model.js').Verdict} p @returns {import('./terminal-next-model.js').Verdict} */
+const calm = (v, p) => (v.state === 'trouble' && p.tone === 'good' ? { ...p, tone: 'wait' } : p)
+/** The safety line where the issuer gave no multiplier. @param {Answer} a */
+const unknownMultiplier = (a) => (M.multiplierUnknown(a) ? h('p', { class: 'tn-note tn-b-wait' }, M.MULTIPLIER_UNKNOWN) : null)
+/** The share's own page, for the issuer's token. @param {string|null|undefined} symbol @param {string} issuer */
+function sharePage (symbol, issuer) {
+  const t = M.tickerOf(symbol, issuer)
+  return t ? h('a', { class: 'tn-btn', href: 'token/' + encodeURIComponent(t) }, `Every issuer version of ${t}`) : null
 }
 /** The second verdict: its mark is what clears it, waiting or asking. @param {Answer} a @param {import('./terminal-next-model.js').Verdict} p */
 const verdictOf = (a, p) => verdict(p.tone === 'good' ? 'pass' : p.tone === 'bad' ? 'no' : a.decision === 'allow' || (a.unchecked_detail ?? []).some((x) => x.clears === 'market_open' || x.clears === 'retry') ? 'wait' : 'ask', p.tone, p.title, p.text)
@@ -270,8 +288,8 @@ function firstCard (v, id, t) {
   if (id.kind === 'imitates') return fakeCard(v, t, null, id)
   return [
     h('div', { class: 'tn-vs' }, verdict(id.kind === 'real' ? 'real' : id.kind === 'contradicted' ? 'no' : 'ask', id.tone, id.title, id.text),
-      tr ? verdict('wait', 'wait', `The price for ${M.amount(usd)} has to wait`, `${tr.message}. ${whenAgain(tr)}`) : checking(M.amount(usd), PRICE_READS)),
-    h('div', { class: 'tn-act' }, tr ? retry(v) : null, outside(t.chain, t.token)),
+      tr ? verdict('wait', 'wait', `The price for ${M.amount(usd)} has to wait`, tr.limited ? said(tr) : `${said(tr)} ${whenAgain(tr)}`) : checking(M.amount(usd), PRICE_READS)),
+    h('div', { class: 'tn-act' }, tr ? retry(v) : null, outside(t.chain, t.token), id.kind === 'real' ? sharePage(t.symbol, W.chains[t.chain].issuer) : null),
     addressRow(t.chain, t.token),
     moreOf(t.chain, t.token),
     id.kind === 'real' ? fine(t.chain) : null,
@@ -360,6 +378,7 @@ function agentCard (v, k) {
   const a = /** @type {Answer} */ (k.body), old = over(k), tone = a.decision === 'allow' ? (live(v, k) ? 'good' : 'wait') : a.decision === 'deny' ? 'bad' : 'wait'
   return [
     h('div', { class: 'tn-dec' }, h('h2', { class: 'tn-decision tn-c-' + tone }, a.decision + (a.decision === 'allow' && old ? ', run out' : '')), h('p', null, M.agentLine(a, old), h('span', { class: 'tn-dim' }, ` \u00b7 ${a.symbol ?? M.short(a.token)}, ${M.amount(a.usd)}, ${chainLabel(a.chain)}`))),
+    unknownMultiplier(a),
     a.human_question ? h('div', { class: 'tn-card tn-ask' }, h('h3', { class: 'tn-k' }, `What it asks its human for ${M.amount(a.usd)}, word for word`), h('p', null, a.human_question)) : null,
     h('div', { class: 'tn-api' }, requestCard(k.q), h('div', { class: 'tn-card tn-code' }, h('header', null, h('span', null, `Response for ${M.amount(a.usd)}, key fields`), copyButton(JSON.stringify(a, null, 2), 'Copy full JSON')), json(M.keyFields(a), 'response'))),
     v.state === 'asking' ? h('p', { class: 'tn-asof' }, `Checking ${M.amount(usd)}\u2026`) : asOf(v, k),
@@ -372,8 +391,9 @@ async function gaps () {
   const box = $('tn-out')
   /** @type {any} */
   let o
-  try { o = await look('api/overview') } catch (e) { if (!now && place === 'gaps') box.replaceChildren(h('p', { class: 'tn-dim' }, e instanceof Error ? e.message : 'The list could not be read now.')); return }
-  if (now || place !== 'gaps') return
+  try { o = await look('api/overview') } catch (e) { if (!now && !seeking && place === 'gaps') box.replaceChildren(h('p', { class: 'tn-dim' }, e instanceof Error ? e.message : 'The list could not be read now.')); return }
+  // A link's search started after this list was asked for: the list is not its answer.
+  if (now || seeking || place !== 'gaps') return
   const lead = { closed: 'US market closed', pre: 'US market not open yet', post: 'US market closed for the day', regular: 'US market open' }
   const s = String(o.market_now?.session), blocks = Object.entries(o.chains ?? {}).filter(([c]) => known(c) && (chain === 'all' || c === chain))
   box.replaceChildren(...blocks.flatMap(([c, b], n) => {
@@ -384,25 +404,33 @@ async function gaps () {
       h('div', { class: 'tn-head' + (n ? ' tn-next' : '') }, h('div', null, h('h2', { class: 'tn-h tn-h-big' }, `Furthest from ${own}'s price`), h('p', { class: 'tn-sub' }, h('span', { class: s === 'regular' ? 'tn-c-good' : 'tn-c-wait' }, M.own(lead, s) ?? 'US market state not known'),
         ` \u00b7 ${b.priced} of the ${b.listed} tokens on ${own}'s list have a price` + (typeof b.minted === 'number' ? `, ${b.minted} are minted so far` : '')),
         h('p', { class: 'tn-sub' }, 'Pool prices before fees' + (Number.isFinite(newest) ? `, read by ${M.clock(newest, Date.now())}` : '') + `. Under each token, the time of ${own}'s price the gap is measured against. Open a token for what your amount gets now.`))),
-      rows.length ? h('div', { class: 'tn-rows' }, h('div', { class: 'tn-row tn-rh', 'aria-hidden': 'true' }, h('span', null, 'Token'), h('span', { class: 'tn-lh' }, h('span', null, 'costs less'), h('span', null, 'costs more')), h('span', null, 'Pool gap'), h('span', null, 'Liquidity')),
-        rows.map((/** @type {any} */ r) => {
-          const bar = h('i', { class: r.premium > 0 ? 'tn-up' : 'tn-dn' })
-          bar.style.width = Math.abs(r.premium) / top * 50 + '%'
-          // A gap against a price the token's own page calls too old (or of unknown age) is marked, never left to read as today's.
-          const { old, when } = M.gapWhen(r, own, Date.now())
-          return h('button', { type: 'button', class: 'tn-row tn-gap' + (old ? ' tn-old' : ''), 'aria-label': `Open ${r.symbol}, pool gap ${M.pct(r.premium)}, ${when}`, onclick: () => open({ chain: c, token: r.address, symbol: r.symbol, name: cleanName(r.name) }, true) },
-            h('b', null, r.symbol), h('span', { class: 'tn-lane' }, bar), h('b', null, M.pct(r.premium)), h('span', null, typeof r.liquidity_usd === 'number' ? M.big(r.liquidity_usd) : 'not read'), h('span', { class: 'tn-when' + (old ? ' tn-c-wait' : '') }, when))
-        })) : h('p', { class: 'tn-dim' }, 'No token has a price to compare here now.'),
+      rows.length ? gapList(c, own, rows, top) : h('p', { class: 'tn-dim' }, 'No token has a price to compare here now.'),
     ]
   }))
+}
+/** One row of the list: a bar each way from the middle, the longest one the list's largest gap. @param {string} c @param {string} own @param {any} r @param {number} top */
+function gapRow (c, own, r, top) {
+  const bar = h('i', { class: r.premium > 0 ? 'tn-up' : 'tn-dn' })
+  bar.style.width = Math.abs(r.premium) / top * 50 + '%'
+  // A gap against a price the token's own page calls too old (or of unknown age) is marked, never left to read as today's.
+  const { old, when } = M.gapWhen(r, own, Date.now())
+  return h('button', { type: 'button', class: 'tn-row tn-gap' + (old ? ' tn-old' : ''), 'aria-label': `Open ${r.symbol}, pool gap ${M.pct(r.premium)}, ${when}`, onclick: () => open({ chain: c, token: r.address, symbol: r.symbol, name: cleanName(r.name) }, true) },
+    h('b', null, r.symbol), h('span', { class: 'tn-lane' }, bar), h('b', null, M.pct(r.premium)), h('span', null, typeof r.liquidity_usd === 'number' ? M.big(r.liquidity_usd) : 'not read'), h('span', { class: 'tn-when' + (old ? ' tn-c-wait' : '') }, when))
+}
+/** The rows against a current price first, then, under their own heading, those against an older one. @param {string} c @param {string} own @param {any[]} rows @param {number} top */
+function gapList (c, own, rows, top) {
+  const g = M.gapGroups(rows)
+  return h('div', { class: 'tn-rows' }, h('div', { class: 'tn-row tn-rh', 'aria-hidden': 'true' }, h('span', null, 'Token'), h('span', { class: 'tn-lh' }, h('span', null, 'costs less'), h('span', null, 'costs more')), h('span', null, 'Pool gap'), h('span', null, 'Liquidity')),
+    ...g.current.map((r) => gapRow(c, own, r, top)),
+    ...(g.older.length ? [h('h3', { class: 'tn-k tn-older' }, `Against an older ${own} price`), ...g.older.map((r) => gapRow(c, own, r, top))] : []))
 }
 // ---------- the other two views: our look-alike list, and what the line takes ----------
 async function impostors () {
   const box = $('tn-out')
   /** @type {any} */
   let o
-  try { o = await look('api/impostors?limit=10') } catch (e) { if (!now && place === 'impostors') box.replaceChildren(h('p', { class: 'tn-dim' }, e instanceof Error ? e.message : 'The list could not be read now.')); return }
-  if (now || place !== 'impostors') return
+  try { o = await look('api/impostors?limit=10') } catch (e) { if (!now && !seeking && place === 'impostors') box.replaceChildren(h('p', { class: 'tn-dim' }, e instanceof Error ? e.message : 'The list could not be read now.')); return }
+  if (now || seeking || place !== 'impostors') return
   box.replaceChildren(...Object.entries(o.chains ?? {}).filter(([c]) => known(c) && (chain === 'all' || c === chain)).flatMap(([c, b], n) => [
     h('div', { class: 'tn-head' + (n ? ' tn-next' : '') }, h('div', null, h('h2', { class: 'tn-h tn-h-big' }, `Newest look-alikes on ${chainLabel(c)}`), h('p', { class: 'tn-sub' }, `Tokens that copy the name or the symbol of a token on ${W.chains[c].issuer}'s list and are not on it. Open one to see the evidence.`))),
     (b.items ?? []).length ? h('div', { class: 'tn-rows' }, b.items.map((/** @type {any} */ x) => h('button', { type: 'button', class: 'tn-row tn-fake', onclick: () => open({ chain: c, token: x.address, symbol: typeof x.symbol === 'string' ? x.symbol.slice(0, 16) : null }, true) },
@@ -427,12 +455,14 @@ function drawTabs () {
 }
 function draw () {
   drawTabs()
-  // GeckoTerminal's credit stands under the views that show pool numbers: the gaps and a token. Not the look-alike list or the help.
-  $('tn-credit').hidden = !now && place !== 'gaps'
-  for (const b of document.querySelectorAll('[data-who]')) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).dataset.who === who))
+  // The list's room is kept while it is read (terminal-next.css): without it everything under the frame moves down.
+  $('tn-out').dataset.view = !now && !seeking && place === 'gaps' ? 'gaps' : ''
+  for (const b of document.querySelectorAll('#tn [data-who]')) b.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (b).dataset.who === who))
+  if (expiry) { clearTimeout(expiry); expiry = null }
+  // While words or an address are being looked up, the card that stood is not their answer.
+  if (seeking) return void $('tn-out').replaceChildren(seeking.done ? h('p', { class: 'tn-dim' }, `Nothing opened for \u201c${seeking.text}\u201d.` + (hits.length ? ' Choose from the list under the line.' : '')) : checking(seeking.text, 'The issuers\u2019 lists'))
   if (!now) return void (place === 'help' ? help() : place === 'impostors' ? impostors() : gaps())
   const v = view, box = $('tn-out')
-  if (expiry) { clearTimeout(expiry); expiry = null }
   if (!v) return
   const k = v.answer, open_ = Boolean(box.querySelector('.tn-not[open]')), id = k ? M.identityOf(k.body, W, now) : first?.key === now.chain + now.token ? first.id : null
   put(box, k && id ? [banner(v), ...(who === 'agent' ? agentCard(v, k) : id.kind === 'real' ? realCard(v, k, id) : id.kind === 'imitates' ? fakeCard(v, now, k, id) : otherCard(v, k, id))]
@@ -454,6 +484,7 @@ function open (t, focus = false) {
   if (!tab) { tab = { chain: t.chain, token, symbol: t.symbol, name: t.name ?? null, tone: 'none' }; tabs.push(tab); while (tabs.length > 4) tabs.shift() }
   if (t.name) tab.name = t.name
   const changed = !now || !same(now, tab)
+  const sought = found()
   now = tab
   going++
   if (changed) { view = null; first = null }
@@ -462,6 +493,8 @@ function open (t, focus = false) {
   const u = new URL(location.href); u.search = ''; u.searchParams.set('chain', tab.chain); u.searchParams.set('address', tab.token)
   window.history.replaceState(null, '', u)
   ask.ask({ chain: tab.chain, token: tab.token, usd })
+  // The card already open again: nothing new is asked, so the screen is drawn here.
+  if (sought) draw()
   if (!tab.name) name(tab)
   if (focus) $('tn-hist').querySelector('[aria-pressed=true]')?.focus({ preventScroll: true })
 }
@@ -470,7 +503,7 @@ function name (t) {
   look(`verify?chain=${t.chain}&address=${t.token}`).then((v) => { if (v.listed === true && v.name && !t.name) { t.name = cleanName(v.name); if (now && same(now, t)) draw() } }).catch(() => {})
 }
 /** @param {'gaps'|'impostors'|'help'} [to] */
-function home (to = 'gaps') { place = to; now = null; first = null; going++; view = null; ask.leave(); hide(); const u = new URL(location.href); u.search = ''; window.history.replaceState(null, '', u); draw() }
+function home (to = 'gaps') { seeking = null; place = to; now = null; first = null; going++; view = null; ask.leave(); hide(); const u = new URL(location.href); u.search = ''; window.history.replaceState(null, '', u); draw() }
 
 // ---------- the words the line takes, and the last ones typed ----------
 /** @type {string[]} */
@@ -502,11 +535,18 @@ let asked = 0
 let stale = false
 /** Which address or token was asked for last: a slower one before it opens nothing. */
 let going = 0
+/** The words or the address being looked up; `done`: read, and nothing opened by itself. */
+/** @type {{ text: string, done: boolean } | null} */
+let seeking = null
+/** @param {string} text */
+function seek (text) { seeking = { text: text.slice(0, 42), done: false }; draw() }
+/** Back to the view that stood, or on to the one being opened. */
+function found () { if (!seeking) return false; seeking = null; return true }
 /** @type {any} */
 let typing = null
 const q = $('tn-q'), sug = $('tn-sug')
 /** Closes the list; one still on its way does not open it again. */
-function hide () { if (typing) clearTimeout(typing); typing = null; asked++; sug.hidden = true; mark = -1; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant') }
+function hide () { if (found()) draw(); if (typing) clearTimeout(typing); typing = null; asked++; sug.hidden = true; mark = -1; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant') }
 const ISSUER = { coinbase: 'Coinbase', robinhood: 'Robinhood', ondo: 'Ondo', dinari: 'Dinari' }
 /** @param {unknown} i */
 const issuer = (i) => M.own(ISSUER, i) ?? String(i ?? 'unknown issuer')
@@ -558,6 +598,7 @@ async function suggest () {
 /** An address: on the chosen chain, or on the other one when that is where it is listed or copied. @param {string} a */
 async function byAddress (a) {
   const chains = Object.keys(W.chains), here = chain === 'all' ? chains[0] : chain, n = ++going
+  seek(a)
   const got = await Promise.all([here, ...chains.filter((c) => c !== here)].map((c) => look(`verify?chain=${c}&address=${a}`).then((v) => ({ c, v }), () => ({ c, v: null }))))
   if (n !== going) return
   const hit = got.find((x) => x.v?.listed === true) ?? got.find((x) => x.v?.impostor) ?? got[0]
@@ -566,7 +607,7 @@ async function byAddress (a) {
 
 q.addEventListener('focus', () => { void suggest() })
 // New words: a row marked for the old ones is marked no longer, and an old list on its way is not drawn.
-q.addEventListener('input', () => { back = past.length; mark = -1; stale = true; asked++; q.removeAttribute('aria-activedescendant'); for (const x of sug.querySelectorAll('[aria-selected=true]')) x.setAttribute('aria-selected', 'false'); if (typing) clearTimeout(typing); typing = setTimeout(() => { void suggest() }, 250) })
+q.addEventListener('input', () => { if (found()) draw(); back = past.length; mark = -1; stale = true; asked++; q.removeAttribute('aria-activedescendant'); for (const x of sug.querySelectorAll('[aria-selected=true]')) x.setAttribute('aria-selected', 'false'); if (typing) clearTimeout(typing); typing = setTimeout(() => { void suggest() }, 250) })
 q.addEventListener('keydown', (/** @type {KeyboardEvent} */ e) => {
   if (e.key === 'Escape') return hide()
   // Up from the line itself goes back through what was typed, and down comes forward again; in the list both walk the list.
@@ -587,33 +628,74 @@ $('tn-form').addEventListener('submit', (/** @type {Event} */ e) => { e.preventD
 /** What Enter does with the line, and what an old ?q= link asks for. @param {string} text */
 async function byText (text) {
   if (text) remember(text)
-  if (mark < 0 && run(text)) { q.value = ''; return hide() }
+  if (mark < 0 && run(text)) { const w = text.toLowerCase(); act('command', w === 'fakes' ? 'impostors' : w === 'now' || w === 'impostors' ? w : w === 'help' || w === '?' ? 'help' : 'chain'); q.value = ''; return hide() }
   if (/^0x[0-9a-f]{40}$/i.test(text)) { q.value = ''; hide(); q.blur(); return void byAddress(text.toLowerCase()) }
   if (mark >= 0) return pick(mark)
   if (!text) return
   if (typing) clearTimeout(typing)
   q.value = text
+  seek(text)
   if (!await suggest()) return
-  // One token for what was typed opens; several, two issuers of one ticker among them, are the reader's to choose from.
+  // One token for what was typed opens, and so does a symbol typed whole (M.opensOn); the rest is the reader's to choose.
   const real = hits.filter((x) => x.tone !== 'bad')
-  if (real.length === 1) pick(hits.indexOf(real[0]))
+  act('search', 'ticker:' + (!real.length ? 'none' : real.length === 1 ? 'one' : 'many'))
+  if (real.length === 1) return pick(hits.indexOf(real[0]))
+  const i = M.opensOn(text, hits)
+  if (i >= 0) return pick(i)
+  if (seeking) { seeking.done = true; draw() }
 }
 document.addEventListener('pointerdown', (e) => { if (e.target instanceof Node && !$('tn-form').contains(e.target)) hide() })
 /** The chain searched, on both of its controls: the buttons, and on a phone the list. @param {string} c */
 function setChain (c) {
   chain = c
-  for (const x of document.querySelectorAll('[data-chain]')) x.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (x).dataset.chain === c))
+  for (const x of document.querySelectorAll('#tn [data-chain]')) x.setAttribute('aria-pressed', String(/** @type {HTMLElement} */ (x).dataset.chain === c))
   $('tn-chain').value = c
 }
 /** @param {string} c */
 const chose = (c) => { setChain(c); if (!sug.hidden || q.value) void suggest(); if (!now) draw() }
-for (const b of document.querySelectorAll('[data-chain]')) b.addEventListener('click', () => chose(String(/** @type {HTMLElement} */ (b).dataset.chain)))
+for (const b of document.querySelectorAll('#tn [data-chain]')) b.addEventListener('click', () => chose(String(/** @type {HTMLElement} */ (b).dataset.chain)))
 $('tn-chain').addEventListener('change', () => chose($('tn-chain').value))
-for (const b of document.querySelectorAll('[data-who]')) b.addEventListener('click', () => { who = String(/** @type {HTMLElement} */ (b).dataset.who); draw() })
+for (const b of document.querySelectorAll('#tn [data-who]')) b.addEventListener('click', () => { who = String(/** @type {HTMLElement} */ (b).dataset.who); draw() })
+
+// The home page's look-alike rows (apps/stocks-home-blocks.mjs): a click opens that token here. Their links lead to the
+// landing at that token, which is where a reader without script, or one opening a new tab, goes.
+document.addEventListener('click', (ev) => {
+  const a = ev.target instanceof Element ? ev.target.closest('a[data-passport]') : null
+  if (!a || !landing || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return
+  const c = a.getAttribute('data-passport'), addr = String(a.getAttribute('data-address') || '')
+  if (!known(c) || !/^0x[0-9a-fA-F]{40}$/.test(addr)) return
+  ev.preventDefault()
+  // A click on the price strip is not the board's.
+  if (!a.closest('.tape')) act('board', 'open')
+  open({ chain: c, token: addr, symbol: null }, true)
+  landing.scrollIntoView({ block: 'start' })
+})
 
 const at = new URL(location.href).searchParams, a0 = at.get('address'), c0 = at.get('chain')
-if (known(c0)) setChain(c0); else setChain(chain)
-// The old links: ?q=NVDA, and ?base=NVDAc, a chain's own name with a ticker.
-const named = Object.keys(W.chains).find((c) => at.get(c)), q0 = named ? at.get(named) : at.get('q')
+if (known(c0)) setChain(c0); else setChain(c0 === 'all' ? 'all' : chain)
+// The old links: ?q=NVDA, and ?base=NVDAc, a chain's own name with a ticker. An ?address= that is no address is searched.
+const named = Object.keys(W.chains).find((c) => at.get(c)), q0 = named ? at.get(named) : at.get('q') ?? a0
 if (named) setChain(named)
-if (a0 && /^0x[0-9a-f]{40}$/i.test(a0)) { if (known(c0)) open({ chain: c0, token: a0, symbol: null }); else void byAddress(a0.toLowerCase()) } else { draw(); if (q0) void byText(q0.slice(0, 80)) }
+const isAddress = Boolean(a0 && /^0x[0-9a-f]{40}$/i.test(a0))
+// A page opened by a link to a token or a search starts at the terminal.
+if (landing && (isAddress || q0)) {
+  landing.scrollIntoView({ block: 'start' })
+  // What stands above grows after this (the hero's card, the comparison): on a phone by more than a screen. The page is
+  // held at the terminal until the reader does anything, and no longer than HOLD_MS.
+  const hold = new ResizeObserver(() => landing.scrollIntoView({ block: 'start' })), acts = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+  const free = () => { hold.disconnect(); for (const e of acts) window.removeEventListener(e, free, true) }
+  for (const e of acts) window.addEventListener(e, free, { capture: true, passive: true })
+  hold.observe(document.body)
+  // Counted from the first frame drawn: a link opened in a tab behind is held once it is looked at.
+  requestAnimationFrame(() => setTimeout(free, HOLD_MS))
+}
+if (a0 && isAddress) { if (known(c0)) open({ chain: c0, token: a0, symbol: null }); else void byAddress(a0.toLowerCase()) }
+else if (q0) { draw(); void byText(q0.slice(0, 80)) }
+else if (landing && 'IntersectionObserver' in window) {
+  // On the home page the list stands below the first screen: it is read when it comes near, not on every visit.
+  drawTabs()
+  const near = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { near.disconnect(); if (!now) draw() } }, { rootMargin: '600px' })
+  near.observe(landing)
+} else draw()
+// The script has started: the frame's way out goes now, whether or not the list is read yet.
+$('tn-out').querySelector('.tn-stuck')?.remove()

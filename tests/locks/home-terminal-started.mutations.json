@@ -1,0 +1,16 @@
+{
+  "_finding": "A started script takes the line away at once: a visitor who has not scrolled never reads it.",
+  "target": "apps/stocks-web/terminal-next.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the line stays after the start",
+      "find": "$('tn-out').querySelector('.tn-stuck')?.remove()",
+      "replace": "",
+      "expect": "FAIL a script that started takes that line away"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "_finding": "The safety lines of the card (lead, 31.12; the old passport-multiplier lock's successor): an unknown multiplier is said on the card and to an agent, and a refused check never leaves a passed look.",
+  "target": "apps/stocks-web/terminal-next.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the card drops the unknown multiplier",
+      "find": "    unknownMultiplier(a),\n    h('div', { class: 'tn-act' }",
+      "replace": "    h('div', { class: 'tn-act' }",
+      "expect": "FAIL it is on the card and in the agent view"
+    },
+    {
+      "name": "the agent view drops the unknown multiplier",
+      "find": "    unknownMultiplier(a),\n    a.human_question",
+      "replace": "    a.human_question",
+      "expect": "FAIL it is on the card and in the agent view"
+    },
+    {
+      "name": "an earlier answer stays green beside a refusal",
+      "find": "p.tone === 'good' ? { ...p, tone: 'wait' } : p",
+      "replace": "p",
+      "expect": "FAIL the sentence is shown as it is, and an earlier answer is not drawn as passed beside it"
+    },
+    {
+      "name": "the share's page leaves the card",
+      "find": "outside(a.chain, a.token), sharePage(a.symbol, own)),",
+      "replace": "outside(a.chain, a.token)),",
+      "expect": "FAIL the issuer's token links to its share's page"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "_finding": "Owner, 31.12: the new terminal on the home page; its files have an address made of their contents, and the old list's two fixes hold.",
+  "target": "apps/stocks-web.mjs",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page names the script outside its folder",
+      "find": "${terminalFiles.path('terminal-next.css')}\">\n",
+      "replace": "terminal-next.css\">\n",
+      "expect": "FAIL the stylesheet and the script are named in the folder of their contents"
+    },
+    {
+      "name": "the terminal's files are held for a few hours only",
+      "find": "return send(res, 200, f.body, f.type, { 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': 'noindex' })",
+      "replace": "return send(res, 200, f.body, f.type, { 'cache-control': 'public, max-age=14400', 'x-robots-tag': 'noindex' })",
+      "expect": "FAIL each file is held for good"
+    }
+  ]
+}

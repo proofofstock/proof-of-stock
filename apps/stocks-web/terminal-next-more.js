@@ -84,6 +84,7 @@ export function fields (p, w, t) {
   const rows = []
   if (p.issuer?.isin) rows.push(['ISIN', p.issuer.isin])
   if (typeof p.issuer?.multiplier === 'number') rows.push(['Shares per token', M.tokens(p.issuer.multiplier)])
+  else if (p.issuer && ['coinbase', 'robinhood'].includes(p.issuer.name)) rows.push(['Shares per token', 'multiplier unknown: the issuer gave no figure for this token'])
   if (f?.created === true && Number.isFinite(f.block)) rows.push(['Created in block', Number(f.block).toLocaleString('en-US')])
   if (rows.length) out.push(block('Token details', h('dl', { class: 'tn-dl' }, rows.map(([k, v]) => h('div', null, h('dt', null, k), h('dd', null, v))))))
   return out.filter((x) => x != null)

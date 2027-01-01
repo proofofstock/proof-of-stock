@@ -121,6 +121,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   field one character at a time; it now slices the fields out of the text and gives exactly the same rows. The records
   kept between reads hold copies of their fields, never views that would keep the whole file in memory. No answer
   changes.
+- **/desk: a token the price source did not answer for is listed as not read**, with no numbers, and is no longer
+  left off the board.
 - **The home page is shorter: what it said twice is said once** (owner, 24.12, after an outside read of the page and a
   prototype). The comparison with a typical scanner is one line, "A scanner tells you what the token is. We tell you
   what your trade will do."; the running strip of gaps is gone (/now has them all); the look-alike board is one line
@@ -167,6 +169,18 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     up once; the list is read again every five minutes, each row one line so a new one moves nothing.
   - The old links land on the blocks again: `#dry-run`, `#compare`, `#dry-live`, `#tape`, `#findings`, `#board-title`.
   - Under reduced motion, for a program and without script, every block stands whole as the server wrote it.
+- **The terminal on the home page is the new one.** One line takes a ticker, a company name or a contract address, and
+  the answer for your amount stands under it: whose token it is, then the price in this pool against the issuer's.
+  Old links (`?q=`, `?base=`, `?chain=&address=`) open there. The amount field asks a route of its own for the page, the same
+  check as `check_before_buy`, under its own limit, apart from the free units.
+- The list of largest gaps puts those measured against an older issuer price under their own subheading, and on a phone
+  the bar takes a row of its own.
+- The terminal's script and stylesheet are served from a folder named by their contents, so a release reaches a returning
+  visitor whole.
+- If the terminal's script does not run, its frame says after 8 seconds that it did not load, with a link to refresh.
+- A refused check says "Many checks right now. Try again in a minute.", and what is already known stays on the card. An
+  unknown share multiplier is said on the card and in the agent view, and the issuer's token links to its share's page.
+  The server logs the number of refusals once a day, with no address.
 - **One page edge from 761px: the landing, /now, /impostors, /demo and /pricing line up** (outside layout review, 24.12).
   Each is the wide column with the same side gutter, so their left and right edges match from page to page. On the
   landing every block under the hero now runs on the hero's edge (the counts strip keeps its narrower centred band);
@@ -193,6 +207,8 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   70ch measure; on /scan the head, the form and the result stay centred and the three cards under them fill the column.
   A phone (760px and under) keeps its layout, and no text changed.
 - **Code comments and test names now name our own receipt check and check_before_buy plainly.** Wording only, no change in behaviour.
+- **/now opens with the rows whose issuer price is current, by the gap**; rows measured against an older issuer price
+  follow under their own subheading, as in the terminal. A click on a column sorts all rows as one list.
 - **PosGuard docs: what "acquirable" covers, and the known limits.** The trust statement says the guard reads no market
   hours, splits or multipliers, and names its limits: a refusal lasts only as long as a halter renews its leases (no
   admin key, no denylist, by design), and an anchored-then-hidden identity keeps its time until someone clears it. The
@@ -275,6 +291,10 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
     `gone_reason: rule_narrowed`; the token did not change. The methodology's known limit about `Snap`/`SNAP` is gone.
 - **"Look-alike", not "fake", on /impostors and /demo.** The pages name what the rule finds, not intent:
   "Look-alike · copies …", "Stop. That is a look-alike.", "N wallets bought this look-alike".
+
+### Removed
+- The old terminal's commands that the new one has no line for: how it works, matrix, exam, a wallet scan, the widget
+  and the guides. The old matrix table (Base against Robinhood Chain) is gone from the pages; `/api/matrix` stays.
 
 ### Fixed
 - **`check_before_buy` no longer says "ask again later" where waiting never helps.** A token another issuer lists
@@ -586,6 +606,13 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
 - **The terminal's card shows every value.** On a wide screen a long note made the card's rows wider than the card, so
   the issuer, the prices and the rest of the values were cut off at its right edge. Rows now keep to the card and a long
   value wraps. Phones already wrapped.
+- The terminal opens a symbol typed in full (TSLAc) on Enter; a ticker two issuers share still lists both. While it looks something up, the earlier card is not left standing as the answer.
+- The home page keeps the room of the terminal's list from the first paint, so the blocks under it no longer move down when the list arrives.
+- A link to a token or a search lands at the terminal on a phone too, though the blocks above it grow after the page opens.
+- **GeckoTerminal is credited wherever its prices show.** The price tape on the home page has its own credit line,
+  and the terminal keeps its line on every view.
+- **The terminal's amount field comes back by itself** after a failed load, without a restart.
+- /desk: a source that asks to be left alone for longer than the run waits is not asked again until the next run.
 - **The largest gaps say when the issuer's price is too old.** A gap measured against a price the token's own page calls
   too old to rely on is marked on the home page's price tape and terminal and in the
   `list_largest_gaps` MCP text, and ranks below every gap against a current price. `/api/overview` rows carry

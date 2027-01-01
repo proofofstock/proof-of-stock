@@ -1,5 +1,5 @@
 {
-  "_finding": "The new terminal's route must not exist while its switch is off, and must not spend an agent's free units.",
+  "_finding": "The new terminal's page must not exist while its switch is off; its field, which the home page offers, must not spend an agent's free units.",
   "target": "apps/stocks-web.mjs",
   "runner": [
     "node",
@@ -13,10 +13,10 @@
       "expect": "FAIL the server goes by the switch and never imports the modules itself"
     },
     {
-      "name": "off, the address is told apart",
-      "find": "    if (routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return",
-      "replace": "    if (!routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return send(res, 503, { error: 'off' })\n    if (routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return",
-      "expect": "FAIL off, it is the 404 a made-up address is"
+      "name": "the field is shut with the preview off",
+      "find": "if (url.pathname === BASE_PATH + '/api/terminal_check') return",
+      "replace": "if (terminal && url.pathname === BASE_PATH + '/api/terminal_check') return",
+      "expect": "FAIL with the preview off the field still answers"
     },
     {
       "name": "the field spends the free units",

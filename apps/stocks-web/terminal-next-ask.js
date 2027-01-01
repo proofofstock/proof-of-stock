@@ -20,6 +20,8 @@
 /** @typedef {{ status: number, body: any }} Reply */
 
 export const TYPING_MS = 600
+/** What a refused visitor reads: a whole sentence, shown as it is. */
+export const LIMITED = 'Many checks right now. Try again in a minute.'
 /** How long an answer with no quote in it is kept: a list's verdict, which changes with the list. */
 export const NO_QUOTE_MS = 30e3
 const KEPT_MAX = 24
@@ -89,7 +91,7 @@ export function createAsk ({ request, show, now, wall, later, cancel }) {
     const wait = Number(r.body?.retry_after_s), limited = r.status === 429
     say('trouble', sameToken(last && last.q, q) ? last : null, {
       limited, from: mark(), waitMs: Number.isFinite(wait) && wait > 0 ? wait * 1000 : null,
-      message: limited ? 'Too many checks in a minute' : r.status === 0 ? 'Could not reach the server' : r.status === 400 ? 'The check does not take this' : 'The check could not be made right now',
+      message: limited ? LIMITED : r.status === 0 ? 'Could not reach the server' : r.status === 400 ? 'The check does not take this' : 'The check could not be made right now',
     })
   }
 

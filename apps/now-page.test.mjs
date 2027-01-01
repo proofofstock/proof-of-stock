@@ -147,6 +147,19 @@ console.log('the table fits its box (owner, 08.12)')
   check('a sort button inside a header line still marks its own column', /var th = btn\.closest\('th'\)/.test(js))
 }
 
+console.log('the default order is the terminal\'s')
+{
+  const rows = [row('OLDc', A1, 0.05, { reference_held: true }), row('SMALc', A1.replace(/.$/, '1'), 0.001), row('WIDEc', A1.replace(/.$/, '2'), -0.01)]
+  const html = nowPage({ chains: { base: { ...chains.base, rows } }, market: chains.market, now: NOW, assets: {} })
+  const at = (s) => html.indexOf(s)
+  check('current prices by the gap, then the old one under its subheading', at('data-ticker="WIDEc"') < at('data-ticker="SMALc"') && at('data-ticker="SMALc"') < at('Against an older Coinbase price') && at('Against an older Coinbase price') < at('data-ticker="OLDc"'), rowsOf(html).map((r) => r.ticker).join())
+  check('...the header says which order is on, and marks no column as plainly sorted', html.includes('<span class="nw-sub nw-order">fresh first</span>') && !html.includes('aria-sort'))
+  const nowJs = fs.readFileSync(new URL('./stocks-web/now.js', import.meta.url), 'utf8')
+  check('a click takes the subheading and the note away before sorting', nowJs.indexOf(".querySelectorAll('.nw-older, .nw-order')") > 0 && nowJs.indexOf(".querySelectorAll('.nw-older, .nw-order')") < nowJs.indexOf('body.rows'))
+  const clean = nowPage({ chains: { base: { ...chains.base, rows: [rows[1], rows[2]] } }, market: chains.market, now: NOW, assets: {} })
+  check('with no old price there is no subheading and the gap column is marked', !clean.includes('nw-older') && !clean.includes('nw-order') && /nw-gap-h" aria-sort="descending"/.test(clean))
+}
+
 console.log('sorting, in the browser only')
 {
   const js = read('./stocks-web/now.js')

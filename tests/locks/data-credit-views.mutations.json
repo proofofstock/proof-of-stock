@@ -1,0 +1,16 @@
+{
+  "_finding": "GeckoTerminal's licence: its credit shows wherever its prices do, and the price tape stands over every view of the terminal.",
+  "target": "apps/stocks-web/terminal-next.js",
+  "runner": [
+    "node",
+    "apps/data-credit.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a view hides the credit again",
+      "find": "  for (const b of document.querySelectorAll('#tn [data-who]')) b.setAttribute",
+      "replace": "  $('tn-credit').hidden = !now && place !== 'gaps'\n  for (const b of document.querySelectorAll('#tn [data-who]')) b.setAttribute",
+      "expect": "FAIL no script of the terminal touches its credit"
+    }
+  ]
+}

@@ -364,13 +364,5 @@ console.log('served')
   }
 }
 
-console.log('linked from the passport and the search')
-{
-  const js = read('./stocks-web/app.js')
-  check('the issuer-listed passport links to its share\'s page', /tokenPageLink\(tickerOf\(i\.symbol, i\.name\)\)/.test(js) && /h\('a', \{ href: 'token\/' \+ encodeURIComponent\(t\) \}/.test(js))
-  check('an exact search that names one share links to its page', /r\.match === 'exact' && shares\.size === 1/.test(js))
-  check('the browser\'s ticker rule is the server\'s: Coinbase c, Ondo on', /issuer === 'coinbase' \? sym\.replace\(\/c\$\/, ''\) : issuer === 'ondo' \? sym\.replace\(\/on\$\/i, ''\)/.test(js))
-}
-
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

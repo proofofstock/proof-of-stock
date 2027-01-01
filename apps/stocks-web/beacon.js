@@ -33,20 +33,19 @@
   if (since != null) show()
   document.addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? show() : hide()))
   addEventListener('pagehide', hide)
-  // The terminal changes its URL when a passport opens: close the old page's time and count the new one.
+  // The terminal changes its URL when a token opens: close the old page's time and count the new one.
   const wrap = (name) => { const f = history[name]; history[name] = function (...a) { const before = location.href; const r = f.apply(this, a); if (location.href !== before && document.visibilityState === 'visible') { hide(); viewed = false; show() } return r } }
   wrap('pushState'); wrap('replaceState')
 
   // ---- actions, as kinds (apps/stocks-analytics.mjs ACTIONS; the server drops anything else) ----
   const act = (x, v) => send('act', { p: page() }, { x, v: String(v) })
-  // What the terminal decided (a search's kind and outcome, a typed command): app.js says it with a pos:act event.
+  // What the terminal decided (a search's kind and outcome, a typed command): the page's scripts say it with a pos:act event.
   document.addEventListener('pos:act', (e) => { const d = e.detail || {}; if (d.x && d.v) act(d.x, d.v) })
   const OUT = [[/(^|\.)geckoterminal\.com$/, 'gecko'], [/(^|\.)(basescan\.org|explorer\.|blockscout)/, 'explorer'], [/(^|\.)github\.com$/, 'github'], [/(^|\.)(coinbase\.com|robinhood\.com)$/, 'registry']]
   document.addEventListener('click', (e) => {
     const el = e.target instanceof Element ? e.target : null
     if (!el) return
-    const run = el.closest('.term-try [data-run]'); if (run) return act('chip', run.dataset.run)
-    const tab = el.closest('.tab[data-chain]'); if (tab) return act('tab', tab.dataset.chain)
+    const tab = el.closest('.tn-shell [data-chain]'); if (tab) return act('tab', tab.dataset.chain)
     const copy = el.closest('[data-copy]'); if (copy) return act('copy', copy.dataset.copy)
     if (el.closest('.addr-copy')) return act('copy', 'address')
     const a = el.closest('a[href]')

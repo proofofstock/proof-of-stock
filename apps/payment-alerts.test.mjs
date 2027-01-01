@@ -276,7 +276,7 @@ console.log('the owner\'s payment alert: the site writes each paid pass to its o
 }
 
 const app = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8'), canary = fs.readFileSync(new URL('../scripts/canary.mjs', import.meta.url), 'utf8')
-check('the site and the canary count only chain entries of a status, never every key', /chainsOf\(st\)\.map\(\(\[, c\]\) => c\)/.test(app) && /chainsOf\(st\)\.map\(\(\[c, v\]\)/.test(app) && !/Object\.values\(st\)/.test(app) && /'registry_age_s' in s/.test(canary))
+check('the site and the canary count only chain entries of a status, never every key', /Object\.values\(st \|\| \{\}\)\.filter\(\(v\) => v && typeof v === 'object' && 'registry_records' in v\)/.test(app) && app.split('Object.values(st').length === 2 && /'registry_age_s' in s/.test(canary))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

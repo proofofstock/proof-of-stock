@@ -123,8 +123,7 @@ console.log('the landing: the bar on top, the terminal, the install the button o
   // The home cut (owner, 24.12) took the ticker; it is back as a thin band since 25.12, where it stood: under the
   // comparison, above the terminal. motion.js loops it; app.js writes nothing into it.
   const tape = html.indexOf('<!--tape-->'), cut = html.indexOf('id="dry-run"'), term = html.indexOf('id="terminal"'), agents = html.indexOf('<section class="agents sec"')
-  check('the tape stands where the ticker stood: under the comparison, above the terminal', html.split('<!--tape-->').length === 2 && tape > cut && cut > 0 && tape < term && term < agents, `cut ${cut}, tape ${tape}, terminal ${term}, agents ${agents}`)
-  check('...and app.js writes nothing into it', !/\$\('#tape'\)|getElementById\('tape'\)|function tape \(/.test(read('./stocks-web/app.js')))
+  check('the tape stands where the ticker stood: under the comparison, above the terminal', tape > cut && cut > 0 && tape < term && term < agents, `cut ${cut}, tape ${tape}, terminal ${term}, agents ${agents}`)
   check('Robinhood Chain stays hidden on the landing', /<body class="no-rh">/.test(html))
   check('the one-click install the button opens is on the landing, once', html.split(' id="mcp"').length === 2)
   // Owner, 23.11: out of beta. Neither the landing's footer nor a docs page's header says beta any more.

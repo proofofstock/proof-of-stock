@@ -943,6 +943,8 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
 .nw-table th[aria-sort="ascending"] button::after { content: ' \2191'; }
 .nw-table td { padding: 8px 8px; font-variant-numeric: tabular-nums; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); white-space: nowrap; vertical-align: top; }
 .nw-table tr:last-child td { border-bottom: 0; }
+/* The subheading over the rows measured against an old issuer price (the default order only; now.js removes it). */
+.nw-table tbody .nw-older th { position: static; padding: 14px 12px 7px; color: var(--dim); white-space: normal; }
 .nw-tok b { color: var(--text); }
 .nw-addr, .nw-sub { display: block; color: var(--faint); font-size: var(--fs-2xs); }
 /* A gap is a fact, not a verdict: no green or red on it (style.css keeps those colours for verdicts). */
@@ -1035,6 +1037,9 @@ body.sx { --sx-gap: 12px; --sx-b0: color-mix(in srgb, var(--accent-hi) 30%, tran
   .nw-now th .nw-sub { display: inline; font-size: inherit; }
   .nw-now tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; padding: 12px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
   .nw-now tbody tr:last-child { border-bottom: 0; }
+  .nw-now tbody tr.nw-older { display: block; padding: 0; }
+  .nw-now tbody tr.nw-older th { display: block; padding: 14px 12px 7px; }
+  .nw-now th .nw-order::before { content: ' · '; }
   .nw-now td, .nw-now td:first-child, .nw-now td:last-child { display: block; padding: 0; border: 0; white-space: normal; min-width: 0; }
   .nw-now td.n, .nw-look { text-align: left; }
   .nw-now caption { display: block; }

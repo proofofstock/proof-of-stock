@@ -33,8 +33,8 @@ const text = (/** @type {string} */ s) => s.replace(/<[^>]+>/g, '').replace(/&#3
 console.log('the page as written: the three blocks stand where they stood before the cut, with their old ids')
 {
   const at = (/** @type {string} */ s) => html.indexOf(s)
-  const order = ['</header>', '<section class="dry sec" id="dry-run"', '<div class="sec sec-head">', '<!--tape-->', '<main class="term', 'class="agents sec" id="mcp"', '<section class="board sec" id="findings"', '<section class="faq sec"']
-  check('the comparison under the hero, the tape between "Check any token" and the terminal, the look-alikes after connecting an agent', order.every((s, i) => at(s) > 0 && (i === 0 || at(s) > at(order[i - 1]))), order.map(at).join())
+  const order = ['</header>', '<section class="dry sec" id="dry-run"', '<!--tape-->', '<main class="tn-main"', 'class="agents sec" id="mcp"', '<section class="board sec" id="findings"', '<section class="faq sec"']
+  check('the comparison under the hero, the tape between it and the terminal, the look-alikes after connecting an agent', order.every((s, i) => at(s) > 0 && (i === 0 || at(s) > at(order[i - 1]))), order.map(at).join())
   for (const id of ['dry-run', 'compare', 'dry-live', 'dry-title', 'tape', 'findings', 'board-title']) check(`#${id} is on the page once, on its block, not an empty anchor`, html.split(` id="${id}"`).length === 2 && !new RegExp(`class="old-anchor" id="${id}"`).test(html))
   check('no line stands in for a block any more (.cut-line)', !/cut-line|look-line/.test(html) && !/\.cut-line|\.cut-look/.test(css))
   check('the H1 and <body class="no-rh"> are unchanged, and no page text says "checker"', html.includes('<h1 class="headline">The pre-trade layer for AI agents <em>buying tokenized stocks.</em></h1>') && html.includes('<body class="no-rh">') && !/checker/i.test(html))
@@ -44,7 +44,9 @@ console.log('the page as written: the three blocks stand where they stood before
   check('the tape as written is a still band with no price, pointing at Now', /class="tape tape-none"/.test(tape) && !/%/.test(tape) && /href="now"/.test(tape) && tape.includes('id="tape"'))
   const look = (html.match(LOOK_SLOT) || [''])[0]
   check('the look-alikes as written hold no figure and no empty-state claim', !/\d/.test(text(look)) && !/No new look-alike/.test(look) && look.includes('id="look"'))
-  check('the block links every case on Look-alikes, and nothing in the three links off the site', /<a class="inline-link" href="impostors">Every case on Look-alikes →<\/a>/.test(html) && !/href="https?:/.test(cmp + tape + look))
+  // One link leaves the site: the tape's credit, which its data's licence asks for (apps/data-credit.test.mjs).
+  const away = [...(cmp + tape + look).matchAll(/href="(https?:[^"]*)"/g)].map((m) => m[1])
+  check('the block links every case on Look-alikes, and nothing in the three links off the site but the tape\'s data credit', /<a class="inline-link" href="impostors">Every case on Look-alikes →<\/a>/.test(html) && away.join() === 'https://www.geckoterminal.com/' && tape.includes('class="tape-src">Price data: <a href="' + away[0]), away.join())
 }
 
 console.log('1. the comparison, shorter')
@@ -91,7 +93,7 @@ console.log('3. this week\'s look-alikes')
   check(`the freshest ${LOOK_SHOWN}, newest first, of those first seen in the last ${LOOK_DAYS} days`, rows.length === LOOK_SHOWN && rows[0].address === BASE_FAKES[0].address && rows.every((r, i) => i === 0 || r.at <= rows[i - 1].at) && week === BASE_FAKES.filter((f) => f.hours < LOOK_DAYS * 24).length && lookRowsOf([{ chain: 'base', items: [item(BASE_FAKES[7])] }], { now }).rows.length === 0, JSON.stringify({ n: rows.length, week }))
   const body = lookHtml({ rows, week, open: 12, chains: ['base'], paid: null, now })
   check('a row: what it copies (the issuer\'s symbol) and how, its contract cut short, when; never the creator\'s symbol or name', /<span class="look-what">copies <b>NVDAc<\/b> <span class="look-how">by symbol<\/span><\/span><code class="look-addr">0xf1f1…f1f1<\/code>/.test(body) && /<time datetime="[^"]+">2 h ago<\/time>/.test(body) && !/EVIL|script|Ignore all/.test(body), body.slice(0, 600))
-  check('...a link to the landing at that address, which app.js opens as its passport', /<a href="\?chain=base&amp;address=0xf1f1[0-9a-f]{36}" data-passport="base" data-address="0xf1f1[0-9a-f]{36}">/.test(body))
+  check('...a link to the landing at that address, which the terminal opens', /<a href="\?chain=base&amp;address=0xf1f1[0-9a-f]{36}" data-passport="base" data-address="0xf1f1[0-9a-f]{36}">/.test(body))
   check('the counts: the strip\'s open figure on the chains shown, and the week\'s', /^<!--look--><div class="look" id="look"><p class="look-sum"><b class="look-n" data-n="12">12<\/b> open on Base · <b class="look-n" data-n="7">7<\/b> first seen in the last 7 days<\/p><ol class="look-rows">/.test(body), body.slice(0, 300))
   check('the week\'s count: first seen in the last 7 days to now, one rule (newInWeek) for the landing and for /api/impostors, which motion.js reads', newInWeek(BASE_FAKES.map(item), now) === 7 && newInWeek([{ first_seen_at: new Date(now + 3600e3).toISOString() }, { first_seen_at: 'x' }, {}], now) === 0 && newInWeek(null, now) === 0 && /new_last_7_days: newInWeek\(items, t\),/.test(read('./stocks-web.mjs')) && /const week = per\.reduce\(\(s, x\) => s \+ newInWeek\(x\.pub\.items, t\), 0\)/.test(read('./stocks-web.mjs')) && /ch\.new_last_7_days/.test(motion))
   const none = lookHtml({ rows: [], week: 0, open: 3, chains: ['base'], paid: null, now })
@@ -125,7 +127,8 @@ console.log('the motion\'s rules')
   check('the server shows Base alone while the page carries no-rh, and both chains once the switch comes off (landingChains)', /function landingChains \(\) \{ return Object\.keys\(CHAINS\)\.filter\(\(c\) => !\(hideRh && c === 'robinhood'\)\) \}/.test(read('./stocks-web.mjs')) && /const hideRh = String\(static_\['\/'\]\.body\)\.includes\('<body class="no-rh">'\)/.test(read('./stocks-web.mjs')))
   check('a look-alike row is one line of words, cut short rather than wrapped, so a row read again keeps its height', /\.look-what \{ min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}/.test(css) && !/\.look-what \{[^}]*overflow-wrap/.test(css))
   check('a count rolls from 88% of it in a copy laid over its own text, which keeps its box and stays whole; under 10 it stands', /var from = Math\.round\(to \* 0\.88\)/.test(motion) && /over\.setAttribute\('aria-hidden', 'true'\)/.test(motion) && /to < 10/.test(motion) && /\.look-n \{ position: relative; display: inline-block;/.test(css) && /\.look-n\.look-rolling \{ color: transparent; \}/.test(css) && /\.look-roll \{ position: absolute; left: 0; top: 0;/.test(css) && !/minWidth/.test(motion))
-  check('a click on a tape item or a row opens its passport in the terminal (one listener for the page)', /closest\('a\[data-passport\]'\)/.test(app) && /passport\(c, addr,/.test(app))
+  const screen = read('stocks-web/terminal-next.js')
+  check('a click on a tape item or a row opens that token in the terminal (one listener for the page)', /closest\('a\[data-passport\]'\)/.test(screen) && /open\(\{ chain: c, token: addr, symbol: null \}, true\)/.test(screen))
   check('a fresh answer brings its comparison with the card, parsed inert, only that block', /cmp\.tagName === 'DIV' && cmp\.classList\.contains\('cmp-short'\)/.test(motion))
 }
 

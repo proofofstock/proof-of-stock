@@ -1,0 +1,22 @@
+{
+  "_finding": "What stands under the terminal must not move when its list arrives.",
+  "target": "apps/stocks-web/terminal-next.css",
+  "runner": [
+    "node",
+    "apps/terminal-next-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no room is kept for the list on a wide screen",
+      "find": ".tn-view[data-view=gaps] { min-height: 820px; }",
+      "replace": ".tn-view[data-view=gaps] { }",
+      "expect": "FAIL 1280 x 4200: the frame is as tall before the list as with it"
+    },
+    {
+      "name": "no room is kept for the list on a phone",
+      "find": "min-height: 1285px",
+      "replace": "min-height: 0",
+      "expect": "FAIL 390 x 844: the frame is as tall before the list as with it"
+    }
+  ]
+}

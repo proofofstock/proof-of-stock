@@ -95,7 +95,8 @@ import { pricingPage, scanCapOf } from './stocks-pricing-page.mjs'
 import { termsPage, TERMS_NAME } from './stocks-terms-page.mjs'
 import { securityPage, loadSecurityDoc, SECURITY_DOC, SECURITY_NAME } from './stocks-security-page.mjs'
 import { loadCompare } from './stocks-compare-switch.mjs'
-import { loadTerminal } from './stocks-terminal-switch.mjs'
+import { loadTerminal, createFieldRoute } from './stocks-terminal-switch.mjs'
+import { readTerminalFiles, screenData, terminalShell } from './stocks-terminal-frame.mjs'
 import { uncheckedWords, tokenPage, notFoundPage, versionsOf, lookalikesOf, tokenFaq, dataTime, resolveTicker, tickerOf, titleOf, descriptionOf, shareName, TICKER_RE } from './stocks-token-page.mjs'
 import { createMcpHttp, mcpMessage, SUPPORTED_VERSIONS, MAX_VERIFY_BATCH, ADDRESSES_PER_UNIT, toolsFor, withSignedArgs, freshnessOf, GAPS_LIMIT } from './stocks-mcp-http.mjs'
 import { siteBar, siteFootCols, siteFootLine, withoutSecurityLink } from './stocks-nav.mjs'
@@ -220,13 +221,6 @@ try { ({ createX402 } = await import('../evm/core/stocks/x402.mjs')) } catch (_)
 export function x402Missing (env = process.env, has = createX402 != null) {
   const asked = Boolean(env.STP_X402_PAY_TO) || Boolean(env.STP_X402_KEY_FILE)
   return asked && !has
-}
-
-/** The terminal's data (apps/stocks-web/app.js): the widget's snippet as /widget shows it, and every guide's question. */
-export function termDataJson (origin) {
-  const data = { widget: widgetSnippet(origin, { ticker: DEMO_TICKER }), guides: GUIDES.map((g) => ({ slug: g.slug, h1: g.h1 })) }
-  // Written inside a script element: no "<" can close it.
-  return JSON.stringify(data).replace(/</g, '\\u003c')
 }
 
 /** What the site says at startup in that case. One line, because an alert nobody reads is the same as silence. */
@@ -739,7 +733,8 @@ export function createStocksWeb ({
   // and the modules are never loaded.
   compare = null,
   // The new terminal's modules (apps/stocks-terminal-switch.mjs, STP_TERMINAL_NEXT=1), or null: its page at
-  // /terminal-next, that page's files and its amount field's route, GET /api/terminal_check. Null: each a 404 like any unknown address, and nothing of it is loaded.
+  // /terminal-next. Null: a 404 like any unknown address. The screen's files and its amount field's route, GET
+  // /api/terminal_check, are the home page's own and are served either way.
   terminal = null,
   // A share's link-preview picture (apps/stocks-token-card.mjs): { dir, assets }. dir keeps the pictures across restarts
   // (STP_TOKEN_CARDS_DIR; unset, memory only); assets: null is a server with no picture, which keeps the shared og.png.
@@ -1118,6 +1113,7 @@ export function createStocksWeb ({
   // Owner, 25.11: a browser kept the day-old agent-buy.mjs, still linking to KyberSwap, after the switch to Aerodrome.
   const GUARD_KEYS = Object.keys(STATIC).filter((k) => k.startsWith('/guard/'))
   const guardVersion = crypto.createHash('sha256').update(Buffer.concat(GUARD_KEYS.map((k) => static_[k].body))).digest('hex').slice(0, 12)
+  const terminalFiles = readTerminalFiles()
   static_['/'].body = Buffer.from(String(static_['/'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace(/href="(fonts\/[a-z0-9-]+\.woff2)" as="font"/g, (m, p) => (STATIC['/' + p] ? `href="${p}?v=${version('/' + p)}" as="font"` : m)).replace('src="app.js"', `src="app.js?v=${version('/app.js')}"`).replace('src="beacon.js"', `src="beacon.js?v=${version('/beacon.js')}"`).replace('src="ripples.js"', `src="ripples.js?v=${version('/ripples.js')}"`).replace('src="motion.js"', `src="motion.js?v=${version('/motion.js')}"`).replace('src="pwa.js"', `src="pwa.js?v=${version('/pwa.js')}"`)
     // The one-click install buttons (apps/mcp-install-links.mjs) carry the same URL, encoded the way each client asks.
     .replace(/__MCP_ADD_[A-Z_]+?__/g, (k) => installPlaceholders(publicOrigin + publicPath + '/mcp')[k] ?? k)
@@ -1128,9 +1124,11 @@ export function createStocksWeb ({
     .replace('<!--source-->', sourceUrl ? sourceIcon(sourceUrl) : '')
     // The site's tabs (apps/stocks-nav.mjs), the same bar every other page has.
     .replace('<!--site-bar-->', () => siteBar({ current: 'home' }))
-    // What the terminal's widget and guides commands print (apps/stocks-web/app.js, owner 18.12): the snippet /widget shows
-    // first and the guides, from their own sources, as data the page does not run (a JSON block, never a script).
-    .replace('<!--term-data-->', () => `<script type="application/json" id="term-data">${termDataJson(publicOrigin + publicPath)}</script>`))
+    // The terminal (apps/stocks-terminal-frame.mjs): its frame, the data its script reads and its files at their version.
+    .replace('<!--terminal-head-->', () => `<link rel="stylesheet" href="${terminalFiles.path('terminal-next.css')}">
+  <script type="application/json" id="tn-data">${screenData({ chains: CHAINS, links: terminalFiles.path('terminal-next-links.js') })}</script>
+  <script type="module" src="${terminalFiles.path('terminal-next.js')}"></script>`)
+    .replace('<!--terminal-->', () => terminalShell()))
   // The "no network" page names its stylesheet and icon at their version, like the landing.
   static_['/offline.html'].body = Buffer.from(String(static_['/offline.html'].body).replace('href="style.css"', `href="style.css?v=${version('/style.css')}"`).replace('src="icons/icon-192.png"', `src="icons/icon-192.png?v=${version('/icons/icon-192.png')}"`))
   // What crawlers and link previews read: the preview image and logo by content hash (a new image is a new URL, so
@@ -1806,13 +1804,6 @@ export function createStocksWeb ({
   // The stylesheet of /compare, read once and only when that page is on: it is in no list of the site's files, so with
   // the switch off nothing the site serves or versions (the service worker's store among them) knows of it.
   let compareSheet = null
-  // The new terminal's files, read once and only when it is on; in no list of the site's files, as compare.css.
-  const terminalFiles = new Map()
-  const terminalFile = (name) => {
-    if (!terminal || !Object.hasOwn(terminal.TERMINAL_FILES, name)) return null
-    if (!terminalFiles.has(name)) { const [file, type] = terminal.TERMINAL_FILES[name]; terminalFiles.set(name, { body: fs.readFileSync(path.join(STATIC_DIR, '..', file)), type }) }
-    return terminalFiles.get(name)
-  }
   const compareCss = () => (compareSheet ??= ((body) => ({ body, v: crypto.createHash('sha256').update(body).digest('hex').slice(0, 12) }))(fs.readFileSync(path.join(STATIC_DIR, compare.COMPARE_CSS))))
 
   // An address with no page (SEO T3, 22.12, apps/stocks-404-page.mjs): a browser gets a page with the way on, a program
@@ -4478,7 +4469,8 @@ export function createStocksWeb ({
 
   const routeCheck = createCheckRoute({ checker, limitGate, readJsonBody, send, clientIp, now, signed: signedVerdicts.on ? signCheckAnswer : null, giveBack, early: earlyAllowed, refusalGate })
 
-  const routeTerminalCheck = terminal ? terminal.createTerminalCheckRoute({ checker, send, clientIp, clientKey, now }) : null
+  // The home page's amount field asks it, switch or no switch.
+  const routeTerminalCheck = createFieldRoute({ checker, send, clientIp, clientKey, now, log })
 
   /** /api/list/<hash>, past the gate: the list by its hash, or why there is none. `lm`: the route's match. */
   function listAnswer (res, lm) {
@@ -4599,7 +4591,7 @@ export function createStocksWeb ({
     if (url.pathname === BASE_PATH + CHECK_PATH) { if (req.method === 'GET' || req.method === 'POST') countUse(req, res, 'check'); return watched(faults, 'check_before_buy', res, () => routeCheck(req, res, url)) }
     // The new terminal's amount field: the same check under a count of its own, and no row in the usage counts, which are
     // of the API's callers.
-    if (routeTerminalCheck && url.pathname === BASE_PATH + '/api/terminal_check') return watched(faults, 'check_before_buy', res, () => routeTerminalCheck(req, res, url))
+    if (url.pathname === BASE_PATH + '/api/terminal_check') return watched(faults, 'check_before_buy', res, () => routeTerminalCheck(req, res, url))
     // The signal feed and its webhooks (apps/stocks-signals.mjs): before the GET-only rule, since webhooks take POST and DELETE.
     if (url.pathname === BASE_PATH + '/api/signals' || url.pathname.startsWith(BASE_PATH + '/api/signals/')) {
       return signals.route(req, res, url, url.pathname.slice(BASE_PATH.length), { send, limitGate, giveBack, passActive: (r) => x402.enabled && x402.passActive(clientKey(clientIp(r))) })
@@ -5097,12 +5089,17 @@ export function createStocksWeb ({
       // The page says how old its figures are: it is built again each minute (pageInputs), and kept by nobody for longer.
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'public, max-age=60', 'x-robots-tag': 'noindex' })
     }
-    // The new terminal at its preview address, only while its switch is on; off, both blocks are not there and the
-    // addresses fall to the ordinary 404. Its files are asked again each time: the page is still being changed.
-    const tf = terminalFile(sub)
-    if (tf) return send(res, 200, tf.body, tf.type, { 'cache-control': 'no-cache', 'x-robots-tag': 'noindex' })
+    // The terminal's files at their version (apps/stocks-terminal-frame.mjs): the home page's and the preview's. Kept for
+    // good, since another version is another address; any other version is gone, so no page runs a mix of two releases.
+    const tv = /^\/tn\/([0-9a-f]{12})\/([a-z-]+\.(?:js|css))$/.exec(sub)
+    if (tv) {
+      const f = tv[1] === terminalFiles.version ? terminalFiles.files.get(tv[2]) : null
+      if (!f) return send(res, 404, { error: 'not found' })
+      return send(res, 200, f.body, f.type, { 'cache-control': 'public, max-age=31536000, immutable', 'x-robots-tag': 'noindex' })
+    }
+    // The preview's own address, only while its switch is on; off, it falls to the ordinary 404.
     if (terminal && sub === terminal.TERMINAL_PATH) {
-      const page = cachedPage(sub, () => terminal.terminalPage({ chains: CHAINS, assets: { css: `style.css?v=${version('/style.css')}`, screenCss: 'terminal-next.css', screenJs: 'terminal-next.js', links: 'terminal-next-links.js', beacon: `beacon.js?v=${version('/beacon.js')}` } }))
+      const page = cachedPage(sub, () => terminal.terminalPage({ chains: CHAINS, assets: { css: `style.css?v=${version('/style.css')}`, screenCss: terminalFiles.path('terminal-next.css'), screenJs: terminalFiles.path('terminal-next.js'), links: terminalFiles.path('terminal-next-links.js'), beacon: `beacon.js?v=${version('/beacon.js')}` } }))
       return send(res, 200, page, 'text/html; charset=utf-8', { 'cache-control': 'no-cache', 'x-robots-tag': 'noindex' })
     }
     // The wallet scan (owner, 17.12): the page only; the scan itself is POST /api/scan, streamed (routeScan).

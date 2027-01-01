@@ -107,6 +107,18 @@
       "find": "regular: 'The US market is open. An issuer updates its price in steps, not trade by trade: check its age in each row.',",
       "replace": "regular: 'The US market is open: the issuer\\'s price moves with it.',",
       "expect": "FAIL ...and the open market is no longer said to move the issuer's price"
+    },
+    {
+      "name": "old prices are ranked among the current ones",
+      "find": "Number(a.reference_held === true) - Number(b.reference_held === true) || ",
+      "replace": "",
+      "expect": "FAIL current prices by the gap, then the old one"
+    },
+    {
+      "name": "the old group has no subheading",
+      "find": "(i === firstOld ? older : '') + ",
+      "replace": "",
+      "expect": "FAIL current prices by the gap, then the old one"
     }
   ]
 }

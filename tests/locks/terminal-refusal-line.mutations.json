@@ -1,0 +1,16 @@
+{
+  "_finding": "The field's refusals are told once a day, as a number (lead, 31.12).",
+  "target": "apps/stocks-terminal-check.ts",
+  "runner": [
+    "node",
+    "apps/terminal-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "refusals are not counted",
+      "find": "    if (!t.ok) refused++\n",
+      "replace": "",
+      "expect": "FAIL once a day, one line with the number of refusals and no address"
+    }
+  ]
+}

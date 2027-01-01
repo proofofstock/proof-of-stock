@@ -4,14 +4,14 @@
 //   - its counts: 12 a minute for one address, 24 for the site, over a moving minute; a refused call takes no place;
 //   - apart from the free units: a spent field leaves an agent its whole free minute, and the other way round;
 //   - it takes chain, a contract address and usd, and nothing else; the client is the server's own address;
-//   - off (the default) it is the 404 any made-up address is, and none of its modules is loaded.
+//   - the field answers with the switch off too (the home page offers it); the switch is the preview page's alone.
 //
 // Every fixture is made up. Run: node apps/terminal-check.test.mjs
 import fs from 'node:fs'
 import http from 'node:http'
 import { createStocksWeb, clientKey } from './stocks-web.mjs'
 import { compareWorld, RUNS_TYPESCRIPT } from './compare.fixture.mjs'
-import { terminalOn, loadTerminal } from './stocks-terminal-switch.mjs'
+import { terminalOn, loadTerminal, createFieldRoute, loadCheck, RETRY_LOAD_MS } from './stocks-terminal-switch.mjs'
 import { ROUTE_PROBES } from '../scripts/audit/live-audit.mjs'
 
 let passed = 0, failed = 0
@@ -31,6 +31,28 @@ check('off, nothing is loaded', await loadTerminal({}, () => {}, boom) === null 
   const web = fs.readFileSync(new URL('./stocks-web.mjs', import.meta.url), 'utf8')
   check('the server goes by the switch and never imports the modules itself', /terminal: await loadTerminal\(\) \}\)/.test(web) && /\n {2}terminal = null,\n/.test(web) && !/stocks-terminal-(check|next-page)\.ts'/.test(web))
 }
+{
+  /** @type {string[]} */
+  const said = []
+  /** @type {number[]} */
+  const attempts = []
+  /** @type {number[]} */
+  const sent = []
+  let t = 5_000_000, broken = 2
+  const parts = /** @type {any} */ ({ send: (/** @type {unknown} */ _, /** @type {number} */ status) => sent.push(status) })
+  const route = createFieldRoute(parts, (l) => said.push(l), async (n) => {
+    attempts.push(n)
+    if (broken-- > 0) throw new Error('not yet')
+    return { createTerminalCheckRoute: () => async () => 'ran' }
+  }, () => t)
+  const ask = () => route(/** @type {any} */ ({}), /** @type {any} */ ({}), new URL('http://x/'))
+  await ask(); await ask(); t += RETRY_LOAD_MS - 1; await ask()
+  check('a field whose module did not load is the 404, and is not asked for again at once', sent.join() === '404,404,404' && attempts.join() === '0', sent.join() + ' / ' + attempts.join())
+  t += 1; await ask(); t += RETRY_LOAD_MS
+  check('a later request loads it again, and the field answers', await ask() === 'ran' && await ask() === 'ran' && attempts.join() === '0,1,2', attempts.join())
+  check('the failure is said once in the log', said.length === 1 && /amount field is off: not yet/.test(said[0]), said.join(' | '))
+}
+if (RUNS_TYPESCRIPT) check('a second attempt asks Node for the module under another address, and gets it', typeof (await loadCheck(1)).createTerminalCheckRoute === 'function' && (await loadCheck(1)) !== (await loadCheck(0)))
 const T = await loadTerminal({ STP_TERMINAL_NEXT: '1' }, () => {})
 if (!RUNS_TYPESCRIPT || !T) { check('with a Node that runs no TypeScript it stays off', !RUNS_TYPESCRIPT && T === null); console.log(`  SKIP the route: its module is TypeScript, run as it is from Node 22.18. This is ${process.version}.`); done(); throw new Error('unreachable') }
 
@@ -62,12 +84,14 @@ const ADDR = '0x' + 'ab'.repeat(20)
 {
   /** @type {any[]} */
   const ran = []
+  /** @type {string[]} */
+  const logged = []
   let t = Date.parse('2026-11-08T14:00:00Z')
   let ip = '198.51.100.1'
   /** @type {any} */
   let answer = { status: 200, body: { decision: 'unknown', rules: [] } }
   const route = T.createTerminalCheckRoute({
-    checker: { run: async (raw, ctx) => { ran.push({ raw, ctx }); return answer } }, now: () => t, clientIp: () => ip, clientKey,
+    checker: { run: async (raw, ctx) => { ran.push({ raw, ctx }); return answer } }, now: () => t, clientIp: () => ip, clientKey, log: (l) => logged.push(l),
     send: (res, status, body, type = 'application/json', headers = {}) => { res.writeHead(status, { 'content-type': type, ...headers }); res.end(JSON.stringify(body)) },
   })
   const server = http.createServer((req, res) => { void route(req, res, new URL(String(req.url), 'http://x')) })
@@ -107,6 +131,11 @@ const ADDR = '0x' + 'ab'.repeat(20)
   answer = { status: 503, busy: true, body: { error: 'busy' }, headers: { 'retry-after': '7' } }
   const busy = await ask(good)
   check('a busy source stays a 503 with its own wait', busy.status === 503 && busy.h.get('retry-after') === '7')
+  check('nothing is logged while the day runs', logged.length === 0, logged.join())
+  t += 86_400_000
+  await ask(good)
+  await ask(good)
+  check('once a day, one line with the number of refusals and no address', logged.join('|') === '[terminal] 2026-11-08: 3 amount checks refused by the field\'s limit', logged.join('|'))
   await new Promise((r) => server.close(() => r(null)))
 }
 
@@ -122,14 +151,14 @@ console.log('on the site')
   const off = await up({}), on = await up({ terminal: T })
   try {
     const q = `?chain=base&token=${ADDR}&usd=100`, field = '/api/terminal_check' + q, api = '/api/check_before_buy' + q
-    const a = await off.ask(field), b = await off.ask('/api/made_up' + q)
-    check('off, it is the 404 a made-up address is', a.status === 404 && a.status === b.status && a.body === b.body, a.status + ' ' + a.body)
+    const a = await off.ask(field)
+    check('with the preview off the field still answers: the home page asks it', a.status === 200 && JSON.parse(a.body).decision !== undefined, a.status + ' ' + a.body.slice(0, 200))
     // The live audit asks every route once a run (scripts/audit/live-audit.mjs): its question must hold on either side.
     const probes = ROUTE_PROBES['/api/terminal_check'] ?? [], held = []
     for (const p of probes) for (const site of [off, on]) { const r = await site.ask(p.path, '198.51.100.98'); held.push(p.expect.includes(r.status) && (p.codes ?? []).includes(JSON.parse(r.body).code) && !p.quote) }
     check('the live audit asks it without a quote, and its answer is the expected one with the switch off and on', held.length >= 2 && held.every(Boolean), held.join())
     const named = []
-    for (const p of ['/', '/sitemap.xml', '/llms.txt', '/llms-full.txt', '/openapi.json', '/docs/reference/http-api.md']) if (/terminal_check|terminal-next/.test((await on.ask(p, '198.51.100.99')).body)) named.push(p)
+    for (const p of ['/sitemap.xml', '/llms.txt', '/llms-full.txt', '/openapi.json', '/docs/reference/http-api.md']) if (/terminal_check|terminal-next(?!\.|-)/.test((await on.ask(p, '198.51.100.99')).body)) named.push(p)
     check('no page, map or list names it, with the switch on either', named.length === 0, named.join())
     /** @param {string} p @param {number} n @param {string} ip */
     const many = async (p, n, ip) => { const s = []; for (let i = 0; i < n; i++) s.push((await on.ask(p, ip)).status); return s }

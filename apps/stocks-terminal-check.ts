@@ -71,11 +71,23 @@ export interface RouteParts {
   clientKey: (ip: string) => string
   now?: () => number
   limit?: TerminalLimit
+  log?: (line: string) => void
 }
 
 /** GET only, for this site's own page: no CORS header, so another site's page cannot read the answer in a browser. */
-export function createTerminalCheckRoute ({ checker, send, clientIp, clientKey, now = Date.now, limit = createTerminalLimit({ now }) }: RouteParts) {
+export function createTerminalCheckRoute ({ checker, send, clientIp, clientKey, now = Date.now, limit = createTerminalLimit({ now }), log = console.log }: RouteParts) {
   const noStore = { 'cache-control': 'no-store' }
+  // One line a UTC day with the number of refusals, and no address. The count is in memory: a restart starts it again.
+  const dayOf = (): string => new Date(now()).toISOString().slice(0, 10)
+  let day = dayOf(), refused = 0
+  const roll = (): void => {
+    const today = dayOf()
+    if (today === day) return
+    log(`[terminal] ${day}: ${refused} amount checks refused by the field's limit`)
+    day = today
+    refused = 0
+  }
+  setInterval(roll, 3600e3).unref()
   return async function routeTerminalCheck (req: IncomingMessage, res: ServerResponse, url: URL): Promise<unknown> {
     const startedAt = now()
     if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' }, undefined, { ...noStore, allow: 'GET' })
@@ -87,6 +99,8 @@ export function createTerminalCheckRoute ({ checker, send, clientIp, clientKey, 
     const p = parseInput(raw, { fromText: true })
     if (p.error) return refuse(p.error)
     const ip = clientIp(req), t = limit.take(clientKey(ip))
+    roll()
+    if (!t.ok) refused++
     if (!t.ok) return send(res, 429, limitedBody(t, now()), undefined, { ...noStore, 'retry-after': String(t.retryAfterS) })
     const r = await checker.run(raw, { fromText: true, ip, startedAt })
     return send(carry5xx(r, res), r.status, withNextBody('check_before_buy', r, p.input), undefined, { ...noStore, ...(r.headers ?? {}) })

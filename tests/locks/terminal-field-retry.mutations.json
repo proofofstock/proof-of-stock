@@ -1,0 +1,28 @@
+{
+  "_finding": "A failed import must not keep /api/terminal_check off until a restart.",
+  "target": "apps/stocks-terminal-switch.mjs",
+  "runner": [
+    "node",
+    "apps/terminal-check.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a failure is cached for good",
+      "find": "        route = null\n        failedAt = now()\n",
+      "replace": "        failedAt = now()\n",
+      "expect": "FAIL a later request loads it again"
+    },
+    {
+      "name": "every request loads again at once",
+      "find": "now() - failedAt >= RETRY_LOAD_MS",
+      "replace": "true",
+      "expect": "FAIL a field whose module did not load is the 404"
+    },
+    {
+      "name": "the same address is asked again",
+      "find": "attempt ? import(",
+      "replace": "false ? import(",
+      "expect": "FAIL a second attempt asks Node"
+    }
+  ]
+}

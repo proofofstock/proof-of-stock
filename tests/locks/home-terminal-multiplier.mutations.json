@@ -1,0 +1,16 @@
+{
+  "_finding": "A null multiplier from Coinbase or Robinhood is unknown, never silent (site review, 27.12).",
+  "target": "apps/stocks-web/terminal-next-model.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "unknown is left out again",
+      "find": "e.multiplier == null && [",
+      "replace": "e.multiplier === 1 && [",
+      "expect": "FAIL a multiplier the issuer did not give is said to be unknown"
+    }
+  ]
+}

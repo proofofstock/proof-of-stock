@@ -1,0 +1,16 @@
+{
+  "_finding": "A refused visitor reads a plain sentence (lead, 31.12).",
+  "target": "apps/stocks-web/terminal-next-ask.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the sentence is replaced by a code-like one",
+      "find": "message: limited ? LIMITED :",
+      "replace": "message: limited ? 'rate_limited' :",
+      "expect": "FAIL a refused visitor reads a plain sentence, and what is known stays"
+    }
+  ]
+}

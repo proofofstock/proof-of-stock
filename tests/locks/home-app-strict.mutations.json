@@ -1,0 +1,16 @@
+{
+  "_finding": "app.js lost its strict mode when it was cut down.",
+  "target": "apps/stocks-web/app.js",
+  "runner": [
+    "node",
+    "apps/home-terminal.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "no directive",
+      "find": "'use strict'\n",
+      "replace": "",
+      "expect": "FAIL app.js runs in strict mode"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "_finding": "The old card's two rules that moved to the new terminal (card-wallet-links, embed-badge): no exchange link beside a look-alike, and the badge's address is made of the chain and the address alone.",
+  "target": "apps/stocks-web/terminal-next.js",
+  "runner": [
+    "node",
+    "apps/wallet-links.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a look-alike's card gets the swap links",
+      "find": "h('div', { class: 'tn-act' }, sib, outside(c, a.token)),",
+      "replace": "h('div', { class: 'tn-act' }, sib, swaps(v, k), outside(c, a.token)),",
+      "expect": "FAIL the links are drawn only on the issuer's own card"
+    }
+  ]
+}

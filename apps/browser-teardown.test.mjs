@@ -284,7 +284,7 @@ const l = '  FAIL the line the lock requires'; console.log(l); stopAtExpect(l)
   const walk = (d) => { for (const n of fs.readdirSync(d)) { if (n === 'node_modules' || n.startsWith('.')) continue; const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p); else if (n.endsWith('.test.mjs')) files.push(p.split(path.sep).join('/')) } }
   walk('.')
   const stoppable = files.map((f) => f.replace(/^\.\//, '')).filter((f) => { const t = fs.readFileSync(f, 'utf8'); return /stopAtExpect\(/.test(t) && /spawn\([^\n]*CHROME_FLAGS/.test(t) })
-  const KNOWN = ['apps/landing-ledger-motion-browser.test.mjs', 'apps/scan-page-browser.test.mjs', 'apps/terminal-commands-browser.test.mjs']
+  const KNOWN = ['apps/landing-ledger-motion-browser.test.mjs', 'apps/scan-page-browser.test.mjs']
   check('every browser suite stop-at-expect can end is found, the ones known on 22.12 among them', KNOWN.every((k) => stoppable.includes(k)), stoppable.join(' '))
   for (const f of stoppable) {
     const t = fs.readFileSync(f, 'utf8')

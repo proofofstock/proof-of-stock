@@ -9,6 +9,8 @@
 //   - the footer's compact layout.
 //
 // Run: node apps/landing-rhythm.test.mjs
+import { terminalShell } from './stocks-terminal-frame.mjs'
+import { networkEvent } from './landing-quiet.mjs'
 import fs from 'node:fs'
 import { findAcross } from '../evm/core/stocks/cross-chain.mjs'
 
@@ -29,7 +31,7 @@ console.log('one gap between sections')
   // 23.12 (hero C): the live example, the terminal, connecting an agent, the look-alikes, the trust questions, the footer.
   // The home cut (owner, 24.12) took the comparison and the look-alikes to a line each; both are short sections again
   // since 25.12.
-  check('the comparison, the terminal\'s head, connecting an agent, the look-alikes, trust and the footer take it (25.12), in the owner\'s order', JSON.stringify(secs) === JSON.stringify(['dry sec', 'sec sec-head', 'agents sec', 'board sec', 'faq sec', 'site-foot foot sec']) && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
+  check('the comparison, connecting an agent, the look-alikes, trust and the footer take it (25.12), in the owner\'s order', JSON.stringify(secs) === JSON.stringify(['dry sec', 'agents sec', 'board sec', 'faq sec', 'site-foot foot sec']) && secs[secs.length - 1] === 'site-foot foot sec', secs.join(' | '))
 }
 
 console.log('each section opens the same way')
@@ -40,7 +42,7 @@ console.log('each section opens the same way')
   check('no one-line stand-in of the home cut is left', !/class="cut-line/.test(html))
   const open = groups.slice(0, -1)
   const bad = open.filter((g) => !/<p class="sec-eye" aria-hidden="true">[A-Za-z -]+<\/p>\s*(?:<div class="(?:flow|dry|board)-head">\s*)?<h2[ >]/.test(g.replace(/^\n {2}<section[^>]*>\s*(<div class="dry-head">)?/, '')))
-  check('an eyebrow, then the heading, in every section but the footer', open.length === 5 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
+  check('an eyebrow, then the heading, in every section but the footer', open.length === 4 && bad.length === 0, bad.map((g) => g.slice(0, 80)).join(' | '))
   // The trust section's lead is its one line on the seal.
   check('...with a lead line after the heading', open.every((g) => /<\/h2>\s*<p class="(?:sec-lead|seal-line)"/.test(g)), open.filter((g) => !/<\/h2>\s*<p class="(?:sec-lead|seal-line)"/.test(g)).map((g) => g.slice(0, 80)).join(' | '))
   // The home cut (owner, 24.12): the numbers ("01 ·") left; an eyebrow is its word alone.
@@ -79,17 +81,36 @@ console.log('the new lines say only what the code does')
 {
   // Outside review of #569: the heads added on 16.12 are sentences on a page whose rule is that each is held to the code.
   const lead = (h) => (html.match(new RegExp('<h2[^>]*>' + h + '</h2>\\s*<p class="sec-lead">([^<]*)</p>')) || [])[1] || ''
-  const check1 = lead('Check any token')
   const rec = { symbol: 'TSLAc', name: 'Tesla, Inc.', address: '0x' + 'a'.repeat(40), ticker: 'TSLA' }
   const q = (s) => findAcross({ base: { records: [rec] } }, s).matches.map((m) => m.match_quality).join()
-  check('"a ticker, a company name or a contract address": the search finds a share by its ticker and by its company\'s name, and the terminal takes an address',
-    check1 === 'A ticker, a company name or a contract address: every answer names its source and time.' && q('TSLA') !== '' && q('Tesla') === 'name' && /placeholder="[^"]*0x address[^"]*"/.test(html), check1)
+  check('"Ticker, name or address": the search finds a share by its ticker and by its company\'s name, and the terminal takes an address',
+    q('TSLA') !== '' && q('Tesla') === 'name' && /placeholder="Ticker, name or address"/.test(terminalShell()))
   // The comparison back since 25.12: its lead says only that it is the card's answer beside a scanner, on one question;
   // the card above it is the example's own answer (NVDAc, $100). It names no cadence and no wallet: the card does.
   const dry = lead('What the card above checks, and what a scanner misses')
   const ex = read('../apps/stocks-dry-run.mjs')
   check('the comparison\'s lead names the card\'s answer beside a scanner, on the same question, and the card is still the example\'s own ask',
     dry === 'The card’s live answer beside a typical token scanner, on the same question.' && /export const EXAMPLE_TTL_MS = 10 \* 60e3\n/.test(ex) && /export const EXAMPLE = Object\.freeze\(\{ chain: 'base', token: 'NVDAc', usd: 100 \}\)/.test(ex), dry)
+}
+
+console.log('what the browser suite\'s quiet network leaves out')
+{
+  const COUNTER = 'http://127.0.0.1:1/stocks/api/hit'
+  /** Sends each address, answers it with a status and never finishes its body. */
+  const open = (answers) => {
+    const inFlight = new Map()
+    answers.forEach(([url, status], i) => {
+      networkEvent(inFlight, { method: 'Network.requestWillBeSent', params: { requestId: String(i), request: { url } } }, COUNTER)
+      networkEvent(inFlight, { method: 'Network.responseReceived', params: { requestId: String(i), response: { url, status } } }, COUNTER)
+    })
+    return [...inFlight.values()]
+  }
+  check('a refused visit counter is not a request in flight, whatever its query', open([[COUNTER, 429], [COUNTER + '?k=view&p=%2F', 429]]).length === 0)
+  // The planted faults: each must hold the network open, and quiet() fail by name.
+  const planted = ['http://127.0.0.1:1/stocks/api/overview', 'http://127.0.0.1:1/stocks/api/hits', 'http://127.0.0.1:1/stocks/api/hit/x', 'http://127.0.0.1:1/api/hit', 'http://elsewhere.test/stocks/api/hit', 'http://127.0.0.1:1/stocks/api/find?q=api/hit']
+  const held = open(planted.map((url) => [url, 429]))
+  check('any other refused request stays open', JSON.stringify(held) === JSON.stringify(planted), held.join(' '))
+  check('the counter\'s other answers stay open until they end', open([[COUNTER, 200], [COUNTER, 500]]).length === 2)
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

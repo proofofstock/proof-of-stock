@@ -1,0 +1,28 @@
+{
+  "_finding": "A link to a token or a search on the home page must end at the terminal, with its list on the screen.",
+  "target": "apps/stocks-web/terminal-next.js",
+  "runner": [
+    "node",
+    "apps/terminal-next-browser.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the page is not held while what is above grows",
+      "find": "hold.observe(document.body)",
+      "replace": "void hold",
+      "expect": "FAIL what grows above after the link landed does not push the terminal off the screen"
+    },
+    {
+      "name": "the page stays held after the reader acts",
+      "find": "for (const e of acts) window.addEventListener(e, free, { capture: true, passive: true })",
+      "replace": "void free",
+      "expect": "FAIL ...and once the reader does anything, the page is theirs"
+    },
+    {
+      "name": "the gaps overwrite a search",
+      "find": "if (now || seeking || place !== 'gaps') return",
+      "replace": "if (now || place !== 'gaps') return",
+      "expect": "FAIL a link that opens nothing shows its list"
+    }
+  ]
+}

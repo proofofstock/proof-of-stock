@@ -593,8 +593,6 @@ console.log('the beacon in a page')
   listeners['pos:act'][0]({ detail: { x: 'search', v: 'ticker:one' } })
   const s1 = sent.at(-1)
   check('an action from the terminal goes out as act, its kind and value, with the page', s1.k === 'act' && s1.x === 'search' && s1.v === 'ticker:one' && s1.p === '/' && !('a' in s1), JSON.stringify(s1))
-  listeners.click[0]({ target: new FakeEl('.term-try [data-run]', { run: 'NVDA' }) })
-  check('a button under the headline goes out as chip', sent.at(-1).k === 'act' && sent.at(-1).x === 'chip' && sent.at(-1).v === 'NVDA')
   listeners.click[0]({ target: new FakeEl('[data-copy]', { copy: 'mcp-url' }) })
   check('a copy button goes out as copy', sent.at(-1).x === 'copy' && sent.at(-1).v === 'mcp-url')
   const n = sent.length

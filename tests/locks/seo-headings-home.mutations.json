@@ -8,8 +8,8 @@
   "mutations": [
     {
       "name": "a section back to h3",
-      "find": "<h2>Check any token</h2>",
-      "replace": "<h3>Check any token</h3>",
+      "find": "<h2 class=\"tn-sr\">Check any token</h2>",
+      "replace": "<h3 class=\"tn-sr\">Check any token</h3>",
       "expect": "FAIL the home's sections are h2 under its h1"
     },
     {

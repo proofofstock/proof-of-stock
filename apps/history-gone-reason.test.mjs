@@ -58,14 +58,5 @@ check('more than 5: the heading says the newest 5 of all, and links every snapsh
 const few = historyPage({ store: fake(3), chains: ['base'], now: Date.now(), version: '0', assets: { css: 'a', docsCss: 'b' } })
 check('...5 or fewer: no such note', few.includes('<h3>Registry snapshots</h3>') && !few.includes('newest 5 of'))
 
-// The landing board says what it counts out of (outside review, 21.11: "90 tradable of 415 wherever counts appear").
-console.log('the board counts out of the list')
-{
-  const line = (js.match(/^ *const boardOutOf = .*$/m) || [''])[0]
-  const boardOutOf = line ? new Function(line.trim() + '; return boardOutOf')() : () => null
-  check('the board caption says minted of listed when fewer are minted', boardOutOf({ listed: 415, minted: 90 }) === '90 minted of 415 listed · ' && js.includes('boardOutOf(b) + `${b.priced} priced'), String(boardOutOf({ listed: 415, minted: 90 })))
-  check('...the listed count alone when all are minted or supply is not reported, nothing from an old server', boardOutOf({ listed: 205, minted: null }) === '205 listed · ' && boardOutOf({ listed: 5, minted: 5 }) === '5 listed · ' && boardOutOf({}) === '')
-}
-
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) { console.log(failures.join('\n')); process.exit(1) }

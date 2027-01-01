@@ -123,9 +123,11 @@ export function nowPage ({ chains, market, impostors = {}, sources = {}, dexSour
     const lookalikes = Array.isArray(impostors[chain]) ? lookalikeCounts(impostors[chain]) : null
     const issuer = ISSUER[(o && o.issuer) || CHAIN_ISSUER[chain]] || (o && o.issuer) || 'issuer'
     const rows = (o && Array.isArray(o.rows) ? o.rows : []).filter((r) => r && Number.isFinite(r.premium) && ADDRESS.test(String(r.address).toLowerCase()))
-      // This table is sorted by the gap alone, as its header says, and marks an old price in the row. overview() puts those
-      // rows last for the boards, so the order is made again here.
-      .sort((a, b) => Math.abs(b.premium) - Math.abs(a.premium))
+      // The terminal's order (owner's staleness rule of 01.01): rows against a current issuer price by the gap, then the
+      // ones against an old price, under their own subheading. A click on a column sorts them all plainly (now.js).
+      .sort((a, b) => Number(a.reference_held === true) - Number(b.reference_held === true) || Math.abs(b.premium) - Math.abs(a.premium))
+    const firstOld = rows.findIndex((r) => r.reference_held === true)
+    const older = `<tr class="nw-older"><th colspan="6" scope="colgroup">Against an older ${esc(issuer)} price</th></tr>\n`
     const notShown = o ? (o.unpriced || 0) + (o.stale || 0) : 0
     // The session once, for the table, and only when a row's gap is against a held price (its mark says which rows).
     const marked = rows.map((r) => rowMarket(r, now)).find(gapMarked)
@@ -133,9 +135,9 @@ export function nowPage ({ chains, market, impostors = {}, sources = {}, dexSour
     const lag = session === 'regular' ? rows.filter((r) => Number.isFinite(r.reference_age_s) && r.reference_age_s > REFERENCE_LAG_OPEN_S).length : 0
     const body = rows.length
       ? `<div class="nw-wrap"><table class="nw-table nw-now" data-sortable>${marked ? '\n  ' + gapCaptionHtml(marked.session) : ''}
-  <thead><tr><th scope="col"><button type="button" data-sort="ticker">Token</button></th><th scope="col" class="n nw-gap-h" aria-sort="descending"><button type="button" data-sort="gap">Chain vs issuer</button></th><th scope="col" class="n"><span class="nw-th-t">On-chain price</span><span class="nw-sub"><span class="nw-th-t">issuer price under it · </span><button type="button" data-sort="time" title="Sort by when the on-chain price was read">Read</button></span></th><th scope="col" class="n"><button type="button" data-sort="depth">Pool depth</button></th><th scope="col" class="nw-nosort">Open in</th><th scope="col" class="nw-nosort" title="Contracts we flagged for copying this token's symbol or name">Look-alikes</th></tr></thead>
+  <thead><tr><th scope="col"><button type="button" data-sort="ticker">Token</button></th><th scope="col" class="n nw-gap-h"${firstOld < 0 ? ' aria-sort="descending"' : ''}><button type="button" data-sort="gap">Chain vs issuer</button>${firstOld < 0 ? '' : '<span class="nw-sub nw-order">fresh first</span>'}</th><th scope="col" class="n"><span class="nw-th-t">On-chain price</span><span class="nw-sub"><span class="nw-th-t">issuer price under it · </span><button type="button" data-sort="time" title="Sort by when the on-chain price was read">Read</button></span></th><th scope="col" class="n"><button type="button" data-sort="depth">Pool depth</button></th><th scope="col" class="nw-nosort">Open in</th><th scope="col" class="nw-nosort" title="Contracts we flagged for copying this token's symbol or name">Look-alikes</th></tr></thead>
   <tbody>
-${rows.map((r) => rowOf(chain, r, { now, session, lookalikes })).join('\n')}
+${rows.map((r, i) => (i === firstOld ? older : '') + rowOf(chain, r, { now, session, lookalikes })).join('\n')}
   </tbody>
 </table></div>`
       : '<p class="nw-empty">No current reading on this chain right now.</p>'

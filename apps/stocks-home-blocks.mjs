@@ -118,7 +118,7 @@ export function tapeHtml (items) {
   const inner = items.length
     ? `<div class="tape-group">${items.map(tapeItemHtml).join('')}</div>`
     : '<span class="tape-empty">no priced readings right now: <a href="now">the gaps on Now</a></span>'
-  return `<!--tape--><div class="tape${items.length ? '' : ' tape-none'}" role="group" aria-label="On-chain price vs the issuer's, live" title="On-chain price vs the issuer's"><div class="tape-track"><div id="tape" class="tape-run">${inner}</div></div></div><!--/tape-->`
+  return `<!--tape--><div class="tape${items.length ? '' : ' tape-none'}" role="group" aria-label="On-chain price vs the issuer's, live" title="On-chain price vs the issuer's"><div class="tape-track"><div id="tape" class="tape-run">${inner}</div></div></div><p class="tape-src">Price data: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">GeckoTerminal</a></p><!--/tape-->`
 }
 
 /**

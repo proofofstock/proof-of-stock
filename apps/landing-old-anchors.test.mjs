@@ -24,7 +24,7 @@ console.log('the places the old landing offered')
 {
   // The sections and the blocks a link could name before 16.12, as the page stood then (the drawing's and the seal
   // demo's own inner ids were never places to land, and are not here).
-  const OLD = ['trust', 'how', 'tape', 'terminal', 'log', 'dry-run', 'compare', 'dry-live', 'checks', 'seal', 'findings', 'mcp', 'mcp-url', 'pay', 'faq']
+  const OLD = ['trust', 'how', 'tape', 'terminal', 'dry-run', 'compare', 'dry-live', 'checks', 'seal', 'findings', 'mcp', 'mcp-url', 'pay', 'faq']
   const lost = OLD.filter((id) => !lands(id))
   check('each one is still on the page, or is sent to the page it moved to', lost.length === 0, lost.join())
   // Hero C (23.12): the drawing of how it works, what we check and the pass line left the page again, for good. Their ids

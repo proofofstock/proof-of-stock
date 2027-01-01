@@ -1,0 +1,16 @@
+{
+  "_finding": "The price tape carries its data's credit itself: a reader of it need not be anywhere near the terminal.",
+  "target": "apps/stocks-home-blocks.mjs",
+  "runner": [
+    "node",
+    "apps/data-credit.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the tape loses its credit",
+      "find": "<p class=\"tape-src\">Price data: <a href=\"https://www.geckoterminal.com/\" target=\"_blank\" rel=\"noopener\">GeckoTerminal</a></p>",
+      "replace": "",
+      "expect": "FAIL the price tape carries the credit"
+    }
+  ]
+}

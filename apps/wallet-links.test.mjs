@@ -6,7 +6,7 @@
 //   - a malformed address (a query, a fragment, a scheme, a short or long hex) never becomes a link;
 //   - /now puts on each Base row exactly those links for that row's own address, and a look-alike's address is in no
 //     link; Robinhood Chain rows carry only a copy button with the issuer's address, and the page says why;
-//   - the passport card in app.js builds the same two links and says the same notes as the server module;
+//   - the terminal builds those links with the server's own module;
 //   - the Coinbase note is the owner's sentence word for word.
 //
 // All fixtures here are synthetic. Run: node apps/wallet-links.test.mjs
@@ -108,22 +108,12 @@ console.log('/now: the links on each row')
   check('now.js still asks nothing of the network', !/fetch\(|XMLHttpRequest|sendBeacon|window\.open|location\s*=/.test(js))
 }
 
-console.log('the passport card builds the same links and says the same notes')
+console.log('the terminal builds the same links, with the module itself')
 {
-  const app = read('./stocks-web/app.js')
-  const fn = (app.match(/  function swapBox \(p\) \{[\s\S]*?\n  \}\n/) || [''])[0]
-  const constOf = (name) => { const m = app.match(new RegExp(`const ${name} = '((?:[^'\\\\]|\\\\.)*)'\\n`)); return m ? m[1].replace(/\\'/g, "'") : null }
-  check('USDC, the Coinbase note and the Robinhood Chain note in app.js are the module\'s own', constOf('USDC_BASE') === USDC_BASE && constOf('COINBASE_NOTE') === COINBASE_NOTE && constOf('ROBINHOOD_NO_LINK') === ROBINHOOD_NO_LINK)
-  // The card's two links, built by the card's own code for an address, are the module's two links.
-  const build = (src, a) => Function('USDC_BASE', 'a', `return ${src}`)(USDC_BASE, a)
-  const uniSrc = (fn.match(/const uniswap = ([^\n]*)\n/) || [])[1]
-  const aeroSrc = (fn.match(/const href = ([^\n]*)\n/) || [])[1]
-  const mod = walletLinks({ chain: 'base', address: A1, listed: true })
-  check('the card\'s Uniswap link is the module\'s', uniSrc && build(uniSrc, A1) === mod[0].href, uniSrc)
-  check('the card\'s Aerodrome link is the module\'s', aeroSrc && build(aeroSrc, A1) === mod[1].href, aeroSrc)
-  check('the card links from the passport\'s own address, lower-cased, after the same address check', /const a = String\(p\.address\)\.toLowerCase\(\)\n/.test(fn) && /!\/\^0x\[0-9a-fA-F\]\{40\}\$\/\.test\(String\(p\.address\)\)\) return null/.test(fn))
-  check('the card is drawn only on the issuer-listed card, never beside a look-alike', /return h\('div', \{ class: 'card is-ok' \},[\s\S]*?officialLinks\(p\),\n      swapBox\(p\),/.test(app) && (app.match(/swapBox\(p\)/g) || []).length === 1)
-  check('no other place in app.js links to an exchange\'s swap', (app.match(/app\.uniswap\.org|aerodrome\.finance\/swap/g) || []).length === 2)
+  const screen = read('./stocks-web/terminal-next.js')
+  check('the terminal takes the links from the module the server names, never a copy of an exchange address', /const \{ walletLinks, ROBINHOOD_NO_LINK \} = await import\(new URL\(W\.links, document\.baseURI\)\.href\)/.test(screen) && /'terminal-next-links\.js': \['stocks-wallet-links\.mjs'/.test(read('./stocks-terminal-frame.mjs')) && !/app\.uniswap\.org|aerodrome\.finance\/swap/.test(screen))
+  check('the links are drawn only on the issuer\'s own card, never beside a look-alike', (screen.match(/swaps\(v, k\)/g) || []).length === 1 && /function realCard[\s\S]*?h\('div', \{ class: 'tn-act' \}, swaps\(v, k\), outside\(a\.chain, a\.token\), sharePage\(a\.symbol, own\)\)/.test(screen))
+  check('the home page\'s own script links to no exchange', !/app\.uniswap\.org|aerodrome\.finance\/swap/.test(read('./stocks-web/app.js')))
 }
 
 console.log('the docs\' "Stay safe" promises stay true')

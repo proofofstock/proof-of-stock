@@ -38,6 +38,7 @@ import { chromeEnv, closeBrowser, killOnExit, BROWSER_SPAWN } from './browser-te
 import { stopAtExpect } from '../scripts/lib/stop-at-expect.mjs'
 import { ledgerAnswer } from './landing-ledger.fixture.mjs'
 import { trustStripHtml, withTrustStrip } from './stocks-trust-strip.mjs'
+import { networkEvent } from './landing-quiet.mjs'
 
 let passed = 0, failed = 0
 const check = (label, cond, detail) => {
@@ -284,10 +285,8 @@ try {
   const inFlight = new Map()
   let lastNetwork = Date.now()
   handlers.push((msg) => {
-    if (msg.method === 'Network.requestWillBeSent') inFlight.set(msg.params.requestId, msg.params.request.url)
-    else if (msg.method === 'Network.loadingFinished' || msg.method === 'Network.loadingFailed') inFlight.delete(msg.params.requestId)
-    else return
-    lastNetwork = Date.now()
+    // One thing is left out, a refusal (429) to the visit counter at its exact address: apps/landing-quiet.mjs says why.
+    if (networkEvent(inFlight, msg, new URL('api/hit', LANDING).href)) lastNetwork = Date.now()
   })
   // Before a layout is read: nothing in flight for NET_QUIET_MS (what a late answer draws has then been drawn), and the
   // page settled. A page that never goes quiet fails by name.

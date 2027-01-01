@@ -365,7 +365,6 @@ try {
     '/openapi.json (its source)': read('x402-discovery.mjs'),
     'http-api.md': read('../docs/reference/http-api.md'),
     'tools.md': read('../docs/reference/tools.md'),
-    'the terminal': read('stocks-web/app.js'),
   }
   const bare = Object.entries(said).filter(([, x]) => !/full (wallet )?address/i.test(x) || /[Tt]he wallet is not stored|sign\. Not stored, not logged, not shown|it is not stored|, not stored or logged|the address kept nowhere|own node and kept nowhere|or our counts/.test(x)).map(([k]) => k)
   check('...every other place that says a scanned wallet is not kept says the full address', bare.length === 0, bare.join(', '))

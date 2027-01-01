@@ -8,7 +8,7 @@
 //   host and path below, with exactly the parameters below, or no link is shown.
 // ⚠ ONLY WHAT THE EXCHANGE DOCUMENTS. Uniswap documents its swap link with inputCurrency, outputCurrency and chain
 //   (github.com/Uniswap/interface, README "deepLinking"); Aerodrome's link is the one the passport has carried since
-//   25.11 (apps/terminal-swap.test.mjs). Both are on Base. Robinhood Chain gets no link until an exchange documents
+//   25.11 (the old terminal's own test). Both are on Base. Robinhood Chain gets no link until an exchange documents
 //   one for it: the page shows the issuer's address with a copy button, and says why.
 
 export const USDC_BASE = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'

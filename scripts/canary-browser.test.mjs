@@ -84,20 +84,27 @@ if (!hasBrowser) {
     check('...and that the page came up and lists neither chain', res.some((r) => r.name === '/now lists both chains' && !r.ok && !/^the page did not come up/.test(r.detail)), JSON.stringify(res))
     // A made-up site on the loopback, small copies of the pages the checks read, each way a check must go red, and the
     // way it stays green. Every lock on a check's rule is reachable from here (outside review of #568).
-    const mode = { exam: 'shown', home: 'fine', impostors: 'clipped', now: 'one-empty', demo: 'good', typed: 'good' }
+    const mode = { exam: 'shown', home: 'fine', impostors: 'clipped', now: 'one-empty', demo: 'good', typed: 'good', list: 'good' }
     const head = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>fixture</title></head><body style="margin:0">'
     const wide = '7,777 wallets · 5,555 real · $3,333,333.33 '.repeat(6)
-    const passport = (sym, verdict) => `<div class="block"><div class="echo"><b></b><span>${sym.replace(/c$/, '')}</span></div><div class="card is-ok"><div class="cardhead"><div><h2>${sym} · made up</h2></div><span class="verdict">${verdict}</span></div></div></div>`
+    // The terminal as the check reads it: the open tab, and the verdict under it.
+    const tab = (sym) => `<button type="button" class="tn-tab" data-k="${sym}" aria-pressed="true">${sym}</button>`
+    const verdictCard = (sym) => `<div class="tn-vd tn-b-good"><h2>This is the real ${sym} · made up</h2></div>`
     const pages = {
-      '/': () => head + `<main><section id="log" class="log">${''}</section><form id="prompt"><input id="cmd"></form><aside class="ev" id="hero-ev"><details class="ev-proof"><summary>Proof</summary><p>price at block 1${mode.exam === 'shown' ? '<span class="ev-exam"> · <a href="x">daily public exam <span class="ev-exam-n">7777/7777</span></a></span>' : '<span class="ev-exam" hidden> · <a href="x">daily public exam <span class="ev-exam-n"></span></a></span><script>fetch("/api/exam").then((r) => { if (!r.ok) throw new Error(r.status); const c = document.querySelector("#hero-ev .ev-exam"); c.querySelector(".ev-exam-n").textContent = "851/851"; c.hidden = false }).catch(() => {})</script>'}</p></details></aside>`
+      '/': () => head + `<main><div id="tn-hist"></div><div id="tn-out"></div><form id="tn-form"><input id="tn-q"></form><div id="tn-sug"></div><aside class="ev" id="hero-ev"><details class="ev-proof"><summary>Proof</summary><p>price at block 1${mode.exam === 'shown' ? '<span class="ev-exam"> · <a href="x">daily public exam <span class="ev-exam-n">7777/7777</span></a></span>' : '<span class="ev-exam" hidden> · <a href="x">daily public exam <span class="ev-exam-n"></span></a></span><script>fetch("/api/exam").then((r) => { if (!r.ok) throw new Error(r.status); const c = document.querySelector("#hero-ev .ev-exam"); c.querySelector(".ev-exam-n").textContent = "851/851"; c.hidden = false }).catch(() => {})</script>'}</p></details></aside>`
         + (mode.home === 'wide' ? '<div style="width:2000px;height:10px">wide</div>' : '')
         + (mode.home === 'self-cut' ? `<table><tr><td style="display:block;max-width:200px;overflow:hidden;white-space:nowrap">${wide}</td></tr></table>` : '')
         + `<script>
-          const log = document.getElementById('log'), q = new URLSearchParams(location.search).get('base')
-          if (q) log.insertAdjacentHTML('beforeend', ${JSON.stringify(passport('NVDAc', 'Issuer-listed'))})
-          document.getElementById('prompt').addEventListener('submit', (e) => { e.preventDefault()
-            log.insertAdjacentHTML('beforeend', ${JSON.stringify(mode.typed)} === 'good' ? ${JSON.stringify(passport('TSLAc', 'Issuer-listed'))}
-              : '<div class="block"><div class="echo"><span>TSLA</span></div><p>TSLAc could not be read (HTTP 429)</p></div>') })
+          const hist = document.getElementById('tn-hist'), out = document.getElementById('tn-out'), q = new URLSearchParams(location.search).get('base')
+          const show = (t, v) => { hist.innerHTML = t; out.innerHTML = v }
+          if (q) show(${JSON.stringify(tab('NVDAc'))}, ${JSON.stringify(verdictCard('NVDAc'))})
+          document.getElementById('tn-form').addEventListener('submit', (e) => { e.preventDefault()
+            if (document.getElementById('tn-q').value === 'TSLA') {
+              document.getElementById('tn-sug').innerHTML = '<div role="option">TSLAc Tesla Inc. \u00b7 Coinbase</div><div role="option">TSLA Dinari</div>'
+              if (${JSON.stringify(mode.list)} === 'auto') show(${JSON.stringify(tab('TSLAc'))}, ${JSON.stringify(verdictCard('TSLAc'))})
+              return }
+            if (${JSON.stringify(mode.typed)} === 'good') show(${JSON.stringify(tab('TSLAc'))}, ${JSON.stringify(verdictCard('TSLAc'))})
+            else out.insertAdjacentHTML('afterbegin', '<div class="tn-note"><p>TSLAc could not be read (HTTP 429)</p></div>') })
         </script></main></body></html>`,
       '/impostors': () => mode.impostors === 'down' ? null
         : head + `<main style="max-width:900px;margin:auto"><div class="ir-wrap" style="overflow-x:${mode.impostors === 'clipped' ? 'hidden' : 'auto'}"><table class="ir-table"><tbody>${Array.from({ length: 4 }, (_, i) => `<tr><td>row ${i}</td><td style="white-space:nowrap">${wide}</td></tr>`).join('')}</tbody></table></div></main></body></html>`,
@@ -173,10 +180,14 @@ if (!hasBrowser) {
       r = await quiet(['demo'])
       check('...the guard unable to check, "The simulated buy could not be made", then a stop: the buy is red, words or not, and says the guard\'s reason code, the value on its own line', at(r, /reaches the simulated buy/).length === 1 && at(r, /reaches the simulated buy/).every((x) => !x.ok && /reason: reason sequencer_unknown/.test(x.detail)), JSON.stringify(r))
       r = await quiet(['terminal'])
-      check('the terminal: the linked passport and the typed one, each read from its own answer: green', at(r, /passport/).length === 2 && r.every((x) => x.ok), JSON.stringify(r))
+      check('the terminal: the linked token and the typed one, each read from its own answer: green', at(r, /the terminal (opens|answers)|typed TSLA lists/).length === 3 && r.every((x) => x.ok), JSON.stringify(r))
+      mode.list = 'auto'
+      r = await quiet(['terminal'])
+      check('...a terminal that opens a token for the shared ticker by itself is red', at(r, /typed TSLA lists/).length === 1 && at(r, /typed TSLA lists/).every((x) => !x.ok && /opened by itself/.test(x.detail)), JSON.stringify(r))
+      mode.list = 'good'
       mode.typed = 'unreadable'
       r = await quiet(['terminal'])
-      check('...a typed TSLA that could not be read is red, though the NVDAc passport above still says Issuer-listed', at(r, /typed TSLA/).length === 1 && at(r, /typed TSLA/).every((x) => !x.ok && /could not be read/.test(x.detail)), JSON.stringify(r))
+      check('...a typed TSLAc that could not be read is red, though the NVDAc verdict is still on the screen', at(r, /typed TSLAc/).length === 1 && at(r, /typed TSLAc/).every((x) => !x.ok && /could not be read/.test(x.detail)), JSON.stringify(r))
       // The exam chip hides when api/exam is refused (HTTP 402, the free minute spent by the checks before it). One refusal
       // is waited out and the page opened again; a second refusal, or a chip hidden for any other reason, stays red.
       process.env.CANARY_EXAM_RETRY_MS = '50'

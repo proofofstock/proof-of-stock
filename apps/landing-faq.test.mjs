@@ -82,14 +82,6 @@ console.log('the footer: the project\'s own profiles')
   check('the bot is the footer\'s, not a profile: not in sameAs', !PROFILES.some((u) => /ProofofStockBot/i.test(u)))
 }
 
-console.log('switching chains does not repeat a question')
-{
-  const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  const re = new RegExp((js.match(/const LOOKUP = \/(.+)\/\n/) || [])[1] || '$^')
-  check('lookups (find, passport, verify) are kept a minute, the live views are not', ['api/find?q=NVDA', 'api/passport?chain=base&address=0x1', 'api/verify?chain=base'].every((p) => re.test(p)) && ['api/status', 'api/overview', 'api/history/cases?limit=8', 'api/impostors?limit=10'].every((p) => !re.test(p)) && /KEEP_MS = 60e3/.test(js))
-  check('...a failure is never kept, and every caller gets its own copy', /p\.catch\(\(\) => kept\.delete\(path\)\)/.test(js) && (js.match(/structuredClone\(b\)/g) || []).length === 2)
-}
-
 console.log('examples and captions say what they are')
 {
   // Outside review, 21.11: a price with no stock ("$188.42") and two squares captioned "Seal" and "Record now" read as
@@ -124,47 +116,17 @@ console.log('the look-alikes, a short block again (owner, 24.12 cut, 25.12 back)
   check('...and the old board\'s table, rows and script stay gone', !/board-table|board-rows|board-counts|board-empty/.test(html) && !/async function findingsBoard/.test(js))
 }
 
-console.log('the terminal script')
+console.log('the page script')
 {
-  {
-    // 12.11: a quote lost in an edit left app.js unparseable and the whole terminal dead, with every suite green.
-    const { Script } = await import('node:vm')
-    let err = null
-    try { new Script(fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8'), { filename: 'app.js' }) } catch (e) { err = e }
-    check('app.js parses', !err, err && err.message)
-  }
   const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  {
-    // The hidden commands. A joke swallowing a real question is the one thing that would really hurt, and a list of
-    // patterns cannot prove it will not: the search matches a ticker by its first two characters and a company name
-    // by the first three of a word, so "sl" is the start of SLB and "wen" is Wendy's. The guarantee is structural
-    // instead, and that is what is locked here: egg() is reachable from exactly one place, the branch of lookup()
-    // where the issuers matched nothing. (Review finding, 13.11; the first version ran them before the lookup.)
-    const eggs = (js.match(/\/\*\*\n {3}\* One of the hidden commands[\s\S]*?\n {2}\}\n/) || [''])[0]
-    // Comments talk about egg() too, so the call sites are counted in the code alone.
-    const code = js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    const calls = [...code.matchAll(/\begg\(/g)].length
-    check('the hidden commands are called from one place only', calls === 1, String(calls) + ' calls')
-    const run = (code.match(/function run \([\s\S]*?\n {2}\}\n/) || [''])[0]
-    check('...and never from run(), which is where a real question is still on its way', !/\begg\(/.test(run) && /lookup\(input, typed\)/.test(run))
-    const look = (code.match(/async function lookup \([\s\S]*?\n {2}\}\n/) || [''])[0]
-    check('...only where the issuers matched nothing, and counted as a command rather than a search', /if \(!r\.matches\.length && egg\(q, out\)\)/.test(look) && look.indexOf('egg(q, out)') < look.indexOf("act('search'"))
-    check('the hidden commands answer from the page alone: nothing fetched, nothing navigated, nothing timed', eggs.length > 800 && !/\bapi\(|fetch\(|location|window\.open|set(Timeout|Interval)|innerHTML|insertAdjacentHTML|eval\(|new Function/.test(eggs), String(eggs.length))
-    const wanted = ['sudo', '\\^rm', 'whoami', 'chmod', "'sl'", 'vim', 'cowsay', 'fortune', 'hodl', "'42'", 'towel', 'xyzzy', 'npm']
-    check('...and each one the owner picked is there', wanted.every((w) => new RegExp(w).test(eggs)), wanted.filter((w) => !new RegExp(w).test(eggs)).join())
-    const says = [...(js.match(/const COW_SAYS = \[[\s\S]*?\n {2}\]/) || [''])[0].matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1])
-    const max = Number((js.match(/const COW_MAX = (\d+)/) || [0, 0])[1])
-    check('the cow is given only lines that fit it whole, never a sentence it would cut', says.length >= 6 && max > 0 && says.every((s) => s.length <= max), says.filter((s) => s.length > max).join(' | '))
-    check('help admits they exist without naming them', /not on this list/.test(js) && !/xyzzy|cowsay/.test((js.match(/function help \([\s\S]*?\n {2}\}\n/) || [''])[0]))
-  }
-  // 12.11: a second "function board" (the wall of findings) silently replaced the one behind the "now" command, and
-  // the "biggest gaps now" button did nothing. A name declared twice is a bug, always.
+  // 12.11: a quote lost in an edit left app.js unparseable and everything it does dead, with every suite green.
+  const { Script } = await import('node:vm')
+  let err = null
+  try { new Script(js, { filename: 'app.js' }) } catch (e) { err = e }
+  check('app.js parses', !err, err && err.message)
   const names = [...js.matchAll(/^\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/gm)].map((m) => m[1])
-  const twice = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))]
+  const twice = names.filter((n, i) => names.indexOf(n) !== i)
   check('no function is declared twice in app.js', twice.length === 0, twice.join(', '))
-  const bar = (html.match(/<footer class="statusbar">[\s\S]*?<\/footer>/) || [''])[0]
-  check('every key in the status bar is a button that does something: history, help, clear', /<button type="button" class="key" data-hist[^>]*><kbd>/.test(bar) && /<button type="button" class="key" data-run="help"><kbd>help<\/kbd>/.test(bar) && /<button type="button" class="key" data-win="clear"><kbd>clear<\/kbd>/.test(bar) && !/<span class="key">/.test(bar))
-  check('...and the history key has its handler', /querySelectorAll\('\[data-hist\]'\)/.test(js))
 }
 
 console.log('the public exam on the landing')
@@ -172,8 +134,6 @@ console.log('the public exam on the landing')
   const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
   const { EXAM_REPORTS_URL } = await import('./stocks-exam.mjs')
   const { heroCardHtml } = await import('./stocks-hero-card.mjs')
-  const bar = (html.match(/<footer class="statusbar">[\s\S]*?<\/footer>/) || [''])[0]
-  check('the exam is not in the terminal status bar: that line carries the state of the data, nothing else', !/exam/i.test(bar))
   // Since the home cut (owner, 24.12) the exam is named in the hero card's Proof, beside the list's hash and the block,
   // not in the footer (apps/stocks-hero-card.mjs; the server asks for it where it reads a public exam).
   const { siteFootCols } = await import('./stocks-nav.mjs')
@@ -181,7 +141,7 @@ console.log('the public exam on the landing')
   check('...it sits with the proof instead, in the hero card\'s Proof, and no longer in the footer', /<details class="ev-proof"><summary>Proof<\/summary><p>[^]*<span class="ev-exam" hidden>/.test(card) && !/exam/i.test(siteFootCols({ root: './', home: true })) && !html.includes('<!--exam-->'))
   check('...it links to the reports on GitHub, opens apart, and is hidden until filled', EXAM_REPORTS_URL === 'https://github.com/proofofstock/proof-of-stock/tree/exam' && card.includes(`<span class="ev-exam" hidden> · <a href="${EXAM_REPORTS_URL}" target="_blank" rel="noopener noreferrer">daily public exam <span class="ev-exam-n"></span></a></span>`))
   check('...quiet like the proof around it, amber when the run is not clean', /\.ev-exam\.miss a \{ color: var\(--warn\); \}/.test(fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')))
-  const fns = ['examProof', 'examView'].map((n) => (js.match(new RegExp(`async function ${n} \\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}\\n`)) || [''])[0])
+  const fns = ['examProof'].map((n) => (js.match(new RegExp(`async function ${n} \\([^)]*\\) \\{[\\s\\S]*?\\n {2}\\}\\n`)) || [''])[0])
   check('...both read only our own api/exam, never GitHub from the browser (connect-src self)',fns.every((f) => /api\('api\/exam'\)/.test(f)) && !/githubusercontent|fetch\(['"`]https?:/.test(js) && /connect-src 'self'/.test(SECURITY_HEADERS['content-security-policy']))
   check('...and put everything in as text: no innerHTML anywhere in them', fns.every((f) => f && !/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(f)))
   // The chip run on a stub element: green and "· N held" for a clean run whose only gaps are held listings, amber otherwise.
@@ -196,7 +156,6 @@ console.log('the public exam on the landing')
   const green = await chipOf(ex()), amber = await chipOf(ex({ clean: false, held: 0 })), full = await chipOf(ex({ passed: 841, held: 0, clean: undefined, metrics: { refused: 0 } }))
   check('...the figure is plain and says "· 11 held" when the only gaps are held new listings; amber when the run is not clean; plain when all passed', !green.miss && green.text === '830/841 \u00b7 11 held' && amber.miss && amber.text === '830/841' && !full.miss && full.text === '841/841', JSON.stringify({ green, amber, full }))
   check('...the figure stays hidden without a report from the last 36 hours', /EXAM_MAX_AGE_S = 36 \* 3600/.test(js) && /if \(!fresh\(e\)\) \{ now\.hidden = true; return \}/.test(fns[0]))
-  check('...the command is in help, prints the metrics, the set hash and how to rerun it', /\['exam', '[^']+'\]/.test(js) && /if \(cmd === 'exam'\) return examView\(input\)/.test(js) && /set SHA-256/.test(fns[1]) && /rerun it yourself: /.test(fns[1]) && /false "listed"/.test(fns[1]))
   // The audit question left the landing on 23.12; its answer is on the methodology page with the others.
   const exq = [null, (oldQs.match(/\*\*Has anyone audited it\? Why trust it\?\*\* ([^*]*)/) || [])[1]]
   check('...and the old FAQ says how the answers are checked: the daily public exam and its branch, under the audit question, which says no audit has been published', exq && /public exam/.test(exq[1]) && /exam branch/.test(exq[1]) && /rerun/.test(exq[1]) && /^No independent audit has been published, and we do not claim one./.test(exq[1]))
@@ -225,9 +184,7 @@ console.log('a jump to a section stops below the sticky bar')
   // Scoped to the landing (the page with the terminal; the ticker left with the home cut, 24.12): the docs and history
   // pages load the same sheet and keep their own offsets.
   const pad = Number((css.match(/^html:has\(#terminal\) \{ scroll-padding-top: (\d+)px; \}/m) || [])[1])
-  const termMargin = Number((css.match(/\.term \{[^}]*scroll-margin-top: (\d+)px/) || [])[1])
   check('the scroll padding clears the sticky site bar with room to spare', bar > 0 && pad >= bar + 12, `bar ${bar}, padding ${pad}`)
-  check('...and the terminal lands 20px under the bar (padding plus its margin, 80px)', pad + termMargin === 80, `${pad} + ${termMargin}`)
 }
 
 console.log('the guard has a mark, and it is a door')
@@ -311,9 +268,8 @@ console.log('what a phone does not get')
   // Every element the class is on, whatever its tag: the chips wear it too, and a check that looked only at spans
   // would have said nothing about them (outside review, 15.11).
   const hidden = [...html.matchAll(/<(\w+)[^>]*class="[^"]*\bwide-only\b[^"]*"[^>]*>([\s\S]*?)<\/\1>/g)].map((m) => m[2])
-  const chips = [...html.matchAll(/<button type="button" class="chip( wide-only)?" data-run="([^"]+)">/g)].map((m) => [!m[1], m[2]])
-  // Since 23.12 the page is short enough that the cut is the long Telegram label and the extra example chips.
-  check('something is actually dropped, and no link goes with it', hidden.length >= 3 && hidden.every((t) => !/<a[\s>]/.test(t)), String(hidden.length))
+  // Since 23.12 the page is short enough that the cut is the long Telegram label.
+  check('something is actually dropped, and no link goes with it', hidden.length >= 1 && hidden.every((t) => !/<a[\s>]/.test(t)), String(hidden.length))
   // What this can prove is punctuation, not grammar: strip the clause and whatever ended in a full stop still does,
   // with no comma or double space left hanging where it was. That a phone's shorter sentence still says something
   // true is a human reading, and it is the reason the cut is a clause and never a fact of its own.
@@ -321,23 +277,6 @@ console.log('what a phone does not get')
   const plain = (t) => t.replace(/<[^>]*>/g, '').trim()
   const short = paras.map((t) => [plain(t), plain(t.replace(/<span class="[^"]*wide-only[^"]*">[\s\S]*?<\/span>/g, ''))])
   check('...and the phone is left with punctuation that closes: no comma or gap where the clause was', paras.length >= 1 && short.every(([full, cut]) => cut.length > 12 && !/[,;] *[.?]?$/.test(cut) && !/ {2}/.test(cut) && (!/[.?]$/.test(full) || /[.?]$/.test(cut))), short.filter(([full, cut]) => /[.?]$/.test(full) && !/[.?]$/.test(cut)).map(([, c]) => c).join(' | '))
-  check('the hero keeps a few examples and help on a phone, not the whole row', chips.filter(([keep]) => keep).length >= 3 && chips.filter(([keep]) => keep).length <= 4 && chips.some(([keep, run]) => keep && run === 'help') && chips.some(([keep]) => !keep), chips.filter(([k]) => k).map(([, r]) => r).join())
-  // The narrow branch itself, not the pair: a check that only found the counts somewhere in the file would pass with
-  // a narrow greeting that dropped them (outside review, 15.11).
-  const js = fs.readFileSync(new URL('./stocks-web/app.js', import.meta.url), 'utf8')
-  const narrowHello = (js.match(/const counts = st\n\s*\? \(narrow\n\s*\? (`[^`]*`)/) || [])[1] || ''
-  const wideHello = (js.match(/const counts = st\n[\s\S]*?\n\s*: (`[^`]*`)\)\n/) || [])[1] || ''
-  const greet = (js.match(/const lines = narrow \? \[\n([\s\S]*?)\n {4}\] : \[\n([\s\S]*?)\n {4}\]/) || [])
-  check('the terminal greets a narrow screen in fewer words', /const narrow = \(window\.innerWidth \|\| 1024\) < 560/.test(js) && narrowHello.length > 0 && narrowHello.length < wideHello.length && greet[1] && greet[1].length < greet[2].length, `${narrowHello.length} vs ${wideHello.length}`)
-  check('...with both chains still counted in it, and a way in still offered', /counted\(st\.base\)/.test(narrowHello) && /counted\(st\.robinhood\)/.test(narrowHello) && /help/.test(greet[1] || ''), narrowHello)
-}
-
-console.log('the prompt waits with a cursor')
-{
-  const css = fs.readFileSync(new URL('./stocks-web/style.css', import.meta.url), 'utf8')
-  const form = (html.match(/<form id="prompt"[\s\S]*?<\/form>/) || [''])[0]
-  check('a cursor block sits in the input line, hidden from screen readers', /<span class="cmd-wrap"><input id="cmd"[^>]*><span class="cmd-cursor" aria-hidden="true"><\/span><\/span>/.test(form))
-  check('...shown only on an empty, unfocused line, blinking, and still under reduced motion', /\.cmd-wrap:focus-within \.cmd-cursor, \.cmd-wrap input:not\(:placeholder-shown\) \+ \.cmd-cursor \{ display: none; \}/.test(css) && /\.cmd-cursor \{[^}]*animation: blink/.test(css) && /prefers-reduced-motion: reduce\) \{ \.cmd-cursor \{ animation: none; \} \}/.test(css))
 }
 
 console.log('connecting an agent: one tab per client')
