@@ -4,9 +4,8 @@
 
 .tn-main { max-width: 1080px; margin: 0 auto; padding: 36px 0 8px; font: var(--fs-h4)/1.5 var(--sans); }
 .tn-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* Dark on a light page too, as the present terminal is. */
-.tn-shell { color-scheme: dark; --ink: #050608; --text: #f2f4f8; --accent-hi: #4d8bff; --ok: #4fd18b; --bad: #ff6b6b; --warn: #f5b544;
-  --tn-panel: color-mix(in srgb, var(--accent) 13%, var(--ink)); --tn-card: color-mix(in srgb, var(--accent) 17%, var(--ink)); --tn-pop: color-mix(in srgb, var(--accent) 20%, var(--ink));
+/* The page, text and verdict colours are the theme's own variables (style.css); the panel shades are mixed from them. */
+.tn-shell { --tn-panel: color-mix(in srgb, var(--accent) 13%, var(--ink)); --tn-card: color-mix(in srgb, var(--accent) 17%, var(--ink)); --tn-pop: color-mix(in srgb, var(--accent) 20%, var(--ink));
   --tn-rule: color-mix(in srgb, var(--accent) 32%, var(--ink)); --tn-edge: color-mix(in srgb, var(--accent) 46%, var(--ink)); --tn-hold: color-mix(in srgb, var(--accent) 34%, transparent);
   --tn-dim: color-mix(in srgb, var(--accent-hi) 34%, #c3cbdb); --tn-soft: color-mix(in srgb, var(--accent-hi) 18%, var(--text));
   position: relative; color: var(--text); border: 1px solid var(--tn-rule); border-radius: 18px;
@@ -82,6 +81,14 @@
 .tn-get { margin-top: 16px; color: var(--tn-dim); }
 .tn-get strong { margin-left: 4px; color: var(--text); font-size: var(--fs-h1); line-height: 1.1; letter-spacing: -.015em; font-variant-numeric: tabular-nums; }
 .tn-get em { display: block; margin-top: 4px; color: var(--tn-soft); font-style: normal; }
+/* A placeholder: the room of what is on its way, or of the last amount's words, which are neither seen nor read. The bar
+   is the only thing of it that shows. */
+.tn-shell .tn-ph { visibility: hidden; position: relative; }
+.tn-shell .tn-ph::after { content: ''; visibility: visible; position: absolute; inset: 18% 0; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--tn-dim) 20%, transparent); }
+.tn-shell .tn-ph-w { width: 70%; }
+.tn-shell .tn-ph-big { min-height: 44px; margin-top: 12px; }
+.tn-shell .tn-vs .tn-vd { min-height: 98px; }
+@media (max-width: 600px) { .tn-shell .tn-vs .tn-vd { min-height: 110px; } }
 .tn-old { opacity: .55; }
 .tn-gauge { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; height: 76px; margin-top: 12px; color: var(--tn-dim); font-size: var(--fs-sm); }
 .tn-track { position: absolute; left: 0; right: 0; top: 33px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, color-mix(in srgb, var(--accent-hi) 75%, transparent), color-mix(in srgb, var(--accent-hi) 16%, transparent) 46%, color-mix(in srgb, var(--warn) 16%, transparent) 54%, color-mix(in srgb, var(--warn) 75%, transparent)); }
@@ -236,3 +243,13 @@ button.tn-row:hover { background: color-mix(in srgb, var(--accent) 22%, transpar
 @media (max-width: 760px) { .tn-view[data-view=gaps] { min-height: 1195px; } }
 @media (max-width: 600px) { .tn-view[data-view=gaps] { min-height: 1285px; } }
 @media (max-width: 375px) { .tn-view[data-view=gaps] { min-height: 1480px; } }
+
+/* Light (the visitor's own choice, style.css): the terminal is light with the page, flat, on the warm paper. */
+:root[data-theme="light"] .tn-shell {
+  --tn-panel: #ebe6dc; --tn-card: #f0ece3; --tn-pop: #f0ece3; --tn-rule: #d1c9b9; --tn-edge: #bfb5a1; --tn-dim: #544e42; --tn-soft: #2a2720;
+  background: var(--tn-panel); box-shadow: none; }
+:root[data-theme="light"] .tn-sug { box-shadow: none; }
+:root[data-theme="light"] .tn-jk { color: var(--accent-hi); }
+/* A row against an older price is dimmed in both themes; on the warm paper less, so it still reads. */
+:root[data-theme="light"] .tn-old { opacity: .78; }
+:root[data-theme="light"] .tn-old > b:nth-child(3), :root[data-theme="light"] .tn-old .tn-lane i { opacity: .75; }

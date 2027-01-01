@@ -33,8 +33,8 @@ const text = (/** @type {string} */ s) => s.replace(/<[^>]+>/g, '').replace(/&#3
 console.log('the page as written: the three blocks stand where they stood before the cut, with their old ids')
 {
   const at = (/** @type {string} */ s) => html.indexOf(s)
-  const order = ['</header>', '<section class="dry sec" id="dry-run"', '<!--tape-->', '<main class="tn-main"', 'class="agents sec" id="mcp"', '<section class="board sec" id="findings"', '<section class="faq sec"']
-  check('the comparison under the hero, the tape between it and the terminal, the look-alikes after connecting an agent', order.every((s, i) => at(s) > 0 && (i === 0 || at(s) > at(order[i - 1]))), order.map(at).join())
+  const order = ['</header>', '<!--tape-->', '<main class="tn-main"', '<section class="dry sec" id="dry-run"', 'class="agents sec" id="mcp"', '<section class="board sec" id="findings"', '<section class="faq sec"']
+  check('the tape and the terminal under the hero, then the comparison (the prototype, 01.01), the look-alikes after connecting an agent', order.every((s, i) => at(s) > 0 && (i === 0 || at(s) > at(order[i - 1]))), order.map(at).join())
   for (const id of ['dry-run', 'compare', 'dry-live', 'dry-title', 'tape', 'findings', 'board-title']) check(`#${id} is on the page once, on its block, not an empty anchor`, html.split(` id="${id}"`).length === 2 && !new RegExp(`class="old-anchor" id="${id}"`).test(html))
   check('no line stands in for a block any more (.cut-line)', !/cut-line|look-line/.test(html) && !/\.cut-line|\.cut-look/.test(css))
   check('the H1 and <body class="no-rh"> are unchanged, and no page text says "checker"', html.includes('<h1 class="headline">The pre-trade layer for AI agents <em>buying tokenized stocks.</em></h1>') && html.includes('<body class="no-rh">') && !/checker/i.test(html))

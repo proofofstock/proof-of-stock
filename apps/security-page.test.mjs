@@ -11,9 +11,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { createStocksWeb, loadDocs } from './stocks-web.mjs'
 import { securityDocText, securityPage, SECURITY_DOC } from './stocks-security-page.mjs'
-import { FOOT_COLUMNS, siteFoot } from './stocks-nav.mjs'
+import { FOOT_LEGAL, siteFoot } from './stocks-nav.mjs'
 import { RELEASE_PAGES, securityTxt, sitemapUrls } from './stocks-seo.mjs'
-import { siteFootCols } from './stocks-nav.mjs'
+import { siteFootLegal } from './stocks-nav.mjs'
 import { toolsFor } from './stocks-mcp-http.mjs'
 import { UNTRUSTED_TEXT_NOTE } from '../evm/core/stocks/untrusted-text.mjs'
 
@@ -122,14 +122,14 @@ try {
   })
 
   console.log('the footer and security.txt')
-  const company = FOOT_COLUMNS.find((c) => c.label === 'Company').links.map((l) => [l.label, l.href])
+  const company = FOOT_LEGAL.map((l) => [l.label, l.href])
   const at = company.findIndex(([l]) => l === 'Security')
   check('the footer links Security beside Terms and Privacy', at > 0 && company[at][1] === 'security' && company[at - 1][0] === 'Privacy' && company[at - 2][0] === 'Terms' && siteFoot().includes('href="./security"'), JSON.stringify(company))
   check('security.txt names /security as its Policy, with or without a public source', securityTxt('https://s.test', null, 0).includes('Policy: https://s.test/security\n') && securityTxt('https://s.test', 'https://github.com/a/b', 0).includes('Policy: https://s.test/security\n'))
   check('without SECURITY.md, security.txt\'s Policy falls back to the file on GitHub, or is left out, never a /security that answers 404',
     securityTxt('https://s.test', 'https://github.com/a/b', 0, { page: false }).includes('Policy: https://github.com/a/b/blob/main/SECURITY.md\n') && !/^Policy:/m.test(securityTxt('https://s.test', null, 0, { page: false })))
 
-  check('without SECURITY.md the footer does not link /security, and with it does', !siteFootCols({ security: false }).includes('href="./security"') && siteFootCols({ security: true }).includes('href="./security"') && siteFootCols({ security: false }).includes('href="./privacy"'))
+  check('without SECURITY.md the footer does not link /security, and with it does', !siteFootLegal({ security: false }).includes('href="./security"') && siteFootLegal({ security: true }).includes('href="./security"') && siteFootLegal({ security: false }).includes('href="./privacy"'))
   check('without docs/security.md the sitemap does not list /security, and with it does',
     !sitemapUrls({ site: 'https://s', docs: [] }).some((u) => u.loc === 'https://s/security') && sitemapUrls({ site: 'https://s', docs: [SECURITY_DOC] }).some((u) => u.loc === 'https://s/security'))
 

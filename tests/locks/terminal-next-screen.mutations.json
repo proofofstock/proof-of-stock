@@ -39,10 +39,10 @@
       "expect": "FAIL and after an hour asleep, at once"
     },
     {
-      "name": "a refused amount keeps the last one's swap links",
+      "name": "the swap links outlive the amount they were quoted for",
       "find": "if (v.state !== 'answered' || field.amount() !== k.q.usd) return []",
       "replace": "if (v.state === 'asking') return []",
-      "expect": "FAIL a refused amount has no quote: no link to an exchange"
+      "expect": "FAIL what is no amount has no links"
     },
     {
       "name": "the field keeps its own commas while typed in",

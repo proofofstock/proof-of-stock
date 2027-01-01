@@ -142,8 +142,7 @@ export function integratorsPage ({ version, assets, freePerMinute, pass = null, 
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Integrators &amp; resellers · Proof of Stock</title>
   <meta name="description" content="${esc(`Serve Proof of Stock's answers to your own agents and users, and charge what you like. A free partner key at ${DEFAULT_UNITS_PER_MINUTE} units a minute, and three rules: attribution, freshness, the signed receipt passed through.`)}">
-  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">

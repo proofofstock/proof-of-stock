@@ -116,6 +116,15 @@ killOnExit(() => [proc, profile])
 const send = (method, params = {}) => new Promise((resolve, reject) => { const id = nextId++; pending.set(id, { resolve, reject }); ws.send(JSON.stringify({ id, method, params })) })
 const js = async (expr) => { const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ' ' + (r.exceptionDetails.exception?.description || '')); return r.result.value }
 const until = async (expr, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js(expr)) return true; await sleep(100) } return false }
+/** The visitor's own theme, as the switch keeps it (theme.js, 'pos-theme'), on every page loaded from here on.
+ */
+let themeScript = ''
+/** @param {string} scheme */
+const chooseTheme = async (scheme) => {
+  if (themeScript) await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: themeScript })
+  themeScript = (await send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('pos-theme', '${scheme}') } catch (_) {}` })).identifier
+}
+const THEME = `document.documentElement.getAttribute('data-theme') || 'dark'`
 
 // Everything measured in one pass over the page as it stands, for the tab that is open.
 const MEASURE = `(() => {
@@ -277,6 +286,9 @@ try {
 
   for (const scheme of SCHEMES) for (const [w, h] of SIZES) {
     console.log(`${w}x${h} ${scheme}`)
+    // Light is the visitor's own choice since 01.01.2027 (theme.js), never the device's: the scheme is set the way
+    // the switch sets it, or the light run would draw the dark page a second time.
+    await chooseTheme(scheme)
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] })
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 768 })
     for (const p of PAGES) {
@@ -284,6 +296,7 @@ try {
       await send('Page.navigate', { url: p.url })
       if (!await until(`document.readyState === 'complete' && !!document.querySelector('.sx-panels') && document.fonts.status === 'loaded'`)) { check(`${p.name} at ${w}: loads`, false); continue }
       await sleep(100)
+      if (await js(THEME) !== scheme) check(`${p.name} at ${w}: drawn in the ${scheme} theme`, false)
       const bad = { small: [], hidden: [], gaps: [], badScroll: [], more: [], cut: [], tiny: [], dim: [], charts: [], scrolled: [], tall: [], nodata: [] }
       let page = null
       for (const tab of TABS) {
@@ -331,7 +344,8 @@ try {
           document.querySelector('label[for="sx-t-overview"]').click()
           const t0 = tag(); document.querySelector('label[for="sx-per-d7"]').click(); await new Promise((r) => setTimeout(r, 60)); const t1 = tag()
           document.querySelector('label[for="sx-per-d14"]').click()
-          return { t0, t1, scripts: document.scripts.length }
+          // theme.js is every page's head (the server adds it); the page itself still has no script of its own.
+          return { t0, t1, scripts: [...document.scripts].filter((s) => !s.src.includes('/theme.js')).length }
         })()`)
         // The page opens on 14 days (owner, 24.12).
         check(`${at}: the page opens on 14 days and the period switch works with no script (tiles say 7 days)`, sw.scripts === 0 && /· 14 days/.test(sw.t0) && !/· (today|7 days)/.test(sw.t0) && /7 days/.test(sw.t1) && !/14 days/.test(sw.t1), JSON.stringify(sw))

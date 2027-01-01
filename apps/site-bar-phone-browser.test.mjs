@@ -132,7 +132,7 @@ try {
     const singleLine = [bar.querySelector('.site-brand'), ...tabs, scan, cta].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(e).fontSize) + 20)
     const h = b.height
     // Through the CSSOM: the page's CSP refuses a style element (one would change nothing, and the check would pass blind).
-    scan.style.setProperty('display', 'none', 'important'); bar.style.setProperty('grid-template-areas', '"brand cta cta" "tabs tabs tabs" "extra extra extra"', 'important')
+    scan.style.setProperty('display', 'none', 'important'); bar.style.setProperty('grid-template-areas', '"brand theme cta cta" "tabs tabs tabs tabs" "extra extra extra extra"', 'important')
     const without = bar.getBoundingClientRect().height, hid = getComputedStyle(scan).display === 'none'
     scan.style.removeProperty('display'); bar.style.removeProperty('grid-template-areas')
     return { h, without, hid, apart, rowSpread: Math.max(...row) - Math.min(...row), inside: s.left >= b.left - 0.5 && s.right <= b.right + 0.5, sideways: document.documentElement.scrollWidth - innerWidth, singleLine,
@@ -180,7 +180,7 @@ try {
   // Every width, every page with the bar (23.12, five tabs): measured on the bar's own items.
   {
     const SWEEP = `(() => { const bar = document.querySelector('.site-bar'), b = bar.getBoundingClientRect(), nav = bar.querySelector('.site-tabs')
-      const items = [bar.querySelector('.site-brand'), ...bar.querySelectorAll('.site-tab'), bar.querySelector('.site-scan'), bar.querySelector('.site-cta'), bar.querySelector('.site-extra')].filter((e) => e && e.getBoundingClientRect().width)
+      const items = [bar.querySelector('.site-brand'), ...bar.querySelectorAll('.site-tab'), bar.querySelector('.site-scan'), bar.querySelector('.site-theme'), bar.querySelector('.site-cta'), bar.querySelector('.site-extra')].filter((e) => e && e.getBoundingClientRect().width)
       const R = items.map((e) => e.getBoundingClientRect()), o = []
       for (let i = 0; i < R.length; i++) { if (R[i].left < b.left - 0.5 || R[i].right > b.right + 0.5) o.push('out ' + items[i].className); for (let j = i + 1; j < R.length; j++) if (Math.min(R[i].right, R[j].right) - Math.max(R[i].left, R[j].left) > 0.5 && Math.min(R[i].bottom, R[j].bottom) - Math.max(R[i].top, R[j].top) > 0.5) o.push(items[i].className + ' x ' + items[j].className) }
       const tops = [...bar.querySelectorAll('.site-tab')].map((e) => Math.round(e.getBoundingClientRect().top))

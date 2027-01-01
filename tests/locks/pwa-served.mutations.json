@@ -32,7 +32,7 @@
     },
     {
       "name": "the worker stores the no-network page's files unversioned",
-      "find": "    .replace(\"const PRECACHE = [OFFLINE, 'style.css', 'icons/icon-192.png']\", `const PRECACHE = [OFFLINE, 'style.css?v=${version('/style.css')}', 'icons/icon-192.png?v=${version('/icons/icon-192.png')}']`))",
+      "find": "    .replace(\"const PRECACHE = [OFFLINE, 'style.css', 'icons/icon-192.png', 'theme.js']\", `const PRECACHE = [OFFLINE, 'style.css?v=${version('/style.css')}', 'icons/icon-192.png?v=${version('/icons/icon-192.png')}', 'theme.js?v=${version('/theme.js')}']`))",
       "replace": ")",
       "expect": "FAIL the worker stores the stylesheet and icon at the very versions"
     }

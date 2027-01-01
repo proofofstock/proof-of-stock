@@ -1,5 +1,5 @@
 {
-  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. The footer's Company column.",
+  "_finding": "SEO 23.12 (owner approved T5 and T7): /about and three guides published in the approved words. The footer's Community column.",
   "target": "apps/stocks-nav.mjs",
   "runner": [
     "node",
@@ -10,7 +10,7 @@
       "name": "About out of the footer",
       "find": "    Object.freeze({ id: 'about', label: 'About', href: 'about' }),\n",
       "replace": "",
-      "expect": "FAIL the footer: four columns in the owner's order"
+      "expect": "FAIL the footer: three columns in the owner's order"
     }
   ]
 }

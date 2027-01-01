@@ -330,8 +330,7 @@ ${scanDailyText(scanDaily) ? `          <p class="pr-fit-aside" data-aside="scan
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pricing · Proof of Stock</title>
   <meta name="description" content="${esc(rated ? `Free at ${L.freePerMinute} units a minute. Over it, a ${rated.passMinutes}-minute pass for ${price} USDC on Base, paid per call over x402. No account, no subscription.` : `Free at ${L.freePerMinute} units a minute. No account, no subscription.`)}">
-  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">

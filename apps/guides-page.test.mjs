@@ -112,7 +112,7 @@ console.log('linked')
 {
   const readme = fs.readFileSync(new URL('../docs/README.md', import.meta.url), 'utf8')
   check('the docs home links the guides', readme.includes('(https://proofofstock.com/guides/)'))
-  check('the footer links the guides under Product, without a new tab in the bar', FOOT_COLUMNS.find((c) => c.label === 'Product').links.some((l) => l.href === 'guides/'))
+  check('the footer links the guides under Community, without a new tab in the bar', FOOT_COLUMNS.find((c) => c.label === 'Community').links.some((l) => l.href === 'guides/'))
 }
 
 console.log(`\n${passed} passed, ${failed} failed`)

@@ -1,5 +1,5 @@
 {
-  "_finding": "Owner, 30.12: the home page's footer shows the same four columns as every other page, without Contact, X and Telegram, which its icons give, and with the live status dot on Status.",
+  "_finding": "Owner, 30.12: the home page's footer shows the same three columns as every other page, without Contact, X and Telegram, which its icons give, and with the live status dot on Status.",
   "target": "apps/stocks-nav.mjs",
   "runner": [
     "node",
@@ -26,8 +26,8 @@
     },
     {
       "name": "the status dot is lost",
-      "find": "const live = home && l.id === 'status'",
-      "replace": "const live = false",
+      "find": "home && l.id === 'status'",
+      "replace": "false",
       "expect": "FAIL on the landing, Status carries the live dot"
     }
   ]

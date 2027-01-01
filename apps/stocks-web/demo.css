@@ -207,3 +207,19 @@
 .dm-sim { margin: 10px 0 0 !important; padding: 8px 11px; border: 1px dashed color-mix(in srgb, var(--warn) 55%, transparent); border-radius: 8px; color: #ffe2b0; font: var(--fs-sm)/1.5 var(--sans); }
 .dm-sim b { color: var(--warn); }
 .dm-buy { color: var(--accent-hi) !important; border-color: color-mix(in srgb, var(--accent-hi) 45%, var(--line)) !important; }
+
+/* Light (the visitor's own choice, style.css): the demo's dark wells and pale tints, in the warm tokens. */
+:root[data-theme="light"] .dm-stage { background: var(--panel); }
+:root[data-theme="light"] .dm-views, :root[data-theme="light"] .dm-ask { background: var(--panel-2); }
+:root[data-theme="light"] .dm-body code, :root[data-theme="light"] .dm-body .field .v.mono, :root[data-theme="light"] .dm-how .ap-sec-lede code, :root[data-theme="light"] .dm-code, :root[data-theme="light"] .dm-json { color: var(--accent-hi); }
+:root[data-theme="light"] .dm-code, :root[data-theme="light"] .dm-json { background: var(--panel-2); }
+:root[data-theme="light"] .dm-card.bad .v-plain p { color: var(--bad); }
+:root[data-theme="light"] .dm-body .plain { background: var(--panel-2); }
+:root[data-theme="light"] .dm-chip[aria-pressed="true"] span { color: var(--text); }
+:root[data-theme="light"] .dm-cand.bad { background: color-mix(in srgb, var(--bad) 6%, var(--glass)); }
+:root[data-theme="light"] .dm-cand.bad .dm-c-sym { color: var(--bad); }
+:root[data-theme="light"] .dm-cand.ok { background: color-mix(in srgb, var(--ok) 6%, var(--glass)); }
+:root[data-theme="light"] .dm-cand.ok .dm-c-badge { color: #fff; }
+:root[data-theme="light"] .dm-cand.grey { opacity: 1; }
+:root[data-theme="light"] .dm-more { border-color: var(--edge); }
+:root[data-theme="light"] .dm-chain, :root[data-theme="light"] .dm-sim { color: var(--warn); }

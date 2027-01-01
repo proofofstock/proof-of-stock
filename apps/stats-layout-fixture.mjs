@@ -115,7 +115,7 @@ export function serveStatsFixture (port = 0) {
   const srv = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname
     if (p === '/favicon.ico') { res.writeHead(204); return res.end() }
-    if (pages[p]) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP }); return res.end(pages[p]) }
+    if (pages[p]) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': CSP }); return res.end(pages[p].replace('</head>', '<script src="theme.js"></script>\n</head>')) } // as the server sends every page (stocks-web.mjs withTheme)
     const f = path.join(WEB, path.normalize(p).replace(/^([/\\])+/, ''))
     if (!f.startsWith(WEB) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); return res.end() }
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' })

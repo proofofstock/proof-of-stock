@@ -11,7 +11,7 @@
 //
 // Every fixture is made up. Run: node apps/terminal-next-model.test.mjs
 import * as M from './stocks-web/terminal-next-model.js'
-import { createAsk, lifeOf, TYPING_MS, NO_QUOTE_MS } from './stocks-web/terminal-next-ask.js'
+import { createAsk, lifeOf, TYPING_MS, NO_QUOTE_MS, SLOW_MS, REQUEST_MS } from './stocks-web/terminal-next-ask.js'
 import { answer, rule, W, TOKEN, REAL, NOW, HELD, SILENT, FAKE } from './terminal-next.fixture.mjs'
 
 let passed = 0, failed = 0
@@ -252,6 +252,39 @@ console.log('when it asks, by a clock of its own')
   ask.ask(Q(500, third)); ask.hold(); sent[10].done(good(500)); await settle()
   check('one already sent is answered, under its amount', last().q.usd === 500 && last().answer.body.usd === 500)
 }
+console.log('a check that gets no answer')
+{
+  let t = 0
+  /** @type {{ at: number, f: () => void }[]} */
+  let timers = []
+  /** @type {((r: any) => void)[]} */
+  const sent = []
+  /** @type {any[]} */
+  const seen = []
+  const ask = createAsk({ now: () => t, wall: () => 1e12 + t, later: (f, ms) => { const x = { at: t + ms, f }; timers.push(x); return x }, cancel: (x) => { timers = timers.filter((y) => y !== x) }, show: (v) => seen.push(v), request: () => new Promise((resolve) => sent.push(resolve)) })
+  const pass = (/** @type {number} */ ms) => { t += ms; for (const x of timers.filter((y) => y.at <= t)) { timers = timers.filter((y) => y !== x); x.f() } }
+  const settle = () => new Promise((r) => setImmediate(r))
+  const last = () => seen[seen.length - 1]
+  const Q = { chain: 'base', token: TOKEN, usd: 10000 }
+  const body = (/** @type {string} */ decision) => ({ status: 200, body: { decision } })
+  ask.ask(Q)
+  pass(SLOW_MS - 1)
+  const early = last().slow
+  pass(1)
+  check('after 6 s a check on its way is said to be slow', SLOW_MS === 6000 && !early && last().state === 'asking' && last().slow === true)
+  ask.ask(Q, { fresh: true, restart: true })
+  sent[0](body('allow')); await settle()
+  check('asked again, the request given up on is never shown', sent.length === 2 && last().state === 'asking', last())
+  pass(REQUEST_MS)
+  check('a request that never ends is given up on, and said', last().state === 'trouble' && /did not answer in time/.test(last().trouble.message), last())
+  sent[1](body('allow')); await settle()
+  check('...and its late answer is not drawn', last().state === 'trouble', last())
+  ask.ask(Q); sent[2](body('deny')); await settle()
+  const n = seen.length
+  pass(REQUEST_MS + SLOW_MS)
+  check('an answer that came takes its own timers with it', seen.length === n && timers.length === 0)
+}
+
 console.log('what Enter opens for the words typed')
 {
   const row = (/** @type {string} */ symbol, /** @type {string} */ by, tone = by === 'Coinbase' || by === 'Robinhood' ? 'good' : 'plain') => ({ symbol, by, tone })

@@ -371,7 +371,7 @@ try {
     await app3.stop()
   }
 }
-check('the footer links the hub under Trust', FOOT_COLUMNS.find((c) => c.label === 'Trust').links.some((l) => l.href === 'record' && l.label === 'Track record'))
+check('the footer links the hub under Community', FOOT_COLUMNS.find((c) => c.label === 'Community').links.some((l) => l.href === 'record' && l.label === 'Track record'))
 check('no top-nav item for it', !/href="[^"]*record"/.test(siteBar({ current: null })))
 
 console.log(`\n${passed} passed, ${failed} failed`)

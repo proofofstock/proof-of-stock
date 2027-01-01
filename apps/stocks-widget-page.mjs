@@ -38,8 +38,7 @@ export function widgetPage ({ origin, version, assets }) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Embed the issuer's verdict on your token page · Proof of Stock widget</title>
   <meta name="description" content="A drop-in card for wallets, screeners and trackers: whether a stock token is the issuer's own contract on Base or Robinhood Chain, with the issuer, the time of the check and its look-alikes. One script tag, no cookies, no reader profile.">
-  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">

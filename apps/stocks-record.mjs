@@ -477,8 +477,7 @@ export function recordPage ({ blocks, now, version, assets }) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Track record · Proof of Stock</title>
   <meta name="description" content="Proof of Stock's dated record in one place: look-alikes with their first-seen times and Bitcoin anchors, any address on a past day, the daily public exam and its wrong answers, freshness, open token lists, the daily anchors and how to check what we signed.">
-  <meta name="theme-color" content="#08090c" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08090c">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <link rel="stylesheet" href="${esc(assets.css)}">
   <link rel="stylesheet" href="${esc(assets.docsCss)}">

@@ -52,8 +52,8 @@
     },
     {
       "name": "the light palette's green and amber are too pale again",
-      "find": "--accent-hi: #0052ff; --ok: #0e7544; --bad: #b42828; --warn: #8f5a00;",
-      "replace": "--accent-hi: #0052ff; --ok: #138a4e; --bad: #d03131; --warn: #a56800;",
+      "find": "--sx-alt: #5b34b8;",
+      "replace": "--sx-alt: #5b34b8; --ok: #5fc58c; --bad: #f08080; --warn: #d0a040;",
       "expect": "FAIL full page at 1280 (light): text contrast 4.5:1 or more"
     },
     {
