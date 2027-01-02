@@ -50,7 +50,7 @@ With a live pass it answers the same without asking for anything. The route is l
 ## History: the route sold only with a pass
 
 `GET /api/history/series` answers one token's recorded history over a range of days, and only under a pass: a pass
-buys 31 series credits beside its rate (a day with readings costs 1 by the day, 4 by the hour), and a new pass buys 31 more. The
+buys 31 series credits beside its rate (a day with readings costs 1 by the day, 4 by the hour, and three times that past the last 7 days; older days have a daily limit across all buyers), and a new pass buys 31 more. The
 payment is the same as everywhere else on this page. What it serves and its price units:
 [the history dataset](../explanation/history-dataset.md) and [the reference](../reference/http-api.md#route-series).
 

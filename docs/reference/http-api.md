@@ -2260,10 +2260,10 @@ curl -i 'https://proofofstock.com/api/history/series?chain=base&token=0xb2000000
 | `to` | no | `YYYY-MM-DD`, not before `from`, not in the future. Default: as far as one request goes, or today |
 | `interval` | no | `day` (default) or `hour` |
 
-**Price: about 0.01 USDC for a full request.** One pass (0.01 USDC) pays for a month of one token by the day, or a
-week by the hour. In detail: a pass buys **31 series credits**, beside its rate. A day of the range that has readings of the token costs
+**Price: about 0.01 USDC for a full request.** One pass (0.01 USDC) pays for a token's last 15 days by the day, or its
+last week by the hour. In detail: a pass buys **31 series credits**, beside its rate. A day of the range that has readings of the token costs
 **1 credit by the day, 4 by the hour**; a day without them (not yet summarized, or the token not read that day) is in
-the answer with `billed: false` and costs nothing. One request covers at most **31 days by the day or 7 by the hour**, and takes 10 units of the pass's rate.
+the answer with `billed: false` and costs nothing. A day older than the last 7 takes 3 times the credits. Such token-days are limited each UTC day: 500 to all buyers together, 100 to one address or key (the count restarts with the server). A range that takes more than 31 credits is a `400` before any payment; when the day's older token-days are sold out, a `429`, also before any payment. Without `to`, a range ends where one pass's credits end. One request covers at most **31 days by the day or 7 by the hour**, and takes 10 units of the pass's rate.
 Credits are counted per pass: they end with it, and buying another pass, even while one is live, buys 31 more. The
 answer says what it cost and what is left: `credits: { cost, left, per_pass }`. With a key in `X-POS-Key`
 instead (one that [opens what a pass opens](#paid-passes)), no pass is needed: the key gets the same 31 credits in

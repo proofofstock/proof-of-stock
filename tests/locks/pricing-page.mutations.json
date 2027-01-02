@@ -140,8 +140,8 @@
     },
     {
       "name": "History said to come with the estimate",
-      "find": " History is priced apart: one pass = one token's history,",
-      "replace": " History comes with it: one pass = one token's history,",
+      "find": " History is priced apart: one pass = one token's last",
+      "replace": " History comes with it: one pass = one token's last",
       "expect": "FAIL under the calculator: busy minutes are taken as runs"
     }
   ]

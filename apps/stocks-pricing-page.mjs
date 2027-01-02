@@ -17,7 +17,7 @@
 
 import { siteBar, siteFoot } from './stocks-nav.mjs'
 import { keyTermsOf, KEY_PRICE_USDC, KEY_CONTACT, KEY_WINDOW_DAYS, PUBLIC_WINDOW_DAYS } from './stocks-impostors-public.mjs'
-import { SERIES_CREDITS_PER_PASS, SERIES_COST_PER_DAY } from './stocks-series.mjs'
+import { SERIES_DAYS_PER_PASS, SERIES_CREDITS_PER_PASS } from './stocks-series.mjs'
 import { SOLD_UNITS_PER_MINUTE, SOLD_KEY_DAYS } from './partner-keys.mjs'
 import { FREEZE_AFTER } from './stocks-key-session.mjs'
 import { PAID_VERIFY_BATCH, KEY_SERIES_WINDOW_MIN } from './key-opens.mjs'
@@ -205,7 +205,7 @@ export function pricingPage ({ version, assets, pass = null, limits, keySale = n
         <ul class="pr-list">
           <li>${esc(rated.passRate)} units a minute for ${esc(rated.passMinutes)} minutes, for the address that paid</li>
           <li>Batch check of up to ${esc(L.paidBatch)} addresses</li>
-          <li>History: one token's premium and depth, ${esc(spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.day)))} by the day or ${esc(spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.hour)))} by the hour</li>
+          <li>History: one token's premium and depth, its last ${esc(SERIES_DAYS_PER_PASS)} days by the day or its last week by the hour</li>
         </ul>
         <a class="pr-go pr-go-fill" href="#pay">How an agent pays</a>
       </section>` : pass ? `<section class="pr-tier pr-pass" id="pass" aria-labelledby="pass-title">
@@ -214,7 +214,7 @@ export function pricingPage ({ version, assets, pass = null, limits, keySale = n
         <ul class="pr-list">
           <li>Not sold for its rate right now: the free minute is ${esc(L.freePerMinute)} units, as much as a pass gives</li>
           <li>Batch check of up to ${esc(L.paidBatch)} addresses</li>
-          <li>History: one token's premium and depth, ${esc(spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.day)))} by the day or ${esc(spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.hour)))} by the hour</li>
+          <li>History: one token's premium and depth, its last ${esc(SERIES_DAYS_PER_PASS)} days by the day or its last week by the hour</li>
         </ul>
         <a class="pr-go pr-go-fill" href="#pay">How an agent pays</a>
       </section>` : `<section class="pr-tier pr-pass pr-off" id="pass" aria-labelledby="pass-title">
@@ -244,7 +244,7 @@ export function pricingPage ({ version, assets, pass = null, limits, keySale = n
   const keyFold = `<details class="pr-fold pr-keyfold" id="key-how">
       <summary>${keySale ? 'How to buy the 30-day key' : 'The 30-day key\'s terms'}</summary>
       <div class="pr-keyfold-in">
-        <p class="pr-key-note">It also opens what a pass opens, with no pass bought: batches of up to ${esc(PAID_VERIFY_BATCH)} addresses, and History, ${esc(SERIES_CREDITS_PER_PASS)} token-days every ${esc(KEY_SERIES_WINDOW_MIN)} minutes. No renewal: a new key after ${esc(SOLD_KEY_DAYS)} days.</p>
+        <p class="pr-key-note">It also opens what a pass opens, with no pass bought: batches of up to ${esc(PAID_VERIFY_BATCH)} addresses, and History, ${esc(SERIES_CREDITS_PER_PASS)} series credits every ${esc(KEY_SERIES_WINDOW_MIN)} minutes. No renewal: a new key after ${esc(SOLD_KEY_DAYS)} days.</p>
         ${keySale ? `<div class="pr-ways">
           <p class="pr-ways-k">Two ways to buy it, either one:</p>
           <p><b>For an agent:</b> let its own wallet buy at <code>GET ${esc(keySale.path)}</code>${esc(net)}. It signs a new session every hour by itself.</p>
@@ -293,7 +293,7 @@ ${scanDailyText(scanDaily) ? `          <p class="pr-fit-aside" data-aside="scan
           <div class="pr-meter-bar">${seg('free', `Free · 0\u2013${esc(L.freePerMinute)}`)}${rated ? seg('pass', `Pass · ${esc(L.freePerMinute + 1)}\u2013${esc(rated.passRate)}`) : ''}${seg('talk', 'Talk to us')}<i class="pr-marker" data-calc-marker aria-hidden="true"></i></div>
         </div>
       </form>
-      <p class="pr-calc-foot">Mixed calls? Add up the units (free is ${esc(L.freePerMinute)} in any 60 seconds${rated ? `, a pass ${esc(rated.passRate)}` : ''} for one IP address, one /56 on IPv6) and leave room for bursts.${rated ? ` Assumes busy minutes come in runs; scattered busy minutes may each need a pass (${esc(price)} USDC). History is priced apart: one pass = one token's history, ${esc(spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.day)))} daily or ${esc(spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.hour)))} hourly.` : ''}</p>
+      <p class="pr-calc-foot">Mixed calls? Add up the units (free is ${esc(L.freePerMinute)} in any 60 seconds${rated ? `, a pass ${esc(rated.passRate)}` : ''} for one IP address, one /56 on IPv6) and leave room for bursts.${rated ? ` Assumes busy minutes come in runs; scattered busy minutes may each need a pass (${esc(price)} USDC). History is priced apart: one pass = one token's last ${esc(SERIES_DAYS_PER_PASS)} days daily, or its last week hourly.` : ''}</p>
     </section>
     <details class="pr-fold" id="units">
       <summary>What a call costs, in units</summary>

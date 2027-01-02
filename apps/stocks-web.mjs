@@ -142,7 +142,7 @@ import { isBoundKey, readKeysFile, SOLD_UNITS_PER_MINUTE, DEFAULT_UNITS_PER_MINU
 import { PAID_VERIFY_BATCH, keySeriesUntil, KEY_SERIES_WINDOW_MIN, KEY_OPENS_PASS, KEY_SERIES_SPENT } from './key-opens.mjs'
 import { KEY30_PATH, KEY30_CLAIM_HEADER, KEY30_RECEIVED_HEADER, KEY30_REISSUE_HEADER, issueKey30, markKey30Delivered, confirmKey30Received, keysDirWritable, keysFileReads, key30Answer, key30NotWritten, freezeKey30, key30ReissueHeld, KEY30_HOW_TO_USE } from './stocks-key-sale.mjs'
 import { readDecimalsFile, decimalsGap } from '../scripts/stocks/impostor-decimals.mjs'
-import { createSeriesStore, createSeriesBudget, parseSeriesQuery, seriesAnswer, SERIES_UNITS } from './stocks-series.mjs'
+import { createSeriesStore, createSeriesBudget, createOldDayCap, parseSeriesQuery, seriesAnswer, SERIES_UNITS, SERIES_FRESH_DAYS } from './stocks-series.mjs'
 import { statsPage, lastRuns, readBotUsage, STATS_GATE } from './stocks-stats.mjs'
 import { createAgentCount } from './stocks-agent-count.mjs'
 import { createAgentTrend } from './stats-agent-trend.mjs'
@@ -707,6 +707,7 @@ export function createStocksWeb ({
   x402: x402Opts = {}, // evm/core/stocks/x402.mjs options; {} with no host env is off, and then nothing changes
   // The module itself, so a test can be a host that asked for passes and did not get it. Null is that host.
   x402Module = createX402,
+  seriesOldPerDay = undefined, // older History token-days sold a UTC day (apps/stocks-series.mjs); a test sets it low
   // The receipt's EAS attestation (apps/eas-signer.mjs): off unless the host sets STP_EAS_ATTEST and hands the unit the
   // testnet key (ImportCredential=pos-testnet-signer). A test passes its own signer (createEasSigner with a test-only key), or none.
   eas = undefined,
@@ -840,6 +841,7 @@ export function createStocksWeb ({
   // The paid history series (apps/stocks-series.mjs): the daily summaries in memory, and each pass's series credits.
   const series = createSeriesStore({ roots, log })
   const seriesBudget = createSeriesBudget({ now })
+  const seriesOld = createOldDayCap({ now, perDay: seriesOldPerDay })
   // The 30-day agent count (apps/stocks-agent-count.mjs), in its own folder inside the visit counter's and fed by it, after
   // the counter has left our own traffic out. Off when the counter is off.
   const agentDir = analyticsOpts.enabled === false ? null : ('dir' in analyticsOpts ? analyticsOpts.dir : process.env.STP_ANALYTICS_DIR) || null
@@ -4172,12 +4174,20 @@ export function createStocksWeb ({
       // passGate lets a live pass through, and with offerOnly it takes no payment: a pass holder or a payer gets the 400.
       // Only the bare probe (no query parameter at all) gets the offer: a question that is asked and malformed gets its
       // 400 first, so no client pays for a request that could only ever be refused (outside review, 17.12).
-      if ([...url.searchParams.keys()].length === 0 && !keyOpening(req, sentKey) && await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits (token-days); ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
+      if ([...url.searchParams.keys()].length === 0 && !keyOpening(req, sentKey) && await passGate(req, res, { cors, why: `the history series is paid: a pass buys ${seriesBudget.perPass} series credits; ask with chain, token and from (/openapi.json)`, extensions: SERIES_BAZAAR, brief: true, offerOnly: true })) return
       return refuseSeries(parsed.status, { error: parsed.error })
     }
-    const pre = series.precheck(parsed)
+    const pre = series.precheck(parsed, now())
     if (pre.status) return send(res, pre.status, { error: pre.error }, undefined, { ...cors, ...(pre.status === 503 ? { 'retry-after': '300' } : {}) })
-    const q = { ...parsed, cost: pre.cost }
+    const q = { ...parsed, to: pre.to, cost: pre.cost }
+    // The day's older token-days, reserved before anything is paid and given back unless the answer is served.
+    const release = seriesOld.reserve(pre.old, keyOpening(req, sentKey) ? `key:${keyOpening(req, sentKey).id}` : clientKey(clientIp(req)))
+    if (!release) return send(res, 429, { error: `today's share of History older than the last ${SERIES_FRESH_DAYS} days is sold out, for all buyers or for this address or key; it opens again at 00:00 UTC, and the last ${SERIES_FRESH_DAYS} days are still sold. Nothing was taken`, ...codeFields('rate_limited') }, undefined, { ...noStore, ...cors, 'retry-after': String(Math.ceil((864e5 - now() % 864e5) / 1000)) })
+    let served = false
+    try { served = await sellSeries(req, res, { cors, noStore, sentKey, q }) } finally { if (!served) release() }
+  }
+  /** The paid part of routeSeries; true only when the series itself was sent. */
+  async function sellSeries (req, res, { cors, noStore, sentKey, q }) {
     // A key opens History as a pass does (owner, 22.12): the same credits, named by the key and a window on the clock
     // (apps/key-opens.mjs), not by an address and a pass's end. The window is fixed for this request, so its check and its
     // spend name the same credits. A valid key without the opt-in goes the pass's way; a refused one was answered above.
@@ -4213,7 +4223,8 @@ export function createStocksWeb ({
       : send(res, 429, { error: PASS_NO_CREDITS, ...codeFields('pass_no_credits') }, undefined, { ...noStore, 'retry-after': '1' })
     body.credits = { cost: q.cost, left: seriesBudget.left(key, until()), per_pass: seriesBudget.perPass }
     // Paid: never shared by a cache, at the edge or anywhere else.
-    return send(res, 200, body, undefined, noStore)
+    send(res, 200, body, undefined, noStore)
+    return true
   }
 
   /** The tools whose answer asks a node or a quote source: before a payment only their first steps are run. */

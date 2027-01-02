@@ -243,6 +243,7 @@ The version is in `package.json`, and the site footer, the MCP `serverInfo.versi
   the requests of our own probes, known by their user agent, write `own-probes`. stp-web's own line keeps every other
   request. The names are a closed set of fixed words; nothing a request sends becomes one, and a probe's user agent only
   decides which line a call is counted on. Counts only, in the host's journal: no public answer changes.
+- History (`/api/history/series`): a day older than the last 7 takes 3 times the series credits, and such token-days are limited each UTC day (500 for all buyers, 100 for one address or key). A range one pass cannot pay for is refused before any payment.
 - **Every 5xx answer is counted with its reason, and /stats says why** (owner, 23.12: the status line said how many 5xx
   answers there were today, and nobody could tell why). Each 5xx is tagged where it is made with a word from one
   closed list (apps/server-5xx-reasons.mjs): `registry_not_loaded`, `registry_stale`, `held:<the hold's reason>`,

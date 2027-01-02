@@ -1,0 +1,34 @@
+{
+  "_finding": "02.01: the short private run checks what the export leaves out or changes, found by comparing; a selection that quietly shrank would leave it untested.",
+  "target": "scripts/private-checks.mjs",
+  "runner": [
+    "node",
+    "scripts/private-checks.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a changed file counts as exported",
+      "find": " || blobId(fs.readFileSync(p)) !== id",
+      "replace": "",
+      "expect": "FAIL the suites"
+    },
+    {
+      "name": "a lock's target is not looked at",
+      "find": ".some((p) => out.has(String(p)))",
+      "replace": ".some(() => false)",
+      "expect": "FAIL the locks"
+    },
+    {
+      "name": "an empty comparison passes",
+      "find": "if (!found.suites.length || !found.locks.length) {",
+      "replace": "if (false) {",
+      "expect": "FAIL an export that leaves nothing out is red"
+    },
+    {
+      "name": "suites naming a left-out file are not selected",
+      "find": "named.some((n) => text.includes(n))",
+      "replace": "false",
+      "expect": "FAIL the suites"
+    }
+  ]
+}

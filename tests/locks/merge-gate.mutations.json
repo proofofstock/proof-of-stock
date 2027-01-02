@@ -1,0 +1,76 @@
+{
+  "_finding": "02.01: the private CI run is short, so the merge rule is what keeps it safe; each of its refusals is held here.",
+  "target": "scripts/merge-gate.mjs",
+  "runner": [
+    "node",
+    "scripts/merge-gate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "a candidate of another tree counts",
+      "find": "r.head_commit?.tree_id === copy.tree",
+      "replace": "true",
+      "expect": "FAIL is refused"
+    },
+    {
+      "name": "a cancelled run counts",
+      "find": "r.conclusion !== 'skipped' && r.conclusion !== 'cancelled'",
+      "replace": "r.conclusion !== 'skipped'",
+      "expect": "FAIL a cancelled short run is not green"
+    },
+    {
+      "name": "a skipped job counts",
+      "find": "j.status !== 'completed' || j.conclusion !== 'success'",
+      "replace": "j.status !== 'completed'",
+      "expect": "FAIL a successful run whose required job was skipped"
+    },
+    {
+      "name": "a head without main passes",
+      "find": "if (!io.containsMain(head)) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL origin/main is not in the head: refused"
+    },
+    {
+      "name": "a moved pull request passes",
+      "find": "if (info.headRefOid !== head) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL the pull request moved on: refused"
+    },
+    {
+      "name": "the security label is not read",
+      "find": "const security = info.labels.some((l) => l.name.toLowerCase() === SECURITY_LABEL)",
+      "replace": "const security = false",
+      "expect": "FAIL is refused, a green candidate notwithstanding"
+    },
+    {
+      "name": "a draft passes",
+      "find": "if (info.isDraft !== false) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL a draft is refused"
+    },
+    {
+      "name": "another pull request's short run counts",
+      "find": " && (r.pull_requests || []).some((p) => p.number === pr)",
+      "replace": "",
+      "expect": "FAIL the short run of another pull request"
+    },
+    {
+      "name": "a change to the export script needs no full run",
+      "find": "if (security || judges.length) {",
+      "replace": "if (security) {",
+      "expect": "FAIL scripts/export-public.sh: refused without a full run"
+    },
+    {
+      "name": "package.json scripts are not compared",
+      "find": "scripts('main') !== scripts(head)",
+      "replace": "false",
+      "expect": "FAIL package.json with other scripts"
+    },
+    {
+      "name": "the acknowledgement is not compared with the head",
+      "find": "if (ack !== head) refuse(",
+      "replace": "if (!ack) refuse(",
+      "expect": "FAIL one of another head"
+    }
+  ]
+}

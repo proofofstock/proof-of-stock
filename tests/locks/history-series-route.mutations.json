@@ -44,7 +44,7 @@
     },
     {
       "name": "the bare-GET offer quotes the question's own error again",
-      "find": "series credits (token-days); ask with chain, token and from (/openapi.json)`",
+      "find": "series credits; ask with chain, token and from (/openapi.json)`",
       "replace": "series credits (token-days); this question is not one yet: ${parsed.error}`",
       "expect": "FAIL a bare unpaid GET, no query at all: the 402 offer first, saying what to ask with"
     },

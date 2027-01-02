@@ -28,7 +28,7 @@
       "name": "a key's History credits are not checked before the answer",
       "find": "if (!seriesBudget.has(key, keyUntil, q.cost)) return send(res, 429",
       "replace": "if (false) return send(res, 429",
-      "expect": "FAIL 6 requests of 5 credits answer"
+      "expect": "FAIL 5 requests of 6 credits answer"
     },
     {
       "name": "a key's batch is not charged to its minute",
@@ -40,7 +40,7 @@
       "name": "a key's History window never comes round again",
       "find": "const keyUntil = opener ? keySeriesUntil(now()) : 0",
       "replace": "const keyUntil = opener ? keySeriesUntil(0) + 4e12 : 0",
-      "expect": "FAIL 6 requests of 5 credits answer"
+      "expect": "FAIL 5 requests of 6 credits answer"
     },
     {
       "name": "the key30 402 body does not say what the key opens",

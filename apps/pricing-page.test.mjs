@@ -11,7 +11,7 @@ import { createStocksWeb, llmsTxt, FREE_PER_MINUTE, PASS_COOLDOWN_MIN, PASSPORT_
 import { MAX_VERIFY_BATCH, ADDRESSES_PER_UNIT } from './stocks-mcp-http.mjs'
 import { SCAN_UNITS } from './stocks-wallet-scan.mjs'
 import { KEY_TERMS, KEY_PRICE_USDC, KEY_WINDOW_DAYS, PUBLIC_WINDOW_DAYS, keyTermsOf } from './stocks-impostors-public.mjs'
-import { SERIES_CREDITS_PER_PASS, SERIES_COST_PER_DAY } from './stocks-series.mjs'
+import { SERIES_CREDITS_PER_PASS, SERIES_COST_PER_DAY, SERIES_DAYS_PER_PASS } from './stocks-series.mjs'
 import { paidRoutesOf, pricingPage, spanOf, scanDailyText, nodeShareText } from './stocks-pricing-page.mjs'
 import { SCAN_DAILY_WALLETS } from './scan-daily-cap.mjs'
 import { openApiOf } from './x402-discovery.mjs'
@@ -63,7 +63,7 @@ try {
       /<p class="st-note pr-foot">Prices in USDC on Base\. Not investment advice\. · <a href="openapi\.json">openapi\.json<\/a> · <a href="docs\/how-to\/pay-per-call\.md">Pay per call guide<\/a>/.test(page))
     check('no table of paid calls is left on the page', !/<tr data-price/.test(page) && !page.includes('id="paid"'))
     check('the pass\'s minutes and rate are the x402 configuration\'s', words.includes(`${fake().passMinutes}-minute pass busy agents`) && words.includes(`${fake().passRate} units a minute for ${fake().passMinutes} minutes`))
-    check('History\'s credits are the series module\'s: a month of one token by the day, a week by the hour', words.includes("History: one token's premium and depth, a month by the day or a week by the hour") && SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.day >= 28 && Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.hour) === 7 && spanOf(31) === 'a month' && spanOf(7) === 'a week' && spanOf(9) === '9 days')
+    check('History\'s credits are the series module\'s: a token\'s last days by the day, its last week by the hour', words.includes(`History: one token's premium and depth, its last ${SERIES_DAYS_PER_PASS} days by the day or its last week by the hour`) && SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.day >= 28 && Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.hour) === 7 && spanOf(31) === 'a month' && spanOf(7) === 'a week' && spanOf(9) === '9 days')
     check('...and room kept for live quotes, the paid reserve of the node budget, said in the questions, no longer on the card (23.12)', NODE_PAID_RESERVE_PCT > 0 && words.includes('Room is kept for live quotes when the node is busy') && !passCard.includes('live quotes'))
     // 23.12 (owner: the row half as tall): the pass card keeps three lines.
     check('the pass card keeps three lines', (passCard.match(/<li>/g) || []).length === 3, String((passCard.match(/<li>/g) || []).length))
@@ -100,7 +100,7 @@ try {
     // estimate takes busy minutes as runs, and History is priced apart from it.
     check('the hero says one token check a second is free, not any call', words.includes('One token check a second, free.') && !words.includes('One check a second'))
     check('under the calculator: busy minutes are taken as runs, scattered ones cost up to a pass each, and History is apart, with what a pass buys of it',
-      words.includes(`Assumes busy minutes come in runs; scattered busy minutes may each need a pass (${fake().priceUsd} USDC).`) && words.includes(`History is priced apart: one pass = one token's history, ${spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.day))} daily or ${spanOf(Math.floor(SERIES_CREDITS_PER_PASS / SERIES_COST_PER_DAY.hour))} hourly.`))
+      words.includes(`Assumes busy minutes come in runs; scattered busy minutes may each need a pass (${fake().priceUsd} USDC).`) && words.includes(`History is priced apart: one pass = one token's last ${SERIES_DAYS_PER_PASS} days daily, or its last week hourly.`))
     // In shadow the node share refuses nothing, so nothing is said; enforced, one short line (review of #752: simpler).
     check('beside the simulated buys, the node\'s share: said only once it is enforced, in one line from NODE_CLIENT_SHARE', nodeShareText('shadow') === '' && nodeShareText('off') === '' && !words.includes('of the node; past that') && nodeShareText('enforce') === 'On a busy minute one caller gets at most a quarter of the node; past that, a 503 for up to a minute.')
     check('the three x402 steps: 402 with the price, sign (no gas from you), 200', /402 Past free, the call answers 402/.test(words) && /sign The client signs that amount in USDC on Base\. No gas from you\./.test(words) && /200 It sends the call again and gets the answer Paid in full, or not at all\./.test(words))
@@ -134,7 +134,7 @@ try {
       check('...the key card itself: three lines and the two buttons, nothing else; the note, the ways and the terms in a fold under the row, before the calculator',
         (keyCard.match(/<li>/g) || []).length === 3 && !/pr-key-note|pr-ways|pr-terms|<details/.test(keyCard) && /<\/div>\s*(?:<p class="pr-who">[^<]*<\/p>)?\s*<details class="pr-fold pr-keyfold" id="key-how">\s*<summary>How to buy the 30-day key<\/summary>/.test(on) &&
         on.indexOf('id="key-how"') > on.indexOf('id="key"') && on.indexOf('id="key-how"') < on.indexOf('id="calc"') && /<details class="pr-fold pr-keyfold" id="key-how">\s*<summary>The 30-day key's terms<\/summary>/.test(page), keyCard.slice(0, 300))
-      check('...and what else it opens, said in the fold from key-opens: the paid batch and History on the key\'s own window, no pass needed', text(page).includes(`It also opens what a pass opens, with no pass bought: batches of up to ${KEY_PAID_BATCH} addresses, and History, ${SERIES_CREDITS_PER_PASS} token-days every ${KEY_SERIES_WINDOW_MIN} minutes. No renewal: a new key after ${SOLD_KEY_DAYS} days.`) && !text(page).includes('still take a'))
+      check('...and what else it opens, said in the fold from key-opens: the paid batch and History on the key\'s own window, no pass needed', text(page).includes(`It also opens what a pass opens, with no pass bought: batches of up to ${KEY_PAID_BATCH} addresses, and History, ${SERIES_CREDITS_PER_PASS} series credits every ${KEY_SERIES_WINDOW_MIN} minutes. No renewal: a new key after ${SOLD_KEY_DAYS} days.`) && !text(page).includes('still take a'))
       // Two ways to pay (owner's layout, 22.12): the wallet on the Impostor Report and an agent over x402, each button to
       // its real place; the key's terms (keyTermsOf, the pass not opening older records) and the header in a fold.
       const ways = text((/<div class="pr-ways">[\s\S]*?<\/div>/.exec(on) || [''])[0])
@@ -217,7 +217,7 @@ try {
   // prints equal them either way: the source is read instead, for the constant in each sentence and no figure typed in.
   const src = fs.readFileSync(new URL('./stocks-pricing-page.mjs', import.meta.url), 'utf8')
   check('the key card and the questions take the rate, the freeze count and the key\'s History window from their constants, and the batch row its addresses a unit, never a typed figure',
-    src.includes('${esc(SOLD_UNITS_PER_MINUTE)} units a minute, from any address') && src.includes('more than ${FREEZE_AFTER} takeovers in an hour') && src.includes('token-days every ${esc(KEY_SERIES_WINDOW_MIN)} minutes') &&
+    src.includes('${esc(SOLD_UNITS_PER_MINUTE)} units a minute, from any address') && src.includes('more than ${FREEZE_AFTER} takeovers in an hour') && src.includes('series credits every ${esc(KEY_SERIES_WINDOW_MIN)} minutes') &&
     !new RegExp(`\\b${SOLD_UNITS_PER_MINUTE} units a minute|more than ${FREEZE_AFTER} takeovers|per ${ADDRESSES_PER_UNIT} addresses|/ ${ADDRESSES_PER_UNIT}\\)`).test(src))
   // The batch's cost in the other descriptions an agent reads (coordinator review of #707, 23.12): the MCP tool and the
   // OpenAPI /verify take the same constant as the server and the page, never a typed ten.
