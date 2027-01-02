@@ -66,7 +66,7 @@ The aggregates are built once a day by a job on our server from that day's file,
 
 ## How to buy
 
-**About 0.01 USDC for a full request**: one pass pays for a month of one token by the day, or a week by the hour.
+**About 0.01 USDC for a full request**: one pass pays for a token's last 15 days by the day, or its last week by the hour.
 The series is sold only with an x402 pass, paid in USDC on Base, with no account and no key:
 
 1. Ask for the range. Without a pass the answer is **402** with the offer; every check that can refuse the request
@@ -74,7 +74,7 @@ The series is sold only with an x402 pass, paid in USDC on Base, with no account
 2. Pay the offer with any x402 client ([pay per call](../how-to/pay-per-call.md)) and retry. The same request is
    served.
 3. A pass buys **31 series credits**. A day with readings of the token costs 1 credit by the day and 4 by
-   the hour; a day without them costs nothing. One request covers up to 31
+   the hour; a day without them costs nothing. A day older than the last 7 takes 3 times the credits, and older days have a daily limit, for all buyers and for one address or key. One request covers up to 31
    days by the day or 7 by the hour. The answer says what it cost and what is left. When the credits run out, the next
    request answers the 402 again, and a new pass buys 31 more.
 

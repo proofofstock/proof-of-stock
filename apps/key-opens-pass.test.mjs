@@ -22,7 +22,7 @@ import { createStocksWeb } from './stocks-web.mjs'
 import { newKey, writeKeysFile, opensPass, SOLD_KEY_DAYS, SOLD_UNITS_PER_MINUTE } from './partner-keys.mjs'
 import { run as keyCli } from '../scripts/stocks/partner-key.mjs'
 import { MAX_VERIFY_BATCH } from './stocks-mcp-http.mjs'
-import { SERIES_CREDITS_PER_PASS, SERIES_UNITS } from './stocks-series.mjs'
+import { SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_OLD_FACTOR } from './stocks-series.mjs'
 import { PAID_VERIFY_BATCH, KEY_SERIES_WINDOW_MIN, KEY_SERIES_WINDOW_MS, keySeriesUntil, KEY_OPENS_PASS, KEY_SERIES_SPENT } from './key-opens.mjs'
 import { openApiOf } from './x402-discovery.mjs'
 import { personalDigest, payerHashOf } from './stocks-key-session.mjs'
@@ -98,7 +98,7 @@ const ip = () => ({ 'x-real-ip': `198.18.${Math.floor(++ipN / 250)}.${ipN % 250 
 const addrs = (n) => Array.from({ length: n }, (_, i) => '0x' + (i + 1).toString(16).padStart(40, '0'))
 const BIG = addrs(PAID_VERIFY_BATCH).join(',')
 const batch = (o, h = {}) => fetch(`${o}/api/verify?chain=base&addresses=${BIG}`, { headers: { ...ip(), ...h } })
-const SERIES = (o) => `${o}/api/history/series?chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-14`
+const SERIES = (o) => `${o}/api/history/series?chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-11`
 const series = (o, h = {}) => fetch(SERIES(o), { headers: { ...ip(), ...h } })
 const K = (k) => ({ 'x-pos-key': k })
 
@@ -171,7 +171,7 @@ console.log('a key\'s History credits come per window, and run out with a 429, n
 {
   const f = fakeX402()
   await serve(f.mod, async (o) => {
-    const cost = 5
+    const cost = 2 * SERIES_OLD_FACTOR // two days older than the recent week
     const n = Math.floor(SERIES_CREDITS_PER_PASS / cost)
     const ok = []
     for (let i = 0; i < n; i++) ok.push((await series(o, K(owner.key))).status)

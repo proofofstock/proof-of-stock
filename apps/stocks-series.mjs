@@ -31,8 +31,19 @@ export const SERIES_SINCE = '2026-11-08'
 export const SERIES_MAX_DAYS = Object.freeze({ day: 31, hour: 7 })
 /** Credits a day of series costs, by interval: an hourly day carries 24 points, a daily day one. */
 export const SERIES_COST_PER_DAY = Object.freeze({ day: 1, hour: 4 })
-/** Credits one pass buys: a month of one token by the day, or a week by the hour. */
+/** Credits one pass buys. */
 export const SERIES_CREDITS_PER_PASS = 31
+/** Days counted as recent, today included. An older day costs SERIES_OLD_FACTOR times the credits of a recent one. */
+export const SERIES_FRESH_DAYS = 7
+export const SERIES_OLD_FACTOR = 3
+/** Older token-days sold in one UTC day, to all buyers and keys together: what more wallets cannot get around. */
+export const SERIES_OLD_DAYS_SOLD_PER_DAY = 500
+/** Of those, what one address or one key may take, so that no single buyer can empty the day. */
+export const SERIES_OLD_DAYS_PER_BUYER = 100
+/** How far one pass goes on one token, counting back from today: a week by the hour, or this many days by the day. */
+export const SERIES_DAYS_PER_PASS = SERIES_FRESH_DAYS + Math.floor((SERIES_CREDITS_PER_PASS - SERIES_FRESH_DAYS) / SERIES_OLD_FACTOR)
+/** The age rule, in the words every public page uses. */
+export const SERIES_AGE_RULE = `A day older than the last ${SERIES_FRESH_DAYS} takes ${SERIES_OLD_FACTOR} times the credits. Such token-days are limited each UTC day: ${SERIES_OLD_DAYS_SOLD_PER_DAY} to all buyers together, ${SERIES_OLD_DAYS_PER_BUYER} to one address or key (the count restarts with the server).`
 /** Units of the pass's per-minute rate one series request takes, beside its credits: what it costs the server to answer. */
 export const SERIES_UNITS = 10
 /** Registry changes and case events in one answer, at most each; the answer says when there were more. */
@@ -96,7 +107,7 @@ export function parseSeriesQuery (q, { chains, now = Date.now() }) {
   const start = from < SERIES_SINCE ? SERIES_SINCE : from
   const days = Math.round((Date.parse(to) - Date.parse(start)) / 864e5) + 1
   if (days > max) return { status: 400, error: `one request covers at most ${max} days by the ${interval}; this range is ${days}` }
-  return { chain, token, interval, from: start, to, days, max_cost: days * SERIES_COST_PER_DAY[interval] }
+  return { chain, token, interval, from: start, to, days, max_cost: days * SERIES_COST_PER_DAY[interval], ...(q.get('to') == null ? { open: true } : {}) }
 }
 
 /**
@@ -120,6 +131,32 @@ export function createSeriesBudget ({ now = () => Date.now(), perPass = SERIES_C
       spent.set(k, (spent.get(k) || 0) + cost)
       prune()
       return true
+    }
+  }
+}
+
+/**
+ * The day's allowance of older token-days, all buyers together. It is reserved before a payment is taken, so nobody pays
+ * for days that are then sold out, and given back when the request ends without an answer. Held in this process: a
+ * restart opens the day again.
+ */
+export function createOldDayCap ({ now = () => Date.now(), perDay = SERIES_OLD_DAYS_SOLD_PER_DAY, perBuyer = SERIES_OLD_DAYS_PER_BUYER } = {}) {
+  let day = '', used = 0
+  const by = new Map() // buyer → older token-days taken today
+  const roll = () => { const d = dayOf(now()); if (d !== day) { day = d; used = 0; by.clear() } }
+  return {
+    perDay,
+    perBuyer,
+    /** A function that gives the reservation back, or null when the day's allowance, or this buyer's share, does not hold `n`. */
+    reserve (n, buyer = '') {
+      roll()
+      if (!n) return () => {}
+      const mine = by.get(buyer) || 0
+      if (used + n > perDay || mine + n > perBuyer) return null
+      used += n
+      by.set(buyer, mine + n)
+      const of = day
+      return () => { roll(); if (day !== of) return; used -= n; by.set(buyer, by.get(buyer) - n) }
     }
   }
 }
@@ -195,16 +232,27 @@ export function createSeriesStore ({ roots, log = () => {} }) {
   /**
    * What can be known before payment. A day is billed only when a summary of it holds readings of the token: a day not
    * summarised, or without the token, is in the answer and costs nothing. Returns { status, error } (503 nothing
-   * loaded; 404 a token never summarised on that chain, or no billable day in the range) or { billable, cost }.
+   * loaded; 404 a token never summarised on that chain, or no billable day in the range; 400 a range one pass cannot pay
+   * for) or { billable, old, cost }.
    */
-  function precheck ({ chain, token, from, to, interval }) {
+  function precheck ({ chain, token, from, to, interval, open = false }, now = Date.now()) {
     const s = of(chain)
     if (!s.days.size) return { status: 503, error: 'no daily summary is loaded on this server yet' }
     if (!s.seen.has(token)) return { status: 404, error: 'no reading of this token was ever summarized on this chain: it is not on the issuer\'s list, or has never been read' }
-    let billable = 0
-    for (let d = from; d <= to; d = addDays(d, 1)) if (s.days.get(d)?.tokens.has(token)) billable++
+    const oldBefore = addDays(dayOf(now), 1 - SERIES_FRESH_DAYS)
+    let billable = 0, old = 0, end = to
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      if (!s.days.get(d)?.tokens.has(token)) continue
+      const more = d < oldBefore ? 1 : 0
+      // A question with no `to` ends where one pass's credits end; one that names a dearer range is refused below.
+      if (open && (billable + 1 + (old + more) * (SERIES_OLD_FACTOR - 1)) * SERIES_COST_PER_DAY[interval] > SERIES_CREDITS_PER_PASS) { end = addDays(d, -1); break }
+      billable++
+      old += more
+    }
     if (!billable) return { status: 404, error: 'no summary of this range holds readings of this token yet' }
-    return { billable, cost: billable * SERIES_COST_PER_DAY[interval] }
+    const cost = (billable + old * (SERIES_OLD_FACTOR - 1)) * SERIES_COST_PER_DAY[interval]
+    if (cost > SERIES_CREDITS_PER_PASS) return { status: 400, error: `this range takes ${cost} series credits and a pass buys ${SERIES_CREDITS_PER_PASS}: ask for fewer days (a day older than the last ${SERIES_FRESH_DAYS} takes ${SERIES_OLD_FACTOR} times the credits)` }
+    return { billable, old, cost, to: end }
   }
 
   return { refresh, of, hoursOf, precheck }

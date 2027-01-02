@@ -62,21 +62,31 @@ if (shards.length === 1) {
   const n = shards[0].length
   check('its shards are 1/n..n/n', JSON.stringify(shards[0]) === JSON.stringify(Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)), JSON.stringify(shards[0]))
 }
-// The private workflow (the self-hosted runner, one job at a time): a PR closed or merged cancels its branch's run, by a
+// The private workflow (the self-hosted runners): a PR closed or merged cancels its branch's run, by a
 // closed event in the same concurrency group whose own jobs do nothing. The public copy's hosted runners need no such
 // step, and its workflow (scripts/export-public.sh) has none.
 if (/self-hosted/.test(ci)) {
   const types = /pull_request:\s*\n\s*(?:#[^\n]*\n\s*)*types: \[([^\]]*)\]/.exec(ci)
   check("this repository's CI starts a run when a PR closes, so the run still going on its branch is cancelled", !!types && types[1].split(',').map((x) => x.trim()).includes('closed') && /concurrency:\s*\n\s*group: ci-\$\{\{ github\.ref \}\}\s*\n\s*cancel-in-progress: true/.test(ci), types ? types[1] : 'no types')
   const jobs = ci.slice(ci.indexOf('\njobs:')).split(/\n {2}(?=[a-z][a-z0-9_-]*:\n)/).slice(1)
-  check("...and every job of that closing run is skipped, never run on a closed PR", jobs.length >= 2 && jobs.every((j) => /\n {4}if: github\.event\.action != 'closed'\n/.test(j)), jobs.map((j) => j.split(':')[0]).join(' '))
-  // The list of untyped modules only shrinks (scripts/ts-ratchet.mjs): the test job compares it with the parent's, which
-  // a checkout of one commit does not have. The rest of the ratchet runs in npm test, in both workflows.
+  const SHORT_IF = "\n    if: github.event_name == 'pull_request' && github.event.action != 'closed'\n"
+  const FULL_IF = "\n    if: github.event_name == 'workflow_dispatch' && inputs.full\n"
+  const short = jobs.find((j) => j.startsWith('short:')) || ''
   const test = jobs.find((j) => j.startsWith('test:')) || ''
-  check("this repository's test job checks out the parent too and compares the untyped list with it", /\n {6}- uses: actions\/checkout@[^\n]*\n {8}with:\n(?: {10}[^\n]*\n)*? {10}fetch-depth: 2\n/.test(test) && /\n {8}run: node scripts\/ts-ratchet\.mjs --base HEAD\^1\n/.test(test) && test.indexOf('ts-ratchet.mjs --base') < test.indexOf('- run: npm test'), test.slice(0, 300))
-  // ...and nothing lets that step pass when it fails, or skips it.
-  const step = (/\n {6}- name: [^\n]*\n(?: {8}[^\n]*\n)*? {8}run: node scripts\/ts-ratchet\.mjs --base HEAD\^1\n(?: {8}[^\n]*\n)*/.exec(test) || [''])[0]
-  check('...and the step can neither be skipped nor fail softly: no if, no continue-on-error', step.length > 0 && !/\n {8}(?:if|continue-on-error):/.test(step), step)
+  const locks = jobs.find((j) => j.startsWith('locks:')) || ''
+  check("...and every job of that closing run is skipped, never run on a closed PR", jobs.length === 3 && short.includes(SHORT_IF) && test.includes(FULL_IF) && locks.includes(FULL_IF), jobs.map((j) => j.split(':')[0]).join(' '))
+  // The short run is the pull request's; the whole suite and the locks run only when asked for (workflow_dispatch).
+  check("this repository's CI keeps the whole suite and the locks reachable by workflow_dispatch (input full)", /\n {2}workflow_dispatch:\n {4}inputs:\n {6}full:\n(?: {8}[^\n]*\n)*? {8}type: boolean\n/.test(ci) && /\n {6}- run: npm test\n/.test(test) && /\n {6}- run: npm run locks -- --shard /.test(locks))
+  check("this repository's CI runs nothing on a push and nothing on a schedule", !/\n {2}(push|schedule):/.test(ci))
+  check("this repository's short job runs the export check, the type check and the private checks", ['bash scripts/export-public.sh --check', 'node scripts/typecheck.mjs', 'node scripts/private-checks.mjs'].every((c) => short.includes('\n      - run: ' + c + '\n')) && !/\n {4,8}continue-on-error:/.test(short) && !/\n {8}if:/.test(short), short.slice(0, 300))
+  // The list of untyped modules only shrinks (scripts/ts-ratchet.mjs): compared with the parent's, which a checkout of
+  // one commit does not have. The rest of the ratchet runs in npm test, in both workflows.
+  for (const [name, job, step, before] of [['short', short, /\n {6}- run: node scripts\/ts-ratchet\.mjs --base HEAD\^1\n(?: {8}[^\n]*\n)*/, '- run: npm ci'], ['test', test, /\n {6}- name: [^\n]*\n(?: {8}[^\n]*\n)*? {8}run: node scripts\/ts-ratchet\.mjs --base HEAD\^1\n(?: {8}[^\n]*\n)*/, '- run: npm test']]) {
+    const found = (step.exec(job) || [''])[0]
+    check(`this repository's ${name} job checks out the parent too and compares the untyped list with it`, /\n {6}- uses: actions\/checkout@[^\n]*\n {8}with:\n(?: {10}[^\n]*\n)*? {10}fetch-depth: 2\b/.test(job) && found.length > 0 && job.indexOf('ts-ratchet.mjs --base') < job.indexOf(before), job.slice(0, 300))
+    // ...and nothing lets that step pass when it fails, or skips it.
+    check(`...and the ${name} job's step can neither be skipped nor fail softly: no if, no continue-on-error`, found.length > 0 && !/\n {8}(?:if|continue-on-error):/.test(found), found)
+  }
 }
 // Both CI files (this repository's workflow and the public one written by export-public.sh) give every lock shard 30 minutes
 // and run at least ten of them (08.12: two shards of 20 min were cancelled when the suite grew; 11.12: four shards of

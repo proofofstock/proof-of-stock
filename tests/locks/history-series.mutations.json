@@ -26,8 +26,8 @@
     },
     {
       "name": "an hourly day costs the same as a daily one",
-      "find": "return { billable, cost: billable * SERIES_COST_PER_DAY[interval] }",
-      "replace": "return { billable, cost: billable }",
+      "find": "const cost = (billable + old * (SERIES_OLD_FACTOR - 1)) * SERIES_COST_PER_DAY[interval]",
+      "replace": "const cost = billable + old * (SERIES_OLD_FACTOR - 1)",
       "expect": "FAIL by the hour: one point per hour with readings, under the same pass"
     },
     {
@@ -39,8 +39,8 @@
   ,
     {
       "name": "a gap in the record is billed",
-      "find": "if (s.days.get(d)?.tokens.has(token)) billable++",
-      "replace": "billable++",
+      "find": "if (!s.days.get(d)?.tokens.has(token)) continue",
+      "replace": "",
       "expect": "FAIL only a day whose summary holds the token is billed"
     },
     {
@@ -48,6 +48,12 @@
       "find": "if (j.format !== DAILY_FORMAT || j.day !== day || !j.tokens || typeof j.tokens !== 'object') throw new Error(`peg-daily-${day}.json is not a ${DAILY_FORMAT} summary of its day`)\n      hit =",
       "replace": "hit =",
       "expect": "FAIL a summary that is not one is never served by the hour"
-    }
+    },
+    {"name": "an older day costs no more than a recent one", "find": "export const SERIES_OLD_FACTOR = 3", "replace": "export const SERIES_OLD_FACTOR = 1", "expect": "FAIL the eighth day back is older"},
+    {"name": "a range no pass can pay for is sold", "find": "if (cost > SERIES_CREDITS_PER_PASS) return", "replace": "if (cost > 1e9) return", "expect": "FAIL a range one pass cannot pay for is refused before payment"},
+    {"name": "the day's allowance is not enforced", "find": "if (used + n > perDay || mine + n > perBuyer) return null", "replace": "if (mine + n > perBuyer) return null", "expect": "FAIL the allowance is reserved, and no more than it holds"},
+    {"name": "a reservation is never given back", "find": "if (day !== of) return; used -= n;", "replace": "if (day !== of) return; used -= 0;", "expect": "FAIL a reservation given back can be sold again"},
+    {"name": "one buyer may take the whole day", "find": "|| mine + n > perBuyer) return null", "replace": ") return null", "expect": "FAIL one buyer takes no more than a share"},
+    {"name": "an open range is not trimmed to one pass", "find": "if (open && (billable", "replace": "if (false && (billable", "expect": "FAIL with no to, the range ends where one pass"}
   ]
 }

@@ -20,14 +20,14 @@
     },
     {
       "name": "the key's card says a pass is still needed for the batch and History",
-      "find": "It also opens what a pass opens, with no pass bought: batches of up to ${esc(PAID_VERIFY_BATCH)} addresses, and History, ${esc(SERIES_CREDITS_PER_PASS)} token-days every ${esc(KEY_SERIES_WINDOW_MIN)} minutes. ",
+      "find": "It also opens what a pass opens, with no pass bought: batches of up to ${esc(PAID_VERIFY_BATCH)} addresses, and History, ${esc(SERIES_CREDITS_PER_PASS)} series credits every ${esc(KEY_SERIES_WINDOW_MIN)} minutes. ",
       "replace": "History and batches over ${esc(L.maxBatch)} addresses still take a ${esc(price)} pass. ",
       "expect": "FAIL ...and what else it opens, said in the fold from key-opens"
     },
     {
       "name": "the key's History window written in",
-      "find": "token-days every ${esc(KEY_SERIES_WINDOW_MIN)} minutes",
-      "replace": "token-days every 10 minutes",
+      "find": "series credits every ${esc(KEY_SERIES_WINDOW_MIN)} minutes",
+      "replace": "series credits every 10 minutes",
       "expect": "FAIL the key card and the questions take the rate, the freeze count and the key's History window from their constants"
     },
     {

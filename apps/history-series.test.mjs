@@ -14,7 +14,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import net from 'node:net'
 import { summarizeRows, buildDay, daysToBuild, aggregate, dailyName, DAILY_DIR, SETTLE_MS, main as dailyMain } from '../scripts/stocks/peg-daily.mjs'
-import { parseSeriesQuery, createSeriesBudget, createSeriesStore, SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_SINCE, SERIES_UNITS } from './stocks-series.mjs'
+import { parseSeriesQuery, createSeriesBudget, createSeriesStore, SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_OLD_FACTOR, createOldDayCap, SERIES_CREDITS_PER_PASS, SERIES_SINCE, SERIES_UNITS } from './stocks-series.mjs'
 import { createStocksWeb } from './stocks-web.mjs'
 import { apiPage } from './stocks-api-page.mjs'
 import { ADDRESSES_PER_UNIT } from './stocks-mcp-http.mjs'
@@ -124,8 +124,7 @@ console.log('credits per pass')
   check('an ended pass holds nothing', b.left('c', 5000) === 0 && !b.has('c', 5000, 1))
 }
 
-console.log('over HTTP')
-const NOW = Date.parse('2026-11-20T12:00:00Z')
+const NOW = Date.parse('2026-11-16T12:00:00Z')
 // A payment module stand-in: a pass is bought by any request that carries X-PAYMENT, for 10 minutes; purchases counted.
 const fakeX402 = () => {
   const passes = new Map(), state = { purchases: 0, t: NOW }
@@ -137,13 +136,59 @@ const fakeX402 = () => {
   })
   return { mod, state, passes }
 }
-const serve = async (x402Module, fn) => {
-  const app = createStocksWeb({ listLocks: false, roots, now: () => NOW, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+const serve = async (x402Module, fn, { now = NOW, seriesOldPerDay } = {}) => {
+  const app = createStocksWeb({ listLocks: false, roots, now: () => now, seriesOldPerDay, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
     log: () => {}, analytics: { enabled: false }, exam: { url: null }, glama: { url: null }, b20: { enabled: false }, x402Module })
   const { port } = await app.start(0, '127.0.0.1')
   try { return await fn(`http://127.0.0.1:${port}/stocks`) } finally { await app.stop() }
 }
 const url = (o, s) => `${o}/api/history/series?${s}`
+
+console.log('older days: three times the credits, and a day\'s allowance for all buyers')
+{
+  const store = createSeriesStore({ roots })
+  store.refresh('base')
+  const ask = (from, to, interval, at) => store.precheck({ chain: 'base', token: TOKEN, from, to, interval }, Date.parse(at))
+  const fresh = ask('2026-11-10', '2026-11-14', 'day', '2026-11-16T12:00:00Z')
+  check('days of the last seven take one credit each', fresh.cost === 5 && fresh.old === 0, JSON.stringify(fresh))
+  const edge = ask('2026-11-10', '2026-11-14', 'day', '2026-11-17T00:00:00Z')
+  check('the eighth day back is older', edge.cost === 7 && edge.old === 1, JSON.stringify(edge))
+  const old = ask('2026-11-10', '2026-11-14', 'day', '2026-12-30T12:00:00Z')
+  check('older days take three times the credits', old.cost === 15 && old.old === 5, JSON.stringify(old))
+  const dear = ask('2026-11-10', '2026-11-12', 'hour', '2026-12-30T12:00:00Z')
+  check('a range one pass cannot pay for is refused before payment', dear.status === 400 && /fewer days/.test(dear.error), JSON.stringify(dear))
+  const open = store.precheck({ chain: 'base', token: TOKEN, from: '2026-11-10', to: '2026-11-14', interval: 'hour', open: true }, Date.parse('2026-12-30T12:00:00Z'))
+  check('with no to, the range ends where one pass\'s credits end', open.cost === 24 && open.old === 2 && open.to === '2026-11-11', JSON.stringify(open))
+  const shared = createOldDayCap({ now: () => Date.parse('2026-12-01T10:00:00Z'), perDay: 10, perBuyer: 4 })
+  check('one buyer takes no more than a share, and another still buys', Boolean(shared.reserve(4, 'a')) && shared.reserve(1, 'a') === null && Boolean(shared.reserve(4, 'b')))
+  let t = Date.parse('2026-12-01T10:00:00Z')
+  const cap = createOldDayCap({ now: () => t, perDay: 10 })
+  const a = cap.reserve(6)
+  check('the allowance is reserved, and no more than it holds', Boolean(a) && cap.reserve(5) === null && Boolean(cap.reserve(4)))
+  a()
+  check('a reservation given back can be sold again', Boolean(cap.reserve(6)) && cap.reserve(1) === null)
+  t += 864e5
+  check('the next UTC day opens it again', Boolean(cap.reserve(10)))
+  a()
+  check('...and a give-back of yesterday does not add to today', cap.reserve(1) === null)
+}
+{
+  const g = fakeX402()
+  g.state.t = Date.parse('2026-11-20T12:00:00Z')
+  await serve(g.mod, async (o) => {
+    const q = `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-14`
+    const dry = await fetch(url(o, q))
+    const first = await fetch(url(o, q), { headers: { 'x-payment': 'p1' } })
+    const sold = await fetch(url(o, q), { headers: { 'x-payment': 'p2' } })
+    const why = await sold.json()
+    check('an offer reserves nothing: the sale after it goes through', dry.status === 402 && first.status === 200)
+    check('the allowance sold out: a 429 before any payment', sold.status === 429 && g.state.purchases === 1 && Number(sold.headers.get('retry-after')) > 0 && /sold out/.test(why.error), `${sold.status} ${g.state.purchases}`)
+    const recent = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-14&to=2026-11-14`))
+    check('...while recent days are still sold', recent.status === 200, String(recent.status))
+  }, { now: Date.parse('2026-11-20T12:00:00Z'), seriesOldPerDay: 4 })
+}
+
+console.log('over HTTP')
 {
   const off = await serve(null, async (o) => (await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10`))).status)
   check('where passes are off, the series is a 404, never served free', off === 404)
@@ -158,7 +203,7 @@ const url = (o, s) => `${o}/api/history/series?${s}`
     const bad = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-12-31`), { headers: { 'x-payment': 'p0' } })
     const unknown = await fetch(url(o, `chain=base&token=${'0x' + 'ee'.repeat(20)}&from=2026-11-10`), { headers: { 'x-payment': 'p0' } })
     const empty = await fetch(url(o, `chain=robinhood&token=${TOKEN}&from=2026-11-10`), { headers: { 'x-payment': 'p0' } })
-    const noData = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-16&to=2026-11-18`), { headers: { 'x-payment': 'p0' } })
+    const noData = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-15&to=2026-11-16`), { headers: { 'x-payment': 'p0' } })
     check('a bad range, an unknown token, a chain with no summary: refused before any payment', bad.status === 400 && unknown.status === 404 && [404, 503].includes(empty.status) && f.state.purchases === 0, `${bad.status} ${unknown.status} ${empty.status} ${f.state.purchases}`)
     check('a known token over days no summary holds: a 404 before any payment', noData.status === 404 && f.state.purchases === 0, String(noData.status))
 
@@ -179,7 +224,7 @@ const url = (o, s) => `${o}/api/history/series?${s}`
     check('a bare GET carrying a payment: the 400, and the payment is not taken', barePaid.status === 400 && f.state.purchases === 0, `${barePaid.status} ${f.state.purchases}`)
     const paid = await fetch(url(o, `chain=base&token=${TOKEN}&from=2026-11-10&to=2026-11-14`), { headers: { 'x-payment': 'p1' } })
     const body = await paid.json()
-    check('paid: 200, never cached by anyone', paid.status === 200 && paid.headers.get('cache-control') === 'private, no-store' && f.state.purchases === 1)
+    check('paid: 200, never cached by anyone', paid.status === 200 && paid.headers.get('cache-control') === 'private, no-store' && f.state.purchases === 1, `${paid.status} ${JSON.stringify(body).slice(0, 200)} ${f.state.purchases}`)
     const bareWithPass = await fetch(url(o, ''))
     check('...while a client holding a pass gets the 400 for the same bare GET, and is charged nothing', bareWithPass.status === 400 && f.state.purchases === 1, String(bareWithPass.status))
     check('one point a day, the median premium of the day\'s readings', body.points.length === 5 && body.points[0].t === '2026-11-10' && body.points[0].premium.median === 0.015 && body.points[0].readings === 2, JSON.stringify(body.points[0]))

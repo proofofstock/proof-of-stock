@@ -73,7 +73,13 @@ by design ([PUBLISHING.md](PUBLISHING.md) §1).
    `--guard <x.y.z>`, which moves the guard's `package.json`, `VERSION` in `index.mjs` and `shipped.json` with it).
    `--dry-run` shows what it would change. It changes files only: commit them, the deleted fragments with them
    (`git add -A CHANGELOG.md changelog.d`), as "Release 0.11.0" and open the PR.
-2. **Merge and deploy.** On the owner's go, once CI is green: merge, `git fetch`, then
+2. **Merge and deploy.** On the owner's go, once the merge gate passes (`scripts/merge-gate.mjs`, run by the merge
+   script): `main` is already in the branch (else merge it in and both runs go again), the short private run on the head
+   is green, and the public candidate of the same tree (`scripts/public-candidate.mjs`) is green. A security fix that is
+   not live yet gets no candidate: label the PR `security` and run `gh workflow run ci.yml --ref <branch> -f full=true`;
+   in doubt, the same. A change to what CI or the export run needs the full run too and the lead's acknowledgement
+   (the gate lists the files and says how). A security fix merges first; other merges wait for it. Then merge,
+   `git fetch`, then
    `STP_HOST=<host> sh scripts/ship.sh <sha>`. The site footer shows the new version.
    **Gate first, push second** (outside audit, 22.12): squash locally, `sh scripts/ship.sh <sha> --gate-only`, push to
    `main` only on `gate OK <sha>`, then `sh scripts/ship.sh <sha>`, which takes the gated tree if its archive hashes the

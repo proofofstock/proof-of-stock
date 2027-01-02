@@ -14,7 +14,7 @@ import { SIMULATE_UNITS, SIMULATE_WALLET_UNITS } from '../evm/core/stocks/simula
 import { SCAN_UNITS } from './stocks-wallet-scan.mjs'
 import { KEY30_PATH } from './stocks-key-sale.mjs'
 import { KEY_PRICE_USDC } from './stocks-impostors-public.mjs'
-import { SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_SINCE } from './stocks-series.mjs'
+import { SERIES_MAX_DAYS, SERIES_COST_PER_DAY, SERIES_CREDITS_PER_PASS, SERIES_UNITS, SERIES_SINCE, SERIES_DAYS_PER_PASS, SERIES_AGE_RULE } from './stocks-series.mjs'
 
 /** @type {Record<string, string>} */
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -295,7 +295,7 @@ export function apiPage ({ origin, version, assets, tools, limits, pass = null }
       </article>
       <article class="ap-route ap-paid" id="r-series">
         <div class="ap-route-head"><span class="ap-m">GET</span><code class="ap-path">/api/history/series</code><span class="ap-cost paid">about ${esc(usdc(pass.priceUsd))} a request</span></div>
-        <p class="ap-ask">About ${esc(usdc(pass.priceUsd))} for a full request: one pass pays for a month of one token by the day, or a week by the hour. One token's recorded history since ${esc(SERIES_SINCE)}, by day or by hour: the premium over the issuer's reference (median, min, max), the deepest pool's liquidity, the eligible pools, the reference's age, and the registry changes and look-alike cases of those days, each day tied to its anchored file. Sold only with a pass: a pass buys ${esc(String(SERIES_CREDITS_PER_PASS))} series credits; a day costs ${esc(String(SERIES_COST_PER_DAY.day))} by the day, ${esc(String(SERIES_COST_PER_DAY.hour))} by the hour, and only a day with readings of the token is billed; one request covers up to ${esc(String(SERIES_MAX_DAYS.day))} days by the day or ${esc(String(SERIES_MAX_DAYS.hour))} by the hour, and takes ${esc(String(SERIES_UNITS))} units of the pass's rate. A bad range or an unknown token is refused before any payment.</p>
+        <p class="ap-ask">About ${esc(usdc(pass.priceUsd))} for a full request: one pass pays for a token's last ${esc(String(SERIES_DAYS_PER_PASS))} days by the day, or its last week by the hour. One token's recorded history since ${esc(SERIES_SINCE)}, by day or by hour: the premium over the issuer's reference (median, min, max), the deepest pool's liquidity, the eligible pools, the reference's age, and the registry changes and look-alike cases of those days, each day tied to its anchored file. Sold only with a pass: a pass buys ${esc(String(SERIES_CREDITS_PER_PASS))} series credits; a day costs ${esc(String(SERIES_COST_PER_DAY.day))} by the day, ${esc(String(SERIES_COST_PER_DAY.hour))} by the hour, and only a day with readings of the token is billed. ${esc(SERIES_AGE_RULE)} One request covers up to ${esc(String(SERIES_MAX_DAYS.day))} days by the day or ${esc(String(SERIES_MAX_DAYS.hour))} by the hour, as far as one pass's credits pay, and takes ${esc(String(SERIES_UNITS))} units of the pass's rate. A bad range or an unknown token is refused before any payment.</p>
         <p class="ap-params"><span>params</span> <code>chain</code> <code>token</code> <code>from</code> <code>to</code> <code>interval</code></p>
         ${codeBlock(`curl -i '${origin}/api/history/series?chain=base&token=${EXAMPLE_ADDRESS}&from=2026-11-10&to=2026-11-16'`)}
         <a class="ap-doc" href="docs/reference/http-api.md#route-series">Reference<span class="i i-arrow" aria-hidden="true"></span></a>

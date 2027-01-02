@@ -79,6 +79,7 @@ const HTTP_ONLY = new Set([
   "'pass address or ticker, not both'", "'ticker must be 1 to 16 letters, digits, dots or dashes (TSLA, TSLAc or an ISIN); with a company name, ask /api/find for the address'", // /api/passport?ticker= (the MCP tool says its own)
   "'date must be YYYY-MM-DD'", // history.registry: the archive tool checks the date first
   '`this key\'s History credits for these ${KEY_SERIES_WINDOW_MIN} minutes are spent; they come again at ${new Date(keyUntil).toISOString()}`', // /api/history/series with a key (no MCP tool sells History)
+  '`today\'s share of History older than the last ${SERIES_FRESH_DAYS} days is sold out, for all buyers or for this address or key; it opens again at 00:00 UTC, and the last ${SERIES_FRESH_DAYS} days are still sold. Nothing was taken`', // /api/history/series, the older days sold out (same: HTTP only)
   // The wallet scan's routes (/api/scan for the page, /api/scan_wallet for programs): the MCP tool scan_wallet says its own.
   "'POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body'", "'send the wallet in a JSON body, with nothing in the URL'", "'a scan reads the chain for you, and a few a minute are free; wait a minute and scan again'", "'scan_failed'", "`POST {\"wallet\":\"0x…\",\"chain\":\"base\"} as a JSON body; chain may be ${chainsFor('wallet_scan').join(', ')} or both`", "'the scan failed; try again in a minute'",
   "'the scan failed; try again later'", // /internal/watch/scan: the Telegram bot's wallet watch on the loopback, never an MCP tool
