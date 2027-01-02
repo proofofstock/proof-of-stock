@@ -1,0 +1,22 @@
+{
+  "_finding": "02.01: a candidate publishes what HEAD holds, so it refuses a security fix that is not live: by the label of HEAD's pull request and by the merge script's trailer against the commit the host runs.",
+  "target": "scripts/public-candidate.mjs",
+  "runner": [
+    "node",
+    "scripts/public-candidate.test.mjs"
+  ],
+  "mutations": [
+    {
+      "name": "the label is not read",
+      "find": "if (own.some((p) => p.labels.some(",
+      "replace": "if (false && own.some((p) => p.labels.some(",
+      "expect": "FAIL HEAD's pull request labelled security"
+    },
+    {
+      "name": "a security merge that is not live is published",
+      "find": "if (waiting.length) refuse(",
+      "replace": "if (false) refuse(",
+      "expect": "FAIL a security merge the host does not run yet"
+    }
+  ]
+}

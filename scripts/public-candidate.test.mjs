@@ -70,9 +70,12 @@ write(seed, 'docs/readme.md', 'public\n'); write(seed, 'docs/plan-tz.md', STUB);
 const BASE = ['--branch', 'candidate/one', '--message', 'Candidate', '--no-security-fix']
 const go = (root, argv, deps = {}) => {
   const lines = []
-  const code = run(argv, { root, target: pub, isPublic: () => true, exportTree, log: (l) => lines.push(l), ...deps })
+  const code = run(argv, { root, target: pub, isPublic: () => true, exportTree, log: (l) => lines.push(l), fetchMain: headOf, prsOf: pr(), ...deps })
   return { code, out: lines.join('\n') }
 }
+const headOf = (root) => git(root, 'rev-parse', 'HEAD')
+/** HEAD's pull request, with these labels. */
+const pr = (...labels) => (_root, sha) => [{ state: 'open', head: { sha }, labels: labels.map((name) => ({ name })) }]
 const heads = (bare) => git(bare, 'for-each-ref', '--format=%(refname)')
 
 console.log('a clean candidate')
@@ -196,6 +199,30 @@ for (const [label, key] of [['insteadOf', 'insteadOf'], ['pushInsteadOf', 'pushI
 check('the private remote received nothing', heads(secret) === '', heads(secret))
 check('...and nothing more reached the public one', heads(pub) === before)
 check('the command line names no other target', TARGET === 'https://github.com/proofofstock/proof-of-stock.git')
+
+console.log('a security fix that is not live')
+{
+  const fails = () => { throw new Error('boom') }
+  const held = (label, deps, why, root = tree()) => refused(label, go(root, ['--branch', 'candidate/sec', '--message', 'x', '--no-security-fix', '--push'], deps), why)
+  held('HEAD\'s pull request labelled security', { prsOf: pr('Security') }, 'labelled security')
+  held('no pull request and HEAD not on origin/main', { prsOf: () => [], fetchMain: (root) => git(root, 'commit-tree', 'HEAD^{tree}', '-m', 'elsewhere') }, 'labels cannot be read')
+  check('no pull request for a commit that is on origin/main passes', go(tree(), BASE, { prsOf: () => [] }).code === 0)
+  // main holds a security merge, as the merge script marks it; "before" is what ran on the host until then.
+  const merged = () => {
+    const root = tree(); const before = headOf(root)
+    write(root, 'apps/fix.mjs', 'export const fix = 1\n'); git(root, 'add', '-A'); git(root, 'commit', '-q', '-m', 'fix', '-m', 'Merge-Gate: security')
+    return { root, before }
+  }
+  const a = merged()
+  held('a security merge the host does not run yet', { liveSha: () => a.before }, 'not live yet', a.root)
+  held('...or a live commit that cannot be read', { liveSha: () => 'f'.repeat(40) }, 'not live yet', a.root)
+  const live = go(a.root, [...BASE, '--new', 'apps/fix.mjs'], { liveSha: headOf })
+  check('...and passes once the host runs it', live.code === 0, live.out)
+  const b = merged()
+  let threw = false
+  try { threw = go(b.root, BASE, { liveSha: fails }).code !== 0 } catch (_) { threw = true }
+  check('a reader that fails never lets it through', threw && !heads(pub).includes('candidate/sec'), heads(pub))
+}
 
 console.log(`\n${passed} passed, ${failed} failed`)
 process.exit(failed ? 1 : 0)

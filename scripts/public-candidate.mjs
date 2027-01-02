@@ -13,7 +13,9 @@
 // export removes or stubs; a commit message or branch name the deny list matches, or a message carrying private lines;
 // an export that no longer removes the private folders, the deny list or any stubbed doc. It never forces a push,
 // runs no git hook, and every check reads the very commit that is pushed. A security fix never goes to the candidate
-// before it is live: that cannot be read from the code, so --no-security-fix is the author's word for it.
+// before it is live: --no-security-fix is the author's word for it, and it is also refused when HEAD's pull request is
+// labelled "security", or when origin/main (or HEAD) holds a security-labelled merge (the merge script's trailer
+// "Merge-Gate: security") that what runs on the host does not contain. Whatever of that cannot be read is a refusal.
 //
 // KNOWN LIMIT of the private-code check: it compares whole files byte for byte and long lines as they are written
 // (leading and trailing space aside). A copy that is re-encoded (UTF-16), re-spaced inside its lines, rewritten, or
@@ -91,7 +93,7 @@ function privateSources (root, copy, read) {
 
 /** @param {string} root @param {string} dest */
 function exportWithScript (root, dest) {
-  const r = spawnSync('bash', ['scripts/export-public.sh', dest, 'HEAD'], { cwd: root, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 })
+  const r = spawnSync('bash', ['scripts/export-public.sh', dest.split(path.sep).join('/'), 'HEAD'], { cwd: root, env: cleanEnv(), encoding: 'utf8', maxBuffer: 1 << 26 })
   if (r.status !== 0) refuse('the export refused:\n' + String(r.stderr).trim().split('\n').slice(-12).join('\n'))
 }
 
@@ -116,6 +118,50 @@ function denied (dir, deny, text) {
   return r.status === 0
 }
 
+/** @typedef {{ state: string, head: { sha: string }, labels: { name: string }[] }} PullRequest */
+
+/** @param {string} root */
+function fetchOriginMain (root) {
+  git(root, 'fetch', '-q', '--no-tags', 'origin', 'refs/heads/main')
+  return git(root, 'rev-parse', 'FETCH_HEAD').trim()
+}
+
+/** @param {string} root @param {string} sha @returns {PullRequest[]} the private repository's pull requests with it */
+function pullRequestsOf (root, sha) {
+  const r = spawnSync('gh', ['api', '--hostname', 'github.com', 'repos/{owner}/{repo}/commits/' + sha + '/pulls'], { cwd: root, env: cleanEnv(), encoding: 'utf8' })
+  if (r.status !== 0) refuse('the pull request of HEAD could not be read, so neither could its labels')
+  return JSON.parse(r.stdout)
+}
+
+/** The commit that runs on the host, read as scripts/ship.sh reads it. @param {string} root */
+function liveCommit (root) {
+  const host = process.env.STP_HOST || spawnSync('git', ['config', '--get', 'stp.host'], { cwd: root, env: cleanEnv(), encoding: 'utf8' }).stdout.trim()
+  if (!host || host.startsWith('-')) refuse('a security merge is on main and no host is set to read what is live (STP_HOST or git config stp.host)')
+  const r = spawnSync('bash', ['-c', 'ssh -o BatchMode=yes -o ConnectTimeout=15 "$1" "cat /opt/stp/current/.release-sha"', 'live', host], { encoding: 'utf8', timeout: 60000 })
+  const sha = String(r.stdout).trim()
+  if (r.status !== 0 || !/^[0-9a-f]{40}$/.test(sha)) refuse('a security merge is on main and the live commit could not be read')
+  return sha
+}
+
+/**
+ * Refuse while publishing HEAD could publish a security fix that is not live.
+ * @param {string} root
+ * @param {{ fetchMain: (root: string) => string, prsOf: (root: string, sha: string) => PullRequest[], liveSha: (root: string) => string }} read
+ */
+function holdSecurity (root, { fetchMain, prsOf, liveSha }) {
+  const ancestor = (/** @type {string} */ a, /** @type {string} */ b) => spawnSync('git', ['merge-base', '--is-ancestor', a, b], { cwd: root, env: cleanEnv() }).status === 0
+  const head = git(root, 'rev-parse', 'HEAD').trim()
+  const main = fetchMain(root)
+  const own = prsOf(root, head).filter((p) => p.state === 'open' || p.head.sha === head)
+  if (!own.length && !ancestor(head, main)) refuse('HEAD is not on origin/main and has no pull request: its labels cannot be read')
+  if (own.some((p) => p.labels.some((l) => l.name.toLowerCase() === 'security'))) refuse('the pull request of HEAD is labelled security: it gets no candidate')
+  const marked = git(root, 'log', '--format=%H', '--grep=^Merge-Gate: security$', main, head).split('\n').filter(Boolean)
+  if (!marked.length) return
+  const live = liveSha(root)
+  const waiting = marked.filter((m) => !ancestor(m, live))
+  if (waiting.length) refuse('a security fix on main is not live yet (' + waiting.map((m) => m.slice(0, 8)).join(' ') + '): deploy it first')
+}
+
 /** @param {string[]} argv */
 function options (argv) {
   const o = { branch: '', message: '', push: false, noSecurityFix: false, fresh: /** @type {string[]} */ ([]) }
@@ -138,16 +184,19 @@ function options (argv) {
 /**
  * The parts a test replaces are parameters of this function only: the command line and the environment cannot set them.
  * @param {string[]} argv
- * @param {{ root?: string, target?: string, isPublic?: (dir: string) => boolean, exportTree?: (root: string, dest: string) => void, log?: (line: string) => void }} [deps]
+ * @param {{ root?: string, target?: string, isPublic?: (dir: string) => boolean, exportTree?: (root: string, dest: string) => void, log?: (line: string) => void,
+ *   fetchMain?: (root: string) => string, prsOf?: (root: string, sha: string) => PullRequest[], liveSha?: (root: string) => string }} [deps]
  * @returns {number} 0 when the candidate passed (and was pushed with --push), 1 when refused
  */
 export function run (argv, deps = {}) {
   const { root = ROOT, target = TARGET, isPublic = publicRepository, exportTree = exportWithScript, log = console.log } = deps
+  const { fetchMain = fetchOriginMain, prsOf = pullRequestsOf, liveSha = liveCommit } = deps
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pos-candidate-'))
   const dest = path.join(tmp, 'public')
   try {
     const o = options(argv)
     if (git(root, 'status', '--porcelain').trim()) refuse('the tree is not clean: what is exported must be what is committed')
+    holdSecurity(root, { fetchMain, prsOf, liveSha })
     exportTree(root, dest)
 
     // The address first, before anything talks to it: url.*.insteadOf and pushInsteadOf can point it elsewhere.
